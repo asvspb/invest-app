@@ -60,7 +60,7 @@ export const ASSET_CLASSES: Record<AssetClassId, AssetClassDef> = {
     yieldGrossPercent: 15.2,
     durationYears: 3.8,
     stateExposureRatio: 1.0,
-    instrumentsRu: "ОФЗ 26242 (2029), 26238 (2031)",
+    instrumentsRu: "ОФЗ 26242 (2029), 26239 (2031)",
     sourceTag: "факт",
   },
   corporate_bonds: {
@@ -115,7 +115,7 @@ export const ASSET_CLASSES: Record<AssetClassId, AssetClassDef> = {
   },
 };
 
-/** Согласованный план «v2» (сессия 13.10.2026). */
+/** Согласованный план «v2» — SSOT: docs/investment-plan-v2.md (v2.1, правка 26239). */
 export const PLAN_V2_SHARES: Allocation = {
   money_market: 6,
   ofz_pd_ladder: 40,
