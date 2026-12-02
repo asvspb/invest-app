@@ -69,7 +69,7 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
   схема создаётся `CREATE TABLE IF NOT EXISTS` при старте сервера
 - ESLint, Prettier (форматирование — ручное); `tsconfig` **есть**, но только для TS-компиляции
 - Тест-раннера для **Vue-компонентов (калькуляторы и советник) и сервера**; `vitest`
-  покрывает только чистые `src/shared/*` (76 тестов, TD-4 закрыт 02.12.2026); e2e и coverage нет
+  покрывает только чистые `src/shared/*` (97 тестов, TD-4 закрыт 02.12.2026); e2e и coverage нет
 - CI/CD (`.github/` отсутствует), Sonar, depcruise, Codegraph MCP
 - `.env`, секретов, API-ключей — **всё состояние публичное**, кроме одного исключения:
   `METACULUS_TOKEN` (решение владельца 02.12.2026, Forecast Book) живёт только в `.env`
@@ -87,7 +87,7 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 | Сборка | `npm run build` | `vite build` (фронт → `dist/`) + `tsc` (сервер → `dist/server/`) |
 | Запуск (прод) | `npm start` (=`node dist/server/server.js`) | сервер на :7777, раздаёт `dist/` + `/api/*` |
 | Проверка типов | `npm run typecheck` / `npm run typecheck:node` | TS strict на фронте / сервере — **главный статический шлюз** |
-| Тесты | `npm test` (=`vitest run`) | 76 тестов на `src/shared/*`: `tax`, `asset`, `fx-channels`, `retail-tax`, `advisor`, `deposit`, `retail-metrics`, `metals-channels`, `sector-rules` (TD-4) |
+| Тесты | `npm test` (=`vitest run`) | 97 тестов на `src/shared/*`: `tax`, `asset`, `fx-channels`, `retail-tax`, `advisor`, `deposit`, `bonds`, `retail-metrics`, `metals-channels`, `sector-rules` (TD-4) |
 | Сборка образа | `docker build .` | **не используется** в текущем режиме (dev-only с 02.12.2026); только по отдельной задаче о деплое |
 | Smoke эндпоинтов | `curl -s localhost:7777/api/cbr-key-rate` и `/api/cbr-rates`, `/api/cbr-metals` | ручная проверка прокси |
 
@@ -161,7 +161,7 @@ Vue-компоненты и серверные `/api/*` тестами не по
 ## 9. Definition of Done (обязательно для исполнителя)
 
 - [ ] `npm run typecheck` **и** `npm run typecheck:node` — exit 0 (главный статический шлюз)
-- [ ] `npm test` — все тесты зелёные (76 на 02.12.2026); при правке `src/shared/*` — добавлен кейс
+- [ ] `npm test` — все тесты зелёные (97 на 02.12.2026); при правке `src/shared/*` — добавлен кейс
 - [ ] `npm run build` succeeds → `dist/` (фронт) + `dist/server/server.js` созданы
 - [ ] dev-smoke: `pnpm dev` поднимает `:5173` и `:7777`; `GET /` = 200, `/api/*` отвечают
       (`npm start` и прод-сервер в текущем режиме не запускаются)
