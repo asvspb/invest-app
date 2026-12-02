@@ -15,6 +15,7 @@ import { initDb } from "./db";
 import { registerForecastRoutes } from "./forecastRoutes";
 import { startSnapshots } from "./snapshots";
 import { initSectorMonitor, registerSectorRoutes } from "./sectorRoutes";
+import { registerChartRoutes } from "./chartRoutes";
 import { registerMoexGoldRoute } from "./moex-gold";
 
 const app = express();
@@ -157,6 +158,7 @@ registerMoexGoldRoute(app);
 initDb();
 registerForecastRoutes(app);
 registerSectorRoutes(app);
+registerChartRoutes(app);
 
 // --- SPA fallback: serve index.html for non-/api, non-static routes ---
 app.get("/", (_req: Request, res: Response) => {

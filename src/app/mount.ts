@@ -6,6 +6,7 @@ import MetalsCalculator from "./components/MetalsCalculator.vue";
 import AdvisorCalculator from "./components/AdvisorCalculator.vue";
 import MarketDashboard from "./components/MarketDashboard.vue";
 import ForecastBook from "./components/ForecastBook.vue";
+import ChartView from "./components/ChartView.vue";
 
 /** Stage 2: bank calculator is fully Vue-owned inside its tab panel. */
 export function mountBankCalculator(): void {
@@ -54,4 +55,11 @@ export function mountForecastBook(): void {
   const el = document.getElementById("book-root");
   if (!el) throw new Error("[vue] missing #book-root");
   createApp(ForecastBook).mount(el);
+}
+
+/** Chart tab: IMOEX/RGBI candles, SMA-200 and RS line. */
+export function mountChartView(): void {
+  const el = document.getElementById("chart-root");
+  if (!el) throw new Error("[vue] missing #chart-root");
+  createApp(ChartView).mount(el);
 }

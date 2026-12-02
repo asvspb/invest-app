@@ -28,6 +28,7 @@
   "dependencies": {
     "better-sqlite3": "^13.2.0",
     "express": "^4.21.2",
+    "lightweight-charts": "^5.3.0",
     "vue": "^3.5.46"
   },
   "devDependencies": {

@@ -10,6 +10,7 @@ import {
   mountAdvisorCalculator,
   mountBankCalculator,
   mountCurrencyCalculator,
+  mountChartView,
   mountForecastBook,
   mountMarketDashboard,
   mountMetalsCalculator,
@@ -26,6 +27,7 @@ function bootstrap(): void {
   mountAdvisorCalculator();
   mountMarketDashboard();
   mountForecastBook();
+  mountChartView();
   initTabs();
   initTheme();
 }
