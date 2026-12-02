@@ -8,6 +8,10 @@ import type { SectorSnapshot } from "@shared/types";
 
 const FETCH_TIMEOUT_MS = 8_000;
 const DISMISS_CONFIRM_MS = 5_000;
+const COPY_RESET_MS = 2_500;
+const COPY_RULE =
+  "Правило: рекомендация по сектору с цветом ≠ green — обосновать причинами светофора "
+  + "и записать в книгу (source='advisor', metric='event', notes=мотивировка).";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const controller = new AbortController();
@@ -44,6 +48,9 @@ export function useSectorTrafficLight() {
 
   const armedSector = ref<string | null>(null);
   let dismissTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const copyState = ref<"idle" | "ok" | "fail">("idle");
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
   const counts = computed(() => {
     const result = { red: 0, yellow: 0, green: 0, provisional: 0 };
@@ -150,11 +157,34 @@ export function useSectorTrafficLight() {
     }
   }
 
+  /** Text block for the advisor: all sectors with colours and reasons + the book rule. */
+  const advisorBlock = computed(() => {
+    const lines = sectors.value.map(
+      (item) => `${item.sector} — ${item.signal.color} (${item.signal.reasons.join("; ")})`,
+    );
+    return [`Светофор (неделя ${week.value || "—"}):`, ...lines, COPY_RULE].join("\n");
+  });
+
+  async function copyForAdvisor(): Promise<void> {
+    if (copyTimer) clearTimeout(copyTimer);
+    try {
+      await navigator.clipboard.writeText(advisorBlock.value);
+      copyState.value = "ok";
+    } catch (err) {
+      copyState.value = "fail";
+      console.error("Clipboard copy failed:", err);
+    }
+    copyTimer = setTimeout(() => {
+      copyState.value = "idle";
+    }, COPY_RESET_MS);
+  }
+
   onMounted(() => {
     void load();
   });
   onUnmounted(() => {
     if (dismissTimer) clearTimeout(dismissTimer);
+    if (copyTimer) clearTimeout(copyTimer);
   });
 
   return {
@@ -162,5 +192,6 @@ export function useSectorTrafficLight() {
     mSector, mTrend, mStreak, mError, mBusy, saveMargin,
     eSector, eNote, eError, eBusy, createEvent,
     armedSector, armDismiss,
+    copyState, copyForAdvisor,
   };
 }

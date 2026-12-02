@@ -9,6 +9,7 @@ const {
   mSector, mTrend, mStreak, mError, mBusy, saveMargin,
   eSector, eNote, eError, eBusy, createEvent,
   armedSector, armDismiss,
+  copyState, copyForAdvisor,
 } = useSectorTrafficLight();
 
 const SECTOR_NAMES: Record<string, string> = {
@@ -73,6 +74,12 @@ const marginText = (item: SectorSnapshot): string => {
         </tr>
       </tbody>
     </table>
+
+    <button v-if="sectors.length" type="button" class="btn btn-secondary" @click="copyForAdvisor">
+      {{ copyState === "ok" ? "Скопировано ✓"
+        : copyState === "fail" ? "Не удалось скопировать"
+        : "Скопировать для советника" }}
+    </button>
 
     <div class="form-row">
       <div class="form-group col-md-4">

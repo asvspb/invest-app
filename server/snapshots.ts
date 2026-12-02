@@ -19,7 +19,14 @@ const MOEX_GOLD = "http://iss.moex.com/iss/engines/currency/markets/selt/boards/
 const POLYMARKET_MIN_LIQ = 5000;
 const POLYMARKET_MIN_VOL = 10_000;
 /** Manual curation: read resolution criteria before adding a slug (spec §5a). */
-const POLYMARKET_MARKETS: Array<{ slug: string; metric?: string }> = [];
+const POLYMARKET_MARKETS: Array<{ marketSlug: string; metric?: string }> = [
+  // Золото: упадёт до $3 500 к концу декабря (p≈0.45, liq 22k)
+  { marketSlug: "will-gold-gc-hit-low-3500-by-end-of-december" },
+  // Золото: дойдёт до $5 000 к концу декабря (p≈0.007, liq 43k)
+  { marketSlug: "will-gold-gc-hit-high-5000-by-end-of-december-2026" },
+  // Нефть: новый исторический максимум к 31.12 (p≈0.0175, liq 163k, vol 3.4M)
+  { marketSlug: "will-crude-oil-reach-a-new-all-time-high-by-december-31" },
+];
 /** Manual curation: numeric Metaculus questions; API needs METACULUS_TOKEN. */
 const METACULUS_QUESTIONS: Array<{ id: number; metric: string }> = [];
 
@@ -142,9 +149,13 @@ async function snapshotMoex(): Promise<void> {
   }
 }
 
-interface PolymarketEvent {
+interface PolymarketMarket {
+  question?: string;
   endDate?: string;
-  markets?: Array<{ outcomePrices?: string; liquidityNum?: number; volumeNum?: number }>;
+  outcomePrices?: string;
+  liquidityNum?: number;
+  volumeNum?: number;
+  closed?: boolean;
 }
 
 async function snapshotPolymarket(): Promise<void> {
@@ -152,41 +163,58 @@ async function snapshotPolymarket(): Promise<void> {
     console.info("Polymarket snapshot: 0 markets configured (manual curation)");
     return;
   }
-  for (const market of POLYMARKET_MARKETS) {
+  for (const configured of POLYMARKET_MARKETS) {
     try {
       const resp = await fetchWithTimeout(
-        `https://gamma-api.polymarket.com/events?slug=${encodeURIComponent(market.slug)}&closed=false`,
+        `https://gamma-api.polymarket.com/markets?slug=${encodeURIComponent(configured.marketSlug)}`,
       );
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const events = (await resp.json()) as PolymarketEvent[];
-      const event = events[0];
-      const inner = event?.markets?.[0];
-      if (!event || !inner) continue;
-      if ((inner.liquidityNum ?? 0) < POLYMARKET_MIN_LIQ || (inner.volumeNum ?? 0) < POLYMARKET_MIN_VOL) {
-        console.warn(`Polymarket ${market.slug}: thin market skipped (liquidity/volume below threshold)`);
+      const markets = (await resp.json()) as PolymarketMarket[];
+      const market = markets[0];
+      if (!market) {
+        console.warn(`Polymarket ${configured.marketSlug}: market not found`);
         continue;
       }
-      const price = Number((inner.outcomePrices ?? "").replace(/[[\]"]/g, "").split(",")[0]);
-      if (!Number.isFinite(price)) continue;
-      const day = todayMsk();
+      if (market.closed === true) {
+        console.warn(`Polymarket ${configured.marketSlug}: closed, skipped`);
+        continue;
+      }
+      if (
+        (market.liquidityNum ?? 0) < POLYMARKET_MIN_LIQ
+        || (market.volumeNum ?? 0) < POLYMARKET_MIN_VOL
+      ) {
+        console.warn(`Polymarket ${configured.marketSlug}: thin market skipped (liquidity/volume below threshold)`);
+        continue;
+      }
+      const price = Number(JSON.parse(market.outcomePrices ?? "[]")[0]);
+      if (!Number.isFinite(price)) {
+        console.warn(`Polymarket ${configured.marketSlug}: no Yes price, skipped`);
+        continue;
+      }
+      const targetDate = market.endDate?.slice(0, 10) ?? todayMsk();
+      const metric = configured.metric ?? "event";
+      const author = `polymarket:${configured.marketSlug}`;
       const exists = getDb()
-        .prepare("SELECT 1 FROM forecasts WHERE source='polymarket' AND author=? AND made_at LIKE ?")
-        .get(`market:${market.slug}`, `${day}%`);
+        .prepare(
+          `SELECT 1 FROM forecasts
+           WHERE source='polymarket' AND metric=? AND target_date=? AND author=?`,
+        )
+        .get(metric, targetDate, author);
       if (exists) continue;
       getDb()
         .prepare(
           `INSERT INTO forecasts (metric, source, author, target_date, predicted_value, direction,
            probability, made_at, horizon_days, notes)
-           VALUES ('event','polymarket',?,?,?,NULL,?,?,?,?)`,
+           VALUES (?, 'polymarket', ?, ?, ?, NULL, ?, ?, ?, ?)`,
         )
         .run(
-          `market:${market.slug}`, event.endDate?.slice(0, 10) ?? day, price, price,
+          metric, author, targetDate, price, price,
           new Date().toISOString(),
-          Math.round((Date.parse(event.endDate ?? day) - Date.now()) / 86_400_000),
-          `${market.slug}: Yes price; liquidity ${inner.liquidityNum ?? 0}`,
+          Math.round((Date.parse(targetDate) - Date.now()) / 86_400_000),
+          market.question ?? configured.marketSlug,
         );
     } catch (err) {
-      console.error(`Polymarket ${market.slug} failed:`, (err as Error).message);
+      console.error(`Polymarket ${configured.marketSlug} failed:`, (err as Error).message);
     }
   }
 }
