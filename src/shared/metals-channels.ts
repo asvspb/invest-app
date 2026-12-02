@@ -9,7 +9,7 @@ export interface MetalsChannelsParams {
   amount: number;
   /** Базовая цена, ₽/г (по умолчанию — учётная цена ЦБ). */
   basePrice: number;
-  /** Металл: НДС при покупке слитков — только для Ag/Pt/Pd. */
+  /** Металл: НДС при покупке слитков — только серебро (с 01.07.2024). */
   metal: string;
   barsSpreadPercent: number;
   omsSpreadPercent: number;
@@ -47,7 +47,8 @@ export const METALS_CHANNEL_DEFAULTS = {
 
 const PERCENT = 100;
 const VAT_RATE = 0.2;
-const VAT_FREE_METAL = "Au";
+// ст. 149 НК РФ: Au/Pt/Pd в слитках освобождены; серебро облагается с 01.07.2024 (49-ФЗ).
+const VAT_METALS = new Set(["Ag"]);
 
 function build(
   channel: MetalsChannelId,
@@ -76,7 +77,7 @@ function build(
 
 export function compareMetalsChannels(params: MetalsChannelsParams): MetalsChannelsResult {
   const { amount, basePrice, metal } = params;
-  const vat = metal === VAT_FREE_METAL ? 0 : VAT_RATE;
+  const vat = VAT_METALS.has(metal) ? VAT_RATE : 0;
 
   const barsHalf = params.barsSpreadPercent / PERCENT / 2;
   const omsHalf = params.omsSpreadPercent / PERCENT / 2;

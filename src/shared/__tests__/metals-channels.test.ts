@@ -37,7 +37,7 @@ describe("compareMetalsChannels — золото (без НДС)", () => {
   });
 });
 
-describe("compareMetalsChannels — НДС на слитки (Ag/Pt/Pd)", () => {
+describe("compareMetalsChannels — НДС на слитки только у серебра", () => {
   const au = compareMetalsChannels({ ...base, metal: "Au" });
   const ag = compareMetalsChannels({ ...base, metal: "Ag" });
   const auBars = au.channels.find((c) => c.channel === "bars");
@@ -48,13 +48,24 @@ describe("compareMetalsChannels — НДС на слитки (Ag/Pt/Pd)", () => 
     expect((agBars?.buyPrice ?? 0) / (auBars?.buyPrice ?? 1)).toBeCloseTo(1.2, 4);
   });
 
+  it("платина и палладий в слитках — без НДС, цены как у золота", () => {
+    for (const metal of ["Pt", "Pd"]) {
+      const bars = compareMetalsChannels({ ...base, metal }).channels.find(
+        (c) => c.channel === "bars",
+      );
+      expect(bars?.buyPrice).toBeCloseTo(auBars?.buyPrice ?? 0, 6);
+      expect(bars?.costPercent).toBeCloseTo(auBars?.costPercent ?? 0, 6);
+    }
+  });
+
+  it("издержки слитков: Au/Pt/Pd ≈ 5,83 %, Ag ≈ 21,5 %", () => {
+    expect(auBars?.costPercent).toBeCloseTo(5.83, 1);
+    expect(agBars?.costPercent).toBeCloseTo(21.5, 1);
+  });
+
   it("ОМС НДС не облагается — цены совпадают с золотом", () => {
     const auOms = au.channels.find((c) => c.channel === "oms");
     const agOms = ag.channels.find((c) => c.channel === "oms");
     expect(agOms?.buyPrice).toBeCloseTo(auOms?.buyPrice ?? 0, 6);
-  });
-
-  it("издержки слитков серебра выше 20%", () => {
-    expect(agBars?.costPercent).toBeGreaterThan(20);
   });
 });

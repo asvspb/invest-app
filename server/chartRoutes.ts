@@ -61,8 +61,10 @@ function parsePage(raw: unknown): CandlePoint[] {
 
 async function loadSeries(ticker: ChartTicker, days: number): Promise<CandlePoint[]> {
   const cacheKey = `${ticker}:${days}`;
-  const till = new Date().toLocaleDateString("sv-SE");
-  const from = new Date(Date.now() - days * 86_400_000).toLocaleDateString("sv-SE");
+  const till = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
+  const from = new Date(Date.now() - days * 86_400_000).toLocaleDateString("sv-SE", {
+    timeZone: "Europe/Moscow",
+  });
   const points: CandlePoint[] = [];
   for (let start = 0; ; start += PAGE_SIZE) {
     const url =

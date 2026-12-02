@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { computed } from "vue";
 import { formatDecimal, formatNumber, formatRate } from "@shared/format";
 import type { MetalsChannelId } from "@shared/metals-channels";
 import { useMetalsCalculator } from "./useMetalsCalculator";
@@ -12,10 +11,6 @@ const {
   onDigits, onDecimal, refreshCbrMetals, refreshGoldRate, calculate, clear,
   money, pct, units, signed, dec,
 } = useMetalsCalculator();
-
-const bestChannel = computed(
-  () => channels.value?.channels.find((c) => c.channel === channels.value?.better) ?? null,
-);
 
 const channelLabel = (id: MetalsChannelId): string =>
   id === "exchange" && baseSource.value !== "exchange"
@@ -108,7 +103,8 @@ const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
                 </div>
               </div>
               <small class="field-hint">Спреды и комиссии — допущения, проверяйте тарифы банка и
-                брокера. Для Ag/Pt/Pd цена покупки слитков включает НДС 20%.</small>
+                брокера. НДС 20 % — только серебро (с 01.07.2024); золото, платина,
+                палладий в слитках — без НДС.</small>
             </div>
 
             <div class="form-row" v-if="mode === 'deal'">
@@ -123,9 +119,9 @@ const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
                   :value="sellPrice" @input="sellPrice = onDecimal($event)">
               </div>
             </div>
-            <small class="field-hint" v-if="mode === 'deal'">НДС: для серебра, платины и палладия цена покупки у банка
-              обычно включает НДС 20%, а цена выкупа — нет (разрыв ≈17% помимо спреда).
-              По золоту НДС при продаже слитков отменён — уточните у банка.</small>
+            <small class="field-hint" v-if="mode === 'deal'">НДС: только серебро в слитках
+              облагается 20 % с 01.07.2024; золото, платина и палладий — без НДС.
+              Уточните у банка, включён ли налог в цену.</small>
 
             <div class="form-group">
               <label for="metal-hold-period">Период владения (дней)</label>
@@ -152,7 +148,7 @@ const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
           <template v-else>
             <table class="fx-table">
               <thead>
-                <tr><th>Канал</th><th>Покупка</th><th>Продажа</th><th>Издержки</th><th>На руках</th></tr>
+                <tr><th>Канал</th><th>Покупка</th><th>Продажа</th><th>Издержки</th><th>Безубыток</th><th>На руках</th></tr>
               </thead>
               <tbody>
                 <tr v-for="c in channels.channels" :key="c.channel">
@@ -161,15 +157,14 @@ const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
                   <td>{{ formatRate(c.sellPrice) }}</td>
                   <td>{{ formatNumber(Math.abs(c.net)) }} ₽
                     <span class="spread-pct">{{ pct(c.costPercent) }}</span></td>
+                  <td>+{{ formatDecimal(c.breakEvenGrowthPercent) }} % до
+                    {{ formatDecimal(c.breakEvenPrice) }} ₽/г</td>
                   <td>{{ formatNumber(c.proceeds) }} ₽</td>
                 </tr>
               </tbody>
             </table>
             <p>Выгоднее: <span>{{ channelLabel(channels.better) }},
               экономия ≈ {{ formatNumber(channels.savingsRub) }} ₽</span></p>
-            <p v-if="bestChannel">Безубыток: +{{ formatDecimal(bestChannel.breakEvenGrowthPercent) }} %
-              до {{ formatRate(bestChannel.breakEvenPrice) }} ₽/г
-              ({{ channelLabel(bestChannel.channel) }})</p>
             <p class="field-hint">Экономия — разница между лучшим и худшим каналом при продаже
               по базовой цене. Спреды и комиссии — допущения.</p>
           </template>

@@ -6,7 +6,6 @@ import MetalsCalculator from "./components/MetalsCalculator.vue";
 import AdvisorCalculator from "./components/AdvisorCalculator.vue";
 import MarketDashboard from "./components/MarketDashboard.vue";
 import ForecastBook from "./components/ForecastBook.vue";
-import ChartView from "./components/ChartView.vue";
 
 /** Stage 2: bank calculator is fully Vue-owned inside its tab panel. */
 export function mountBankCalculator(): void {
@@ -57,9 +56,35 @@ export function mountForecastBook(): void {
   createApp(ForecastBook).mount(el);
 }
 
-/** Chart tab: IMOEX/RGBI candles, SMA-200 and RS line. */
-export function mountChartView(): void {
+/** Chart tab: deferred mount — lightweight-charts loads only on first open. */
+let chartMounted = false;
+
+function mountChart(): void {
+  if (chartMounted) return;
   const el = document.getElementById("chart-root");
   if (!el) throw new Error("[vue] missing #chart-root");
-  createApp(ChartView).mount(el);
+  chartMounted = true;
+  void import("./components/ChartView.vue")
+    .then(({ default: ChartView }) => {
+      createApp(ChartView).mount(el);
+    })
+    .catch((err: unknown) => {
+      chartMounted = false;
+      console.error("[vue] chart chunk failed:", err);
+      el.textContent = "Не удалось загрузить модуль графика";
+    });
+}
+
+export function mountChartView(): void {
+  const panel = document.querySelector<HTMLElement>('.tab-panel[data-tab="chart"]');
+  if (panel?.classList.contains("active")) {
+    mountChart();
+    return;
+  }
+  const button = document.querySelector<HTMLButtonElement>('.tab-btn[data-tab="chart"]');
+  if (!button) {
+    console.error("[vue] missing chart tab button");
+    return;
+  }
+  button.addEventListener("click", mountChart, { once: true });
 }
