@@ -19,7 +19,7 @@
 
 | Слой | Технологии |
 |---|---|
-| Фронт | **Vite 8 + TypeScript 7** (strict) + **Vue 3** (`@vitejs/plugin-vue`): четыре калькулятора — SFC + композаблы в `src/app/`; советник пока vanilla-DOM |
+| Фронт | **Vite 8 + TypeScript 7** (strict) + **Vue 3** (`@vitejs/plugin-vue`): четыре калькулятора и советник — SFC + композаблы в `src/app/` |
 | Бэк | **Node 22 + Express 4** на TypeScript (`server/server.ts`), компилируется в CJS `dist/server/server.js`, порт `process.env.PORT \|\| 7777` |
 | Интеграции | ЦБ РФ: `https://www.cbr.ru/hd_base/KeyRate/` (HTML), `/scripts/XML_daily.asp` (валюты), `/scripts/XML_metall.asp` (металлы) |
 | Дев-режим | `npm run dev` = Vite `:5173` (HMR) + `tsx watch server/server.ts`; Vite проксирует `/api/*` → Express `:7777` |
@@ -32,10 +32,9 @@
 src/                          # TypeScript-исходники фронта (entrypoint: src/main.ts)
 ├── shared/                   # чистая логика: types, format, tax, asset, deposit, retail-metrics,
 │                             #   retail-tax, fx-channels, advisor-*
-├── calculators/              # советник (vanilla до своего этапа): advisor.ts, advisor-view.ts
-├── app/                      # Vue: mount.ts, vue-shim.d.ts, components/ — четыре калькулятора
-│                             #   (Bank/Retail/Currency/MetalsCalculator.vue + их композаблы)
-├── ui/                       # привязка кнопок (actions.ts), табы, тема
+├── app/                      # Vue: mount.ts, vue-shim.d.ts, components/ — калькуляторы и советник
+│                             #   (Bank/Retail/Currency/Metals/AdvisorCalculator.vue + композаблы)
+├── ui/                       # табы, тема
 ├── cbr.ts                    # fetchCbrRate/fetchCbrRateValue/fetchCbrRatesValue, CBR_RATE_INPUTS
 └── main.ts                   # entrypoint: bootstrap — стили, монтирование Vue, привязка кнопок
 server/
@@ -57,13 +56,12 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 
 Этого **нет** (и ссылки на это в промптах/ТЗ — критический дефект):
 
-- **Миграция UI не завершена:** четыре калькулятора уже на Vue 3 (SFC + композаблы,
-  отдельный `createApp` на калькулятор), советник и дашборд ещё vanilla-DOM.
-  План и этапы — `docs/plan-vue-migration.md`; TD-4 и TD-2 (предусловия) закрыты.
-  **React/Vue/Svelte в чужих ТЗ, кроме Vue 3 по плану, — дефект.**
+- **Миграция UI не завершена:** калькуляторы и советник уже на Vue 3 (SFC + композаблы,
+  отдельный `createApp` на блок), остался дашборд (этап 4 плана `docs/plan-vue-migration.md`).
+  TD-4 и TD-2 (предусловия) закрыты. **React/Vue/Svelte в чужих ТЗ, кроме Vue 3 по плану, — дефект.**
 - ORM, базы данных, миграций
 - ESLint, Prettier (форматирование — ручное); `tsconfig` **есть**, но только для TS-компиляции
-- Тест-раннера для **Vue-компонентов, советника и сервера**; `vitest`
+- Тест-раннера для **Vue-компонентов (калькуляторы и советник) и сервера**; `vitest`
   покрывает только чистые `src/shared/*` (58 тестов, TD-4 закрыт 02.12.2026); e2e и coverage нет
 - CI/CD (`.github/` отсутствует), Sonar, depcruise, Codegraph MCP
 - `.env`, секретов, API-ключей (GEMINI и пр.) — **всё состояние публичное**
@@ -83,10 +81,9 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 | Тесты | `npm test` (=`vitest run`) | 58 тестов на `src/shared/*`: `tax`, `asset`, `fx-channels`, `retail-tax`, `advisor`, `deposit`, `retail-metrics` (TD-4) |
 | Сборка образа | `docker build .` | multi-stage деплой-тест |
 | Smoke эндпоинтов | `curl -s localhost:7777/api/cbr-key-rate` и `/api/cbr-rates`, `/api/cbr-metals` | ручная проверка прокси |
-| id-контракт (советник) | `grep -nE "byId\('[^']+'\)" src/calculators/*.ts` ↔ `id="..."` в `index.html` | синхронизация DOM-ID vanilla-модулей |
 
 `npm test` = `vitest run`; тесты покрывают **чистые функции** `src/shared/*` (расчётное ядро).
-Советник (vanilla) и серверные `/api/*` тестами не покрыты → их изменения проверяются
+Vue-компоненты и серверные `/api/*` тестами не покрыты → их изменения проверяются
 **ручными кейсами** (входные числа → ожидаемые суммы) и `npm run typecheck`.
 При правке расчётной логики: сначала тест (кейс с ожидаемым числом), затем код — тест
 не подгонять под текущее поведение, а расхождение оформлять находкой (§6.7).
@@ -94,17 +91,16 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 ## 6. Конвенции кода (Hard rules)
 
 1. **Размер:** новый/изменённый файл **< 300 строк**, функция **< 80 строк** — иначе реджект.
-   Все модули `src/` < 300 строк (крупнейшие: `app/components/useCurrencyCalculator.ts` 239,
-   `app/components/BankCalculator.vue` 237).
+   Все модули `src/` < 300 строк (крупнейшие: `app/components/useAdvisor.ts` 247,
+   `app/components/useCurrencyCalculator.ts` 236).
 2. **Чистая бизнес-логика.** Функции-расчётчики (`calculateTax`, `calculateAssetRoundTrip`,
    `calculateRetailMetrics`) принимают число/объект, возвращают типизированный объект и **не трогают**
    `document.*`. Образец — `src/shared/tax.ts`, `src/shared/asset.ts`. DOM читается/пишется
-   только в vanilla-модулях (`src/calculators/*`, сейчас — советник) через хелпер `byId(id)`;
-   в Vue-компонентах — через `ref`/`v-model`, без прямого `document.*`.
-3. **DOM-ID — контракт для vanilla-модулей.** Советник (`src/calculators/*`) завязан на
-   `byId(...)` — бросает при пропущенном id, тихих `null` нет; при правке его форм синхронизируй
-   `index.html` и модуль. В Vue-компонентах id для логики не используются: данные идут через
-   `ref`/`v-model`, а `index.html` содержит только корень монтирования.
+   только в Vue-компонентах через `ref`/`v-model` (прямого `document.*` нет).
+3. **DOM-ID не используется как контракт.** `index.html` содержит только табы и корни
+   монтирования (`#bank-root`, `#retail-root`, `#currency-root`, `#metals-root`,
+   `#advisor-root`); id внутри компонентов служат лишь для `label for` и не читаются
+   из JS — данные идут через `ref`/`v-model`.
 4. **Магические числа → именованные константы** вверху модуля. Образец: `TAX_FREE_MAX = 1_000_000`,
    `RATE_13 = 0.13` (`src/shared/tax.ts`). Дефолты сервера (`DEFAULT_PORT = 7777`, `cachedKeyRate = 21`,
    `CBR_UA`, `CBR_TIMEOUT_MS`) — то же самое (`server/server.ts`).
@@ -148,7 +144,7 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 **Открытые (не из §8)** — вынесены в реестр `docs/tech-debt.md` (правило §6.8), дублируются здесь
 для видимости:
 - ✅ ~~`onclick="..."` → `addEventListener`~~ — закрыто 02.12.2026: inline-обработчики и
-  `window`-реестр удалены, привязка — одна карта в `src/ui/actions.ts`.
+  `window`-реестр удалены; после миграции на Vue кнопки — обработчики в SFC.`
 - `project_overview.md` / `README.md` описывают старый стек (vanilla-JS) — требуют обновления.
 
 ## 9. Definition of Done (обязательно для исполнителя)
@@ -159,7 +155,7 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 - [ ] `npm start` (=`node dist/server/server.js`) стартует; `GET /` и `GET /api/*` отвечают (ручная smoke)
 - [ ] `docker build .` succeeds — если трогал `Dockerfile`/`package.json`/`tsconfig*.json`
 - [ ] все 4 калькулятора пересчитывают; модалка «Показать вычисление» открывается
-- [ ] DOM-ID контракт не сломан (`byId('...')` в `src/calculators/*.ts` ↔ `id="..."` в `index.html`) — для советника; Vue-компоненты проверяются кейсами
+- [ ] в `index.html` нет id, кроме корней монтирования; компоненты проверяются ручными кейсами
 - [ ] `grep -rn "as any\|@ts-ignore" src/ server/` → 0 (нет заглушек типов)
 - [ ] секретов нет и не заведено (env только `PORT`)
 - [ ] для правок **расчётной логики** — ручные кейсы «входные числа → ожидаемые суммы»
@@ -188,10 +184,9 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
   (`src/app/components/*.vue` + композаблы `use*Calculator.ts`), каждый монтируется
   отдельным `createApp` из `src/app/mount.ts`. `src/app/vue-shim.d.ts` **обязателен**:
   `vue-tsc` несовместим с TS 7, поэтому `.vue` типизируется шимом, а SFC проверяется сборкой.
-- **Советник пока vanilla** (`src/calculators/advisor*.ts` + `byId`-контракт в `index.html`) —
-  этап 3 плана миграции; `src/calculators/` не удалять, там он.
-- **Кнопки калькуляторов** — обработчики в SFC; у советника — карта `id → handler` в
-  `src/ui/actions.ts`. `window`-реестра и inline `onclick` нет (TD-2 закрыт 02.12.2026).
+- **Советник на Vue** вместе с калькуляторами (`AdvisorCalculator.vue` + `useAdvisor.ts`);
+  `src/calculators/` и `src/ui/actions.ts` удалены — все кнопки живут в SFC.
+  `window`-реестра и inline `onclick` нет (TD-2 закрыт 02.12.2026).
 - **Бэк** — `server/server.ts`, компилируется в CJS `dist/server/server.js`.
 - **Dev = 2 процесса:** Vite `:5173` (HMR) + `tsx watch` сервер `:7777`, `/api/*` проксируется.
   **Prod = 1 процесс:** `npm build` → `dist/`, `npm start` раздаёт статику + `/api/*`.
