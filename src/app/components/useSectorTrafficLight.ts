@@ -37,7 +37,7 @@ export function useSectorTrafficLight() {
   const mError = ref("");
   const mBusy = ref(false);
 
-  const eSector = ref("telecom");
+  const eSector = ref("consumer");
   const eNote = ref("");
   const eError = ref("");
   const eBusy = ref(false);

@@ -16,7 +16,7 @@ const SECTOR_NAMES: Record<string, string> = {
   it: "ИТ",
   oilgas: "Нефть и газ",
   metals: "Металлургия",
-  telecom: "Телеком",
+  consumer: "Потребительский сектор",
   finance: "Финансы",
 };
 

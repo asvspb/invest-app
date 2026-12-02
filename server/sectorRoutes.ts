@@ -53,15 +53,15 @@ function colorOf(row: SectorRow): SectorSignal["color"] {
   return trafficLight({ row, previousColor: null }).color;
 }
 
-function hasWeekRows(week: string): boolean {
-  const row = getDb().prepare("SELECT 1 FROM sector_indicators WHERE week = ? LIMIT 1").get(week);
-  return row !== undefined;
-}
-
 /** Weekly snapshot: current index values + RS from in-memory history (backfilled at start). */
 export async function ensureWeekSnapshot(): Promise<void> {
   const week = currentWeekIso();
-  if (hasWeekRows(week)) return;
+  const missing = SECTOR_WATCHLIST.some(
+    (s) => !getDb()
+      .prepare("SELECT 1 FROM sector_indicators WHERE sector = ? AND week = ?")
+      .get(s.key, week),
+  );
+  if (!missing) return;
   const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
 
   let imoexNow: number | null = null;
@@ -76,6 +76,10 @@ export async function ensureWeekSnapshot(): Promise<void> {
   if (imoexValue === 0) return;
 
   for (const sector of SECTOR_WATCHLIST) {
+    const exists = getDb()
+      .prepare("SELECT 1 FROM sector_indicators WHERE sector = ? AND week = ?")
+      .get(sector.key, week);
+    if (exists) continue;
     try {
       let current: number | null = null;
       try {

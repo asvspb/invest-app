@@ -10,7 +10,8 @@ export const SECTOR_WATCHLIST = [
   { key: "it", moexTicker: "MOEXIT", inPortfolio: true },
   { key: "oilgas", moexTicker: "MOEXOG", inPortfolio: true },
   { key: "metals", moexTicker: "MOEXMM", inPortfolio: true },
-  { key: "telecom", moexTicker: "MOEXTL", inPortfolio: false },
+  // MOEXTL не обновляется с 19.03.2026 (проверено 02.12.2026) — кандидат заменён на потребсектор.
+  { key: "consumer", moexTicker: "MOEXCN", inPortfolio: false },
   { key: "finance", moexTicker: "MOEXFN", inPortfolio: false },
 ] as const;
 

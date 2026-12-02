@@ -51,7 +51,7 @@ const SECTOR_WATCHLIST = [
   { key: 'it',       moexTicker: 'MOEXIT', inPortfolio: true  }, // ИТ (проверено 02.12.2026: MOEXIN не существует)
   { key: 'oilgas',   moexTicker: 'MOEXOG', inPortfolio: true  }, // нефть и газ
   { key: 'metals',   moexTicker: 'MOEXMM', inPortfolio: true  }, // металлургия
-  { key: 'telecom',  moexTicker: 'MOEXTL', inPortfolio: false }, // кандидат на вход
+  { key: 'consumer', moexTicker: 'MOEXCN', inPortfolio: false }, // кандидат на вход; MOEXTL не обновляется с 19.03.2026 (проверено 02.12.2026)
   { key: 'finance',  moexTicker: 'MOEXFN', inPortfolio: false }, // кандидат на вход
 ] as const;
 ```
