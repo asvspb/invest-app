@@ -8,8 +8,11 @@ import { calculateBondV2, type BondParamsV2, type BondResultV2 } from "@shared/b
 import { generateCouponSchedule } from "@shared/bond-schedule";
 import { addYearsIso, isIsoDate, parseDecimalInput } from "@shared/bond-dates";
 import type { BondCouponItem, BondIssDetails } from "@shared/types";
+import { couponsPerYearFromPeriod } from "@shared/bond-moex";
 import { formatInputNumber, formatNumber, parseFormattedNumber } from "@shared/format";
 import { useBondAutoload } from "./useBondAutoload";
+import { useBondLadderStore } from "../bond-ladder-store";
+import { buildManualRungDraft } from "./bond-manual-draft";
 
 const DEFAULTS = {
   quantity: "10",
@@ -51,6 +54,7 @@ export function useBondCalculator() {
   const isModalOpen = ref(false);
 
   const autoload = useBondAutoload();
+  const { upsertManualRung } = useBondLadderStore();
   const {
     searchQuery,
     candidates,
@@ -96,6 +100,11 @@ export function useBondCalculator() {
     if (bond.accruedInt > 0 && buyDate.value === todayIso()) {
       buyNkd.value = String(bond.accruedInt);
     }
+    if (bond.couponPercent !== null && bond.couponPercent > 0) {
+      couponRate.value = String(bond.couponPercent);
+    }
+    const perYear = couponsPerYearFromPeriod(bond.couponPeriodDays);
+    if (perYear !== null) couponsPerYear.value = perYear;
     coupons.value = bond.coupons.map((coupon) => ({ ...coupon }));
   }
 
@@ -132,6 +141,8 @@ export function useBondCalculator() {
   }
 
   function generateCoupons(): void {
+    // A loaded ISS schedule is authoritative; generation would silently replace it.
+    if (loadedBond.value !== null) return;
     coupons.value = generateCouponSchedule(
       parseFormattedNumber(faceValue.value),
       parseDecimalInput(couponRate.value),
@@ -216,6 +227,13 @@ export function useBondCalculator() {
     isModalOpen.value = next.events.length > 0;
   }
 
+  /** Hand the current position to the ladder tab via the shared store. */
+  function addToLadder(): "added" | "updated" | null {
+    const params = validate();
+    if (params === null) return null;
+    return upsertManualRung(buildManualRungDraft(loadedBond.value, params));
+  }
+
   function reset(): void {
     quantity.value = DEFAULTS.quantity;
     faceValue.value = DEFAULTS.faceValue;
@@ -276,6 +294,7 @@ export function useBondCalculator() {
     removeCoupon,
     generateCoupons,
     calculate,
+    addToLadder,
     reset,
     closeModal,
   };

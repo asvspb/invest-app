@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import { ref } from "vue";
 import { formatDecimal } from "@shared/format";
+import { activateTab } from "../../ui/tabs";
 import { useBondCalculator } from "./useBondCalculator";
+import BondAutoloadBar from "./BondAutoloadBar.vue";
 import BondCouponEditor from "./BondCouponEditor.vue";
 import BondResultPanel from "./BondResultPanel.vue";
+import DateInput from "./DateInput.vue";
 
 const {
   quantity,
@@ -38,40 +42,49 @@ const {
   removeCoupon,
   generateCoupons,
   calculate,
+  addToLadder,
   reset,
   closeModal,
 } = useBondCalculator();
+
+const ladderMessage = ref("");
+
+function onAddToLadder(): void {
+  const status = addToLadder();
+  if (status === "added") ladderMessage.value = "Добавлено в лестницу";
+  else if (status === "updated") ladderMessage.value = "Позиция обновлена";
+}
+
+/** A single search hit is almost always the intended bond — load it immediately. */
+async function onSearch(): Promise<void> {
+  await searchBonds();
+  const only = candidates.value[0];
+  if (candidates.value.length === 1 && only !== undefined) {
+    await loadBond(only.secid);
+  }
+}
+
+function openLadder(): void {
+  activateTab("ladder");
+}
 </script>
 
 <template>
   <div class="calculator-container">
     <h2 class="calculator-title">Калькулятор облигаций</h2>
 
-    <div class="bond-autoload">
-      <div class="autoload-row">
-        <input v-model="searchQuery" type="text" class="form-control"
-          placeholder="ISIN, код или название" @keyup.enter="searchBonds">
-        <button type="button" class="btn btn-secondary" :disabled="isSearching" @click="searchBonds">
-          {{ isSearching ? "Поиск..." : "Найти" }}
-        </button>
-      </div>
-      <p v-if="autoloadError" class="field-hint">{{ autoloadError }}</p>
-      <ul v-if="candidates.length > 0" class="candidate-list">
-        <li v-for="candidate in candidates" :key="candidate.secid">
-          <button type="button" class="candidate" :disabled="isLoadingDetails"
-            @click="loadBond(candidate.secid)">
-            {{ candidate.shortName }} · {{ candidate.isin ?? candidate.secid }}
-          </button>
-        </li>
-      </ul>
-      <p v-if="loadedBond" class="loaded-bond">
-        {{ loadedBond.shortName }} · {{ loadedBond.isin ?? loadedBond.secid }}
-        <button type="button" class="link-btn" @click="clearAutoload">сбросить</button>
-      </p>
-      <p v-if="loadedBond?.quoteTime" class="field-hint">
-        Котировка: {{ loadedBond.priceSource }} в {{ loadedBond.quoteTime }}
-      </p>
-    </div>
+    <BondAutoloadBar
+      :search-query="searchQuery"
+      :candidates="candidates"
+      :is-searching="isSearching"
+      :is-loading-details="isLoadingDetails"
+      :autoload-error="autoloadError"
+      :loaded-bond="loadedBond"
+      @update:search-query="searchQuery = $event"
+      @search="onSearch"
+      @select="loadBond"
+      @clear="clearAutoload"
+    />
 
     <div class="calc-layout">
       <div class="calc-form">
@@ -105,11 +118,11 @@ const {
           <div class="form-row">
             <div class="form-group col-md-6">
               <label for="bond-buy-date">Дата покупки</label>
-              <input id="bond-buy-date" type="date" class="form-control" v-model="buyDate">
+              <DateInput id="bond-buy-date" v-model="buyDate" />
             </div>
             <div class="form-group col-md-6">
               <label for="bond-sell-date">Дата продажи</label>
-              <input id="bond-sell-date" type="date" class="form-control" v-model="sellDate">
+              <DateInput id="bond-sell-date" v-model="sellDate" />
             </div>
           </div>
 
@@ -130,11 +143,16 @@ const {
             </div>
           </div>
 
-          <button type="button" class="btn btn-secondary generate-btn" @click="generateCoupons">
+          <button type="button" class="btn btn-secondary generate-btn"
+            :disabled="loadedBond !== null" @click="generateCoupons">
             Сгенерировать купоны по ставке
           </button>
+          <p v-if="loadedBond" class="field-hint">
+            График загружен из MOEX ISS — генерация по ставке отключена.
+          </p>
 
-          <BondCouponEditor v-model="coupons" @add="addCoupon" @remove="removeCoupon" />
+          <BondCouponEditor v-model="coupons" :min-date="buyDate"
+            @add="addCoupon" @remove="removeCoupon" />
 
           <div class="form-row">
             <div class="form-group col-md-6">
@@ -170,8 +188,15 @@ const {
 
           <div class="button-group">
             <button type="button" class="btn btn-primary" @click="calculate">Рассчитать</button>
+            <button type="button" class="btn btn-secondary" @click="onAddToLadder">
+              Добавить в лестницу
+            </button>
             <button type="button" class="btn btn-secondary" @click="reset">Очистить</button>
           </div>
+          <p v-if="ladderMessage" class="field-hint">
+            {{ ladderMessage }}
+            <button type="button" class="link-btn" @click="openLadder">Открыть лестницу</button>
+          </p>
         </form>
       </div>
 
@@ -213,42 +238,6 @@ const {
 </template>
 
 <style scoped>
-.bond-autoload {
-  margin-bottom: 1.25rem;
-}
-
-.autoload-row {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.autoload-row .form-control {
-  flex: 1;
-}
-
-.candidate-list {
-  list-style: none;
-  margin: 0.5rem 0 0;
-  padding: 0;
-}
-
-.candidate {
-  width: 100%;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text-primary);
-  text-align: left;
-  cursor: pointer;
-}
-
-.loaded-bond {
-  margin-top: 0.5rem;
-  font-size: 0.9rem;
-  color: var(--color-text-secondary);
-}
-
 .link-btn {
   border: none;
   background: none;

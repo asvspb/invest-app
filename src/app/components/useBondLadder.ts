@@ -1,39 +1,21 @@
 /**
- * @fileoverview Reactive state for the bond ladder tab.
- * Board candidates → pure selection → bond details → pure ladder calculation.
+ * @fileoverview Reactive state for the bond ladder tab (manual rungs + auto modes).
  */
 
-import { ref } from "vue";
-import type {
-  BondBoardResponse,
-  BondDetailsResponse,
-  BondIssDetails,
-  LadderRiskFilter,
-} from "@shared/types";
+import { ref, watch } from "vue";
+import type { BondBoardResponse, BondDetailsResponse, BondIssDetails } from "@shared/types";
 import type { LadderSelectedRung, LadderSelection } from "@shared/bond-board";
 import { selectLadderCandidates } from "@shared/bond-board";
 import { calculateLadder, type LadderResult, type LadderRungInput } from "@shared/bond-ladder";
-import { formatInputNumber, parseFormattedNumber } from "@shared/format";
-import { isIsoDate, parseDecimalInput } from "@shared/bond-dates";
+import { planLadderMode, type LadderModePlan } from "@shared/bond-ladder-modes";
+import { parseFormattedNumber } from "@shared/format";
+import { parseDecimalInput } from "@shared/bond-dates";
+import { useBondLadderStore } from "../bond-ladder-store";
+import { useBondLadderForm } from "./useBondLadderForm";
 
 const BOARD_TIMEOUT_MS = 10_000;
 const DETAILS_TIMEOUT_MS = 8_000;
-const MAX_RUNG_COUNT = 12;
-const MAX_STEP_MONTHS = 60;
-const MAX_COMMISSION_PERCENT = 100;
-
-const DEFAULTS = {
-  capital: "1 000 000",
-  rungCount: 3,
-  stepMonths: 12,
-  toleranceDays: 90,
-  minLiquidity: 1_000_000,
-  brokerCommissionPercent: "0.3",
-} as const;
-
-function todayIso(): string {
-  return new Date().toLocaleDateString("sv-SE");
-}
+const PERCENT_DIVISOR = 100;
 
 async function fetchJson<T>(url: string, timeoutMs: number): Promise<T> {
   const resp = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
@@ -45,17 +27,30 @@ async function fetchJson<T>(url: string, timeoutMs: number): Promise<T> {
 }
 
 export function useBondLadder() {
-  const capital = ref<string>(DEFAULTS.capital);
-  const startDate = ref<string>(todayIso());
-  const rungCount = ref<number>(DEFAULTS.rungCount);
-  const stepMonths = ref<number>(DEFAULTS.stepMonths);
-  const risk = ref<LadderRiskFilter>("ofz");
-  const toleranceDays = ref<number>(DEFAULTS.toleranceDays);
-  const minLiquidity = ref<number>(DEFAULTS.minLiquidity);
-  const brokerCommissionPercent = ref<string>(DEFAULTS.brokerCommissionPercent);
-  const noTax = ref(false);
+  const {
+    capital,
+    startDate,
+    mode,
+    horizonMonths,
+    stepMonths,
+    budgetPerRung,
+    customDates,
+    risk,
+    toleranceDays,
+    minLiquidity,
+    brokerCommissionPercent,
+    noTax,
+    sortBy,
+    errorMessage,
+    onAmountInput,
+    onDecimalInput,
+    validate,
+    addCustomDate,
+    updateCustomDate,
+    removeCustomDate,
+    resetForm,
+  } = useBondLadderForm();
 
-  const errorMessage = ref("");
   const isLoading = ref(false);
   const result = ref<LadderResult | null>(null);
   const boardStale = ref(false);
@@ -64,34 +59,51 @@ export function useBondLadder() {
   const selectionUnfilled = ref<LadderSelection["unfilled"]>([]);
   const detailsBySecid = ref<Record<string, BondIssDetails>>({});
   const overrides = ref<Record<number, BondIssDetails>>({});
+  const lastPlan = ref<LadderModePlan | null>(null);
   let requestId = 0;
 
-  function onAmountInput(event: Event): string {
-    const input = event.target as HTMLInputElement;
-    formatInputNumber(input);
-    return input.value;
-  }
+  const { manualRungs, removeManualRung, clearManualRungs } = useBondLadderStore();
 
-  function onDecimalInput(event: Event): string {
-    const input = event.target as HTMLInputElement;
-    let value = input.value.replace(",", ".").replace(/[^\d.]/g, "");
-    const parts = value.split(".");
-    if (parts.length > 2) value = parts[0] + "." + parts.slice(1).join("");
-    input.value = value;
-    return value;
+  function manualCost(): number {
+    return manualRungs.value.reduce((sum, draft) => {
+      const clean = (draft.bond.faceValue * draft.buyPricePercent) / PERCENT_DIVISOR;
+      return sum
+        + draft.quantity * (clean + draft.buyNkd)
+        * (1 + draft.commissionPercent / PERCENT_DIVISOR);
+    }, 0);
   }
 
   function rebuild(): void {
-    const rungs: LadderRungInput[] = [];
-    const unfilled = [...selectionUnfilled.value];
+    const plan = lastPlan.value;
+    // Before the first auto-build, show manual rungs immediately instead of an empty panel.
+    if (lastPlan.value === null && manualRungs.value.length === 0) {
+      result.value = null;
+      return;
+    }
+    const manual: LadderRungInput[] = manualRungs.value.map((draft, i) => ({
+      index: i + 1,
+      targetDate: draft.bond.matDate ?? draft.buyDate,
+      bond: draft.bond,
+      ytmPercent: draft.bond.yieldPercent ?? 0,
+      lotSize: draft.bond.lotSize,
+      isManual: true,
+      manualId: draft.id,
+      fixedQuantity: draft.quantity,
+      buyPricePercent: draft.buyPricePercent,
+      buyNkd: draft.buyNkd,
+      buyDate: draft.buyDate,
+      commissionPercent: draft.commissionPercent,
+    }));
 
+    const auto: LadderRungInput[] = [];
+    const unfilled = [...selectionUnfilled.value];
     for (const selected of selectedRungs.value) {
       const bond = overrides.value[selected.index] ?? detailsBySecid.value[selected.candidate.secid];
       if (bond === undefined) {
         unfilled.push({ targetDate: selected.targetDate, reason: "Бумага не загружена" });
         continue;
       }
-      rungs.push({
+      auto.push({
         index: selected.index,
         targetDate: selected.targetDate,
         bond,
@@ -102,51 +114,19 @@ export function useBondLadder() {
 
     const next = calculateLadder({
       capital: parseFormattedNumber(capital.value),
-      rungCount: rungCount.value,
+      rungCount: plan?.rungCount ?? auto.length,
       startDate: startDate.value,
       brokerCommissionPercent: parseDecimalInput(brokerCommissionPercent.value),
       noTax: noTax.value,
-      rungs,
+      rungs: [...manual, ...auto],
       unfilled,
+      autoBudgetPerRung: plan?.autoBudgetPerRung,
     });
+    if (plan?.warning) next.warnings.unshift(plan.warning);
     if (boardStale.value) {
       next.warnings.unshift("Данные MOEX ISS взяты из кеша и могут быть устаревшими");
     }
     result.value = next;
-  }
-
-  function validate(): boolean {
-    const capitalValue = parseFormattedNumber(capital.value);
-    if (capitalValue <= 0) {
-      errorMessage.value = "Введите корректный капитал";
-      return false;
-    }
-    if (!isIsoDate(startDate.value)) {
-      errorMessage.value = "Укажите корректную дату старта";
-      return false;
-    }
-    if (!Number.isInteger(rungCount.value) || rungCount.value < 1 || rungCount.value > MAX_RUNG_COUNT) {
-      errorMessage.value = "Число ступеней — целое от 1 до 12";
-      return false;
-    }
-    if (!Number.isInteger(stepMonths.value) || stepMonths.value < 1 || stepMonths.value > MAX_STEP_MONTHS) {
-      errorMessage.value = "Шаг — целое число от 1 до 60 месяцев";
-      return false;
-    }
-    if (!Number.isFinite(toleranceDays.value) || toleranceDays.value < 0) {
-      errorMessage.value = "Допуск по дате не может быть отрицательным";
-      return false;
-    }
-    if (!Number.isFinite(minLiquidity.value) || minLiquidity.value < 0) {
-      errorMessage.value = "Порог ликвидности не может быть отрицательным";
-      return false;
-    }
-    const commission = parseDecimalInput(brokerCommissionPercent.value);
-    if (isNaN(commission) || commission < 0 || commission >= MAX_COMMISSION_PERCENT) {
-      errorMessage.value = "Комиссия брокера должна быть от 0% до 99,99%";
-      return false;
-    }
-    return true;
   }
 
   async function buildLadder(): Promise<void> {
@@ -156,6 +136,16 @@ export function useBondLadder() {
     errorMessage.value = "";
     result.value = null;
     overrides.value = {};
+
+    const plan = planLadderMode(mode.value, {
+      capital: parseFormattedNumber(capital.value),
+      manualCost: manualCost(),
+      horizonMonths: horizonMonths.value,
+      stepMonths: stepMonths.value,
+      budgetPerRung: budgetPerRung.value,
+      customDates: customDates.value,
+    });
+    lastPlan.value = plan;
 
     try {
       const board = await fetchJson<BondBoardResponse>(
@@ -168,9 +158,15 @@ export function useBondLadder() {
       const selection = selectLadderCandidates({
         candidates: board.items,
         startDate: startDate.value,
-        rungCount: rungCount.value,
+        rungCount: plan.rungCount,
         stepMonths: stepMonths.value,
         toleranceDays: toleranceDays.value,
+        targetDates: plan.targetDates,
+        sortBy: sortBy.value,
+        excludeSecids: manualRungs.value.map((draft) => draft.id),
+        excludeIsins: manualRungs.value
+          .map((draft) => draft.bond.isin)
+          .filter((isin): isin is string => isin !== null),
       });
       selectedRungs.value = selection.selected;
       selectionUnfilled.value = selection.unfilled;
@@ -195,6 +191,8 @@ export function useBondLadder() {
     } catch (err) {
       if (id !== requestId) return;
       errorMessage.value = `Не удалось построить лестницу: ${(err as Error).message}`;
+      // Auto-selection failed, but manual rungs must stay visible.
+      if (manualRungs.value.length > 0) rebuild();
     } finally {
       if (id === requestId) isLoading.value = false;
     }
@@ -206,16 +204,7 @@ export function useBondLadder() {
   }
 
   function reset(): void {
-    capital.value = DEFAULTS.capital;
-    startDate.value = todayIso();
-    rungCount.value = DEFAULTS.rungCount;
-    stepMonths.value = DEFAULTS.stepMonths;
-    risk.value = "ofz";
-    toleranceDays.value = DEFAULTS.toleranceDays;
-    minLiquidity.value = DEFAULTS.minLiquidity;
-    brokerCommissionPercent.value = DEFAULTS.brokerCommissionPercent;
-    noTax.value = false;
-    errorMessage.value = "";
+    resetForm();
     isLoading.value = false;
     result.value = null;
     boardStale.value = false;
@@ -223,26 +212,43 @@ export function useBondLadder() {
     selectionUnfilled.value = [];
     detailsBySecid.value = {};
     overrides.value = {};
+    lastPlan.value = null;
     requestId += 1;
+    clearManualRungs();
   }
+
+  watch(manualRungs, () => {
+    if (result.value !== null || manualRungs.value.length > 0) rebuild();
+  }, { deep: true });
+
+  if (manualRungs.value.length > 0) rebuild();
 
   return {
     capital,
     startDate,
-    rungCount,
+    mode,
+    horizonMonths,
     stepMonths,
+    budgetPerRung,
+    customDates,
     risk,
     toleranceDays,
     minLiquidity,
     brokerCommissionPercent,
     noTax,
+    sortBy,
     errorMessage,
     isLoading,
     result,
+    manualRungs,
     onAmountInput,
     onDecimalInput,
     buildLadder,
     replaceRung,
+    removeManualRung,
+    addCustomDate,
+    updateCustomDate,
+    removeCustomDate,
     reset,
   };
 }

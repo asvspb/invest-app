@@ -35,6 +35,10 @@ function rungWord(count: number): string {
       <li v-for="warning in result.warnings" :key="warning">{{ warning }}</li>
     </ul>
 
+    <p v-if="result.overBudget > 0" class="over-budget">
+      Ручные ступени превышают капитал на {{ money(result.overBudget) }}
+    </p>
+
     <hr class="result-divider">
     <h3 class="deposit-title">НДФЛ по годам</h3>
     <BondYearTaxTable :rows="result.yearTaxes" />
@@ -51,5 +55,13 @@ function rungWord(count: number): string {
   padding-left: 1.1rem;
   color: var(--color-warning, #b45309);
   font-size: 0.85rem;
+}
+
+.over-budget {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--color-warning, #b45309);
+  color: var(--color-warning, #b45309);
+  font-weight: 600;
 }
 </style>

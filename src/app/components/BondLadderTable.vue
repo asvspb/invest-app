@@ -12,6 +12,7 @@ defineProps<{
 
 const emit = defineEmits<{
   replace: [index: number, bond: BondIssDetails];
+  removeManual: [id: string];
 }>();
 
 const {
@@ -82,16 +83,25 @@ const money = (value: number): string => formatDecimal(value) + " ₽";
         </thead>
         <tbody>
           <tr v-for="rung in rungs" :key="rung.index">
-            <td>{{ rung.index }}</td>
+            <td>{{ rung.isManual ? "—" : rung.index }}</td>
             <td>{{ rung.targetDate }}</td>
-            <td class="left">{{ rung.bond.shortName }}</td>
+            <td class="left">
+              {{ rung.bond.shortName }}
+              <span class="badge" :class="{ manual: rung.isManual }">
+                {{ rung.isManual ? "Вручную" : "Авто" }}
+              </span>
+            </td>
             <td>{{ rung.bond.matDate }}</td>
             <td>{{ rung.lots }} ({{ rung.quantity }})</td>
             <td>{{ money(rung.cost) }}</td>
             <td>{{ money(rung.coupons) }}</td>
             <td>{{ formatDecimal(rung.ytmPercent) }} %</td>
             <td>
-              <button type="button" class="link-btn" @click="startReplace(rung.index)">
+              <button v-if="rung.isManual" type="button" class="link-btn"
+                @click="emit('removeManual', rung.manualId ?? '')">
+                Удалить
+              </button>
+              <button v-else type="button" class="link-btn" @click="startReplace(rung.index)">
                 Заменить
               </button>
             </td>
@@ -112,7 +122,8 @@ const money = (value: number): string => formatDecimal(value) + " ₽";
     <ul v-if="rungs.some((rung) => rung.warnings.length > 0)" class="rung-warnings">
       <li v-for="rung in rungs" :key="rung.index">
         <template v-if="rung.warnings.length > 0">
-          Ступень {{ rung.index }}: {{ rung.warnings.join("; ") }}
+          {{ rung.isManual ? "Ручная ступень" : `Ступень ${rung.index}` }}:
+          {{ rung.warnings.join("; ") }}
         </template>
       </li>
     </ul>
@@ -180,6 +191,21 @@ const money = (value: number): string => formatDecimal(value) + " ₽";
   cursor: pointer;
   text-decoration: underline;
   padding: 0;
+}
+
+.badge {
+  margin-left: 0.35rem;
+  padding: 0.1rem 0.35rem;
+  border-radius: var(--radius-sm, 4px);
+  background: var(--color-divider);
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.badge.manual {
+  background: var(--color-accent);
+  color: #ffffff;
 }
 
 .unfilled,
