@@ -8,6 +8,8 @@
 
 import express, { type Request, type Response } from "express";
 import path from "node:path";
+import { fetchWithTimeout } from "./http";
+import { registerMoexRoutes } from "./moex";
 
 const app = express();
 const DEFAULT_PORT = 7777;
@@ -31,8 +33,6 @@ let ratesCache: { data: RateData | null; ts: number } = { data: null, ts: 0 };
 let metalsCache: { data: MetalData | null; ts: number } = { data: null, ts: 0 };
 const RATES_TTL_MS = 60 * 60 * 1000;
 const METALS_TTL_MS = 60 * 60 * 1000;
-const CBR_TIMEOUT_MS = 5_000;
-const CBR_UA = "Mozilla/5.0";
 const METAL_CODES: Record<string, string> = { "1": "Au", "2": "Ag", "3": "Pt", "4": "Pd" };
 
 // --- Helpers: today's date as dd.mm.yyyy and dd/mm/yyyy ---
@@ -44,19 +44,7 @@ function todayParts(): { dd: string; mm: string; yyyy: string } {
   return { dd, mm, yyyy };
 }
 
-/** Fetch with AbortController timeout (AGENTS.md §8.1 — no hanging fetch). */
-async function fetchWithTimeout(url: string): Promise<globalThis.Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), CBR_TIMEOUT_MS);
-  try {
-    return await fetch(url, {
-      signal: controller.signal,
-      headers: { "User-Agent": CBR_UA },
-    });
-  } finally {
-    clearTimeout(timer);
-  }
-}
+/** Fetch with AbortController timeout — see server/http.ts (shared with moex.ts). */
 
 // --- Pure parsers (string → object, no req/res; AGENTS.md §6.2) ---
 
@@ -214,6 +202,8 @@ app.get("/api/cbr-metals", async (req: Request, res: Response) => {
     }
   }
 });
+
+registerMoexRoutes(app);
 
 // --- SPA fallback: serve index.html for non-/api, non-static routes ---
 app.get("/", (_req: Request, res: Response) => {

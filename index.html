@@ -217,7 +217,19 @@
                                         inputmode="numeric">
                                 </div>
 
-                                <div class="form-row">
+                                <div class="form-group">
+                                    <label>Режим расчёта</label>
+                                    <div class="form-check">
+                                        <input type="radio" name="fx-mode" id="fx-mode-trade" value="trade" checked>
+                                        <label for="fx-mode-trade">По ценам сделки</label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input type="radio" name="fx-mode" id="fx-mode-compare" value="compare">
+                                        <label for="fx-mode-compare">Банк против биржи</label>
+                                    </div>
+                                </div>
+
+                                <div class="form-row" id="fx-trade-prices">
                                     <div class="form-group col-md-6">
                                         <label for="currency-sell-rate">Банк продаёт вам (₽/ед.)</label>
                                         <input type="text" class="form-control" id="currency-sell-rate" inputmode="decimal"
@@ -230,6 +242,32 @@
                                             data-step="0.01" data-min="0">
                                         <small class="field-hint">курс, по которому вы продаёте валюту</small>
                                     </div>
+                                </div>
+
+                                <div id="fx-compare-inputs" hidden>
+                                    <div class="form-group">
+                                        <label for="fx-market-price">Биржевая цена (₽/ед.)</label>
+                                        <div class="input-with-btn">
+                                            <input type="text" class="form-control" id="fx-market-price" inputmode="decimal"
+                                                data-step="0.01" data-min="0">
+                                            <button type="button" class="btn btn-fetch" id="fx-fetch-rate"
+                                                onclick="fetchFxRate()">↻</button>
+                                        </div>
+                                        <small class="field-hint" id="fx-rate-hint">нажмите ↻, чтобы взять котировку с биржи</small>
+                                    </div>
+                                    <div class="form-row">
+                                        <div class="form-group col-md-6">
+                                            <label for="fx-bank-spread">Спред банка, %</label>
+                                            <input type="text" class="form-control" id="fx-bank-spread" inputmode="decimal"
+                                                data-step="0.1" data-min="0" value="2">
+                                        </div>
+                                        <div class="form-group col-md-6">
+                                            <label for="fx-broker-fee">Комиссия брокера и биржи, %</label>
+                                            <input type="text" class="form-control" id="fx-broker-fee" inputmode="decimal"
+                                                data-step="0.01" data-min="0" value="0.05">
+                                        </div>
+                                    </div>
+                                    <p class="field-hint" id="fx-status" hidden></p>
                                 </div>
 
                                 <div class="form-group">
@@ -249,7 +287,7 @@
                             </div>
                         </div>
                         <div class="calc-result">
-                            <div class="result">
+                            <div class="result" id="fx-trade-result">
                                 <h2>Результат: <span id="currency-result" class="profit-positive">0 ₽</span></h2>
                                 <p id="currency-warning" class="warning-hint" hidden></p>
                                 <p>Куплено валюты: <span id="currency-bought">0</span></p>
@@ -274,6 +312,42 @@
                                 <p class="tax-info tax-highlight">Налог к уплате: <span id="currency-prop-tax-amount">0 ₽</span></p>
                                 <p class="deposit-highlight final-deposit">ИТОГО на руках: <span
                                         id="currency-finalDeposit">0 ₽</span></p>
+                            </div>
+                            <div class="result" id="fx-compare-result" hidden>
+                                <h2>Сравнение каналов</h2>
+                                <table class="fx-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Канал</th>
+                                            <th>Покупка</th>
+                                            <th>Продажа</th>
+                                            <th>Издержки</th>
+                                            <th>На руках</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr>
+                                            <td>Банк</td>
+                                            <td id="fx-bank-buy">—</td>
+                                            <td id="fx-bank-sell">—</td>
+                                            <td><span id="fx-bank-cost">—</span> <span id="fx-bank-cost-pct"
+                                                    class="spread-pct">—</span></td>
+                                            <td id="fx-bank-net">—</td>
+                                        </tr>
+                                        <tr>
+                                            <td>Биржа</td>
+                                            <td id="fx-exch-buy">—</td>
+                                            <td id="fx-exch-sell">—</td>
+                                            <td><span id="fx-exch-cost">—</span> <span id="fx-exch-cost-pct"
+                                                    class="spread-pct">—</span></td>
+                                            <td id="fx-exch-net">—</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                                <p>Выгоднее: <span id="fx-better">—</span></p>
+                                <p>Требуемый рост курса: <span id="fx-breakeven">—</span></p>
+                                <p class="field-hint">Налог не учитывается: он платится с прибыли и точку нуля не
+                                    двигает (кроме случая без документов — вычет 250 000 ₽).</p>
                             </div>
                         </div>
                     </div>

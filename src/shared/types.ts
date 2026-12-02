@@ -130,3 +130,40 @@ export interface CbrMetalsResponse {
   cached?: boolean;
   stale?: boolean;
 }
+
+/** MOEX ISS exchange rate for the bank-vs-exchange comparison. */
+export interface MoexRateResponse {
+  code: string;
+  price: number;
+  date: string; // Moscow date, YYYY-MM-DD
+  time: string; // HH:MM:SS from the exchange; "" when price came from MARKETPRICE
+  cached?: boolean;
+  stale?: boolean;
+}
+
+/** Inputs for compareFxChannels (docs/ai/spec-fx-bank-vs-exchange.md §2). */
+export interface FxChannelParams {
+  amount: number; // ₽
+  marketPrice: number; // ₽/unit, exchange quote
+  bankSpreadPercent: number; // full bank spread, %
+  brokerFeePercent: number; // broker + exchange fee, %
+}
+
+export interface FxChannelResult {
+  channel: "bank" | "exchange";
+  buyPrice: number;
+  sellPrice: number;
+  units: number;
+  proceeds: number;
+  net: number; // proceeds - amount
+  costPercent: number; // |net| / amount * 100
+  breakEvenPrice: number; // sell price where net = 0
+  breakEvenGrowthPercent: number; // breakEvenPrice / marketPrice - 1
+}
+
+export interface FxChannelsResult {
+  bank: FxChannelResult;
+  exchange: FxChannelResult;
+  better: "bank" | "exchange" | "equal";
+  savingsRub: number; // how much better the chosen channel is
+}

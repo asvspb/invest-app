@@ -198,6 +198,30 @@ form .button-group {
   font-size: 0.85rem;
 }
 
+.fx-table {
+  width: 100%;
+  margin: 0.5rem 0 1rem;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.fx-table th,
+.fx-table td {
+  padding: 0.35rem 0.4rem;
+  text-align: right;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.fx-table th:first-child,
+.fx-table td:first-child {
+  text-align: left;
+}
+
+.fx-table th {
+  color: var(--color-text-muted);
+  font-weight: 500;
+}
+
 .result-divider {
   border: none;
   border-top: 1px dashed var(--color-border);

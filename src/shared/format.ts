@@ -47,3 +47,11 @@ export function formatInputNumber(input: HTMLInputElement): void {
   const newPosition = cursorPosition + addedSpaces;
   input.setSelectionRange(newPosition, newPosition);
 }
+
+/** Rates below this value (CNY, KZT, …) need 4 decimals to keep accuracy. */
+export const SMALL_RATE_THRESHOLD = 50;
+
+/** Format an FX rate: 4 decimals for small rates, 2 otherwise. */
+export function formatRate(r: number): string {
+  return r < SMALL_RATE_THRESHOLD ? r.toFixed(4) : r.toFixed(2);
+}

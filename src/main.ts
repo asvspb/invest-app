@@ -14,6 +14,7 @@ import "./styles/advisor.css";
 import { calculateBankProfit, clearBankForm } from "./calculators/bank";
 import { calculateRetail, clearRetailForm } from "./calculators/retail";
 import { calculateCurrency, clearCurrencyForm, fetchCbrRates } from "./calculators/currency";
+import { fetchFxRate, initFxMode } from "./calculators/fx-compare";
 import { calculateMetal, clearMetalForm, fetchCbrMetals } from "./calculators/metals";
 import { initAdvisor } from "./calculators/advisor";
 import { fetchCbrRate } from "./cbr";
@@ -34,6 +35,7 @@ declare global {
     fetchCbrRate: typeof fetchCbrRate;
     fetchCbrRates: typeof fetchCbrRates;
     fetchCbrMetals: typeof fetchCbrMetals;
+    fetchFxRate: typeof fetchFxRate;
   }
 }
 
@@ -48,16 +50,19 @@ window.clearMetalForm = clearMetalForm;
 window.fetchCbrRate = fetchCbrRate;
 window.fetchCbrRates = fetchCbrRates;
 window.fetchCbrMetals = fetchCbrMetals;
+window.fetchFxRate = fetchFxRate;
 
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", () => {
     init();
+    initFxMode();
     initTabs();
     initTheme();
     initAdvisor();
   });
 } else {
   init();
+  initFxMode();
   initTabs();
   initTheme();
   initAdvisor();

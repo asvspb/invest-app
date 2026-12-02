@@ -5,44 +5,21 @@
  */
 
 import { calculateAssetRoundTrip } from "@shared/asset";
-import { formatDecimal, formatNumber, parseFormattedNumber } from "@shared/format";
+import { formatDecimal, formatNumber, formatRate, parseFormattedNumber } from "@shared/format";
+import { byId, byInput, bySelect } from "./dom";
 import type { CbrRatesResponse } from "@shared/types";
+import { calculateFxCompare } from "./fx-compare";
 
 // Module-scoped reference price (replaces global mutable lastCbrExchangeRate).
 let lastCbrExchangeRate: number | null = null;
-
-/** Rates below this value (CNY, KZT, …) need 4 decimals to keep accuracy. */
-const SMALL_RATE_THRESHOLD = 50;
 
 /** Short holdings where a "bank buys above bank sells" pair is usually a typo. */
 const SWAP_WARN_DAYS = 2;
 const SWAP_WARNING_TEXT =
   "Курс продажи выше курса покупки при периоде 1–2 дня — проверьте, не перепутаны ли поля";
 
-function formatRate(r: number): string {
-  return r < SMALL_RATE_THRESHOLD ? r.toFixed(4) : r.toFixed(2);
-}
-
 export function setLastCbrExchangeRate(rate: number | null): void {
   lastCbrExchangeRate = rate;
-}
-
-function byId(id: string): HTMLElement {
-  const el = document.getElementById(id);
-  if (!el) throw new Error(`[currency] missing element #${id}`);
-  return el;
-}
-
-function byInput(id: string): HTMLInputElement {
-  const el = document.getElementById(id);
-  if (!(el instanceof HTMLInputElement)) throw new Error(`[currency] #${id} is not an input`);
-  return el;
-}
-
-function bySelect(id: string): HTMLSelectElement {
-  const el = document.getElementById(id);
-  if (!(el instanceof HTMLSelectElement)) throw new Error(`[currency] #${id} is not a select`);
-  return el;
 }
 
 function byCheckbox(id: string): HTMLInputElement {
@@ -86,6 +63,11 @@ export function fetchCbrRates(): void {
 }
 
 export function calculateCurrency(): void {
+  if (byInput("fx-mode-compare").checked) {
+    calculateFxCompare();
+    return;
+  }
+
   const messageEl = byId("currency-result");
   const amountInput = byInput("currency-amount");
   const sellRateInput = byInput("currency-sell-rate");
@@ -176,6 +158,14 @@ export function clearCurrencyForm(): void {
   byInput("currency-buy-rate").value = "0";
   byInput("currency-hold-period").value = "1";
   byCheckbox("currency-has-docs").checked = true;
+  byInput("fx-market-price").value = "0";
+  byInput("fx-bank-spread").value = "2";
+  byInput("fx-broker-fee").value = "0.05";
+  byId("fx-rate-hint").textContent = "нажмите ↻, чтобы взять котировку с биржи";
+  const fxStatus = byId("fx-status");
+  fxStatus.textContent = "";
+  fxStatus.hidden = true;
+  byId("fx-compare-result").hidden = true;
   const warningEl = byId("currency-warning");
   warningEl.textContent = "";
   warningEl.hidden = true;
