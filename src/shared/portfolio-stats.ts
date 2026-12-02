@@ -92,6 +92,15 @@ export function computeEulerRiskBudget(
     });
   }
 
+  for (const row of scenarioReturns) {
+    if (row.length !== ASSET_ORDER.length) {
+      throw new Error(
+        `computeEulerRiskBudget: scenario row length ${row.length} `
+        + `does not match ${ASSET_ORDER.length} asset classes`,
+      );
+    }
+  }
+
   const scenarioLosses = scenarioReturns.map((row) => {
     let portfolioReturn = 0;
     for (let i = 0; i < w.length; i += 1) {
@@ -109,14 +118,15 @@ export function computeEulerRiskBudget(
     ? tailIndexes.reduce((sum, index) => sum + (scenarioLosses[index] ?? 0), 0)
       / tailIndexes.length
     : 0;
+  const cvarValue = cvar > 1e-12 ? cvar : 0;
 
-  if (Math.abs(cvar) > 1e-12) {
+  if (cvarValue > 0) {
     ASSET_ORDER.forEach((id, assetIndex) => {
       const meanLoss = tailIndexes.reduce(
         (sum, index) => sum - (scenarioReturns[index]?.[assetIndex] ?? 0),
         0,
       ) / tailIndexes.length;
-      rcCvar[id] = (w[assetIndex] ?? 0) * meanLoss / cvar;
+      rcCvar[id] = (w[assetIndex] ?? 0) * meanLoss / cvarValue;
     });
   }
 
@@ -127,7 +137,7 @@ export function computeEulerRiskBudget(
   );
   return {
     volAnnual: Math.sqrt(Math.max(0, variance)),
-    cvar95: cvar,
+    cvar95: cvarValue,
     rcVol,
     rcCvar,
     portfolioDuration,

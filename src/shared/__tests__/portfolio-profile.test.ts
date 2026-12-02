@@ -57,6 +57,19 @@ describe("portfolio-profile: required return", () => {
     const result = calcRequiredReturn({ ...baseProfile, capitalRub: 0 });
     expect(result).toEqual({ withdrawalRate: 0, rReqNetNom: 0, rReqGross: 0 });
   });
+
+  it("marks an unreachable target as infeasible instead of zero", () => {
+    const result = calcRequiredReturn({
+      ...baseProfile,
+      capitalRub: 1_000_000,
+      annualNetWithdrawalRub: 0,
+      preserveMode: "target",
+      targetTerminalCapitalRub: 100_000_000,
+      horizonYears: 2,
+    });
+    expect(result.rReqNetNom).toBe(Number.POSITIVE_INFINITY);
+    expect(evaluateFeasibility(result.rReqNetNom, 0.07, 0.12)).toBe("INFEASIBLE");
+  });
 });
 
 describe("portfolio-profile: risk capacity", () => {
@@ -72,6 +85,17 @@ describe("portfolio-profile: risk capacity", () => {
   it("returns zero for invalid capital", () => {
     const capacity = calcRiskCapacity({ ...baseProfile, capitalRub: -1 }, 0.15);
     expect(capacity).toBe(0);
+  });
+
+  it("matches the analytical capacity without withdrawals", () => {
+    const capacity = calcRiskCapacity({
+      ...baseProfile,
+      capitalRub: 1_000_000,
+      annualNetWithdrawalRub: 0,
+      preserveMode: "nominal",
+      horizonYears: 2,
+    }, 0.25);
+    expect(capacity).toBeCloseTo(0.2, 6);
   });
 });
 

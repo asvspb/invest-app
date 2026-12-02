@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ASSET_ORDER } from "@shared/advisor-portfolio";
 import type { AssetClassId } from "@shared/advisor-types";
+import { isPositiveDefinite } from "@shared/portfolio-matrix";
 import {
   buildStressCovariance,
   computeEulerRiskBudget,
@@ -47,6 +48,18 @@ function deterministicReturns(rows: number, columns: number): number[][] {
   ));
 }
 
+function independentReturns(rows: number, columns: number, seed: number): number[][] {
+  let state = seed >>> 0;
+  const next = (): number => {
+    state = (1664525 * state + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+  return Array.from({ length: rows }, () => Array.from(
+    { length: columns },
+    () => (next() - 0.5) * 0.02,
+  ));
+}
+
 function stressRows(crisisDays: number, totalRows = 100): number[][] {
   return Array.from({ length: totalRows }, (_, t) => {
     const crisis = t < crisisDays;
@@ -54,6 +67,18 @@ function stressRows(crisisDays: number, totalRows = 100): number[][] {
       const sinus = 0.002 * Math.sin((t + 1) * (j + 1));
       if (j === 5) return crisis ? -0.03 + sinus : 0.001 + sinus;
       return crisis ? -0.01 * (j + 1) / ASSET_ORDER.length + sinus : sinus;
+    });
+  });
+}
+
+function bondStressRows(crisisDays: number, totalRows = 400): number[][] {
+  return Array.from({ length: totalRows }, (_, t) => {
+    const crisis = t < crisisDays;
+    return Array.from({ length: ASSET_ORDER.length }, (_, j) => {
+      const sinus = 0.002 * Math.sin((t + 1) * (j + 1));
+      if (j === 1) return crisis ? -0.03 + sinus : 0.0005 + sinus;
+      if (j === 5) return 0.001 + sinus;
+      return sinus;
     });
   });
 }
@@ -72,6 +97,11 @@ describe("portfolio-stats: Ledoit–Wolf", () => {
       }
     }
     expect(quadraticForm(equalWeights(), result.ledoitWolf)).toBeGreaterThan(0);
+  });
+
+  it("keeps shrinkage active on a noisy short sample", () => {
+    const result = ledoitWolfShrinkage(independentReturns(30, ASSET_ORDER.length, 42));
+    expect(result.shrinkageDelta).toBeGreaterThan(0.15);
   });
 });
 
@@ -112,6 +142,35 @@ describe("portfolio-stats: Euler risk budget", () => {
     const report = computeEulerRiskBudget(weights, sigma, [], durations);
     expect(report.rcVol.index_equities).toBeGreaterThan(0.75);
   });
+
+  it("returns zero CVaR contributions when the tail is profitable", () => {
+    const sigma = Array.from({ length: ASSET_ORDER.length }, () => (
+      new Array<number>(ASSET_ORDER.length).fill(0)
+    ));
+    const weights = zeroWeights();
+    weights.money_market = 1;
+    const scenarios = Array.from({ length: 20 }, (_, t) => {
+      const row = new Array<number>(ASSET_ORDER.length).fill(0);
+      row[0] = 0.001 + 0.0001 * Math.sin(t + 1);
+      return row;
+    });
+    const report = computeEulerRiskBudget(weights, sigma, scenarios, durations);
+    expect(report.cvar95).toBe(0);
+    expect(report.rcCvar.money_market).toBe(0);
+    expect(report.maxFactorCvarShare).toBe(0);
+  });
+
+  it("rejects scenario rows with the wrong shape", () => {
+    const sigma = Array.from({ length: ASSET_ORDER.length }, () => (
+      new Array<number>(ASSET_ORDER.length).fill(0)
+    ));
+    expect(() => computeEulerRiskBudget(
+      equalWeights(),
+      sigma,
+      [[0.01]],
+      durations,
+    )).toThrow(/scenario row length/);
+  });
 });
 
 describe("portfolio-stats: stress covariance", () => {
@@ -123,6 +182,21 @@ describe("portfolio-stats: stress covariance", () => {
     expect(stress.crisisDays).toBeGreaterThanOrEqual(30);
     expect(stress.stress.length).toBe(ASSET_ORDER.length);
     expect(stress.stress[0]?.[1]).toBeCloseTo(stress.stress[1]?.[0] ?? 0, 12);
+    expect(isPositiveDefinite(stress.stress)).toBe(true);
+  });
+
+  it("captures a bond-only crisis through the OFZ tail", () => {
+    const rows = bondStressRows(60);
+    const lw = ledoitWolfShrinkage(rows);
+    const stress = buildStressCovariance(lw.ledoitWolf, rows);
+    expect(stress.mode).toBe("empirical");
+    expect(stress.crisisDays).toBeGreaterThanOrEqual(30);
+  });
+
+  it("throws below 30 crisis days without an explicit fallback config", () => {
+    const rows = stressRows(10);
+    const lw = ledoitWolfShrinkage(rows);
+    expect(() => buildStressCovariance(lw.ledoitWolf, rows)).toThrow(/fewer than 30/);
   });
 
   it("uses the explicit parametric fallback below 30 crisis days", () => {
@@ -134,5 +208,6 @@ describe("portfolio-stats: stress covariance", () => {
     });
     expect(stress.mode).toBe("parametric_fallback");
     expect(stress.crisisDays).toBeLessThan(30);
+    expect(isPositiveDefinite(stress.stress)).toBe(true);
   });
 });

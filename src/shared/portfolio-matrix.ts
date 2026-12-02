@@ -145,15 +145,18 @@ export function isPositiveDefinite(matrix: Matrix): boolean {
   return true;
 }
 
-/** Add diagonal loading until the matrix is positive definite (max 6 tries). */
+/** Add geometric diagonal loading until the matrix is positive definite (8 tries). */
 export function regularize(matrix: Matrix): Matrix {
   const out = symmetrize(matrix);
   const n = out.length;
   const scale = out.reduce((sum, row, i) => sum + Math.abs(row[i] ?? 0), 0) / n;
   const jitter = Math.max(scale, 1) * 1e-8;
-  for (let attempt = 0; attempt < 6; attempt += 1) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
     if (isPositiveDefinite(out)) return out;
-    for (let i = 0; i < n; i += 1) out[i]![i] = (out[i]?.[i] ?? 0) + jitter * (attempt + 1);
+    const factor = Math.pow(10, Math.min(attempt, 5));
+    for (let i = 0; i < n; i += 1) {
+      out[i]![i] = (out[i]?.[i] ?? 0) + jitter * factor;
+    }
   }
   return out;
 }

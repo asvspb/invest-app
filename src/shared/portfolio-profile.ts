@@ -57,7 +57,8 @@ function targetIrr(profile: RiskProfileInput, horizonYears: number): number {
   const lowValue = npv(TARGET_IRR_LOW);
   const highValue = npv(TARGET_IRR_HIGH);
   if (!Number.isFinite(lowValue) || !Number.isFinite(highValue)) return 0;
-  if (lowValue < 0 || highValue > 0) return 0;
+  if (highValue > 0) return Number.POSITIVE_INFINITY;
+  if (lowValue < 0) return TARGET_IRR_LOW;
 
   let low = TARGET_IRR_LOW;
   let high = TARGET_IRR_HIGH;
@@ -105,7 +106,8 @@ export function evaluateFeasibility(
   riskFreeNetReturn: number,
   maxFeasibleNetReturn: number,
 ): Feasibility {
-  const required = finite(rReqNetNom);
+  if (!Number.isFinite(rReqNetNom)) return "INFEASIBLE";
+  const required = rReqNetNom;
   const riskFree = finite(riskFreeNetReturn);
   const maxFeasible = finite(maxFeasibleNetReturn);
   if (required <= riskFree + 1e-12) return "ACHIEVABLE_RISK_FREE";
@@ -116,6 +118,11 @@ export function evaluateFeasibility(
 /** Maximum drawdown D such that the portfolio survives on risk-free recovery.
  * `riskFreeNetReturn` must be the net OFZ-curve rate for the remaining horizon
  * `H - 1`, not a spot rate.
+ *
+ * Timing convention: the shock hits at the start of year 1; the first
+ * withdrawal is taken immediately after the shock without growth, then the
+ * remaining `H - 1` years grow at `riskFreeNetReturn` and pay withdrawals.
+ * Withdrawals are nominal (not indexed to inflation) in all modes.
  */
 export function calcRiskCapacity(
   profile: RiskProfileInput,

@@ -83,8 +83,20 @@ export function ledoitWolfShrinkage(returnsMatrix: number[][]): ShrinkageResult 
       const si = vols[i] ?? 0;
       const sj = vols[j] ?? 0;
       if (si <= 0 || sj <= 0) continue;
+      const sii = s[i]?.[i] ?? 0;
+      const sjj = s[j]?.[j] ?? 0;
+      const sij = s[i]?.[j] ?? 0;
+      let thetaII = 0;
+      let thetaJJ = 0;
+      for (const row of returnsMatrix) {
+        const xi = (row[i] ?? 0) - (means[i] ?? 0);
+        const xj = (row[j] ?? 0) - (means[j] ?? 0);
+        const centeredProduct = xi * xj - sij;
+        thetaII += (xi * xi - sii) * centeredProduct;
+        thetaJJ += (xj * xj - sjj) * centeredProduct;
+      }
       rho += (targetRho / 2)
-        * ((sj / si) * (piDiagonal[i] ?? 0) + (si / sj) * (piDiagonal[j] ?? 0));
+        * ((sj / si) * (thetaII / t) + (si / sj) * (thetaJJ / t));
     }
   }
 
@@ -123,7 +135,9 @@ function rollingVolatility95(rows: number[][], column: number): number {
     for (let t = start; t <= end; t += 1) {
       variance += Math.pow((rows[t]?.[column] ?? 0) - mean, 2);
     }
-    values.push(Math.sqrt(variance / ROLLING_VOL_WINDOW * TRADING_DAYS_PER_YEAR));
+    values.push(Math.sqrt(
+      variance / (ROLLING_VOL_WINDOW - 1) * TRADING_DAYS_PER_YEAR,
+    ));
   }
   values.sort((a, b) => a - b);
   return quantile(values, 0.95);
@@ -144,10 +158,15 @@ export function buildStressCovariance(
   config?: StressCovarianceConfig,
 ): StressCovarianceResult {
   const marketColumn = ASSET_ORDER.indexOf("index_equities");
-  const losses = returnsMatrix.map((row) => -(row[marketColumn] ?? 0));
-  const sortedLosses = [...losses].sort((a, b) => a - b);
-  const var90 = quantile(sortedLosses, 0.9);
-  const crisisRows = returnsMatrix.filter((_, index) => (losses[index] ?? 0) >= var90);
+  const ofzColumn = ASSET_ORDER.indexOf("ofz_pd_ladder");
+  const equityLosses = returnsMatrix.map((row) => -(row[marketColumn] ?? 0));
+  const ofzLosses = returnsMatrix.map((row) => -(row[ofzColumn] ?? 0));
+  const equityVar90 = quantile([...equityLosses].sort((a, b) => a - b), 0.9);
+  const ofzVar90 = quantile([...ofzLosses].sort((a, b) => a - b), 0.9);
+  const crisisRows = returnsMatrix.filter((_, index) => (
+    (equityLosses[index] ?? 0) >= equityVar90
+    || (ofzLosses[index] ?? 0) >= ofzVar90
+  ));
 
   if (crisisRows.length >= CRISIS_DAYS_MIN) {
     const crisis = sampleCovariance(crisisRows, 1).covariance;
