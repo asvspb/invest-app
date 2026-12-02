@@ -167,3 +167,62 @@ export interface FxChannelsResult {
   better: "bank" | "exchange" | "equal";
   savingsRub: number; // how much better the chosen channel is
 }
+
+/** Metrics allowed in the forecast book (spec-forecast-book §1, §5a). */
+export const FORECAST_METRICS = [
+  "key_rate",
+  "usd_rub",
+  "eur_rub",
+  "gold",
+  "dep_top_1y",
+  "imoex",
+  "rtsi",
+  "rgbi",
+  "usd_moex",
+  "mcftr",
+  "rgbitr_1y",
+  "rgbitr_3y",
+  "rgbitr_5y",
+  "rgbitr_5p",
+  "rgbitr_10y",
+  "gold_rub",
+  "usd_share_reserves",
+  "us_debt",
+  "event",
+] as const;
+
+export type ForecastMetric = (typeof FORECAST_METRICS)[number];
+
+export interface Forecast {
+  id: number;
+  metric: string;
+  source: string;
+  author: string | null;
+  target_date: string;
+  predicted_value: number;
+  direction: "up" | "down" | "flat" | null;
+  probability: number | null;
+  made_at: string;
+  horizon_days: number;
+  notes: string | null;
+}
+
+export interface Observation {
+  id: number;
+  metric: string;
+  as_of_date: string;
+  value: number;
+  source: string;
+}
+
+export interface ForecastScore {
+  forecastId: number;
+  metric: string;
+  targetDate: string;
+  predictedValue: number;
+  actualValue: number | null;
+  absError: number | null;
+  pctError: number | null;
+  directionHit: boolean | null;
+  brier: number | null;
+}

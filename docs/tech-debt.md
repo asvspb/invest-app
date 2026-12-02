@@ -16,6 +16,16 @@
 - **Условия пересмотра Vue → React:** команда/найм, React Native, специфичная
   React-библиотека без аналогов (обсуждение 16.10).
 
+### TD-13. Write-API книги прогнозов открыто (только для dev)
+
+- **Где:** `server/forecastRoutes.ts` — `POST /api/fc/forecasts`, `POST /api/fc/observations`,
+  `DELETE /api/fc/forecasts/:id`.
+- **Что:** эндпоинты без аутентификации; в dev это нормально, при деплое — дыра
+  (кто угодно может писать и удалять прогнозы).
+- **Решение при деплое:** слушать только localhost или ввести токен
+  (`DATA_TOKEN` в `.env`, заголовок `Authorization`), не в `/api`-ответах.
+- **Связано:** spec-forecast-book §3, AGENTS §7 (секреты).
+
 ### TD-1. Гонка `?refresh=true` на кешах сервера (§8.4 AGENTS.md)
 
 - **Где:** `server/server.ts` — `cachedKeyRate` / `ratesCache` / `metalsCache`.

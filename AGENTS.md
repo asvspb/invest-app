@@ -21,7 +21,7 @@
 |---|---|
 | Фронт | **Vite 8 + TypeScript 7** (strict) + **Vue 3** (`@vitejs/plugin-vue`): четыре калькулятора и советник — SFC + композаблы в `src/app/` |
 | Бэк | **Node 22 + Express 4** на TypeScript (`server/server.ts`), компилируется в CJS `dist/server/server.js`, порт `process.env.PORT \|\| 7777` |
-| Интеграции | ЦБ РФ: `https://www.cbr.ru/hd_base/KeyRate/` (HTML), `/scripts/XML_daily.asp` (валюты), `/scripts/XML_metall.asp` (металлы) |
+| Интеграции | ЦБ РФ (ставка/курсы/металлы), MOEX ISS (курсы, индексы, золото), Polymarket/Metaculus (опц.); книга прогнозов — SQLite |
 | Дев-режим | `npm run dev` = Vite `:5173` (HMR) + `tsx watch server/server.ts`; Vite проксирует `/api/*` → Express `:7777` |
 | Деплой | Docker multi-stage (`Dockerfile`), `docker-compose.yml`; runtime-образ = prod-deps + `dist/` |
 | Дев-зависимости | `vite`, `typescript`, `tsx`, `concurrently`, `vitest`, `@vitejs/plugin-vue`, `@types/node`, `@types/express` |
@@ -59,7 +59,8 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 - **Миграция UI не завершена:** калькуляторы и советник уже на Vue 3 (SFC + композаблы,
   отдельный `createApp` на блок), остался дашборд (этап 4 плана `docs/plan-vue-migration.md`).
   TD-4 и TD-2 (предусловия) закрыты. **React/Vue/Svelte в чужих ТЗ, кроме Vue 3 по плану, — дефект.**
-- ORM, базы данных, миграций
+- ORM и миграционного фреймворка: хранилище — `better-sqlite3` (`data/invest.db`, WAL),
+  схема создаётся `CREATE TABLE IF NOT EXISTS` при старте сервера
 - ESLint, Prettier (форматирование — ручное); `tsconfig` **есть**, но только для TS-компиляции
 - Тест-раннера для **Vue-компонентов (калькуляторы и советник) и сервера**; `vitest`
   покрывает только чистые `src/shared/*` (65 тестов, TD-4 закрыт 02.12.2026); e2e и coverage нет

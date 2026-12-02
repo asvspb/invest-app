@@ -9,10 +9,15 @@
 import express, { type Request, type Response } from "express";
 import path from "node:path";
 import { fetchWithTimeout } from "./http";
+import { parseCbrKeyRateHtml, parseCbrMetallXml, parseCbrXml } from "./cbr-parse";
 import { registerMoexRoutes } from "./moex";
+import { initDb } from "./db";
+import { registerForecastRoutes } from "./forecastRoutes";
+import { startSnapshots } from "./snapshots";
 import { registerMoexGoldRoute } from "./moex-gold";
 
 const app = express();
+app.use(express.json());
 const DEFAULT_PORT = 7777;
 const port = Number(process.env.PORT) || DEFAULT_PORT;
 
@@ -34,7 +39,6 @@ let ratesCache: { data: RateData | null; ts: number } = { data: null, ts: 0 };
 let metalsCache: { data: MetalData | null; ts: number } = { data: null, ts: 0 };
 const RATES_TTL_MS = 60 * 60 * 1000;
 const METALS_TTL_MS = 60 * 60 * 1000;
-const METAL_CODES: Record<string, string> = { "1": "Au", "2": "Ag", "3": "Pt", "4": "Pd" };
 
 // --- Helpers: today's date as dd.mm.yyyy and dd/mm/yyyy ---
 function todayParts(): { dd: string; mm: string; yyyy: string } {
@@ -46,63 +50,6 @@ function todayParts(): { dd: string; mm: string; yyyy: string } {
 }
 
 /** Fetch with AbortController timeout — see server/http.ts (shared with moex.ts). */
-
-// --- Pure parsers (string → object, no req/res; AGENTS.md §6.2) ---
-
-function parseCbrKeyRateHtml(html: string): number | null {
-  const match = html.match(/<td>\d{2},\d{2}<\/td>/);
-  if (!match) return null;
-  return parseFloat(match[0].replace(/[^\d.,]/g, "").replace(",", "."));
-}
-
-function parseCbrXml(xml: string, dateStr: string): { date: string; rates: Record<string, number> } {
-  const charCodeRe = /<CharCode>(\w+)<\/CharCode>/g;
-  const valueRe = /<Value>([\d,]+)<\/Value>/g;
-  const nominalRe = /<Nominal>(\d+)<\/Nominal>/g;
-
-  const charCodes: string[] = [];
-  const values: string[] = [];
-  const nominals: number[] = [];
-  let m: RegExpExecArray | null;
-
-  while ((m = charCodeRe.exec(xml)) !== null && m[1] !== undefined) charCodes.push(m[1]);
-  while ((m = valueRe.exec(xml)) !== null && m[1] !== undefined) values.push(m[1]);
-  while ((m = nominalRe.exec(xml)) !== null && m[1] !== undefined) nominals.push(parseInt(m[1], 10));
-
-  const rates: Record<string, number> = {};
-  for (let i = 0; i < charCodes.length; i++) {
-    const charCode = charCodes[i];
-    const valueStr = values[i];
-    const nominal = nominals[i];
-    if (charCode === undefined || valueStr === undefined) continue;
-    const value = parseFloat(valueStr.replace(",", ".")) / (nominal ?? 1);
-    rates[charCode] = value;
-  }
-
-  return { date: dateStr, rates };
-}
-
-function parseCbrMetallXml(xml: string): { date: string | null; metals: Record<string, number> } {
-  const regex =
-    /<Record Date="([^"]+)"\s+Code="(\d+)">\s*<Buy>([\d,]+)<\/Buy>\s*<Sell>([\d,]+)<\/Sell>/g;
-  const metals: Record<string, number> = {};
-  let match: RegExpExecArray | null;
-  let date: string | null = null;
-
-  while ((match = regex.exec(xml)) !== null) {
-    const codeKey = match[2];
-    const buyVal = match[3];
-    const dateVal = match[1];
-    if (codeKey === undefined || buyVal === undefined || dateVal === undefined) continue;
-    const code = METAL_CODES[codeKey];
-    if (!code) continue;
-    const buyPrice = parseFloat(buyVal.replace(",", "."));
-    if (date === null) date = dateVal;
-    metals[code] = buyPrice;
-  }
-
-  return { date, metals };
-}
 
 // --- Background loader for CBR key rate ---
 
@@ -206,6 +153,8 @@ app.get("/api/cbr-metals", async (req: Request, res: Response) => {
 
 registerMoexRoutes(app);
 registerMoexGoldRoute(app);
+initDb();
+registerForecastRoutes(app);
 
 // --- SPA fallback: serve index.html for non-/api, non-static routes ---
 app.get("/", (_req: Request, res: Response) => {
@@ -215,5 +164,6 @@ app.get("/", (_req: Request, res: Response) => {
 app.listen(port, () => {
   // fire-and-forget: do not block startup on CBR availability (AGENTS.md §8.1 fix)
   loadCbrKeyRate();
+  startSnapshots();
   console.log(`Investment calculator running at http://localhost:${port}`);
 });
