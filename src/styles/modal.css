@@ -27,34 +27,6 @@
   transition: background var(--transition);
 }
 
-#calculationDetails {
-  padding: 1.5rem;
-  background: var(--color-surface-hover);
-  border-radius: var(--radius-md);
-  font-size: 0.95rem;
-  line-height: 1.6;
-  overflow-y: auto;
-  max-height: calc(80vh - 120px);
-}
-
-#calculationDetails::-webkit-scrollbar {
-  width: 8px;
-}
-
-#calculationDetails::-webkit-scrollbar-track {
-  background: var(--color-border);
-  border-radius: 4px;
-}
-
-#calculationDetails::-webkit-scrollbar-thumb {
-  background: var(--color-text-muted);
-  border-radius: 4px;
-}
-
-#calculationDetails::-webkit-scrollbar-thumb:hover {
-  background: var(--color-text-secondary);
-}
-
 @keyframes modalSlideIn {
   from {
     transform: translateY(-20px);

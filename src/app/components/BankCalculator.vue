@@ -215,7 +215,7 @@ const money = (value: number | undefined): string => formatNumber(value ?? 0) + 
       <div class="modal-content">
         <span class="close" @click="modalOpen = false">&times;</span>
         <h2>Детали вычислений</h2>
-        <div>
+        <div class="details-list">
           <p v-for="(lines, i) in details" :key="i">
             <template v-for="(line, j) in lines" :key="j">
               <br v-if="j > 0">{{ line }}
@@ -226,3 +226,12 @@ const money = (value: number | undefined): string => formatNumber(value ?? 0) + 
     </div>
   </div>
 </template>
+
+<style scoped>
+/* `.modal-content` is a flex column with overflow: hidden, so the list needs its own scroll. */
+.details-list {
+  overflow-y: auto;
+  min-height: 0;
+  padding-right: 0.5rem;
+}
+</style>

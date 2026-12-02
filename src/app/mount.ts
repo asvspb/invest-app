@@ -1,6 +1,7 @@
 import { createApp } from "vue";
 import App from "./App.vue";
 import BankCalculator from "./components/BankCalculator.vue";
+import RetailCalculator from "./components/RetailCalculator.vue";
 
 /** Mounts the (still empty) Vue root; the vanilla UI keeps owning the page until stage 2. */
 export function mountVueApp(): void {
@@ -14,4 +15,11 @@ export function mountBankCalculator(): void {
   const el = document.getElementById("bank-root");
   if (!el) throw new Error("[vue] missing #bank-root");
   createApp(BankCalculator).mount(el);
+}
+
+/** Stage 3: retail calculator is fully Vue-owned inside its tab panel. */
+export function mountRetailCalculator(): void {
+  const el = document.getElementById("retail-root");
+  if (!el) throw new Error("[vue] missing #retail-root");
+  createApp(RetailCalculator).mount(el);
 }

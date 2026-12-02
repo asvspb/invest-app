@@ -31,7 +31,7 @@
 ```
 src/                          # TypeScript-исходники фронта (entrypoint: src/main.ts)
 ├── shared/                   # чистая логика: types.ts, format.ts, tax.ts, asset.ts, deposit.ts
-├── calculators/              # vanilla до своих этапов: retail.ts, currency.ts, metals.ts
+├── calculators/              # vanilla до своих этапов: currency.ts, metals.ts
 ├── app/                      # Vue: App.vue, mount.ts, components/BankCalculator.vue, vue-shim.d.ts
 ├── ui/                       # привязка кнопок (actions.ts), табы, тема
 ├── cbr.ts                    # fetchCbrRate (общий), CBR_RATE_INPUTS
@@ -64,7 +64,7 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 - ORM, базы данных, миграций
 - ESLint, Prettier (форматирование — ручное); `tsconfig` **есть**, но только для TS-компиляции
 - Тест-раннера для **Vue-компонентов, оставшихся DOM-калькуляторов и сервера**; `vitest`
-  покрывает только чистые `src/shared/*` (49 тестов, TD-4 закрыт 02.12.2026); e2e и coverage нет
+  покрывает только чистые `src/shared/*` (58 тестов, TD-4 закрыт 02.12.2026); e2e и coverage нет
 - CI/CD (`.github/` отсутствует), Sonar, depcruise, Codegraph MCP
 - `.env`, секретов, API-ключей (GEMINI и пр.) — **всё состояние публичное**
 - i18n-фреймворка, логгера (Pino/Winston) — только голый `console.*`
@@ -80,7 +80,7 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 | Сборка | `npm run build` | `vite build` (фронт → `dist/`) + `tsc` (сервер → `dist/server/`) |
 | Запуск (прод) | `npm start` (=`node dist/server/server.js`) | сервер на :7777, раздаёт `dist/` + `/api/*` |
 | Проверка типов | `npm run typecheck` / `npm run typecheck:node` | TS strict на фронте / сервере — **главный статический шлюз** |
-| Тесты | `npm test` (=`vitest run`) | 49 тестов на `src/shared/*`: `tax`, `asset`, `fx-channels`, `retail-tax`, `advisor`, `deposit` (TD-4) |
+| Тесты | `npm test` (=`vitest run`) | 58 тестов на `src/shared/*`: `tax`, `asset`, `fx-channels`, `retail-tax`, `advisor`, `deposit`, `retail-metrics` (TD-4) |
 | Сборка образа | `docker build .` | multi-stage деплой-тест |
 | Smoke эндпоинтов | `curl -s localhost:7777/api/cbr-key-rate` и `/api/cbr-rates`, `/api/cbr-metals` | ручная проверка прокси |
 | id-контракт | `grep -nE "byId\('[^']+'\)" src/calculators/*.ts` ↔ `id="..."` в `index.html` | синхронизация DOM-ID (теперь через хелпер `byId`) |
@@ -152,7 +152,7 @@ DOM-калькуляторы и серверные `/api/*` тестами не 
 ## 9. Definition of Done (обязательно для исполнителя)
 
 - [ ] `npm run typecheck` **и** `npm run typecheck:node` — exit 0 (главный статический шлюз)
-- [ ] `npm test` — все тесты зелёные (49 на 02.12.2026); при правке `src/shared/*` — добавлен кейс
+- [ ] `npm test` — все тесты зелёные (58 на 02.12.2026); при правке `src/shared/*` — добавлен кейс
 - [ ] `npm run build` succeeds → `dist/` (фронт) + `dist/server/server.js` созданы
 - [ ] `npm start` (=`node dist/server/server.js`) стартует; `GET /` и `GET /api/*` отвечают (ручная smoke)
 - [ ] `docker build .` succeeds — если трогал `Dockerfile`/`package.json`/`tsconfig*.json`

@@ -11,14 +11,11 @@ import {
 } from "../calculators/currency";
 import { fetchFxRate } from "../calculators/fx-compare";
 import { calculateMetal, clearMetalForm, fetchCbrMetals } from "../calculators/metals";
-import { calculateRetail, clearRetailForm } from "../calculators/retail";
 import { fetchCbrRate } from "../cbr";
 
 /** id → click handler; one addEventListener per button, no globals. */
 const ACTIONS: ReadonlyArray<readonly [string, () => void]> = [
   ["adv-fetch-rate", fetchCbrRate],
-  ["retail-calculate", calculateRetail],
-  ["retail-clear", clearRetailForm],
   ["fetch-cbr-rates-btn", fetchCbrRates],
   ["fx-fetch-rate", fetchFxRate],
   ["currency-calculate", calculateCurrency],

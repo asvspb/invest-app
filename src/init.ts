@@ -14,9 +14,6 @@ function getInput(id: string): HTMLInputElement | null {
 
 function initAmountInputs(): void {
   const amountInputs: Array<string> = [
-    "retail-revenue",
-    "retail-cost-price",
-    "retail-expenses",
     "currency-amount",
     "metal-amount",
   ];
@@ -86,7 +83,6 @@ function initPercentInputs(): void {
 
 function initDefaultInputs(): void {
   const defaults: Array<{ id: string; value: string }> = [
-    { id: "retail-period", value: "1" },
     { id: "metal-hold-period", value: "365" },
   ];
 
