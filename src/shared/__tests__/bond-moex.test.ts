@@ -77,6 +77,8 @@ describe("parseBondDetails", () => {
     expect(details?.pricePercent).toBe(50.835);
     expect(details?.priceSource).toBe("LAST");
     expect(details?.quoteTime).toBe("20:18:23");
+    expect(details?.couponPercent).toBe(7.1);
+    expect(details?.couponPeriodDays).toBe(182);
   });
 
   it("падает на MARKETPRICE, если LAST = null", () => {

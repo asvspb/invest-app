@@ -10,12 +10,15 @@ function bond(overrides: Partial<BondIssDetails> = {}): BondIssDetails {
     name: "X",
     boardId: "TQOB",
     faceValue: 1000,
+    bondType: "Облигация с фиксированным (известным) купоном",
     lotSize: 1,
     pricePercent: 100,
     priceSource: "LAST",
     quoteTime: null,
     accruedInt: 0,
     yieldPercent: 12,
+    couponPercent: 8.5,
+    couponPeriodDays: 182,
     matDate: "2027-01-01",
     offerDate: null,
     coupons: [],
@@ -33,6 +36,29 @@ function rung(
   ytmPercent = 12,
 ): LadderRungInput {
   return { index, targetDate, bond: selected, ytmPercent, lotSize: selected.lotSize };
+}
+
+function manualRung(
+  index: number,
+  selected: BondIssDetails,
+  quantity: number,
+  overrides: Partial<LadderRungInput> = {},
+): LadderRungInput {
+  return {
+    index,
+    targetDate: selected.matDate ?? "2026-12-01",
+    bond: selected,
+    ytmPercent: 12,
+    lotSize: selected.lotSize,
+    isManual: true,
+    manualId: `manual-${index}`,
+    fixedQuantity: quantity,
+    buyPricePercent: selected.pricePercent ?? 100,
+    buyNkd: selected.accruedInt,
+    buyDate: "2026-01-01",
+    commissionPercent: 0,
+    ...overrides,
+  };
 }
 
 describe("calculateLadder", () => {
@@ -228,5 +254,176 @@ describe("calculateLadder", () => {
     });
 
     expect(result.averageYieldPercent).toBeCloseTo(15, 2);
+  });
+
+  it("кейс 1 v3: ручная ступень + 3 авто делят остаток капитала", () => {
+    const manualBond = bond({
+      secid: "M", isin: "RU00000000M1", matDate: "2026-12-01",
+      coupons: [{ date: "2026-12-01", valueRub: 100 }],
+    });
+    const auto = (secid: string, isin: string, matDate: string, dates: string[]) =>
+      bond({
+        secid, isin, matDate,
+        coupons: dates.map((date) => ({ date, valueRub: 100 })),
+      });
+
+    const result = calculateLadder({
+      capital: 1_000_000,
+      rungCount: 3,
+      startDate: "2026-01-01",
+      brokerCommissionPercent: 0,
+      noTax: false,
+      rungs: [
+        manualRung(1, manualBond, 100),
+        rung(2, "2027-01-01", auto("A", "RU00000000A1", "2027-01-01", ["2027-01-01"])),
+        rung(3, "2028-01-01", auto("B", "RU00000000B1", "2028-01-01", ["2027-01-01", "2028-01-01"])),
+        rung(4, "2029-01-01", auto("C", "RU00000000C1", "2029-01-01", ["2027-01-01", "2028-01-01", "2029-01-01"])),
+      ],
+      unfilled: [],
+    });
+
+    expect(result.totalInvested).toBeCloseTo(1_000_000, 2);
+    expect(result.leftoverCash).toBeCloseTo(0, 2);
+    expect(result.overBudget).toBe(0);
+    expect(result.profitBeforeTax).toBeCloseTo(190_000, 2);
+    expect(result.taxAmount).toBeCloseTo(24_700, 2);
+    expect(result.netProfit).toBeCloseTo(165_300, 2);
+  });
+
+  it("кейс 2 v3: ручная ступень съедает весь капитал", () => {
+    const result = calculateLadder({
+      capital: 100_000,
+      rungCount: 1,
+      startDate: "2026-01-01",
+      brokerCommissionPercent: 0,
+      noTax: false,
+      rungs: [manualRung(1, bond({
+        matDate: "2026-12-01",
+        coupons: [{ date: "2026-12-01", valueRub: 100 }],
+      }), 100)],
+      unfilled: [],
+    });
+
+    expect(result.totalInvested).toBeCloseTo(100_000, 2);
+    expect(result.leftoverCash).toBe(0);
+    expect(result.profitBeforeTax).toBeCloseTo(10_000, 2);
+    expect(result.netProfit).toBeCloseTo(8_700, 2);
+  });
+
+  it("кейс 3 v3: ручная ступень дороже капитала — overBudget", () => {
+    const result = calculateLadder({
+      capital: 100_000,
+      rungCount: 0,
+      startDate: "2026-01-01",
+      brokerCommissionPercent: 0,
+      noTax: false,
+      rungs: [manualRung(1, bond({
+        matDate: "2026-12-01",
+        coupons: [{ date: "2026-12-01", valueRub: 100 }],
+      }), 150)],
+      unfilled: [],
+    });
+
+    expect(result.overBudget).toBeCloseTo(50_000, 2);
+    expect(result.leftoverCash).toBe(0);
+    expect(result.profitBeforeTax).toBeCloseTo(15_000, 2);
+    expect(result.taxAmount).toBeCloseTo(1_950, 2);
+    expect(result.warnings.some((w) => w.includes("превышают капитал"))).toBe(true);
+  });
+
+  it("кейс 4 v3: две ручные ступени — прогрессия НДФЛ по портфелю", () => {
+    const a = bond({ secid: "A", isin: "RU00000000A2", matDate: "2027-01-01",
+      coupons: [{ date: "2027-01-01", valueRub: 100 }] });
+    const b = bond({ secid: "B", isin: "RU00000000B2", matDate: "2027-01-01",
+      coupons: [{ date: "2027-01-01", valueRub: 100 }] });
+
+    const result = calculateLadder({
+      capital: 30_000_000,
+      rungCount: 0,
+      startDate: "2026-01-01",
+      brokerCommissionPercent: 0,
+      noTax: false,
+      rungs: [manualRung(1, a, 15_000), manualRung(2, b, 15_000)],
+      unfilled: [],
+    });
+
+    expect(result.profitBeforeTax).toBeCloseTo(3_000_000, 2);
+    expect(result.taxAmount).toBeCloseTo(402_000, 2);
+    expect(result.netProfit).toBeCloseTo(2_598_000, 2);
+  });
+
+  it("кейс 5 v3: ручная ступень использует свой buyDate", () => {
+    const result = calculateLadder({
+      capital: 10_000,
+      rungCount: 0,
+      startDate: "2026-06-01",
+      brokerCommissionPercent: 0,
+      noTax: false,
+      rungs: [manualRung(1, bond({
+        matDate: "2026-12-01",
+        coupons: [
+          { date: "2026-03-01", valueRub: 50 },
+          { date: "2026-09-01", valueRub: 50 },
+        ],
+      }), 10, { buyDate: "2026-01-01" })],
+      unfilled: [],
+    });
+
+    expect(result.totalCoupons).toBeCloseTo(1_000, 2);
+    expect(result.taxAmount).toBeCloseTo(130, 2);
+    expect(result.netProfit).toBeCloseTo(870, 2);
+  });
+
+  it("кейс 6 v3: режим budget задаёт бюджет авто-ступени", () => {
+    const result = calculateLadder({
+      capital: 1_000_000,
+      rungCount: 3,
+      startDate: "2026-01-01",
+      brokerCommissionPercent: 0,
+      noTax: true,
+      autoBudgetPerRung: 300_000,
+      rungs: [
+        rung(1, "2027-01-01", bond()),
+        rung(2, "2028-01-01", bond({ secid: "Y", isin: "RU0000000002", matDate: "2028-01-01" })),
+        rung(3, "2029-01-01", bond({ secid: "Z", isin: "RU0000000003", matDate: "2029-01-01" })),
+      ],
+      unfilled: [],
+    });
+
+    expect(result.rungs).toHaveLength(3);
+    expect(result.totalInvested).toBeCloseTo(900_000, 2);
+    expect(result.leftoverCash).toBeCloseTo(100_000, 2);
+  });
+
+  it("предупреждает о некратности количества размеру лота", () => {
+    const result = calculateLadder({
+      capital: 100_000,
+      rungCount: 0,
+      startDate: "2026-01-01",
+      brokerCommissionPercent: 0,
+      noTax: true,
+      rungs: [manualRung(1, bond({ lotSize: 10, matDate: "2026-12-01" }), 15,
+        { lotSize: 10 })],
+      unfilled: [],
+    });
+
+    expect(result.rungs[0]?.warnings.join(" ")).toContain("не кратно");
+  });
+
+  it("предупреждает о непригодном типе бумаги", () => {
+    const result = calculateLadder({
+      capital: 100_000,
+      rungCount: 0,
+      startDate: "2026-01-01",
+      brokerCommissionPercent: 0,
+      noTax: true,
+      rungs: [manualRung(1, bond({
+        bondType: "Облигация с плавающим купоном",
+        matDate: "2026-12-01",
+      }), 100)],
+      unfilled: [],
+    });
+
+    expect(result.rungs[0]?.warnings.join(" ")).toContain("Тип бумаги");
   });
 });

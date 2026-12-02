@@ -156,6 +156,40 @@ describe("selectLadderCandidates", () => {
     });
     expect(selection.selected[0]?.candidate.secid).toBe("B");
   });
+
+  it("использует явные targetDates, сортирует и дедуплицирует их", () => {
+    const selection = selectLadderCandidates({
+      candidates: [
+        candidate({ secid: "A", matDate: "2027-01-01" }),
+        candidate({ secid: "B", matDate: "2028-01-01" }),
+      ],
+      startDate: "2026-01-01",
+      rungCount: 99,
+      stepMonths: 12,
+      toleranceDays: 30,
+      targetDates: ["2028-01-01", "2027-01-01", "2027-01-01"],
+    });
+    expect(selection.selected.map((rung) => rung.targetDate)).toEqual([
+      "2027-01-01",
+      "2028-01-01",
+    ]);
+    expect(selection.selected.map((rung) => rung.candidate.secid)).toEqual(["A", "B"]);
+  });
+
+  it("sortBy=yield выбирает доходную, даже если она дальше по сроку", () => {
+    const selection = selectLadderCandidates({
+      candidates: [
+        candidate({ secid: "NEAR", matDate: "2027-01-06", yieldPercent: 14 }),
+        candidate({ secid: "FAR", matDate: "2027-02-10", yieldPercent: 17 }),
+      ],
+      startDate: "2026-01-01",
+      rungCount: 1,
+      stepMonths: 12,
+      toleranceDays: 90,
+      sortBy: "yield",
+    });
+    expect(selection.selected[0]?.candidate.secid).toBe("FAR");
+  });
 });
 
 describe("addMonthsIso", () => {

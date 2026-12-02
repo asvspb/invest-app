@@ -6,6 +6,7 @@
 import { addMonthsIso, parseIsoDate } from "./bond-dates";
 
 export type LadderRiskFilter = "ofz" | "ofz_corp";
+export type LadderSortBy = "date" | "yield";
 
 export interface BondBoardCandidate {
   secid: string;
@@ -34,7 +35,11 @@ export interface SelectLadderParams {
   rungCount: number;
   stepMonths: number;
   toleranceDays: number;
+  /** Explicit target dates (sorted, deduped); takes precedence over start + step. */
+  targetDates?: string[];
+  sortBy?: LadderSortBy;
   excludeSecids?: string[];
+  excludeIsins?: string[];
 }
 
 export interface LadderSelectedRung {
@@ -181,30 +186,32 @@ function dayDistance(a: string, b: string): number | null {
 
 /** One candidate per target date, nearest maturity first, then yield and liquidity. */
 export function selectLadderCandidates(params: SelectLadderParams): LadderSelection {
-  const { candidates, startDate, rungCount, stepMonths, toleranceDays } = params;
+  const { candidates, startDate, stepMonths, toleranceDays, sortBy = "date" } = params;
   const excluded = new Set(params.excludeSecids ?? []);
+  const excludedIsins = new Set(params.excludeIsins ?? []);
   const usedSecids = new Set<string>();
   const usedIsins = new Set<string>();
   const selected: LadderSelectedRung[] = [];
   const unfilled: Array<{ targetDate: string; reason: string }> = [];
 
-  for (let index = 1; index <= rungCount; index += 1) {
-    const targetDate = addMonthsIso(startDate, index * stepMonths);
+  const targets = params.targetDates !== undefined
+    ? [...new Set(params.targetDates)].sort()
+    : Array.from(
+        { length: params.rungCount },
+        (_, i) => addMonthsIso(startDate, (i + 1) * stepMonths),
+      );
+
+  for (let i = 0; i < targets.length; i += 1) {
+    const targetDate = targets[i] ?? "";
     const eligible = candidates
       .filter((candidate) => {
         if (excluded.has(candidate.secid) || usedSecids.has(candidate.secid)) return false;
+        if (candidate.isin !== null && excludedIsins.has(candidate.isin)) return false;
         if (candidate.isin !== null && usedIsins.has(candidate.isin)) return false;
         const distance = dayDistance(candidate.matDate, targetDate);
         return distance !== null && distance <= toleranceDays;
       })
-      .sort((a, b) => {
-        const da = dayDistance(a.matDate, targetDate) ?? Number.POSITIVE_INFINITY;
-        const db = dayDistance(b.matDate, targetDate) ?? Number.POSITIVE_INFINITY;
-        if (da !== db) return da - db;
-        if (a.yieldPercent !== b.yieldPercent) return b.yieldPercent - a.yieldPercent;
-        if (a.valToday !== b.valToday) return b.valToday - a.valToday;
-        return a.secid.localeCompare(b.secid);
-      });
+      .sort((a, b) => compareCandidates(a, b, targetDate, sortBy));
 
     const chosen = eligible[0];
     if (!chosen) {
@@ -217,8 +224,28 @@ export function selectLadderCandidates(params: SelectLadderParams): LadderSelect
 
     usedSecids.add(chosen.secid);
     if (chosen.isin !== null) usedIsins.add(chosen.isin);
-    selected.push({ index, targetDate, candidate: chosen });
+    selected.push({ index: i + 1, targetDate, candidate: chosen });
   }
 
   return { selected, unfilled };
+}
+
+function compareCandidates(
+  a: BondBoardCandidate,
+  b: BondBoardCandidate,
+  targetDate: string,
+  sortBy: LadderSortBy,
+): number {
+  const da = dayDistance(a.matDate, targetDate) ?? Number.POSITIVE_INFINITY;
+  const db = dayDistance(b.matDate, targetDate) ?? Number.POSITIVE_INFINITY;
+
+  if (sortBy === "yield") {
+    if (a.yieldPercent !== b.yieldPercent) return b.yieldPercent - a.yieldPercent;
+    if (da !== db) return da - db;
+  } else {
+    if (da !== db) return da - db;
+    if (a.yieldPercent !== b.yieldPercent) return b.yieldPercent - a.yieldPercent;
+  }
+  if (a.valToday !== b.valToday) return b.valToday - a.valToday;
+  return a.secid.localeCompare(b.secid);
 }

@@ -26,6 +26,8 @@ export interface BondIssDetails {
   name: string;
   boardId: string | null;
   faceValue: number;
+  /** ISS BONDTYPE (e.g. "Облигация с фиксированным (известным) купоном"). */
+  bondType: string | null;
   /** Bonds per lot on the primary board (>= 1). */
   lotSize: number;
   pricePercent: number | null;
@@ -34,6 +36,10 @@ export interface BondIssDetails {
   accruedInt: number;
   /** ISS YIELD, % (null when no quote). */
   yieldPercent: number | null;
+  /** ISS COUPONPERCENT (annual coupon rate, %). */
+  couponPercent: number | null;
+  /** ISS COUPONPERIOD in days. */
+  couponPeriodDays: number | null;
   matDate: string | null;
   offerDate: string | null;
   coupons: BondCouponItem[];
@@ -199,6 +205,16 @@ function marketYield(market: IssTable | null): number | null {
   return value !== null && value > 0 ? value : null;
 }
 
+/** Map ISS COUPONPERIOD (days) to the supported 1/2/4/12 payments per year. */
+export function couponsPerYearFromPeriod(periodDays: number | null): 1 | 2 | 4 | 12 | null {
+  if (periodDays === null || !Number.isFinite(periodDays) || periodDays <= 0) return null;
+  const perYear = 365 / periodDays;
+  if (perYear < 1.5) return 1;
+  if (perYear < 3) return 2;
+  if (perYear < 8) return 4;
+  return 12;
+}
+
 export function parseBondDetails(secRaw: unknown, bondizationRaw: unknown): BondIssDetails | null {
   const securities = readTable(secRaw, "securities");
   if (!securities || securities.rows.length === 0) return null;
@@ -229,12 +245,15 @@ export function parseBondDetails(secRaw: unknown, bondizationRaw: unknown): Bond
     name: toText(cell(row, securities.columns, "SECNAME")) ?? shortName,
     boardId: toText(cell(row, securities.columns, "BOARDID")),
     faceValue: toNumber(cell(row, securities.columns, "FACEVALUE")) ?? 0,
+    bondType: toText(cell(row, securities.columns, "BONDTYPE")),
     lotSize: Math.max(1, toNumber(cell(row, securities.columns, "LOTSIZE")) ?? 1),
     pricePercent: price,
     priceSource: source,
     quoteTime,
     accruedInt: toNumber(cell(row, securities.columns, "ACCRUEDINT")) ?? 0,
     yieldPercent: marketYield(market),
+    couponPercent: toNumber(cell(row, securities.columns, "COUPONPERCENT")),
+    couponPeriodDays: toNumber(cell(row, securities.columns, "COUPONPERIOD")),
     matDate,
     offerDate: parseOfferDate(securities, row),
     coupons: couponData.coupons,
