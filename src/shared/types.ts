@@ -233,3 +233,30 @@ export interface ScoredForecast {
   score: ForecastScore;
   note?: string;
 }
+
+export interface SectorSeriesPoint {
+  date: string;
+  value: number;
+}
+
+export interface SectorRow {
+  id: number;
+  sector: string;
+  week: string;
+  index_value: number;
+  imoex_value: number;
+  rs_6m: number | null;
+  margin_trend: "up" | "down" | "flat" | null;
+  margin_streak: number | null;
+  regulatory_flag: number;
+  regulatory_note: string | null;
+}
+
+export type TrafficLight = "red" | "yellow" | "green";
+
+export interface SectorSignal {
+  color: TrafficLight;
+  provisional: boolean;
+  reasons: string[];
+  reminder: string;
+}

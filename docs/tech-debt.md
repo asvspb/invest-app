@@ -18,10 +18,12 @@
 
 ### TD-13. Write-API книги прогнозов открыто (только для dev)
 
-- **Где:** `server/forecastRoutes.ts` — `POST /api/fc/forecasts`, `POST /api/fc/observations`,
-  `DELETE /api/fc/forecasts/:id`.
-- **Что:** эндпоинты без аутентификации; в dev это нормально, при деплое — дыра
-  (кто угодно может писать и удалять прогнозы).
+- **Где:** все write-эндпоинты без аутентификации:
+  - книга: `POST /api/fc/forecasts`, `POST /api/fc/observations`, `DELETE /api/fc/forecasts/:id`;
+  - светофор: `POST /api/sector/fundamentals`, `POST /api/sector/event`,
+    `DELETE /api/sector/event`.
+- **Что:** в dev это нормально, при деплое — дыра (кто угодно может писать, удалять
+  прогнозы и менять цвета светофора).
 - **Решение при деплое:** слушать только localhost или ввести токен
   (`DATA_TOKEN` в `.env`, заголовок `Authorization`), не в `/api`-ответах.
 - **Связано:** spec-forecast-book §3, AGENTS §7 (секреты).

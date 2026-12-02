@@ -34,6 +34,25 @@ CREATE TABLE IF NOT EXISTS observations (
   source TEXT NOT NULL,
   UNIQUE(metric, as_of_date, source)
 );
+CREATE TABLE IF NOT EXISTS sector_indicators (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sector TEXT NOT NULL,
+  week TEXT NOT NULL,
+  index_value REAL NOT NULL,
+  imoex_value REAL NOT NULL,
+  rs_6m REAL,
+  margin_trend TEXT,
+  margin_streak INTEGER,
+  regulatory_flag INTEGER DEFAULT 0,
+  regulatory_note TEXT,
+  UNIQUE(sector, week)
+);
+CREATE TABLE IF NOT EXISTS sector_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sector TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  note TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_forecasts_open ON forecasts(metric, target_date);
 CREATE INDEX IF NOT EXISTS idx_obs_metric_date ON observations(metric, as_of_date);
 `;

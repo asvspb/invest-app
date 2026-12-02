@@ -14,6 +14,7 @@ import { registerMoexRoutes } from "./moex";
 import { initDb } from "./db";
 import { registerForecastRoutes } from "./forecastRoutes";
 import { startSnapshots } from "./snapshots";
+import { initSectorMonitor, registerSectorRoutes } from "./sectorRoutes";
 import { registerMoexGoldRoute } from "./moex-gold";
 
 const app = express();
@@ -155,6 +156,7 @@ registerMoexRoutes(app);
 registerMoexGoldRoute(app);
 initDb();
 registerForecastRoutes(app);
+registerSectorRoutes(app);
 
 // --- SPA fallback: serve index.html for non-/api, non-static routes ---
 app.get("/", (_req: Request, res: Response) => {
@@ -165,5 +167,6 @@ app.listen(port, () => {
   // fire-and-forget: do not block startup on CBR availability (AGENTS.md §8.1 fix)
   loadCbrKeyRate();
   startSnapshots();
+  void initSectorMonitor().catch((e) => console.error("Sector monitor init failed:", e));
   console.log(`Investment calculator running at http://localhost:${port}`);
 });

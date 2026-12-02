@@ -26,8 +26,10 @@
 **Blast radius:**
 - `server/db.ts` — +2 таблицы (миграции тем же `CREATE TABLE IF NOT EXISTS`).
 - `server/sectorRoutes.ts` — новый модуль (REST + светофор).
-- `server/sectorRules.ts` — новый модуль: чистые функции расчёта RS и светофора (без
-  `req/res` — под тесты, TD-4).
+- `src/shared/sector-rules.ts` — новый модуль: чистые функции RS и светофора (без
+  `req/res`, без DOM). **Именно в `src/shared`, не в `server/`** — vitest собирает только
+  `src/**/*.test.ts`, иначе функции остаются без тестов (TD-4). Тест —
+  `src/shared/__tests__/sector-rules.test.ts` (65 → 66+).
 - `server/server.ts` — регистрация роутов, недельный снапшотер секторов (MOEX ISS —
   эндпоинт уже используется для IMOEX, см. forecast-book §5a).
 - `src/shared/types.ts` — +`SectorRow`, `SectorSignal`, `TrafficLight`.
@@ -46,7 +48,7 @@
 // server/sectorRules.ts
 const SECTOR_WATCHLIST = [
   { key: 'energy',   moexTicker: 'MOEXEU', inPortfolio: true  }, // электроэнергетика
-  { key: 'it',       moexTicker: 'MOEXIN', inPortfolio: true  }, // IT
+  { key: 'it',       moexTicker: 'MOEXIT', inPortfolio: true  }, // ИТ (проверено 02.12.2026: MOEXIN не существует)
   { key: 'oilgas',   moexTicker: 'MOEXOG', inPortfolio: true  }, // нефть и газ
   { key: 'metals',   moexTicker: 'MOEXMM', inPortfolio: true  }, // металлургия
   { key: 'telecom',  moexTicker: 'MOEXTL', inPortfolio: false }, // кандидат на вход
@@ -86,9 +88,15 @@ CREATE TABLE IF NOT EXISTS sector_indicators (
   если неделя новая): для каждого сектора из справочника и IMOEX —
   `GET iss.moex.com/iss/engines/stock/markets/index/securities/<T>.json?iss.only=marketdata&iss.meta=off`,
   поле `CURRENTVALUE` (эндпоинт проверен 16.10.2026, отвечает по всем тикерам).
-- `rs_6m` = прирост индекса сектора за 6 мес минус прирост IMOEX за 6 мес, %.
-  Если записи 6-месячной давности ещё нет (молодая база) — `rs_6m = NULL`, светофор
-  для сектора деградирует до жёлтого «мало данных».
+- `rs_6m` = прирост индекса сектора за 6 мес минус прирост IMOEX за 6 мес, **п.п.**
+  (например, сектор +5 %, IMOEX +15 % → `rs_6m = -10`).
+- **Бэкфилл истории (обязательно).** Пустая база не должна давать «мало данных» шесть
+  месяцев: при старте, если 6-месячной истории нет, догрузить
+  `history/engines/stock/markets/index/securities/<T>.json?from=<today-200d>&till=<today>&history.columns=TRADEDATE,CLOSE`
+  страницами по 100 (`start=0,100,…`), для сектора и IMOEX. RS считать по **последней
+  общей дате** обоих рядов; в ответе — `from`/`to`/`coverageDays`. Если истории всё равно
+  меньше 180 дней (молодой индекс) — `rs_6m = NULL`, жёлтый «мало данных».
+  Проверено 02.12.2026: история есть у MOEXEU/OG/MM/FN/TL/IT и IMOEX, пагинация работает.
 - Один общий цикл запросов на все тикеры (вежливость, как в forecast-book §5a);
   `AbortController` + таймаут; ошибки — `console.error` по сектору, не роняют сервер.
 
@@ -162,8 +170,9 @@ red немедленно (событийный факт, не тренд).
 
 ## DoD (из AGENTS.md §9)
 
-- [ ] typecheck + typecheck:node + build + `npm start` + smoke `/api/sector/*`
-- [ ] кейсы таблицы выше зелёные; пороги §5 сверены владельцем (это его риск-профиль)
+- [ ] typecheck + typecheck:node + build + dev-smoke (`pnpm dev`, `/api/sector/*`)
+- [ ] `npm test` — 65+ (новый тест `sector-rules`); Docker не собирается (dev-only)
+- [ ] кейсы таблицы выше зелёные; пороги §5 **подтверждены владельцем 02.12.2026** (TD-9)
 - [ ] tech-debt пополнен TD-6 (ручной ввод фундаментали — упрощение)
 - [ ] AGENTS.md §3 (структура) дополнена новыми модулями
 - [ ] реплика с списком пропущенного и рисков (§9)
