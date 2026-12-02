@@ -1,6 +1,6 @@
 /**
  * @fileoverview Deposit (вклад) calculation — pure function, no DOM.
- * Ported 1:1 from the loop in the former src/calculators/bank.ts (lines 105–151).
+ * Перенесено из legacy DOM-модуля вклада, удалённого 02.12.2026.
  */
 
 import type { TaxResult } from "./types";

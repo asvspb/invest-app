@@ -1,6 +1,6 @@
 /**
  * @fileoverview Retail metrics — pure function, no DOM.
- * Ported 1:1 from calculateRetailMetrics in the former src/calculators/retail.ts.
+ * Перенесено из legacy DOM-модуля ретейла, удалённого 02.12.2026.
  */
 
 import type { RetailMetrics } from "./types";

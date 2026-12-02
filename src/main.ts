@@ -11,16 +11,14 @@ import {
   mountCurrencyCalculator,
   mountMetalsCalculator,
   mountRetailCalculator,
-  mountVueApp,
 } from "./app/mount";
 import { initAdvisor } from "./calculators/advisor";
-import { init } from "./init";
+import { fetchCbrRate } from "./cbr";
 import { initActions } from "./ui/actions";
 import { initTabs } from "./ui/tabs";
 import { initTheme } from "./ui/theme";
 
 function bootstrap(): void {
-  init();
   mountBankCalculator();
   mountRetailCalculator();
   mountCurrencyCalculator();
@@ -29,7 +27,8 @@ function bootstrap(): void {
   initTabs();
   initTheme();
   initAdvisor();
-  mountVueApp();
+  // Background key-rate fetch for the advisor (was init.ts); silent on failure.
+  void fetchCbrRate();
 }
 
 if (document.readyState === "loading") {

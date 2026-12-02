@@ -19,24 +19,25 @@
 
 | Слой | Технологии |
 |---|---|
-| Фронт | **Vite 8 + TypeScript 7** (strict), модульная структура `src/`; **Vue 3 в сборке с 02.12.2026** (`@vitejs/plugin-vue`, этап 1 — пустой `#vue-root`), UI пока vanilla DOM |
+| Фронт | **Vite 8 + TypeScript 7** (strict) + **Vue 3** (`@vitejs/plugin-vue`): четыре калькулятора — SFC + композаблы в `src/app/`; советник пока vanilla-DOM |
 | Бэк | **Node 22 + Express 4** на TypeScript (`server/server.ts`), компилируется в CJS `dist/server/server.js`, порт `process.env.PORT \|\| 7777` |
 | Интеграции | ЦБ РФ: `https://www.cbr.ru/hd_base/KeyRate/` (HTML), `/scripts/XML_daily.asp` (валюты), `/scripts/XML_metall.asp` (металлы) |
 | Дев-режим | `npm run dev` = Vite `:5173` (HMR) + `tsx watch server/server.ts`; Vite проксирует `/api/*` → Express `:7777` |
 | Деплой | Docker multi-stage (`Dockerfile`), `docker-compose.yml`; runtime-образ = prod-deps + `dist/` |
-| Дев-зависимости | `vite`, `typescript`, `tsx`, `concurrently`, `@types/node`, `@types/express` |
+| Дев-зависимости | `vite`, `typescript`, `tsx`, `concurrently`, `vitest`, `@vitejs/plugin-vue`, `@types/node`, `@types/express` |
 
 ## 3. Структура репозитория
 
 ```
 src/                          # TypeScript-исходники фронта (entrypoint: src/main.ts)
-├── shared/                   # чистая логика: types.ts, format.ts, tax.ts, asset.ts, deposit.ts
+├── shared/                   # чистая логика: types, format, tax, asset, deposit, retail-metrics,
+│                             #   retail-tax, fx-channels, advisor-*
 ├── calculators/              # советник (vanilla до своего этапа): advisor.ts, advisor-view.ts
-├── app/                      # Vue: App.vue, mount.ts, components/BankCalculator.vue, vue-shim.d.ts
+├── app/                      # Vue: mount.ts, vue-shim.d.ts, components/ — четыре калькулятора
+│                             #   (Bank/Retail/Currency/MetalsCalculator.vue + их композаблы)
 ├── ui/                       # привязка кнопок (actions.ts), табы, тема
-├── cbr.ts                    # fetchCbrRate (общий), CBR_RATE_INPUTS
-├── init.ts                   # DOMContentLoaded: форматирование полей, синхр. ставки
-└── main.ts                   # entrypoint: bootstrap — стили, init-функции, привязка кнопок
+├── cbr.ts                    # fetchCbrRate/fetchCbrRateValue/fetchCbrRatesValue, CBR_RATE_INPUTS
+└── main.ts                   # entrypoint: bootstrap — стили, монтирование Vue, привязка кнопок
 server/
 └── server.ts                 # Express на TS → компилируется в dist/server/server.js
 index.html                    # корневой шаблон Vite (type=module src=/src/main.ts)
@@ -56,11 +57,10 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 
 Этого **нет** (и ссылки на это в промптах/ТЗ — критический дефект):
 
-- Готовых компонентов на Vue **пока нет**: Vue 3 подключён в сборку (этап 1, 02.12.2026 —
-  пустой `#vue-root`), UI продолжает работать на vanilla-DOM. **Решение о миграции принято
-  владельцем 16.10.2026**, этапы и блокеры — `docs/plan-vue-migration.md`; TD-4 и TD-2
-  (предусловия) закрыты. До этапа 2 новые фичи UI — по vanilla-паттерну, если иное не
-  указано в ТЗ миграции; **React/Vue/Svelte в чужих ТЗ, кроме Vue 3 по плану, — дефект**.
+- **Миграция UI не завершена:** четыре калькулятора уже на Vue 3 (SFC + композаблы,
+  отдельный `createApp` на калькулятор), советник и дашборд ещё vanilla-DOM.
+  План и этапы — `docs/plan-vue-migration.md`; TD-4 и TD-2 (предусловия) закрыты.
+  **React/Vue/Svelte в чужих ТЗ, кроме Vue 3 по плану, — дефект.**
 - ORM, базы данных, миграций
 - ESLint, Prettier (форматирование — ручное); `tsconfig` **есть**, но только для TS-компиляции
 - Тест-раннера для **Vue-компонентов, советника и сервера**; `vitest`
@@ -183,15 +183,17 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 > Проект мигрирован с vanilla-JS на Vite 8 + TypeScript 7 (см. `docs/plan-vite-ts-migration.md`).
 > Этот раздел — для агентов, которые могут помнить старую структуру.
 
-- **Больше нет `public/script.js` / `public/index.html` / `public/styles.css`.** Фронт теперь в
-  корневых `index.html` + `styles.css` + модульном `src/`. `public/` пуста.
-- **Бэк теперь `server/server.ts`** (был `server.js` в корне). Компилируется в `dist/server/server.js`.
-- **Dev = 2 процесса:** `npm run dev` поднимает Vite (`:5173`, фронт) и `tsx watch` (сервер `:7777`).
-  Vite проксирует `/api/*` на Express (см. `vite.config.ts`, `server.proxy`).
-- **Prod = 1 процесс:** `npm run build` собирает `dist/`, затем `npm start` запускает Express,
-  который раздаёт `dist/` (статику) + `/api/*` (прокси к ЦБ).
-- **Кнопки привязаны через `addEventListener`** — одна карта `id → handler` в `src/ui/actions.ts`
-  (TD-2 закрыт 02.12.2026). `window`-реестра и inline-обработчиков в HTML больше нет; при
-  добавлении кнопки не забыть id в разметке и запись в `ACTIONS`.
-- **`type="module"` = CORS на `file://`** — фронт работает только через dev-server или собранный `dist/`,
-  не через прямой `file://`-доступ. Документируй это при отладке.
+- **Фронт:** `index.html` содержит табы и корни монтирования (`#bank-root`, `#retail-root`,
+  `#currency-root`, `#metals-root`) + секцию советника. Все четыре калькулятора — Vue 3
+  (`src/app/components/*.vue` + композаблы `use*Calculator.ts`), каждый монтируется
+  отдельным `createApp` из `src/app/mount.ts`. `src/app/vue-shim.d.ts` **обязателен**:
+  `vue-tsc` несовместим с TS 7, поэтому `.vue` типизируется шимом, а SFC проверяется сборкой.
+- **Советник пока vanilla** (`src/calculators/advisor*.ts` + `byId`-контракт в `index.html`) —
+  этап 3 плана миграции; `src/calculators/` не удалять, там он.
+- **Кнопки калькуляторов** — обработчики в SFC; у советника — карта `id → handler` в
+  `src/ui/actions.ts`. `window`-реестра и inline `onclick` нет (TD-2 закрыт 02.12.2026).
+- **Бэк** — `server/server.ts`, компилируется в CJS `dist/server/server.js`.
+- **Dev = 2 процесса:** Vite `:5173` (HMR) + `tsx watch` сервер `:7777`, `/api/*` проксируется.
+  **Prod = 1 процесс:** `npm build` → `dist/`, `npm start` раздаёт статику + `/api/*`.
+- **`type="module"` = CORS на `file://`** — фронт работает только через dev-server или
+  собранный `dist/`, не через прямой `file://`-доступ.
