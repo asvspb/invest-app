@@ -250,9 +250,20 @@ export interface SectorRow {
   margin_streak: number | null;
   regulatory_flag: number;
   regulatory_note: string | null;
+  /** id последнего события сектора (только в ответе traffic-light). */
+  event_id?: number | null;
 }
 
 export type TrafficLight = "red" | "yellow" | "green";
+
+/** Одна строка ответа GET /api/sector/traffic-light. */
+export interface SectorSnapshot {
+  sector: string;
+  ticker: string;
+  inPortfolio: boolean;
+  row: SectorRow;
+  signal: SectorSignal;
+}
 
 export interface SectorSignal {
   color: TrafficLight;

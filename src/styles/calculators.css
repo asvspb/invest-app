@@ -106,3 +106,32 @@
   padding: 0.2rem 0.5rem;
   font-size: 0.8rem;
 }
+
+/* Sector traffic light */
+.traffic-badge {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border-radius: var(--radius-md);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.traffic-red {
+  background: rgba(220, 38, 38, 0.15);
+  color: #dc2626;
+}
+
+.traffic-yellow {
+  background: rgba(217, 119, 6, 0.15);
+  color: #b45309;
+}
+
+.traffic-green {
+  background: rgba(22, 163, 74, 0.15);
+  color: #15803d;
+}
+
+.traffic-reasons {
+  max-width: 22rem;
+  font-size: 0.8rem;
+}

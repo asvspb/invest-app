@@ -1,0 +1,166 @@
+/**
+ * @fileoverview State for the traffic-light section: rows, manual margin/event inputs.
+ * Colour is computed by the server only — every mutation triggers a refetch.
+ */
+
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import type { SectorSnapshot } from "@shared/types";
+
+const FETCH_TIMEOUT_MS = 8_000;
+const DISMISS_CONFIRM_MS = 5_000;
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const resp = await fetch(url, { ...init, signal: controller.signal });
+    const body = await resp.json().catch(() => null);
+    if (!resp.ok) {
+      const message = body && typeof body.error === "string" ? body.error : `HTTP ${resp.status}`;
+      throw new Error(message);
+    }
+    return body as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function useSectorTrafficLight() {
+  const week = ref("");
+  const sectors = ref<SectorSnapshot[]>([]);
+  const loading = ref(false);
+  const error = ref("");
+
+  const mSector = ref("energy");
+  const mTrend = ref<"up" | "down" | "flat">("down");
+  const mStreak = ref("0");
+  const mError = ref("");
+  const mBusy = ref(false);
+
+  const eSector = ref("telecom");
+  const eNote = ref("");
+  const eError = ref("");
+  const eBusy = ref(false);
+
+  const armedSector = ref<string | null>(null);
+  let dismissTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const counts = computed(() => {
+    const result = { red: 0, yellow: 0, green: 0, provisional: 0 };
+    for (const item of sectors.value) {
+      result[item.signal.color] += 1;
+      if (item.signal.provisional) result.provisional += 1;
+    }
+    return result;
+  });
+
+  async function load(): Promise<void> {
+    loading.value = true;
+    error.value = "";
+    try {
+      const data = await request<{ week: string; sectors: SectorSnapshot[] }>(
+        "/api/sector/traffic-light",
+      );
+      week.value = data.week;
+      sectors.value = data.sectors.filter(
+        (item): item is SectorSnapshot => item.row !== null && item.signal !== null,
+      );
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : "не удалось загрузить светофор";
+      console.error("Sector traffic-light failed:", err);
+    } finally {
+      loading.value = false;
+    }
+  }
+
+  async function saveMargin(): Promise<void> {
+    mError.value = "";
+    const raw = String(mStreak.value).trim();
+    const streak = Number(raw);
+    if (raw === "" || !Number.isInteger(streak) || streak < 0) {
+      mError.value = "streak — целое число от 0";
+      return;
+    }
+    mBusy.value = true;
+    try {
+      await request("/api/sector/fundamentals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sector: mSector.value,
+          margin_trend: mTrend.value,
+          margin_streak: streak,
+        }),
+      });
+      await load();
+    } catch (err) {
+      mError.value = err instanceof Error ? err.message : "не удалось сохранить маржу";
+      console.error("Sector fundamentals failed:", err);
+    } finally {
+      mBusy.value = false;
+    }
+  }
+
+  async function createEvent(): Promise<void> {
+    eError.value = "";
+    if (eNote.value.trim() === "") {
+      eError.value = "Заметка обязательна";
+      return;
+    }
+    eBusy.value = true;
+    try {
+      await request("/api/sector/event", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sector: eSector.value, note: eNote.value.trim() }),
+      });
+      eNote.value = "";
+      await load();
+    } catch (err) {
+      eError.value = err instanceof Error ? err.message : "не удалось создать событие";
+      console.error("Sector event failed:", err);
+    } finally {
+      eBusy.value = false;
+    }
+  }
+
+  function armDismiss(sector: string): void {
+    if (armedSector.value === sector) {
+      void dismissEvent(sector);
+      return;
+    }
+    armedSector.value = sector;
+    if (dismissTimer) clearTimeout(dismissTimer);
+    dismissTimer = setTimeout(() => {
+      armedSector.value = null;
+    }, DISMISS_CONFIRM_MS);
+  }
+
+  async function dismissEvent(sector: string): Promise<void> {
+    armedSector.value = null;
+    const item = sectors.value.find((s) => s.sector === sector);
+    const id = item?.row.event_id;
+    if (id === undefined || id === null) return;
+    try {
+      await request(`/api/sector/event?id=${id}`, { method: "DELETE" });
+      await load();
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : "не удалось снять событие";
+      console.error("Sector event dismiss failed:", err);
+    }
+  }
+
+  onMounted(() => {
+    void load();
+  });
+  onUnmounted(() => {
+    if (dismissTimer) clearTimeout(dismissTimer);
+  });
+
+  return {
+    week, sectors, loading, error, counts,
+    mSector, mTrend, mStreak, mError, mBusy, saveMargin,
+    eSector, eNote, eError, eBusy, createEvent,
+    armedSector, armDismiss,
+  };
+}

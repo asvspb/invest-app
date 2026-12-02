@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { formatDecimal, formatRate } from "@shared/format";
 import { useMarketSnapshot } from "./useMarketSnapshot";
+import SectorTrafficLight from "./SectorTrafficLight.vue";
 
 const { MOEX_CODES, keyRate, cbrRates, metals, moex, moexMeta, lastUpdated, refreshing, refreshAll } =
   useMarketSnapshot();
@@ -84,5 +85,7 @@ const moexTitle = (code: (typeof MOEX_CODES)[number]): string => {
 
     <p class="field-hint">Данные — справочные: ЦБ обновляет курсы по рабочим дням, биржевая
       котировка меняется в течение торговой сессии.</p>
+
+    <SectorTrafficLight />
   </div>
 </template>

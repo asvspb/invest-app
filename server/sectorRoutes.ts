@@ -35,7 +35,12 @@ export function currentWeekIso(): string {
 
 const latest = (sector: string): SectorRow | undefined =>
   getDb()
-    .prepare("SELECT * FROM sector_indicators WHERE sector = ? ORDER BY week DESC LIMIT 1")
+    .prepare(
+      `SELECT si.*,
+              (SELECT e.id FROM sector_events e WHERE e.sector = si.sector
+               ORDER BY e.id DESC LIMIT 1) AS event_id
+       FROM sector_indicators si WHERE si.sector = ? ORDER BY si.week DESC LIMIT 1`,
+    )
     .get(sector) as SectorRow | undefined;
 
 function previousRow(sector: string, week: string): SectorRow | undefined {
@@ -122,7 +127,12 @@ export function registerSectorRoutes(app: Express): void {
       await ensureWeekSnapshot();
       const week = currentWeekIso();
       const rows = getDb()
-        .prepare("SELECT * FROM sector_indicators WHERE week = ? ORDER BY sector")
+        .prepare(
+          `SELECT si.*,
+                  (SELECT e.id FROM sector_events e WHERE e.sector = si.sector
+                   ORDER BY e.id DESC LIMIT 1) AS event_id
+           FROM sector_indicators si WHERE si.week = ? ORDER BY si.sector`,
+        )
         .all(week) as SectorRow[];
       const payload = SECTOR_WATCHLIST.map((sector) => {
         const row = rows.find((r) => r.sector === sector.key) ?? latest(sector.key);
