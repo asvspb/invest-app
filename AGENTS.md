@@ -61,7 +61,8 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
   миграции; **React/Vue/Svelte в чужих ТЗ, кроме Vue 3 по плану, — по-прежнему дефект**.
 - ORM, базы данных, миграций
 - ESLint, Prettier (форматирование — ручное); `tsconfig` **есть**, но только для TS-компиляции
-- Тест-раннера **любого** (`npm test` — это fail-stub, см. ниже); типизация = единственный статический контроль
+- Тест-раннера для **DOM-калькуляторов и сервера**; `vitest` покрывает только чистые
+  `src/shared/*` (37 тестов, TD-4 закрыт 02.12.2026); e2e и coverage нет
 - CI/CD (`.github/` отсутствует), Sonar, depcruise, Codegraph MCP
 - `.env`, секретов, API-ключей (GEMINI и пр.) — **всё состояние публичное**
 - i18n-фреймворка, логгера (Pino/Winston) — только голый `console.*`
@@ -77,13 +78,16 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 | Сборка | `npm run build` | `vite build` (фронт → `dist/`) + `tsc` (сервер → `dist/server/`) |
 | Запуск (прод) | `npm start` (=`node dist/server/server.js`) | сервер на :7777, раздаёт `dist/` + `/api/*` |
 | Проверка типов | `npm run typecheck` / `npm run typecheck:node` | TS strict на фронте / сервере — **главный статический шлюз** |
+| Тесты | `npm test` (=`vitest run`) | 37 тестов на `src/shared/*`: `tax`, `asset`, `fx-channels`, `retail-tax`, `advisor` (TD-4) |
 | Сборка образа | `docker build .` | multi-stage деплой-тест |
 | Smoke эндпоинтов | `curl -s localhost:7777/api/cbr-key-rate` и `/api/cbr-rates`, `/api/cbr-metals` | ручная проверка прокси |
 | id-контракт | `grep -nE "byId\('[^']+'\)" src/calculators/*.ts` ↔ `id="..."` в `index.html` | синхронизация DOM-ID (теперь через хелпер `byId`) |
 
-`npm test` = `echo "Error: no test specified" && exit 1`. **Не запускай** как проверку — он всегда падает.
-Тестов нет → критические расчёты проверяются **ручными кейсами** (входные числа → ожидаемые суммы)
-и `npm run typecheck` (строгие типы ловят часть регрессий).
+`npm test` = `vitest run`; тесты покрывают **чистые функции** `src/shared/*` (расчётное ядро).
+DOM-калькуляторы и серверные `/api/*` тестами не покрыты → их изменения проверяются
+**ручными кейсами** (входные числа → ожидаемые суммы) и `npm run typecheck`.
+При правке расчётной логики: сначала тест (кейс с ожидаемым числом), затем код — тест
+не подгонять под текущее поведение, а расхождение оформлять находкой (§6.7).
 
 ## 6. Конвенции кода (Hard rules)
 
@@ -145,6 +149,7 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 ## 9. Definition of Done (обязательно для исполнителя)
 
 - [ ] `npm run typecheck` **и** `npm run typecheck:node` — exit 0 (главный статический шлюз)
+- [ ] `npm test` — все тесты зелёные (37 на 02.12.2026); при правке `src/shared/*` — добавлен кейс
 - [ ] `npm run build` succeeds → `dist/` (фронт) + `dist/server/server.js` созданы
 - [ ] `npm start` (=`node dist/server/server.js`) стартует; `GET /` и `GET /api/*` отвечают (ручная smoke)
 - [ ] `docker build .` succeeds — если трогал `Dockerfile`/`package.json`/`tsconfig*.json`
