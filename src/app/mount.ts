@@ -4,6 +4,7 @@ import RetailCalculator from "./components/RetailCalculator.vue";
 import CurrencyCalculator from "./components/CurrencyCalculator.vue";
 import MetalsCalculator from "./components/MetalsCalculator.vue";
 import AdvisorCalculator from "./components/AdvisorCalculator.vue";
+import MarketDashboard from "./components/MarketDashboard.vue";
 
 /** Stage 2: bank calculator is fully Vue-owned inside its tab panel. */
 export function mountBankCalculator(): void {
@@ -38,4 +39,11 @@ export function mountAdvisorCalculator(): void {
   const el = document.getElementById("advisor-root");
   if (!el) throw new Error("[vue] missing #advisor-root");
   createApp(AdvisorCalculator).mount(el);
+}
+
+/** Stage 4a: market snapshot tab (key rate, CBR/MOEX rates, metals). */
+export function mountMarketDashboard(): void {
+  const el = document.getElementById("market-root");
+  if (!el) throw new Error("[vue] missing #market-root");
+  createApp(MarketDashboard).mount(el);
 }

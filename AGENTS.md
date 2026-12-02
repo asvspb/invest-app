@@ -32,8 +32,8 @@
 src/                          # TypeScript-исходники фронта (entrypoint: src/main.ts)
 ├── shared/                   # чистая логика: types, format, tax, asset, deposit, retail-metrics,
 │                             #   retail-tax, fx-channels, advisor-*
-├── app/                      # Vue: mount.ts, vue-shim.d.ts, components/ — калькуляторы и советник
-│                             #   (Bank/Retail/Currency/Metals/AdvisorCalculator.vue + композаблы)
+├── app/                      # Vue: mount.ts, vue-shim.d.ts, components/ — калькуляторы, советник
+│                             #   и вкладка «Рынок» (+ композаблы)
 ├── ui/                       # табы, тема
 ├── cbr.ts                    # fetchCbrRate/fetchCbrRateValue/fetchCbrRatesValue, CBR_RATE_INPUTS
 └── main.ts                   # entrypoint: bootstrap — стили, монтирование Vue, привязка кнопок
