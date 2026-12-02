@@ -192,6 +192,12 @@ form .button-group {
   align-items: center;
 }
 
+.result p.warning-hint {
+  margin: 0 0 1rem;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
 .result-divider {
   border: none;
   border-top: 1px dashed var(--color-border);

@@ -60,7 +60,8 @@ export function fetchCbrMetals(): void {
       lastCbrMetalPrice = price;
       buyInput.value = price.toFixed(2);
       sellInput.value = price.toFixed(2);
-      cbrPriceSpan.textContent = price.toFixed(2);
+      cbrPriceSpan.textContent =
+        `${price.toFixed(2)} ₽/г · на ${data.date}` + (data.stale === true ? " · устаревший кэш" : "");
     })
     .catch((err: unknown) => {
       console.error("Failed to fetch CBR metals:", err);
@@ -76,14 +77,12 @@ export function calculateMetal(): void {
   const amountInput = byInput("metal-amount");
   const buyPriceInput = byInput("metal-buy-price");
   const sellPriceInput = byInput("metal-sell-price");
-  const cbrRateInput = byInput("metal-cbr-rate");
   const holdPeriodInput = byInput("metal-hold-period");
   const messageEl = byId("metal-result");
 
   const amount = parseFormattedNumber(amountInput.value);
   const buyPrice = parseFloat(buyPriceInput.value);
   const sellPrice = parseFloat(sellPriceInput.value);
-  const cbrRate = parseFloat(cbrRateInput.value) || 21;
   const holdPeriod = parseInt(holdPeriodInput.value, 10) || 0;
 
   if (isNaN(amount) || amount <= 0) {
@@ -114,7 +113,6 @@ export function calculateMetal(): void {
     buyPrice,
     sellPrice,
     refPrice: lastCbrMetalPrice ?? 0,
-    keyRate: cbrRate,
     holdPeriod,
     hasPurchaseDocs: hasDocs,
   });
@@ -153,7 +151,6 @@ export function clearMetalForm(): void {
   byInput("metal-amount").value = "0";
   byInput("metal-buy-price").value = "0";
   byInput("metal-sell-price").value = "0";
-  byInput("metal-cbr-rate").value = "21";
   byInput("metal-hold-period").value = "365";
   byCheckbox("metal-has-docs").checked = true;
   byId("metal-result").textContent = "0 ₽";

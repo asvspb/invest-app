@@ -40,10 +40,8 @@ function initPercentInputs(): void {
     "cbr-rate",
     "currency-sell-rate",
     "currency-buy-rate",
-    "currency-cbr-rate",
     "metal-buy-price",
     "metal-sell-price",
-    "metal-cbr-rate",
   ];
 
   percentIds.forEach((id) => {

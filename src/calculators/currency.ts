@@ -11,6 +11,18 @@ import type { CbrRatesResponse } from "@shared/types";
 // Module-scoped reference price (replaces global mutable lastCbrExchangeRate).
 let lastCbrExchangeRate: number | null = null;
 
+/** Rates below this value (CNY, KZT, …) need 4 decimals to keep accuracy. */
+const SMALL_RATE_THRESHOLD = 50;
+
+/** Short holdings where a "bank buys above bank sells" pair is usually a typo. */
+const SWAP_WARN_DAYS = 2;
+const SWAP_WARNING_TEXT =
+  "Курс продажи выше курса покупки при периоде 1–2 дня — проверьте, не перепутаны ли поля";
+
+function formatRate(r: number): string {
+  return r < SMALL_RATE_THRESHOLD ? r.toFixed(4) : r.toFixed(2);
+}
+
 export function setLastCbrExchangeRate(rate: number | null): void {
   lastCbrExchangeRate = rate;
 }
@@ -58,9 +70,10 @@ export function fetchCbrRates(): void {
       const rate = data.rates[code];
       if (!rate) throw new Error(`Валюта ${code} не найдена`);
       lastCbrExchangeRate = rate;
-      sellInput.value = rate.toFixed(2);
-      buyInput.value = rate.toFixed(2);
-      byId("currency-cbr-exchange-rate").textContent = rate.toFixed(2);
+      sellInput.value = formatRate(rate);
+      buyInput.value = formatRate(rate);
+      cbrRateSpan.textContent =
+        `${formatRate(rate)} · на ${data.date}` + (data.stale === true ? " · устаревший кэш" : "");
     })
     .catch((err: unknown) => {
       console.error("Failed to fetch CBR rates:", err);
@@ -77,13 +90,16 @@ export function calculateCurrency(): void {
   const amountInput = byInput("currency-amount");
   const sellRateInput = byInput("currency-sell-rate");
   const buyRateInput = byInput("currency-buy-rate");
-  const cbrRateInput = byInput("currency-cbr-rate");
   const holdPeriodInput = byInput("currency-hold-period");
+  const warningEl = byId("currency-warning");
+  warningEl.textContent = "";
+  warningEl.hidden = true;
 
   const amount = parseFormattedNumber(amountInput.value);
+  // sellRate = курс, по которому банк продаёт валюту (мы покупаем)
   const sellRate = parseFloat(sellRateInput.value);
+  // buyRate  = курс, по которому банк покупает валюту (мы продаём)
   const buyRate = parseFloat(buyRateInput.value);
-  const cbrRate = parseFloat(cbrRateInput.value) || 21;
   const holdPeriod = parseInt(holdPeriodInput.value, 10) || 1;
 
   if (isNaN(amount) || amount <= 0) {
@@ -106,12 +122,16 @@ export function calculateCurrency(): void {
 
   const hasDocs = byCheckbox("currency-has-docs").checked;
 
+  // Non-blocking hint: an inverted pair is legal (rate growth), but often a typo.
+  const suspectSwapped = holdPeriod <= SWAP_WARN_DAYS && buyRate > sellRate;
+  warningEl.textContent = suspectSwapped ? SWAP_WARNING_TEXT : "";
+  warningEl.hidden = !suspectSwapped;
+
   const r = calculateAssetRoundTrip({
     amount,
     buyPrice: sellRate,
     sellPrice: buyRate,
     refPrice: lastCbrExchangeRate ?? 0,
-    keyRate: cbrRate,
     holdPeriod,
     hasPurchaseDocs: hasDocs,
   });
@@ -154,9 +174,11 @@ export function clearCurrencyForm(): void {
   byInput("currency-amount").value = "0";
   byInput("currency-sell-rate").value = "0";
   byInput("currency-buy-rate").value = "0";
-  byInput("currency-cbr-rate").value = "21";
   byInput("currency-hold-period").value = "1";
   byCheckbox("currency-has-docs").checked = true;
+  const warningEl = byId("currency-warning");
+  warningEl.textContent = "";
+  warningEl.hidden = true;
   byId("currency-result").textContent = "0 ₽";
   byId("currency-result").className = "";
   byId("currency-bought").textContent = "0";

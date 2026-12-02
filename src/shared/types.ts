@@ -35,8 +35,6 @@ export interface AssetRoundTripParams {
   sellPrice: number;
   /** Reference CBR price for spread calculation (0 = unknown, spreads → 0). */
   refPrice: number;
-  /** CBR key rate (%) for tax-free threshold. */
-  keyRate: number;
   /** Holding period in days (for annualized yield + 3-year exemption). */
   holdPeriod: number;
   /** Purchase documents available? true → expenses used; false → 250 000₽ deduction. */

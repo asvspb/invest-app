@@ -24,3 +24,8 @@ h2,
 h3 {
   color: var(--color-text-primary);
 }
+
+/* Author rules like .field-hint { display: block } otherwise beat the UA [hidden] rule. */
+[hidden] {
+  display: none !important;
+}
