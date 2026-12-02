@@ -10,8 +10,7 @@ export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
-      '@shared': resolve(__dirname, 'src/shared'),
-      '@calc': resolve(__dirname, 'src/calculators')
+      '@shared': resolve(__dirname, 'src/shared')
     }
   },
   build: {

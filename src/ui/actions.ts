@@ -4,15 +4,11 @@
  * Deleted wholesale when the Vue layer lands.
  */
 
-import { calculateMetal, clearMetalForm, fetchCbrMetals } from "../calculators/metals";
 import { fetchCbrRate } from "../cbr";
 
 /** id → click handler; one addEventListener per button, no globals. */
 const ACTIONS: ReadonlyArray<readonly [string, () => void]> = [
   ["adv-fetch-rate", fetchCbrRate],
-  ["metal-fetch-btn", fetchCbrMetals],
-  ["metal-calculate", calculateMetal],
-  ["metal-clear", clearMetalForm],
 ];
 
 let bound = false;

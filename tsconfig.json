@@ -24,8 +24,7 @@
 
     /* Paths (baseUrl removed in TS 7 — relative paths instead) */
     "paths": {
-      "@shared/*": ["./src/shared/*"],
-      "@calc/*": ["./src/calculators/*"]
+      "@shared/*": ["./src/shared/*"]
     }
   },
   "include": ["src", "vite.config.ts"],

@@ -31,7 +31,7 @@
 ```
 src/                          # TypeScript-исходники фронта (entrypoint: src/main.ts)
 ├── shared/                   # чистая логика: types.ts, format.ts, tax.ts, asset.ts, deposit.ts
-├── calculators/              # vanilla до своего этапа: metals.ts
+├── calculators/              # советник (vanilla до своего этапа): advisor.ts, advisor-view.ts
 ├── app/                      # Vue: App.vue, mount.ts, components/BankCalculator.vue, vue-shim.d.ts
 ├── ui/                       # привязка кнопок (actions.ts), табы, тема
 ├── cbr.ts                    # fetchCbrRate (общий), CBR_RATE_INPUTS
@@ -63,7 +63,7 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
   указано в ТЗ миграции; **React/Vue/Svelte в чужих ТЗ, кроме Vue 3 по плану, — дефект**.
 - ORM, базы данных, миграций
 - ESLint, Prettier (форматирование — ручное); `tsconfig` **есть**, но только для TS-компиляции
-- Тест-раннера для **Vue-компонентов, оставшегося DOM-калькулятора (metals) и сервера**; `vitest`
+- Тест-раннера для **Vue-компонентов, советника и сервера**; `vitest`
   покрывает только чистые `src/shared/*` (58 тестов, TD-4 закрыт 02.12.2026); e2e и coverage нет
 - CI/CD (`.github/` отсутствует), Sonar, depcruise, Codegraph MCP
 - `.env`, секретов, API-ключей (GEMINI и пр.) — **всё состояние публичное**
@@ -83,10 +83,10 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 | Тесты | `npm test` (=`vitest run`) | 58 тестов на `src/shared/*`: `tax`, `asset`, `fx-channels`, `retail-tax`, `advisor`, `deposit`, `retail-metrics` (TD-4) |
 | Сборка образа | `docker build .` | multi-stage деплой-тест |
 | Smoke эндпоинтов | `curl -s localhost:7777/api/cbr-key-rate` и `/api/cbr-rates`, `/api/cbr-metals` | ручная проверка прокси |
-| id-контракт | `grep -nE "byId\('[^']+'\)" src/calculators/*.ts` ↔ `id="..."` в `index.html` | синхронизация DOM-ID (теперь через хелпер `byId`) |
+| id-контракт (советник) | `grep -nE "byId\('[^']+'\)" src/calculators/*.ts` ↔ `id="..."` в `index.html` | синхронизация DOM-ID vanilla-модулей |
 
 `npm test` = `vitest run`; тесты покрывают **чистые функции** `src/shared/*` (расчётное ядро).
-DOM-калькуляторы и серверные `/api/*` тестами не покрыты → их изменения проверяются
+Советник (vanilla) и серверные `/api/*` тестами не покрыты → их изменения проверяются
 **ручными кейсами** (входные числа → ожидаемые суммы) и `npm run typecheck`.
 При правке расчётной логики: сначала тест (кейс с ожидаемым числом), затем код — тест
 не подгонять под текущее поведение, а расхождение оформлять находкой (§6.7).
@@ -94,15 +94,17 @@ DOM-калькуляторы и серверные `/api/*` тестами не 
 ## 6. Конвенции кода (Hard rules)
 
 1. **Размер:** новый/изменённый файл **< 300 строк**, функция **< 80 строк** — иначе реджект.
-   Все модули `src/` < 300 строк (крупнейшие: `app/components/BankCalculator.vue` 228,
-   `calculators/currency.ts` 193).
+   Все модули `src/` < 300 строк (крупнейшие: `app/components/useCurrencyCalculator.ts` 239,
+   `app/components/BankCalculator.vue` 237).
 2. **Чистая бизнес-логика.** Функции-расчётчики (`calculateTax`, `calculateAssetRoundTrip`,
    `calculateRetailMetrics`) принимают число/объект, возвращают типизированный объект и **не трогают**
    `document.*`. Образец — `src/shared/tax.ts`, `src/shared/asset.ts`. DOM читается/пишется
-   только в модулях `src/calculators/*` через хелпер `byId(id)`.
-3. **DOM-ID — контракт HTML↔TS.** Фронт завязан на `byId(...)` (бросает при пропущенном id —
-   нет тихих `null`). При любой правке форм/результатов синхронизируй `index.html` и соответствующий
-   `src/calculators/*.ts`; пропуск id = явная ошибка в runtime.
+   только в vanilla-модулях (`src/calculators/*`, сейчас — советник) через хелпер `byId(id)`;
+   в Vue-компонентах — через `ref`/`v-model`, без прямого `document.*`.
+3. **DOM-ID — контракт для vanilla-модулей.** Советник (`src/calculators/*`) завязан на
+   `byId(...)` — бросает при пропущенном id, тихих `null` нет; при правке его форм синхронизируй
+   `index.html` и модуль. В Vue-компонентах id для логики не используются: данные идут через
+   `ref`/`v-model`, а `index.html` содержит только корень монтирования.
 4. **Магические числа → именованные константы** вверху модуля. Образец: `TAX_FREE_MAX = 1_000_000`,
    `RATE_13 = 0.13` (`src/shared/tax.ts`). Дефолты сервера (`DEFAULT_PORT = 7777`, `cachedKeyRate = 21`,
    `CBR_UA`, `CBR_TIMEOUT_MS`) — то же самое (`server/server.ts`).
@@ -157,7 +159,7 @@ DOM-калькуляторы и серверные `/api/*` тестами не 
 - [ ] `npm start` (=`node dist/server/server.js`) стартует; `GET /` и `GET /api/*` отвечают (ручная smoke)
 - [ ] `docker build .` succeeds — если трогал `Dockerfile`/`package.json`/`tsconfig*.json`
 - [ ] все 4 калькулятора пересчитывают; модалка «Показать вычисление» открывается
-- [ ] DOM-ID контракт не сломан (`byId('...')` в `src/calculators/*.ts` ↔ `id="..."` в `index.html`)
+- [ ] DOM-ID контракт не сломан (`byId('...')` в `src/calculators/*.ts` ↔ `id="..."` в `index.html`) — для советника; Vue-компоненты проверяются кейсами
 - [ ] `grep -rn "as any\|@ts-ignore" src/ server/` → 0 (нет заглушек типов)
 - [ ] секретов нет и не заведено (env только `PORT`)
 - [ ] для правок **расчётной логики** — ручные кейсы «входные числа → ожидаемые суммы»
