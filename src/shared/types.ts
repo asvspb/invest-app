@@ -280,3 +280,9 @@ export type {
   BondSearchResponse,
   BondDetailsResponse,
 } from "./bond-moex";
+
+export type {
+  BondBoardCandidate,
+  BondBoardResponse,
+  LadderRiskFilter,
+} from "./bond-board";

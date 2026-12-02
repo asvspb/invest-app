@@ -26,10 +26,14 @@ export interface BondIssDetails {
   name: string;
   boardId: string | null;
   faceValue: number;
+  /** Bonds per lot on the primary board (>= 1). */
+  lotSize: number;
   pricePercent: number | null;
   priceSource: "LAST" | "MARKETPRICE" | "PREVPRICE" | "PREVWAPRICE" | null;
   quoteTime: string | null;
   accruedInt: number;
+  /** ISS YIELD, % (null when no quote). */
+  yieldPercent: number | null;
   matDate: string | null;
   offerDate: string | null;
   coupons: BondCouponItem[];
@@ -189,6 +193,12 @@ function hasAmortization(
   });
 }
 
+function marketYield(market: IssTable | null): number | null {
+  if (market === null || market.rows.length === 0) return null;
+  const value = toNumber(cell(market.rows[0] ?? [], market.columns, "YIELD"));
+  return value !== null && value > 0 ? value : null;
+}
+
 export function parseBondDetails(secRaw: unknown, bondizationRaw: unknown): BondIssDetails | null {
   const securities = readTable(secRaw, "securities");
   if (!securities || securities.rows.length === 0) return null;
@@ -219,10 +229,12 @@ export function parseBondDetails(secRaw: unknown, bondizationRaw: unknown): Bond
     name: toText(cell(row, securities.columns, "SECNAME")) ?? shortName,
     boardId: toText(cell(row, securities.columns, "BOARDID")),
     faceValue: toNumber(cell(row, securities.columns, "FACEVALUE")) ?? 0,
+    lotSize: Math.max(1, toNumber(cell(row, securities.columns, "LOTSIZE")) ?? 1),
     pricePercent: price,
     priceSource: source,
     quoteTime,
     accruedInt: toNumber(cell(row, securities.columns, "ACCRUEDINT")) ?? 0,
+    yieldPercent: marketYield(market),
     matDate,
     offerDate: parseOfferDate(securities, row),
     coupons: couponData.coupons,

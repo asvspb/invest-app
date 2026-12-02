@@ -39,6 +39,18 @@ export function addYearsIso(iso: string, years: number): string {
   return `${year}-${month}-${String(Math.min(day, lastDay)).padStart(2, "0")}`;
 }
 
+/** Add whole months, clamping the day to the last day of the target month. */
+export function addMonthsIso(iso: string, months: number): string {
+  const year = Number(iso.slice(0, 4));
+  const month = Number(iso.slice(5, 7)) - 1;
+  const day = Number(iso.slice(8, 10));
+  const total = year * 12 + month + months;
+  const nextYear = Math.floor(total / 12);
+  const nextMonth = total % 12;
+  const lastDay = new Date(Date.UTC(nextYear, nextMonth + 1, 0)).getUTCDate();
+  return `${nextYear}-${String(nextMonth + 1).padStart(2, "0")}-${String(Math.min(day, lastDay)).padStart(2, "0")}`;
+}
+
 /** Decimal input string ("98,5") → number; NaN when invalid. */
 export function parseDecimalInput(raw: string): number {
   return parseFloat(raw.replace(",", ".").replace(/\s/g, ""));

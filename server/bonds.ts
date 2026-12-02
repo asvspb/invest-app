@@ -6,14 +6,21 @@
 import type { Express, Request, Response } from "express";
 import { fetchWithTimeout } from "./http";
 import { parseBondDetails, parseBondSearch } from "../src/shared/bond-moex";
+import { parseBondBoard, type BondBoardCandidate } from "../src/shared/bond-board";
 
 const ISS_ROOT = "http://iss.moex.com/iss";
 const SEARCH_TTL_MS = 10 * 60_000;
 const QUOTE_TTL_MS = 5 * 60_000;
 const BONDIZATION_TTL_MS = 60 * 60_000;
+const BOARD_TTL_MS = 15 * 60_000;
 const MIN_QUERY_LENGTH = 2;
 const MAX_QUERY_LENGTH = 100;
 const SECID_PATTERN = /^[A-Z0-9_-]{3,20}$/i;
+const DEFAULT_MIN_LIQUIDITY = 1_000_000;
+const OFZ_MAX_LIST_LEVEL = 3;
+const CORP_MAX_LIST_LEVEL = 2;
+
+type BoardId = "TQOB" | "TQCB";
 
 interface CacheEntry {
   data: unknown;
@@ -23,6 +30,7 @@ interface CacheEntry {
 const searchCache = new Map<string, CacheEntry>();
 const quoteCache = new Map<string, CacheEntry>();
 const bondizationCache = new Map<string, CacheEntry>();
+const boardCache = new Map<BoardId, { data: BondBoardCandidate[]; ts: number }>();
 
 async function loadIss(
   url: string,
@@ -49,7 +57,64 @@ async function loadIss(
   }
 }
 
+async function loadBoardCandidates(
+  board: BoardId,
+  today: string,
+  refresh: boolean,
+): Promise<{ items: BondBoardCandidate[]; stale: boolean }> {
+  const cached = boardCache.get(board);
+  const fresh = cached !== undefined && Date.now() - cached.ts < BOARD_TTL_MS;
+  if (!refresh && fresh && cached !== undefined) {
+    return { items: cached.data, stale: false };
+  }
+
+  const maxListLevel = board === "TQCB" ? CORP_MAX_LIST_LEVEL : OFZ_MAX_LIST_LEVEL;
+  const url =
+    `${ISS_ROOT}/engines/stock/markets/bonds/boards/${board}/securities.json`
+    + "?iss.meta=off&iss.only=securities,marketdata";
+
+  try {
+    const resp = await fetchWithTimeout(url);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const raw: unknown = await resp.json();
+    // Store only the compact filtered array; the 3.1 MB raw TQCB response is dropped here.
+    const items = parseBondBoard(raw, board, today, 0, maxListLevel);
+    boardCache.set(board, { data: items, ts: Date.now() });
+    return { items, stale: false };
+  } catch (err) {
+    if (cached !== undefined) return { items: cached.data, stale: true };
+    throw err;
+  }
+}
+
 export function registerBondRoutes(app: Express): void {
+  app.get("/api/bonds/board", async (req: Request, res: Response) => {
+    const risk = String(req.query.risk ?? "ofz");
+    if (risk !== "ofz" && risk !== "ofz_corp") {
+      res.status(400).json({ error: "risk must be ofz or ofz_corp" });
+      return;
+    }
+
+    const rawMin = Number(req.query.minLiquidity ?? DEFAULT_MIN_LIQUIDITY);
+    const minLiquidity =
+      Number.isFinite(rawMin) && rawMin >= 0 ? rawMin : DEFAULT_MIN_LIQUIDITY;
+    const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
+    const boards: BoardId[] = risk === "ofz" ? ["TQOB"] : ["TQOB", "TQCB"];
+
+    try {
+      const loaded = await Promise.all(
+        boards.map((board) => loadBoardCandidates(board, today, req.query.refresh === "true")),
+      );
+      const items = loaded
+        .flatMap((result) => result.items)
+        .filter((candidate) => candidate.valToday >= minLiquidity);
+      res.json({ items, stale: loaded.some((result) => result.stale) });
+    } catch (err) {
+      console.error("Bond board failed:", (err as Error).message);
+      res.status(502).json({ error: "MOEX bond board unavailable" });
+    }
+  });
+
   // Register the literal path before /:secid, otherwise Express treats "search" as a secid.
   app.get("/api/bonds/search", async (req: Request, res: Response) => {
     const query = String(req.query.q ?? "").trim();

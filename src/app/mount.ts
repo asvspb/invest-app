@@ -1,6 +1,7 @@
 import { createApp } from "vue";
 import BankCalculator from "./components/BankCalculator.vue";
 import BondCalculator from "./components/BondCalculator.vue";
+import BondLadder from "./components/BondLadder.vue";
 import RetailCalculator from "./components/RetailCalculator.vue";
 import CurrencyCalculator from "./components/CurrencyCalculator.vue";
 import MetalsCalculator from "./components/MetalsCalculator.vue";
@@ -20,6 +21,13 @@ export function mountBondsCalculator(): void {
   const el = document.getElementById("bonds-root");
   if (!el) throw new Error("[vue] missing #bonds-root");
   createApp(BondCalculator).mount(el);
+}
+
+/** Bond ladder constructor is fully Vue-owned inside its tab panel. */
+export function mountBondLadder(): void {
+  const el = document.getElementById("ladder-root");
+  if (!el) throw new Error("[vue] missing #ladder-root");
+  createApp(BondLadder).mount(el);
 }
 
 /** Stage 3: retail calculator is fully Vue-owned inside its tab panel. */

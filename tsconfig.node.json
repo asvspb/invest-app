@@ -21,6 +21,8 @@
     "server",
     "src/shared/types.ts",
     "src/shared/bond-moex.ts",
+    "src/shared/bond-dates.ts",
+    "src/shared/bond-board.ts",
     "src/shared/sector-rules.ts"
   ]
 }

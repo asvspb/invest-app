@@ -9,6 +9,7 @@ import "./styles/advisor.css";
 import {
   mountAdvisorCalculator,
   mountBankCalculator,
+  mountBondLadder,
   mountBondsCalculator,
   mountCurrencyCalculator,
   mountChartView,
@@ -23,6 +24,7 @@ import { initTheme } from "./ui/theme";
 function bootstrap(): void {
   mountBankCalculator();
   mountBondsCalculator();
+  mountBondLadder();
   mountRetailCalculator();
   mountCurrencyCalculator();
   mountMetalsCalculator();
