@@ -51,8 +51,7 @@
                                         <div class="input-with-btn">
                                             <input type="text" class="form-control" id="cbr-rate" inputmode="decimal"
                                                 data-step="0.1" data-min="0">
-                                            <button type="button" class="btn btn-fetch btn-fetch-cbr" id="fetch-cbr-rate"
-                                                onclick="fetchCbrRate()">↻</button>
+                                            <button type="button" class="btn btn-fetch btn-fetch-cbr" id="fetch-cbr-rate">↻</button>
                                         </div>
                                     </div>
 
@@ -76,10 +75,8 @@
                                     </div>
 
                                     <div class="button-group">
-                                        <button type="button" class="btn btn-primary"
-                                            onclick="calculateBankProfit()">Рассчитать</button>
-                                        <button type="button" class="btn btn-secondary"
-                                            onclick="clearBankForm()">Очистить</button>
+                                        <button type="button" class="btn btn-primary" id="bank-calculate">Рассчитать</button>
+                                        <button type="button" class="btn btn-secondary" id="bank-clear">Очистить</button>
                                     </div>
                                 </form>
                             </div>
@@ -158,8 +155,8 @@
                             </div>
 
                             <div class="button-group">
-                                <button type="button" class="btn btn-primary" onclick="calculateRetail()">Рассчитать</button>
-                                <button type="button" class="btn btn-secondary" onclick="clearRetailForm()">Очистить</button>
+                                <button type="button" class="btn btn-primary" id="retail-calculate">Рассчитать</button>
+                                <button type="button" class="btn btn-secondary" id="retail-clear">Очистить</button>
                             </div>
                         </div>
                         <div class="calc-result">
@@ -204,8 +201,7 @@
                                             <option value="TRY">TRY — Турецкая лира</option>
                                             <option value="KZT">KZT — Тенге</option>
                                         </select>
-                                        <button type="button" class="btn btn-fetch" id="fetch-cbr-rates-btn"
-                                            onclick="fetchCbrRates()">↻</button>
+                                        <button type="button" class="btn btn-fetch" id="fetch-cbr-rates-btn">↻</button>
                                     </div>
                                     <small class="field-hint">Курс ЦБ: <span id="currency-cbr-exchange-rate">—</span>
                                         ₽</small>
@@ -250,8 +246,7 @@
                                         <div class="input-with-btn">
                                             <input type="text" class="form-control" id="fx-market-price" inputmode="decimal"
                                                 data-step="0.01" data-min="0">
-                                            <button type="button" class="btn btn-fetch" id="fx-fetch-rate"
-                                                onclick="fetchFxRate()">↻</button>
+                                            <button type="button" class="btn btn-fetch" id="fx-fetch-rate">↻</button>
                                         </div>
                                         <small class="field-hint" id="fx-rate-hint">нажмите ↻, чтобы взять котировку с биржи</small>
                                     </div>
@@ -282,8 +277,8 @@
                             </div>
 
                             <div class="button-group">
-                                <button type="button" class="btn btn-primary" onclick="calculateCurrency()">Рассчитать</button>
-                                <button type="button" class="btn btn-secondary" onclick="clearCurrencyForm()">Очистить</button>
+                                <button type="button" class="btn btn-primary" id="currency-calculate">Рассчитать</button>
+                                <button type="button" class="btn btn-secondary" id="currency-clear">Очистить</button>
                             </div>
                         </div>
                         <div class="calc-result">
@@ -370,8 +365,7 @@
                                             <option value="Pt">Pt — Платина</option>
                                             <option value="Pd">Pd — Палладий</option>
                                         </select>
-                                        <button type="button" class="btn btn-fetch" id="metal-fetch-btn"
-                                            onclick="fetchCbrMetals()">↻</button>
+                                        <button type="button" class="btn btn-fetch" id="metal-fetch-btn">↻</button>
                                     </div>
                                     <small class="field-hint">Цена ЦБ: <span id="metal-cbr-price">—</span></small>
                                 </div>
@@ -410,8 +404,8 @@
                             </div>
 
                             <div class="button-group">
-                                <button type="button" class="btn btn-primary" onclick="calculateMetal()">Рассчитать</button>
-                                <button type="button" class="btn btn-secondary" onclick="clearMetalForm()">Очистить</button>
+                                <button type="button" class="btn btn-primary" id="metal-calculate">Рассчитать</button>
+                                <button type="button" class="btn btn-secondary" id="metal-clear">Очистить</button>
                             </div>
                         </div>
                         <div class="calc-result">
@@ -469,8 +463,7 @@
                                     <label for="adv-keyrate">Ключевая ставка (%)</label>
                                     <div class="input-with-btn">
                                         <input type="text" class="form-control" id="adv-keyrate" inputmode="decimal">
-                                        <button type="button" class="btn btn-fetch btn-fetch-cbr" id="adv-fetch-rate"
-                                            onclick="fetchCbrRate()">↻</button>
+                                        <button type="button" class="btn btn-fetch btn-fetch-cbr" id="adv-fetch-rate">↻</button>
                                     </div>
                                 </div>
                                 <div class="form-group col-md-6">

@@ -34,7 +34,7 @@ src/                          # TypeScript-исходники фронта (entr
 ├── calculators/              # bank.ts, retail.ts, currency.ts, metals.ts
 ├── cbr.ts                    # fetchCbrRate (общий), CBR_RATE_INPUTS
 ├── init.ts                   # DOMContentLoaded: форматирование полей, синхр. ставки
-└── main.ts                   # entrypoint: импорт модулей + window-реестр для onclick
+└── main.ts                   # entrypoint: bootstrap — стили, init-функции, привязка кнопок
 server/
 └── server.ts                 # Express на TS → компилируется в dist/server/server.js
 index.html                    # корневой шаблон Vite (type=module src=/src/main.ts)
@@ -142,8 +142,8 @@ DOM-калькуляторы и серверные `/api/*` тестами не 
 
 **Открытые (не из §8)** — вынесены в реестр `docs/tech-debt.md` (правило §6.8), дублируются здесь
 для видимости:
-- `onclick="..."` → `addEventListener`: HTML всё ещё использует inline-обработчики, экспонируемые
-  через `window`-реестр в `src/main.ts`. Чище убрать, но +риск — future task.
+- ✅ ~~`onclick="..."` → `addEventListener`~~ — закрыто 02.12.2026: inline-обработчики и
+  `window`-реестр удалены, привязка — одна карта в `src/ui/actions.ts`.
 - `project_overview.md` / `README.md` описывают старый стек (vanilla-JS) — требуют обновления.
 
 ## 9. Definition of Done (обязательно для исполнителя)
@@ -185,7 +185,8 @@ DOM-калькуляторы и серверные `/api/*` тестами не 
   Vite проксирует `/api/*` на Express (см. `vite.config.ts`, `server.proxy`).
 - **Prod = 1 процесс:** `npm run build` собирает `dist/`, затем `npm start` запускает Express,
   который раздаёт `dist/` (статику) + `/api/*` (прокси к ЦБ).
-- **onclick-контракт сохранён** через `window`-реестр в `src/main.ts` (11 функций). Это осознанный
-  компромисс миграции — не переделывать HTML на `addEventListener`, чтобы минимизировать регрессию.
+- **Кнопки привязаны через `addEventListener`** — одна карта `id → handler` в `src/ui/actions.ts`
+  (TD-2 закрыт 02.12.2026). `window`-реестра и inline-обработчиков в HTML больше нет; при
+  добавлении кнопки не забыть id в разметке и запись в `ACTIONS`.
 - **`type="module"` = CORS на `file://`** — фронт работает только через dev-server или собранный `dist/`,
   не через прямой `file://`-доступ. Документируй это при отладке.
