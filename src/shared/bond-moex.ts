@@ -243,3 +243,27 @@ export function parseBondDetails(secRaw: unknown, bondizationRaw: unknown): Bond
     lastCouponDate: couponData.lastCouponDate,
   };
 }
+
+/**
+ * ISS bondization is paginated (default limit=20). Merge pages into one
+ * `{ coupons, amortizations }` object so later coupons are not lost.
+ */
+export function mergeBondizationPages(pages: unknown[]): unknown {
+  const merged: Record<string, { columns: unknown[]; data: unknown[] }> = {};
+
+  for (const page of pages) {
+    if (!isRecord(page)) continue;
+    for (const section of ["coupons", "amortizations"]) {
+      const table = page[section];
+      if (!isRecord(table)) continue;
+      const columns = Array.isArray(table.columns) ? table.columns : [];
+      const data = Array.isArray(table.data) ? table.data : [];
+      const target: { columns: unknown[]; data: unknown[] } =
+        merged[section] ?? { columns, data: [] };
+      if (columns.length > 0) target.columns = columns;
+      target.data.push(...data);
+      merged[section] = target;
+    }
+  }
+  return merged;
+}

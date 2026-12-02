@@ -4,14 +4,16 @@
  */
 
 import type { Express, Request, Response } from "express";
-import { fetchWithTimeout } from "./http";
-import { parseBondDetails, parseBondSearch } from "../src/shared/bond-moex";
+import { fetchWithTimeout, isRecord } from "./http";
+import { mergeBondizationPages, parseBondDetails, parseBondSearch } from "../src/shared/bond-moex";
 import { parseBondBoard, type BondBoardCandidate } from "../src/shared/bond-board";
 
 const ISS_ROOT = "http://iss.moex.com/iss";
 const SEARCH_TTL_MS = 10 * 60_000;
 const QUOTE_TTL_MS = 5 * 60_000;
 const BONDIZATION_TTL_MS = 60 * 60_000;
+const BONDIZATION_PAGE_SIZE = 100;
+const BONDIZATION_MAX_PAGES = 10;
 const BOARD_TTL_MS = 15 * 60_000;
 const MIN_QUERY_LENGTH = 2;
 const MAX_QUERY_LENGTH = 100;
@@ -50,6 +52,55 @@ async function loadIss(
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const raw: unknown = await resp.json();
     cache.set(key, { data: raw, ts: Date.now() });
+    return { raw, stale: false };
+  } catch (err) {
+    if (cached !== undefined) return { raw: cached.data, stale: true };
+    throw err;
+  }
+}
+
+function sectionLength(raw: unknown, section: string): number {
+  if (!isRecord(raw) || !isRecord(raw[section])) return 0;
+  const data = raw[section].data;
+  return Array.isArray(data) ? data.length : 0;
+}
+
+/** ISS bondization defaults to 20 rows; fetch pages of 100 until both sections end. */
+async function fetchBondization(secid: string): Promise<unknown> {
+  const pages: unknown[] = [];
+  for (let page = 0; page < BONDIZATION_MAX_PAGES; page += 1) {
+    const start = page * BONDIZATION_PAGE_SIZE;
+    const url =
+      `${ISS_ROOT}/securities/${encodeURIComponent(secid)}/bondization.json`
+      + `?iss.meta=off&iss.only=coupons,amortizations`
+      + `&limit=${BONDIZATION_PAGE_SIZE}&start=${start}`;
+    const resp = await fetchWithTimeout(url);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const raw: unknown = await resp.json();
+    pages.push(raw);
+    if (
+      sectionLength(raw, "coupons") < BONDIZATION_PAGE_SIZE
+      && sectionLength(raw, "amortizations") < BONDIZATION_PAGE_SIZE
+    ) {
+      break;
+    }
+  }
+  return mergeBondizationPages(pages);
+}
+
+async function loadBondization(
+  secid: string,
+  refresh: boolean,
+): Promise<{ raw: unknown; stale: boolean }> {
+  const cached = bondizationCache.get(secid);
+  const fresh = cached !== undefined && Date.now() - cached.ts < BONDIZATION_TTL_MS;
+  if (!refresh && fresh && cached !== undefined) {
+    return { raw: cached.data, stale: false };
+  }
+
+  try {
+    const raw = await fetchBondization(secid);
+    bondizationCache.set(secid, { data: raw, ts: Date.now() });
     return { raw, stale: false };
   } catch (err) {
     if (cached !== undefined) return { raw: cached.data, stale: true };
@@ -153,15 +204,12 @@ export function registerBondRoutes(app: Express): void {
     const quoteUrl =
       `${ISS_ROOT}/engines/stock/markets/bonds/securities/${encoded}.json`
       + "?iss.meta=off&iss.only=securities,marketdata";
-    const bondizationUrl =
-      `${ISS_ROOT}/securities/${encoded}/bondization.json`
-      + "?iss.meta=off&iss.only=coupons,amortizations";
     const refresh = req.query.refresh === "true";
 
     try {
       const [quote, bondization] = await Promise.all([
         loadIss(quoteUrl, quoteCache, secid, QUOTE_TTL_MS, refresh),
-        loadIss(bondizationUrl, bondizationCache, secid, BONDIZATION_TTL_MS, refresh),
+        loadBondization(secid, refresh),
       ]);
       const bond = parseBondDetails(quote.raw, bondization.raw);
       if (!bond) {

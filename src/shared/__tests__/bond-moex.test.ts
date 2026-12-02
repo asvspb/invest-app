@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseBondDetails, parseBondSearch } from "../bond-moex";
+import { mergeBondizationPages, parseBondDetails, parseBondSearch } from "../bond-moex";
 
 const SEARCH_COLUMNS = [
   "secid", "shortname", "name", "isin", "is_traded", "group", "primary_boardid",
@@ -141,5 +141,36 @@ describe("parseBondDetails", () => {
 
   it("возвращает null, если нет секции securities", () => {
     expect(parseBondDetails({}, bondizationRaw())).toBeNull();
+  });
+});
+
+describe("mergeBondizationPages", () => {
+  it("склеивает купоны со всех страниц в исходном порядке", () => {
+    const merged = mergeBondizationPages([
+      { coupons: { columns: ["coupondate", "value_rub"], data: [["2026-01-01", 10]] } },
+      {
+        coupons: {
+          columns: ["coupondate", "value_rub"],
+          data: [["2026-07-01", 10], ["2027-01-01", 10]],
+        },
+      },
+    ]) as { coupons: { data: unknown[][] } };
+
+    expect(merged.coupons.data).toHaveLength(3);
+    expect(merged.coupons.data[0]?.[0]).toBe("2026-01-01");
+    expect(merged.coupons.data[2]?.[0]).toBe("2027-01-01");
+  });
+
+  it("сохраняет амортизации и переживает пустую страницу", () => {
+    const merged = mergeBondizationPages([
+      {
+        coupons: { columns: ["coupondate"], data: [] },
+        amortizations: { columns: ["amortdate"], data: [["2027-01-01"]] },
+      },
+      {},
+    ]) as { coupons: { data: unknown[][] }; amortizations: { data: unknown[][] } };
+
+    expect(merged.coupons.data).toHaveLength(0);
+    expect(merged.amortizations.data).toHaveLength(1);
   });
 });
