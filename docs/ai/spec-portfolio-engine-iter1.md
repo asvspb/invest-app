@@ -10,6 +10,37 @@
 > в существующей вкладке «Советник». SQLite-таблицы портфеля, лоты и серверные маршруты
 > `/api/portfolio/*` — вне скоупа (это Итерация 2).
 
+### Резолюции владельца (03.12.2026, обязательны к исполнению)
+
+1. **Фикстуры `portfolio-presets.ts` — только реальные данные.** Никаких искусственно
+   «открученных под PASS/FAIL» рядов. Кладётся статический срез реальных исторических
+   данных из `scripts/stress_history_fetch.sh` / `backtest_fetch.sh` по окнам 2008, 2014,
+   2022 с атрибуцией источника и даты. Тест G3 проверяет воспроизведение реальных
+   эталонов (`backtest-2006-reference.md`, `investment-plan-v2.md` §3.2), а не ручной
+   фикстуры.
+2. **`runBlockBootstrap` — скалярный 1D-ряд.** Сначала дневная матрица сворачивается в
+   `r_p[t] = w^T r[t]` (`Float64Array`), блок-бутстрэп крутится по скалярному ряду
+   (математически эквивалентно при фиксированных весах, ускорение ~7–10×). В UI — дебаунс
+   250 мс, экспресс-режим 1 000 траекторий с явной пометкой и кнопка «Полный прогон
+   (10 000)». В тестах — бенчмарк времени.
+3. **G8 в Итерации 1 — всегда `UNVERIFIED`, никогда `PASS`.** Агрегация: любой `FAIL` →
+   `overallStatus = "FAIL"`; иначе если есть `UNVERIFIED` → `overallStatus = "UNVERIFIED"`
+   («не опровергнуто по G1–G7; G8 требует живых лотов и MOEX-скрининга из Итерации 2»).
+4. **`buildStressCovariance` — без магических чисел.** Основной режим `"empirical"`:
+   оценка `Σ_stress` на подвыборке кризисных дней (`L_mkt ≥ VaR_90%`) и 95-м перцентиле
+   63-дневной волатильности по методике §6.2. Параметрический сдвиг
+   (`"parametric_fallback"`) — только при < 30 кризисных днях, с явной передачей конфига
+   и пометкой режима в результате.
+5. **`solveMinCvar` — жёсткие ограничения.** Проекция Дикстры (alternating projections)
+   на пересечение симплекса с боксами `[l_i, u_i]` и линейными полупространствами
+   `Duration(w) ≤ D_max`, `μ_net^T w ≥ r_req`. Обязательная пост-проверка ограничений с
+   возвратом `feasible: boolean` и `violations: string[]` в `OptimizerResult`; при
+   неразрешимости G1/G2 честно получают `FAIL`.
+6. **`calcRiskCapacity` — каноническая база восстановления.** `r_recovery_net =
+   r_f_net(H − 1)` (текущая чистая доходность безрисковой кривой ОФЗ на оставшемся
+   горизонте), без надежды на отскок акций. В `D_stop = min(D_cap, D_tol)` идёт строго
+   консервативный `D_cap(r_f_net)`.
+
 ---
 
 ## 🏗 Архитектурный разбор & Blast Radius
@@ -40,8 +71,16 @@
     риска.
   - `src/shared/portfolio-profile.ts` — `r_req` (Фишер + налог/трение), `D_cap`/`D_stop`/
     `D_test`, Feasibility Gate, ALM Контур А / Контур Б.
-  - `src/shared/portfolio-stats.ts` — `Σ_LW` (Ledoit–Wolf), `Σ_stress`, Euler `RC_i`
-    (волатильность и CVaR), факторные потолки и дюрация.
+  - `src/shared/portfolio-matrix.ts` — плотная линейная алгебра (N ≤ 7): выборочная
+    ковариация, корреляции, PSD-проверка, квантили.
+  - `src/shared/portfolio-shrinkage.ts` — `Σ_LW` (Ledoit–Wolf) и `Σ_stress`
+    (эмпирический режим / явный параметрический fallback).
+  - `src/shared/portfolio-stats.ts` — фасад: выборочная коваривация, сборка
+    `CovarianceResult`, Euler `RC_i` (волатильность и CVaR), факторные потолки и дюрация.
+    Разбиение на `portfolio-matrix.ts` / `portfolio-shrinkage.ts` сделано для правила
+    «файл < 300 строк»; публичные имена `computeSampleCovariance`,
+    `ledoitWolfShrinkage`, `buildStressCovariance`, `computeEulerRiskBudget`
+    реэкспортируются из фасада.
   - `src/shared/portfolio-stress.ts` — 4-контурный стресс-движок (исторические кризисные
     эпизоды с прокси-интервалом, детерминированный стационарный блок-бутстрэп
     Politis–Romano, аналитические шоки по дюрации/выпуклости, замкнутый Reverse Stress
@@ -85,7 +124,8 @@
 - `RiskProfileDerived`: `withdrawalRate`, `rReqNetNom`, `rReqGross`, `dCapacity`, `dStop`,
   `dTest`, `feasibility: "ACHIEVABLE_RISK_FREE" | "REQUIRES_RISK_BUDGET" | "INFEASIBLE"`,
   `alm: { contourARub, contourBRub, contourAShare, monthsCovered }`.
-- `CovarianceResult`: `{ sample, ledoitWolf, stress, shrinkageDelta }`.
+- `CovarianceResult`: `{ sample, ledoitWolf, stress, shrinkageDelta, stressMode,
+  crisisDays }` (`stressMode` — `"empirical" | "parametric_fallback"`).
 - `RiskContributionReport`: `{ volAnnual, cvar95, rcVol: Record<AssetClassId, number>,
   rcCvar: Record<AssetClassId, number>, portfolioDuration, maxFactorCvarShare,
   equityCvarShare }`.
@@ -97,9 +137,11 @@
   disclaimerRu: string, historicalWorstMdd: number, bootstrapProbExceedStop: number,
   bootstrapCvar95Mdd: number, syntheticWorstLoss: number,
   reverseStress: ReverseStressResult, riskBudget: RiskContributionReport }`.
-- `OptimizerResult`: `{ method: "ERC" | "HRP" | "CVAR", weights: Allocation,
-  bandLow: Allocation, bandHigh: Allocation, expectedNetReturn: number,
-  worstStressLoss: number }`.
+- `OptimizerResult`: `{ method: "ERC" | "HRP" | "CVAR", weights: Weights,
+  bandLow: Weights, bandHigh: Weights, expectedNetReturn: number,
+  worstStressLoss: number, feasible: boolean, violations: string[] }`.
+  `Weights = Record<AssetClassId, number>` — доли 0..1 (не проценты); конвертация в
+  `Allocation` (Σ=100) выполняется на границе UI.
 
 ### 2. `src/shared/portfolio-profile.ts` (целевой объём ~160 строк)
 
@@ -116,10 +158,12 @@
   `Σ_{t=1..H} C_net/(1+r)^t + W_T/(1+r)^H = W_0`.
 - `rReqGross = rReqNetNom / (1 - profile.effectiveTaxRate) + profile.feeDrag`.
 
-**`calcRiskCapacity(profile, feasibleNetReturn)`:**
+**`calcRiskCapacity(profile, riskFreeNetReturn)`:**
 
+- `r_recovery_net = riskFreeNetReturn` — каноническая база восстановления
+  (`r_f_net(H − 1)`), без надежды на отскок акций.
 - Бинарный поиск максимального `D ∈ [0, 0.95]`, при котором остаток после шока в год 1
-  `W_1 = W_0 * (1 - D)` с доходностью `feasibleNetReturn` за `H - 1` лет покрывает
+  `W_1 = W_0 * (1 - D)` с доходностью `r_recovery_net` за `H - 1` лет покрывает
   изъятия `C_net` и целевой остаток (`W_0` в реальном или номинальном выражении, либо
   `targetTerminalCapitalRub`).
 - `dStop = Math.min(dCapacity, profile.dTolerance)`.
@@ -146,14 +190,13 @@
 - **`ledoitWolfShrinkage(returnsMatrix)`** — линейный shrinkage к матрице постоянной
   корреляции `F` с аналитической формулой оптимального `δ* ∈ [0, 1]`
   (Ledoit & Wolf, 2004, *Honey, I Shrunk the Sample Covariance Matrix*).
-- **`buildStressCovariance(sigmaLw, crisisCorrelationLift = 0.25, volMultiplier = 1.45)`**:
-  - из `Σ_LW` извлечь корреляционную матрицу `R` и волатильности `σ`;
-  - сдвинуть внедиагональные корреляции локальных риск-активов вверх
-    `R_stress(i,j) = min(0.95, R(i,j) + lift * (1 - R(i,j)))` (для `money_market` и
-    `bank_deposits` не раздувать корреляцию с акциями; сохранить положительную
-    определённость через малый jitter на диагонали при необходимости);
-  - масштабировать волатильности на `volMultiplier` (или брать 95-й перцентиль
-    скользящей 63-дневной волатильности при переданных дневных рядах).
+- **`buildStressCovariance(sigmaLw, returnsMatrix, config?)`**:
+  - Режим по умолчанию `"empirical"`: кризисные дни — `L_mkt ≥ VaR_90%` (прокси рынка —
+    `index_equities`), ковариация оценивается прямо на этих днях, волатильности
+    масштабируются 95-м перцентилем скользящей 63-дневной волатильности (методика §6.2).
+  - `"parametric_fallback"` — только если кризисных дней < 30; параметры `lift` и
+    `volMultiplier` передаются явным конфигом, режим и число кризисных дней возвращаются
+    в результате. Скрытых магических чисел нет.
 - **`computeEulerRiskBudget(weights, sigma, scenarioReturns, durations, alpha = 0.95)`**:
   - `σ_p = √(w^T Σ w)`, `RC_i^{vol} = w_i * (Σ w)_i / (w^T Σ w)` (гарантировать
     `Σ RC_i = 1` при `σ_p > 0`);
@@ -176,12 +219,17 @@
 
 **Контур 2 — стационарный блок-бутстрэп Politis–Romano (`runBlockBootstrap`):**
 
-- `paths = 2_000` (в UI по умолчанию для отклика < 50 мс) / конфигурируемо до `10_000`
-  (в полном прогоне/тестах), `avgBlockLen = 21`, горизонт `H * 252` дней,
-  детерминированный `seed = 20261202`.
+- Сначала дневная матрица сворачивается в скалярный ряд `r_p[t] = w^T r[t]`
+  (`Float64Array`); бутстрэп крутится по 1D-ряду (эквивалентно при фиксированных весах,
+  ускорение ~7–10×).
+- `paths = 1_000` в экспресс-режиме UI (с явной пометкой), 2 000 — по умолчанию,
+  конфигурируемо до `10_000` (полный прогон/тесты), `avgBlockLen = 21`,
+  горизонт `H * 252` дней, детерминированный `seed = 20261202`.
 - Геометрическая длина блока: на каждом шаге с вероятностью `1 / avgBlockLen` выбираем
   новый случайный старт, иначе продолжаем следующий день (с циклическим переносом).
 - Возвращает `probExceedStop = P(MDD > dStop)` и `cvar95Mdd = mean(top 5 % MDD)`.
+- В UI — дебаунс 250 мс; в тестах — бенчмарк времени, чтобы 1 000 путей укладывались в
+  бюджет отклика.
 
 **Контур 3 — калиброванная аналитическая матрица шоков (`runCalibratedStress`):**
 
@@ -213,7 +261,11 @@
 | G5 | `syntheticWorstLoss <= dTest` |
 | G6 | `reverseStress.mahalanobisDistance >= 2.5` |
 | G7 | пертурбация (`μ - 1 SE`, `ρ + 0.20`) даёт `perturbedWorstLoss <= dStop` |
-| G8 | свежесть данных `tradingDaysBetween(asOfDate, today) <= 5` (при отсутствии живых MOEX-рядов в Итерации 1 — явный статус `UNVERIFIED` с пояснением `shortcut: TD-22`) |
+| G8 | в Итерации 1 всегда `UNVERIFIED` (никогда `PASS`): живых лотов и MOEX-скрининга ещё нет; причина — `shortcut: TD-22` |
+
+**Агрегация `overallStatus`:** любой `FAIL` → `"FAIL"`; иначе если есть `UNVERIFIED` →
+`"UNVERIFIED"` («не опровергнуто по G1–G7; G8 требует живых лотов и MOEX-скрининга из
+Итерации 2»); иначе `"PASS"`.
 
 **Обязательный `disclaimerRu`:**
 «Статус PASS по гейтам G1–G8 означает отсутствие опровержения в рамках заданной модели и
@@ -231,9 +283,10 @@
   (single-linkage для 7×7), квази-диагонализация, рекурсивная бисекция по обратной
   дисперсии кластеров.
 - **`solveMinCvar(scenarioReturns, muNet, rReqNetNom, durations, dMax, bounds)`** —
-  проекционный субградиентный спуск (или координатный спуск на симплексе с проекцией
-  Duchi `O(N log N)`) по `CVaR_{95 %}(w)` со штрафными барьерами за нарушение
-  `μ_net^T w ≥ r_req` и `Duration(w) ≤ D_max`, с проверкой допустимости.
+  проекция Дикстры (alternating projections) на пересечение симплекса, боксов
+  `[l_i, u_i]` и полупространств `Duration(w) ≤ D_max`, `μ_net^T w ≥ r_req`; внутри —
+  субградиентный спуск по `CVaR_{95 %}(w)`. После оптимизации обязательна пост-проверка:
+  `feasible: boolean`, `violations: string[]`; при неразрешимости G1/G2 получают `FAIL`.
 - **`computeBootstrapWeightBands(method, returnsMatrix, seed, samples = 40)`** —
   ресэмплинг интерквартильных диапазонов `[w_25, w_75]` (детерминированный seed).
 
@@ -242,10 +295,11 @@
 Калиброванная таблица параметров 7 классов (`AssetClassId`) на основе
 `docs/investment-plan-v2.md` (срез 27.11.2026) и
 `docs/consensus/backtest-2006-reference.md`: ожидаемые `μ_gross`/`μ_net`, дюрация,
-выпуклость, годовые волатильности и корреляционная матрица, а также компактная
-детерминированная матрица дневных кризисных/нормальных доходностей (синтезированная/сжатая
-калибровка 2008/2014/2022, воспроизводящая для весов плана v2.2 просадку > 12.5 % в 2022
-и > 15 % в 2008!).
+выпуклость, годовые волатильности и корреляционная матрица, а также **статический срез
+реальных исторических дневных рядов** по окнам 2008, 2014, 2022 из
+`scripts/stress_history_fetch.sh` / `backtest_fetch.sh` с атрибуцией источника и даты.
+Никаких искусственно «открученных под PASS/FAIL» рядов: тест G3 воспроизводит реальные
+эталоны `backtest-2006-reference.md` и `investment-plan-v2.md` §3.2, а не подгонку.
 
 Оставить маркер
 `// shortcut: TD-22 — калиброванные эталонные ряды вместо живого /api/portfolio/history-matrix
