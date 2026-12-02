@@ -78,3 +78,31 @@
 .market-table td {
   font-variant-numeric: tabular-nums;
 }
+
+/* Forecast book (UI over /api/fc/*) */
+.book-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.book-block {
+  margin-top: 1rem;
+}
+
+.book-toggle {
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.book-table td,
+.book-table th {
+  font-size: 0.85rem;
+}
+
+.book-del {
+  padding: 0.2rem 0.5rem;
+  font-size: 0.8rem;
+}

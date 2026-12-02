@@ -226,3 +226,10 @@ export interface ForecastScore {
   directionHit: boolean | null;
   brier: number | null;
 }
+
+/** GET /api/fc/score row: forecast + computed score (event rows carry a note). */
+export interface ScoredForecast {
+  forecast: Forecast;
+  score: ForecastScore;
+  note?: string;
+}

@@ -5,6 +5,7 @@ import CurrencyCalculator from "./components/CurrencyCalculator.vue";
 import MetalsCalculator from "./components/MetalsCalculator.vue";
 import AdvisorCalculator from "./components/AdvisorCalculator.vue";
 import MarketDashboard from "./components/MarketDashboard.vue";
+import ForecastBook from "./components/ForecastBook.vue";
 
 /** Stage 2: bank calculator is fully Vue-owned inside its tab panel. */
 export function mountBankCalculator(): void {
@@ -46,4 +47,11 @@ export function mountMarketDashboard(): void {
   const el = document.getElementById("market-root");
   if (!el) throw new Error("[vue] missing #market-root");
   createApp(MarketDashboard).mount(el);
+}
+
+/** Forecast book tab (UI over /api/fc/*). */
+export function mountForecastBook(): void {
+  const el = document.getElementById("book-root");
+  if (!el) throw new Error("[vue] missing #book-root");
+  createApp(ForecastBook).mount(el);
 }
