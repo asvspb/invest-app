@@ -1,5 +1,8 @@
 *.sqlite
 
+# Forecast Book database (личные прогнозы и заметки — не в публичный репозиторий)
+/data/
+
 # Dependencies
 node_modules/
 npm-debug.log
