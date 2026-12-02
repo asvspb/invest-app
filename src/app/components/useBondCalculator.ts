@@ -1,16 +1,15 @@
 /**
- * @fileoverview Reactive state and validation for the bond calculator.
- * Keeps BondCalculator.vue under the 300-line limit (AGENTS.md §6.1).
+ * @fileoverview Reactive state and validation for the bond calculator v2.
+ * Dates + editable coupon schedule + MOEX ISS autoload. No DOM reads.
  */
 
-import { ref } from "vue";
-import {
-  calculateBond,
-  type BondParams,
-  type BondResult,
-  type CouponFrequency,
-} from "@shared/bonds";
-import { formatInputNumber, parseFormattedNumber } from "@shared/format";
+import { computed, ref } from "vue";
+import { calculateBondV2, type BondParamsV2, type BondResultV2 } from "@shared/bonds-v2";
+import { generateCouponSchedule } from "@shared/bond-schedule";
+import { addYearsIso, isIsoDate, parseDecimalInput } from "@shared/bond-dates";
+import type { BondCouponItem, BondIssDetails } from "@shared/types";
+import { formatInputNumber, formatNumber, parseFormattedNumber } from "@shared/format";
+import { useBondAutoload } from "./useBondAutoload";
 
 const DEFAULTS = {
   quantity: "10",
@@ -19,22 +18,16 @@ const DEFAULTS = {
   sellPricePercent: "100",
   couponRate: "16",
   couponsPerYear: 2,
-  holdingMonths: "12",
   buyNkd: "0",
   sellNkd: "0",
   brokerCommissionPercent: "0.3",
 } as const;
 
 const MAX_PRICE_PERCENT = 1000;
-const MAX_HOLDING_MONTHS = 600;
 const MAX_COMMISSION_PERCENT = 100;
 
-function isCouponFrequency(value: number): value is CouponFrequency {
-  return value === 1 || value === 2 || value === 4 || value === 12;
-}
-
-function parseDecimal(raw: string): number {
-  return parseFloat(raw.replace(",", ".").replace(/\s/g, ""));
+function todayIso(): string {
+  return new Date().toLocaleDateString("sv-SE");
 }
 
 export function useBondCalculator() {
@@ -42,9 +35,11 @@ export function useBondCalculator() {
   const faceValue = ref<string>(DEFAULTS.faceValue);
   const buyPricePercent = ref<string>(DEFAULTS.buyPricePercent);
   const sellPricePercent = ref<string>(DEFAULTS.sellPricePercent);
+  const buyDate = ref<string>(todayIso());
+  const sellDate = ref<string>(addYearsIso(todayIso(), 1));
+  const coupons = ref<BondCouponItem[]>([]);
   const couponRate = ref<string>(DEFAULTS.couponRate);
   const couponsPerYear = ref<number>(DEFAULTS.couponsPerYear);
-  const holdingMonths = ref<string>(DEFAULTS.holdingMonths);
   const buyNkd = ref<string>(DEFAULTS.buyNkd);
   const sellNkd = ref<string>(DEFAULTS.sellNkd);
   const brokerCommissionPercent = ref<string>(DEFAULTS.brokerCommissionPercent);
@@ -52,17 +47,69 @@ export function useBondCalculator() {
   const showDetails = ref(false);
 
   const errorMessage = ref("");
-  const result = ref<BondResult | null>(null);
+  const result = ref<BondResultV2 | null>(null);
   const isModalOpen = ref(false);
 
-  /** Thousands-separated integer input; returns the formatted value for the template. */
+  const autoload = useBondAutoload();
+  const {
+    searchQuery,
+    candidates,
+    isSearching,
+    isLoadingDetails,
+    autoloadError,
+    loadedBond,
+    isStale,
+    searchBonds,
+    selectBond,
+    clearAutoload,
+  } = autoload;
+
+  const warnings = computed<string[]>(() => {
+    const list: string[] = [];
+    const validDates = coupons.value.map((c) => c.date).filter(isIsoDate).sort();
+    const lastCoupon = validDates[validDates.length - 1];
+    if (lastCoupon !== undefined && lastCoupon < sellDate.value) {
+      list.push(`График купонов заканчивается ${lastCoupon}: после этой даты выплаты неизвестны`);
+    }
+
+    const bond = loadedBond.value;
+    if (bond?.hasAmortization) {
+      list.push("Амортизация номинала не моделируется — расчёт приблизительный");
+    }
+    if (bond?.hasUnknownCoupons) {
+      list.push("Часть купонов с неизвестной суммой пропущена");
+    }
+    if (bond?.offerDate !== null && bond?.offerDate !== undefined
+      && bond.offerDate > buyDate.value && bond.offerDate <= sellDate.value) {
+      list.push(`В периоде есть оферта: ${bond.offerDate}`);
+    }
+    if (isStale.value) {
+      list.push("Данные MOEX ISS взяты из кеша и могут быть устаревшими");
+    }
+    return list;
+  });
+
+  function applyBond(bond: BondIssDetails): void {
+    faceValue.value = formatNumber(bond.faceValue);
+    if (bond.pricePercent !== null) buyPricePercent.value = String(bond.pricePercent);
+    if (bond.matDate !== null && bond.matDate > buyDate.value) sellDate.value = bond.matDate;
+    if (bond.accruedInt > 0 && buyDate.value === todayIso()) {
+      buyNkd.value = String(bond.accruedInt);
+    }
+    coupons.value = bond.coupons.map((coupon) => ({ ...coupon }));
+  }
+
+  async function loadBond(secid: string): Promise<void> {
+    const bond = await selectBond(secid);
+    if (bond !== null) applyBond(bond);
+  }
+
   function onAmountInput(event: Event): string {
     const input = event.target as HTMLInputElement;
     formatInputNumber(input);
     return input.value;
   }
 
-  /** Decimal input: comma → dot, digits and one dot only. */
   function onDecimalInput(event: Event): string {
     const input = event.target as HTMLInputElement;
     let value = input.value.replace(",", ".").replace(/[^\d.]/g, "");
@@ -72,12 +119,34 @@ export function useBondCalculator() {
     return value;
   }
 
+  function addCoupon(): void {
+    coupons.value = [...coupons.value, { date: sellDate.value, valueRub: 0 }];
+  }
+
+  function updateCoupon(index: number, next: BondCouponItem): void {
+    coupons.value = coupons.value.map((coupon, i) => (i === index ? next : coupon));
+  }
+
+  function removeCoupon(index: number): void {
+    coupons.value = coupons.value.filter((_, i) => i !== index);
+  }
+
+  function generateCoupons(): void {
+    coupons.value = generateCouponSchedule(
+      parseFormattedNumber(faceValue.value),
+      parseDecimalInput(couponRate.value),
+      Number(couponsPerYear.value),
+      buyDate.value,
+      sellDate.value,
+    );
+  }
+
   function fail(message: string): null {
     errorMessage.value = message;
     return null;
   }
 
-  function validate(): BondParams | null {
+  function validate(): BondParamsV2 | null {
     const qty = parseInt(quantity.value, 10);
     if (isNaN(qty) || qty < 1) {
       return fail("Количество облигаций должно быть целым числом не меньше 1");
@@ -86,38 +155,37 @@ export function useBondCalculator() {
     const face = parseFormattedNumber(faceValue.value);
     if (isNaN(face) || face <= 0) return fail("Введите корректный номинал");
 
-    const buyPrice = parseDecimal(buyPricePercent.value);
+    const buyPrice = parseDecimalInput(buyPricePercent.value);
     if (isNaN(buyPrice) || buyPrice <= 0 || buyPrice > MAX_PRICE_PERCENT) {
       return fail("Цена покупки должна быть больше 0% и не выше 1000%");
     }
 
-    const sellPrice = parseDecimal(sellPricePercent.value);
+    const sellPrice = parseDecimalInput(sellPricePercent.value);
     if (isNaN(sellPrice) || sellPrice < 0 || sellPrice > MAX_PRICE_PERCENT) {
       return fail("Цена продажи должна быть от 0% до 1000%");
     }
 
-    const coupon = parseDecimal(couponRate.value);
-    if (isNaN(coupon) || coupon < 0) {
-      return fail("Ставка купона не может быть отрицательной");
+    if (!isIsoDate(buyDate.value) || !isIsoDate(sellDate.value)) {
+      return fail("Укажите корректные даты покупки и продажи");
+    }
+    if (sellDate.value <= buyDate.value) {
+      return fail("Дата продажи должна быть позже даты покупки");
     }
 
-    const frequency = Number(couponsPerYear.value);
-    if (!isCouponFrequency(frequency)) {
-      return fail("Выберите частоту выплат: 1, 2, 4 или 12 в год");
-    }
-
-    const months = parseInt(holdingMonths.value, 10);
-    if (isNaN(months) || months < 1 || months > MAX_HOLDING_MONTHS) {
-      return fail("Срок удержания — целое число от 1 до 600 месяцев");
-    }
-
-    const buyNkdValue = parseFormattedNumber(buyNkd.value);
-    const sellNkdValue = parseFormattedNumber(sellNkd.value);
+    const buyNkdValue = parseDecimalInput(buyNkd.value);
+    const sellNkdValue = parseDecimalInput(sellNkd.value);
     if (isNaN(buyNkdValue) || buyNkdValue < 0 || isNaN(sellNkdValue) || sellNkdValue < 0) {
       return fail("НКД не может быть отрицательным");
     }
 
-    const commission = parseDecimal(brokerCommissionPercent.value);
+    for (const coupon of coupons.value) {
+      if (!isIsoDate(coupon.date)) return fail("В графике купонов есть некорректная дата");
+      if (!Number.isFinite(coupon.valueRub) || coupon.valueRub < 0) {
+        return fail("Сумма купона не может быть отрицательной");
+      }
+    }
+
+    const commission = parseDecimalInput(brokerCommissionPercent.value);
     if (isNaN(commission) || commission < 0 || commission >= MAX_COMMISSION_PERCENT) {
       return fail("Комиссия брокера должна быть от 0% до 99,99%");
     }
@@ -127,9 +195,9 @@ export function useBondCalculator() {
       faceValue: face,
       buyPricePercent: buyPrice,
       sellPricePercent: sellPrice,
-      couponRate: coupon,
-      couponsPerYear: frequency,
-      holdingMonths: months,
+      buyDate: buyDate.value,
+      sellDate: sellDate.value,
+      coupons: coupons.value.map((coupon) => ({ ...coupon })),
       buyNkd: buyNkdValue,
       sellNkd: sellNkdValue,
       brokerCommissionPercent: commission,
@@ -140,10 +208,10 @@ export function useBondCalculator() {
 
   function calculate(): void {
     const params = validate();
-    if (!params) return;
+    if (params === null) return;
 
     errorMessage.value = "";
-    const next = calculateBond(params);
+    const next = calculateBondV2(params);
     result.value = next;
     isModalOpen.value = next.events.length > 0;
   }
@@ -153,9 +221,11 @@ export function useBondCalculator() {
     faceValue.value = DEFAULTS.faceValue;
     buyPricePercent.value = DEFAULTS.buyPricePercent;
     sellPricePercent.value = DEFAULTS.sellPricePercent;
+    buyDate.value = todayIso();
+    sellDate.value = addYearsIso(todayIso(), 1);
+    coupons.value = [];
     couponRate.value = DEFAULTS.couponRate;
     couponsPerYear.value = DEFAULTS.couponsPerYear;
-    holdingMonths.value = DEFAULTS.holdingMonths;
     buyNkd.value = DEFAULTS.buyNkd;
     sellNkd.value = DEFAULTS.sellNkd;
     brokerCommissionPercent.value = DEFAULTS.brokerCommissionPercent;
@@ -164,6 +234,7 @@ export function useBondCalculator() {
     errorMessage.value = "";
     result.value = null;
     isModalOpen.value = false;
+    clearAutoload();
   }
 
   function closeModal(): void {
@@ -175,9 +246,11 @@ export function useBondCalculator() {
     faceValue,
     buyPricePercent,
     sellPricePercent,
+    buyDate,
+    sellDate,
+    coupons,
     couponRate,
     couponsPerYear,
-    holdingMonths,
     buyNkd,
     sellNkd,
     brokerCommissionPercent,
@@ -186,8 +259,22 @@ export function useBondCalculator() {
     errorMessage,
     result,
     isModalOpen,
+    searchQuery,
+    candidates,
+    isSearching,
+    isLoadingDetails,
+    autoloadError,
+    loadedBond,
+    warnings,
     onAmountInput,
     onDecimalInput,
+    searchBonds,
+    loadBond,
+    clearAutoload,
+    addCoupon,
+    updateCoupon,
+    removeCoupon,
+    generateCoupons,
     calculate,
     reset,
     closeModal,

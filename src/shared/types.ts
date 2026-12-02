@@ -271,3 +271,12 @@ export interface SectorSignal {
   reasons: string[];
   reminder: string;
 }
+
+// --- MOEX ISS bond contracts (definitions live with the parser; re-exported here) ---
+export type {
+  BondSearchItem,
+  BondCouponItem,
+  BondIssDetails,
+  BondSearchResponse,
+  BondDetailsResponse,
+} from "./bond-moex";

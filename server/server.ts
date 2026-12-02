@@ -11,6 +11,7 @@ import path from "node:path";
 import { fetchWithTimeout } from "./http";
 import { parseCbrKeyRateHtml, parseCbrMetallXml, parseCbrXml } from "./cbr-parse";
 import { registerMoexRoutes } from "./moex";
+import { registerBondRoutes } from "./bonds";
 import { initDb } from "./db";
 import { registerForecastRoutes } from "./forecastRoutes";
 import { startSnapshots } from "./snapshots";
@@ -154,6 +155,7 @@ app.get("/api/cbr-metals", async (req: Request, res: Response) => {
 });
 
 registerMoexRoutes(app);
+registerBondRoutes(app);
 registerMoexGoldRoute(app);
 initDb();
 registerForecastRoutes(app);

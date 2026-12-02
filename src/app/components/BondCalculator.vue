@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { formatDecimal, formatNumber } from "@shared/format";
+import { formatDecimal } from "@shared/format";
 import { useBondCalculator } from "./useBondCalculator";
+import BondCouponEditor from "./BondCouponEditor.vue";
+import BondResultPanel from "./BondResultPanel.vue";
 
 const {
   quantity,
   faceValue,
   buyPricePercent,
   sellPricePercent,
+  buyDate,
+  sellDate,
+  coupons,
   couponRate,
   couponsPerYear,
-  holdingMonths,
   buyNkd,
   sellNkd,
   brokerCommissionPercent,
@@ -18,20 +22,57 @@ const {
   errorMessage,
   result,
   isModalOpen,
+  searchQuery,
+  candidates,
+  isSearching,
+  isLoadingDetails,
+  autoloadError,
+  loadedBond,
+  warnings,
   onAmountInput,
   onDecimalInput,
+  searchBonds,
+  loadBond,
+  clearAutoload,
+  addCoupon,
+  removeCoupon,
+  generateCoupons,
   calculate,
   reset,
   closeModal,
 } = useBondCalculator();
-
-const money = (value: number | undefined): string => formatDecimal(value ?? 0) + " ₽";
-const percent = (value: number | undefined): string => formatDecimal(value ?? 0) + " %";
 </script>
 
 <template>
   <div class="calculator-container">
     <h2 class="calculator-title">Калькулятор облигаций</h2>
+
+    <div class="bond-autoload">
+      <div class="autoload-row">
+        <input v-model="searchQuery" type="text" class="form-control"
+          placeholder="ISIN, код или название" @keyup.enter="searchBonds">
+        <button type="button" class="btn btn-secondary" :disabled="isSearching" @click="searchBonds">
+          {{ isSearching ? "Поиск..." : "Найти" }}
+        </button>
+      </div>
+      <p v-if="autoloadError" class="field-hint">{{ autoloadError }}</p>
+      <ul v-if="candidates.length > 0" class="candidate-list">
+        <li v-for="candidate in candidates" :key="candidate.secid">
+          <button type="button" class="candidate" :disabled="isLoadingDetails"
+            @click="loadBond(candidate.secid)">
+            {{ candidate.shortName }} · {{ candidate.isin ?? candidate.secid }}
+          </button>
+        </li>
+      </ul>
+      <p v-if="loadedBond" class="loaded-bond">
+        {{ loadedBond.shortName }} · {{ loadedBond.isin ?? loadedBond.secid }}
+        <button type="button" class="link-btn" @click="clearAutoload">сбросить</button>
+      </p>
+      <p v-if="loadedBond?.quoteTime" class="field-hint">
+        Котировка: {{ loadedBond.priceSource }} в {{ loadedBond.quoteTime }}
+      </p>
+    </div>
+
     <div class="calc-layout">
       <div class="calc-form">
         <form @submit.prevent>
@@ -63,6 +104,17 @@ const percent = (value: number | undefined): string => formatDecimal(value ?? 0)
 
           <div class="form-row">
             <div class="form-group col-md-6">
+              <label for="bond-buy-date">Дата покупки</label>
+              <input id="bond-buy-date" type="date" class="form-control" v-model="buyDate">
+            </div>
+            <div class="form-group col-md-6">
+              <label for="bond-sell-date">Дата продажи</label>
+              <input id="bond-sell-date" type="date" class="form-control" v-model="sellDate">
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group col-md-6">
               <label for="bond-coupon">Ставка купона, %</label>
               <input id="bond-coupon" type="text" class="form-control" inputmode="decimal"
                 :value="couponRate" @input="couponRate = onDecimalInput($event)">
@@ -78,30 +130,29 @@ const percent = (value: number | undefined): string => formatDecimal(value ?? 0)
             </div>
           </div>
 
-          <div class="form-row">
-            <div class="form-group col-md-6">
-              <label for="bond-months">Срок удержания, мес.</label>
-              <input id="bond-months" type="number" class="form-control" min="1" step="1"
-                v-model="holdingMonths">
-            </div>
-            <div class="form-group col-md-6">
-              <label for="bond-commission">Комиссия брокера, %</label>
-              <input id="bond-commission" type="text" class="form-control" inputmode="decimal"
-                :value="brokerCommissionPercent" @input="brokerCommissionPercent = onDecimalInput($event)">
-            </div>
-          </div>
+          <button type="button" class="btn btn-secondary generate-btn" @click="generateCoupons">
+            Сгенерировать купоны по ставке
+          </button>
+
+          <BondCouponEditor v-model="coupons" @add="addCoupon" @remove="removeCoupon" />
 
           <div class="form-row">
             <div class="form-group col-md-6">
               <label for="bond-buy-nkd">НКД при покупке, ₽</label>
-              <input id="bond-buy-nkd" type="text" class="form-control" inputmode="numeric"
-                :value="buyNkd" @input="buyNkd = onAmountInput($event)">
+              <input id="bond-buy-nkd" type="text" class="form-control" inputmode="decimal"
+                :value="buyNkd" @input="buyNkd = onDecimalInput($event)">
             </div>
             <div class="form-group col-md-6">
               <label for="bond-sell-nkd">НКД при продаже, ₽</label>
-              <input id="bond-sell-nkd" type="text" class="form-control" inputmode="numeric"
-                :value="sellNkd" @input="sellNkd = onAmountInput($event)">
+              <input id="bond-sell-nkd" type="text" class="form-control" inputmode="decimal"
+                :value="sellNkd" @input="sellNkd = onDecimalInput($event)">
             </div>
+          </div>
+
+          <div class="form-group">
+            <label for="bond-commission">Комиссия брокера, %</label>
+            <input id="bond-commission" type="text" class="form-control" inputmode="decimal"
+              :value="brokerCommissionPercent" @input="brokerCommissionPercent = onDecimalInput($event)">
           </div>
 
           <div class="form-check">
@@ -110,6 +161,10 @@ const percent = (value: number | undefined): string => formatDecimal(value ?? 0)
             <input id="bond-show-details" type="checkbox" class="form-check-input" v-model="showDetails">
             <label class="form-check-label" for="bond-show-details">Показать вычисление</label>
           </div>
+
+          <ul v-if="warnings.length > 0" class="bond-warnings">
+            <li v-for="warning in warnings" :key="warning">{{ warning }}</li>
+          </ul>
 
           <p v-if="errorMessage" class="field-hint">{{ errorMessage }}</p>
 
@@ -121,30 +176,7 @@ const percent = (value: number | undefined): string => formatDecimal(value ?? 0)
       </div>
 
       <div class="calc-result">
-        <div class="result">
-          <p v-if="!result" class="field-hint">Заполните параметры и нажмите «Рассчитать»</p>
-
-          <template v-else>
-            <h2>Чистая прибыль: <span>{{ money(result.netProfit) }}</span></h2>
-            <p>Вложено: <span>{{ money(result.totalInvested) }}</span></p>
-            <p>Купонный доход: <span>{{ money(result.totalCoupons) }} ({{ formatNumber(result.couponCount) }} шт.)</span></p>
-            <p>Курсовая разница: <span>{{ money(result.priceDiff) }}</span></p>
-            <p>Сальдо НКД: <span>{{ money(result.nkdDiff) }}</span></p>
-            <p>Комиссии: <span>{{ money(result.totalCommission) }}</span></p>
-
-            <hr class="result-divider">
-            <h3 class="deposit-title">До налога</h3>
-            <p>Прибыль до налога: <span>{{ money(result.profitBeforeTax) }}</span></p>
-            <p class="tax-info">Налоговая база: <span>{{ money(result.taxableBase) }}</span></p>
-            <p class="tax-info tax-highlight">НДФЛ: <span>{{ money(result.taxAmount) }}</span></p>
-            <p class="field-hint">Оценочный расчёт, не налоговая консультация.</p>
-
-            <hr class="result-divider">
-            <p class="deposit-highlight">Доходность за период: <span>{{ percent(result.periodYieldPercent) }}</span></p>
-            <p class="deposit-detail">Простая годовая: <span>{{ percent(result.annualYieldPercent) }}</span></p>
-            <p class="deposit-highlight final-deposit">ИТОГО на руках: <span>{{ money(result.finalAmount) }}</span></p>
-          </template>
-        </div>
+        <BondResultPanel :result="result" />
       </div>
     </div>
 
@@ -159,7 +191,7 @@ const percent = (value: number | undefined): string => formatDecimal(value ?? 0)
               <tr>
                 <th>№</th>
                 <th>Событие</th>
-                <th>Месяц</th>
+                <th>Дата</th>
                 <th>Сумма, ₽</th>
                 <th>Накоплено, ₽</th>
               </tr>
@@ -168,7 +200,7 @@ const percent = (value: number | undefined): string => formatDecimal(value ?? 0)
               <tr v-for="event in result.events" :key="event.index">
                 <td>{{ event.index }}</td>
                 <td>{{ event.label }}</td>
-                <td>{{ event.month }}</td>
+                <td>{{ event.date }}</td>
                 <td>{{ formatDecimal(event.amount) }}</td>
                 <td>{{ formatDecimal(event.cumulativeCashflow) }}</td>
               </tr>
@@ -181,6 +213,62 @@ const percent = (value: number | undefined): string => formatDecimal(value ?? 0)
 </template>
 
 <style scoped>
+.bond-autoload {
+  margin-bottom: 1.25rem;
+}
+
+.autoload-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.autoload-row .form-control {
+  flex: 1;
+}
+
+.candidate-list {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+
+.candidate {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.loaded-bond {
+  margin-top: 0.5rem;
+  font-size: 0.9rem;
+  color: var(--color-text-secondary);
+}
+
+.link-btn {
+  border: none;
+  background: none;
+  color: var(--color-accent);
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 0;
+}
+
+.generate-btn {
+  margin-top: 0.25rem;
+}
+
+.bond-warnings {
+  margin: 0.75rem 0;
+  padding-left: 1.1rem;
+  color: var(--color-warning, #b45309);
+  font-size: 0.85rem;
+}
+
 .events-scroll {
   overflow: auto;
   min-height: 0;
