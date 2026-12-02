@@ -14,7 +14,6 @@ function getInput(id: string): HTMLInputElement | null {
 
 function initAmountInputs(): void {
   const amountInputs: Array<string> = [
-    "currency-amount",
     "metal-amount",
   ];
 
@@ -31,8 +30,6 @@ function initAmountInputs(): void {
 
 function initPercentInputs(): void {
   const percentIds = [
-    "currency-sell-rate",
-    "currency-buy-rate",
     "metal-buy-price",
     "metal-sell-price",
   ];

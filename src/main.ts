@@ -6,9 +6,13 @@ import "./styles/calculators.css";
 import "./styles/modal.css";
 import "./styles/advisor.css";
 
-import { mountBankCalculator, mountRetailCalculator, mountVueApp } from "./app/mount";
+import {
+  mountBankCalculator,
+  mountCurrencyCalculator,
+  mountRetailCalculator,
+  mountVueApp,
+} from "./app/mount";
 import { initAdvisor } from "./calculators/advisor";
-import { initFxMode } from "./calculators/fx-compare";
 import { init } from "./init";
 import { initActions } from "./ui/actions";
 import { initTabs } from "./ui/tabs";
@@ -18,7 +22,7 @@ function bootstrap(): void {
   init();
   mountBankCalculator();
   mountRetailCalculator();
-  initFxMode();
+  mountCurrencyCalculator();
   initActions();
   initTabs();
   initTheme();

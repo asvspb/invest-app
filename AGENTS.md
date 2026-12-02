@@ -31,7 +31,7 @@
 ```
 src/                          # TypeScript-исходники фронта (entrypoint: src/main.ts)
 ├── shared/                   # чистая логика: types.ts, format.ts, tax.ts, asset.ts, deposit.ts
-├── calculators/              # vanilla до своих этапов: currency.ts, metals.ts
+├── calculators/              # vanilla до своего этапа: metals.ts
 ├── app/                      # Vue: App.vue, mount.ts, components/BankCalculator.vue, vue-shim.d.ts
 ├── ui/                       # привязка кнопок (actions.ts), табы, тема
 ├── cbr.ts                    # fetchCbrRate (общий), CBR_RATE_INPUTS
@@ -63,7 +63,7 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
   указано в ТЗ миграции; **React/Vue/Svelte в чужих ТЗ, кроме Vue 3 по плану, — дефект**.
 - ORM, базы данных, миграций
 - ESLint, Prettier (форматирование — ручное); `tsconfig` **есть**, но только для TS-компиляции
-- Тест-раннера для **Vue-компонентов, оставшихся DOM-калькуляторов и сервера**; `vitest`
+- Тест-раннера для **Vue-компонентов, оставшегося DOM-калькулятора (metals) и сервера**; `vitest`
   покрывает только чистые `src/shared/*` (58 тестов, TD-4 закрыт 02.12.2026); e2e и coverage нет
 - CI/CD (`.github/` отсутствует), Sonar, depcruise, Codegraph MCP
 - `.env`, секретов, API-ключей (GEMINI и пр.) — **всё состояние публичное**

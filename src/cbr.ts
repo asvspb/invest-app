@@ -5,7 +5,7 @@
  * (background fetch, default rate 21 stays — AGENTS.md §8.5 fix).
  */
 
-import type { CbrRateResponse } from "@shared/types";
+import type { CbrRateResponse, CbrRatesResponse } from "@shared/types";
 
 /** Input ids that share the synced CBR key rate across calculators. */
 export const CBR_RATE_INPUTS = [
@@ -20,6 +20,13 @@ export async function fetchCbrRateValue(): Promise<number> {
   const rate = parseFloat(String(data.rate));
   if (isNaN(rate)) throw new Error("Invalid rate value");
   return rate;
+}
+
+/** Fetches CBR daily rates; no DOM, for Vue components. */
+export async function fetchCbrRatesValue(): Promise<CbrRatesResponse> {
+  const resp = await fetch("/api/cbr-rates");
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  return (await resp.json()) as CbrRatesResponse;
 }
 
 export async function fetchCbrRate(): Promise<void> {
