@@ -10,6 +10,7 @@ import express, { type Request, type Response } from "express";
 import path from "node:path";
 import { fetchWithTimeout } from "./http";
 import { registerMoexRoutes } from "./moex";
+import { registerMoexGoldRoute } from "./moex-gold";
 
 const app = express();
 const DEFAULT_PORT = 7777;
@@ -204,6 +205,7 @@ app.get("/api/cbr-metals", async (req: Request, res: Response) => {
 });
 
 registerMoexRoutes(app);
+registerMoexGoldRoute(app);
 
 // --- SPA fallback: serve index.html for non-/api, non-static routes ---
 app.get("/", (_req: Request, res: Response) => {

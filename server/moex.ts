@@ -26,11 +26,16 @@ const MOEX_RATE_SECIDS: Record<string, string> = {
 const moexRateCache: Record<string, { data: MoexRateData | null; ts: number }> = {};
 
 /**
- * MOEX ISS marketdata → { price, time }. LAST may be null outside trading hours,
- * so fall back to MARKETPRICE (verified: EUR LAST=null, MARKETPRICE=90.4654).
- * In that case UPDATETIME belongs to the last trade, not the quote — report no time.
+ * MOEX ISS marketdata → { price, time }. By default LAST wins and falls back to
+ * MARKETPRICE (verified: EUR LAST=null, MARKETPRICE=90.4654); UPDATETIME then belongs
+ * to the last trade, not the quote — report no time.
+ * `preferMarketPrice` reverses the order for illiquid instruments (gold): LAST can be
+ * a stale trade, MARKETPRICE is ISS's current estimate.
  */
-function parseIssMarketData(raw: unknown): { price: number; time: string } | null {
+export function parseIssMarketData(
+  raw: unknown,
+  preferMarketPrice = false,
+): { price: number; time: string } | null {
   if (!isRecord(raw) || !isRecord(raw.marketdata)) return null;
   const { columns, data } = raw.marketdata;
   if (!Array.isArray(columns) || !Array.isArray(data)) return null;
@@ -47,9 +52,10 @@ function parseIssMarketData(raw: unknown): { price: number; time: string } | nul
   };
 
   const last = toNumber(cell("LAST"));
-  const price = last ?? toNumber(cell("MARKETPRICE"));
+  const market = toNumber(cell("MARKETPRICE"));
+  const price = preferMarketPrice ? market ?? last : last ?? market;
   if (price === null) return null;
-  const time = last === null ? "" : cell("UPDATETIME");
+  const time = preferMarketPrice || last !== null ? cell("UPDATETIME") : "";
   return { price, time: typeof time === "string" ? time : "" };
 }
 

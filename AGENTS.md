@@ -79,7 +79,7 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 | Запуск (прод) | `npm start` (=`node dist/server/server.js`) | сервер на :7777, раздаёт `dist/` + `/api/*` |
 | Проверка типов | `npm run typecheck` / `npm run typecheck:node` | TS strict на фронте / сервере — **главный статический шлюз** |
 | Тесты | `npm test` (=`vitest run`) | 65 тестов на `src/shared/*`: `tax`, `asset`, `fx-channels`, `retail-tax`, `advisor`, `deposit`, `retail-metrics`, `metals-channels` (TD-4) |
-| Сборка образа | `docker build .` | multi-stage деплой-тест |
+| Сборка образа | `docker build .` | **не используется** в текущем режиме (dev-only с 02.12.2026); только по отдельной задаче о деплое |
 | Smoke эндпоинтов | `curl -s localhost:7777/api/cbr-key-rate` и `/api/cbr-rates`, `/api/cbr-metals` | ручная проверка прокси |
 
 `npm test` = `vitest run`; тесты покрывают **чистые функции** `src/shared/*` (расчётное ядро).
@@ -152,8 +152,9 @@ Vue-компоненты и серверные `/api/*` тестами не по
 - [ ] `npm run typecheck` **и** `npm run typecheck:node` — exit 0 (главный статический шлюз)
 - [ ] `npm test` — все тесты зелёные (65 на 02.12.2026); при правке `src/shared/*` — добавлен кейс
 - [ ] `npm run build` succeeds → `dist/` (фронт) + `dist/server/server.js` созданы
-- [ ] `npm start` (=`node dist/server/server.js`) стартует; `GET /` и `GET /api/*` отвечают (ручная smoke)
-- [ ] `docker build .` succeeds — если трогал `Dockerfile`/`package.json`/`tsconfig*.json`
+- [ ] dev-smoke: `pnpm dev` поднимает `:5173` и `:7777`; `GET /` = 200, `/api/*` отвечают
+      (`npm start` и прод-сервер в текущем режиме не запускаются)
+- [ ] `docker build .` — **не требуется** (dev-only с 02.12.2026); только по явной задаче о деплое
 - [ ] все 4 калькулятора пересчитывают; модалка «Показать вычисление» открывается
 - [ ] в `index.html` нет id, кроме корней монтирования; компоненты проверяются ручными кейсами
 - [ ] `grep -rn "as any\|@ts-ignore" src/ server/` → 0 (нет заглушек типов)

@@ -28,6 +28,9 @@ const result = ref<AssetRoundTripResult | null>(null);
 
 const mode = ref<"deal" | "channels">("deal");
 const basePrice = ref("0");
+const baseSource = ref<"cbr" | "exchange" | "">("");
+const baseHint = ref("");
+const exchangeLoading = ref(false);
 const barsSpread = ref(String(METALS_CHANNEL_DEFAULTS.barsSpreadPercent));
 const omsSpread = ref(String(METALS_CHANNEL_DEFAULTS.omsSpreadPercent));
 const fundFee = ref(String(METALS_CHANNEL_DEFAULTS.fundFeePercent));
@@ -58,6 +61,9 @@ const channels = computed(() => {
 watch(metal, () => {
   buyPrice.value = "0";
   sellPrice.value = "0";
+  basePrice.value = "0";
+  baseSource.value = "";
+  baseHint.value = "";
   cbrPrice.value = null;
   cbrHint.value = "";
   error.value = "";
@@ -93,6 +99,8 @@ async function refreshCbrMetals(): Promise<void> {
     buyPrice.value = formatRate(price);
     sellPrice.value = formatRate(price);
     basePrice.value = formatRate(price);
+    baseSource.value = "cbr";
+    baseHint.value = `ЦБ ${formatRate(price)} ₽/г · на ${data.date}`;
     const stale = data.stale === true ? " · устаревший кэш" : "";
     cbrHint.value = `${formatRate(price)} ₽/г · на ${data.date}${stale}`;
   } catch (err) {
@@ -101,6 +109,35 @@ async function refreshCbrMetals(): Promise<void> {
     cbrHint.value = "нет данных";
   } finally {
     cbrLoading.value = false;
+  }
+}
+
+async function refreshGoldRate(): Promise<void> {
+  if (metal.value !== "Au") {
+    baseHint.value = "нет рублёвой биржевой котировки";
+    return;
+  }
+  const requestedMetal = metal.value; // ответ относится только к этому металлу
+  exchangeLoading.value = true;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const resp = await fetch("/api/moex-gold", { signal: controller.signal });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = (await resp.json()) as { price: number; date: string; time: string; stale?: boolean };
+    if (metal.value !== requestedMetal) return; // металл сменили во время запроса
+    basePrice.value = formatRate(data.price);
+    baseSource.value = "exchange";
+    const stale = data.stale === true ? " · устаревший кэш" : "";
+    const time = data.time ? ` · ${data.time}` : "";
+    baseHint.value = `биржа ${formatRate(data.price)} ₽/г${time}${stale}`;
+  } catch (err) {
+    if (metal.value !== requestedMetal) return;
+    console.error("Failed to fetch MOEX gold:", err);
+    baseHint.value = "биржа недоступна, оставлена учётная цена";
+  } finally {
+    clearTimeout(timer);
+    exchangeLoading.value = false;
   }
 }
 
@@ -144,6 +181,8 @@ function clear(): void {
   buyPrice.value = "0";
   sellPrice.value = "0";
   basePrice.value = "0";
+  baseSource.value = "";
+  baseHint.value = "";
   barsSpread.value = String(METALS_CHANNEL_DEFAULTS.barsSpreadPercent);
   omsSpread.value = String(METALS_CHANNEL_DEFAULTS.omsSpreadPercent);
   fundFee.value = String(METALS_CHANNEL_DEFAULTS.fundFeePercent);
@@ -165,7 +204,8 @@ export function useMetalsCalculator() {
     metal, amount, buyPrice, sellPrice, holdPeriod, hasDocs,
     cbrHint, cbrLoading, error, result,
     mode, basePrice, barsSpread, omsSpread, fundFee, exchangeFee, channels,
-    onDigits, onDecimal, refreshCbrMetals, calculate, clear,
+    baseSource, baseHint, exchangeLoading,
+    onDigits, onDecimal, refreshCbrMetals, refreshGoldRate, calculate, clear,
     money, pct, units, signed, dec,
   };
 }

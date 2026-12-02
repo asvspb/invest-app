@@ -8,13 +8,19 @@ const {
   metal, amount, buyPrice, sellPrice, holdPeriod, hasDocs,
   cbrHint, cbrLoading, error, result,
   mode, basePrice, barsSpread, omsSpread, fundFee, exchangeFee, channels,
-  onDigits, onDecimal, refreshCbrMetals, calculate, clear,
+  baseSource, baseHint, exchangeLoading,
+  onDigits, onDecimal, refreshCbrMetals, refreshGoldRate, calculate, clear,
   money, pct, units, signed, dec,
 } = useMetalsCalculator();
 
 const bestChannel = computed(
   () => channels.value?.channels.find((c) => c.channel === channels.value?.better) ?? null,
 );
+
+const channelLabel = (id: MetalsChannelId): string =>
+  id === "exchange" && baseSource.value !== "exchange"
+    ? `${CHANNEL_NAMES[id]} · модель от базы`
+    : CHANNEL_NAMES[id];
 
 const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
   bars: "Слитки (банк)",
@@ -67,9 +73,15 @@ const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
             <div v-if="mode === 'channels'">
               <div class="form-group">
                 <label for="metals-base-price">Базовая цена (₽/г)</label>
-                <input id="metals-base-price" type="text" class="form-control" inputmode="decimal"
-                  :value="basePrice" @input="basePrice = onDecimal($event)">
-                <small class="field-hint">По умолчанию — учётная цена ЦБ, нажмите ↻</small>
+                <div class="input-with-btn">
+                  <input id="metals-base-price" type="text" class="form-control" inputmode="decimal"
+                    :value="basePrice" @input="basePrice = onDecimal($event); baseSource = ''">
+                  <button v-if="metal === 'Au'" type="button" class="btn btn-fetch"
+                    :class="{ loading: exchangeLoading }" @click="refreshGoldRate">↻ Биржа</button>
+                </div>
+                <small class="field-hint" v-if="metal === 'Au'">{{ baseHint ||
+                  "учётная цена ЦБ — кнопка ↻ у металла; биржевая — «↻ Биржа»" }}</small>
+                <small class="field-hint" v-else>нет рублёвой биржевой котировки для этого металла</small>
               </div>
               <div class="form-row">
                 <div class="form-group col-md-6">
@@ -144,7 +156,7 @@ const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
               </thead>
               <tbody>
                 <tr v-for="c in channels.channels" :key="c.channel">
-                  <td>{{ CHANNEL_NAMES[c.channel] }}</td>
+                  <td>{{ channelLabel(c.channel) }}</td>
                   <td>{{ formatRate(c.buyPrice) }}</td>
                   <td>{{ formatRate(c.sellPrice) }}</td>
                   <td>{{ formatNumber(Math.abs(c.net)) }} ₽
@@ -153,11 +165,11 @@ const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
                 </tr>
               </tbody>
             </table>
-            <p>Выгоднее: <span>{{ CHANNEL_NAMES[channels.better] }},
+            <p>Выгоднее: <span>{{ channelLabel(channels.better) }},
               экономия ≈ {{ formatNumber(channels.savingsRub) }} ₽</span></p>
             <p v-if="bestChannel">Безубыток: +{{ formatDecimal(bestChannel.breakEvenGrowthPercent) }} %
               до {{ formatRate(bestChannel.breakEvenPrice) }} ₽/г
-              ({{ CHANNEL_NAMES[bestChannel.channel] }})</p>
+              ({{ channelLabel(bestChannel.channel) }})</p>
             <p class="field-hint">Экономия — разница между лучшим и худшим каналом при продаже
               по базовой цене. Спреды и комиссии — допущения.</p>
           </template>
