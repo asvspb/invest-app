@@ -30,9 +30,9 @@
 
 ```
 src/                          # TypeScript-исходники фронта (entrypoint: src/main.ts)
-├── shared/                   # чистая логика: types.ts, format.ts, tax.ts, asset.ts
-├── calculators/              # bank.ts, retail.ts, currency.ts, metals.ts
-├── app/                      # Vue-каркас: App.vue (пустой корень), mount.ts, vue-shim.d.ts
+├── shared/                   # чистая логика: types.ts, format.ts, tax.ts, asset.ts, deposit.ts
+├── calculators/              # vanilla до своих этапов: retail.ts, currency.ts, metals.ts
+├── app/                      # Vue: App.vue, mount.ts, components/BankCalculator.vue, vue-shim.d.ts
 ├── ui/                       # привязка кнопок (actions.ts), табы, тема
 ├── cbr.ts                    # fetchCbrRate (общий), CBR_RATE_INPUTS
 ├── init.ts                   # DOMContentLoaded: форматирование полей, синхр. ставки
@@ -63,8 +63,8 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
   указано в ТЗ миграции; **React/Vue/Svelte в чужих ТЗ, кроме Vue 3 по плану, — дефект**.
 - ORM, базы данных, миграций
 - ESLint, Prettier (форматирование — ручное); `tsconfig` **есть**, но только для TS-компиляции
-- Тест-раннера для **DOM-калькуляторов и сервера**; `vitest` покрывает только чистые
-  `src/shared/*` (37 тестов, TD-4 закрыт 02.12.2026); e2e и coverage нет
+- Тест-раннера для **Vue-компонентов, оставшихся DOM-калькуляторов и сервера**; `vitest`
+  покрывает только чистые `src/shared/*` (49 тестов, TD-4 закрыт 02.12.2026); e2e и coverage нет
 - CI/CD (`.github/` отсутствует), Sonar, depcruise, Codegraph MCP
 - `.env`, секретов, API-ключей (GEMINI и пр.) — **всё состояние публичное**
 - i18n-фреймворка, логгера (Pino/Winston) — только голый `console.*`
@@ -80,7 +80,7 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 | Сборка | `npm run build` | `vite build` (фронт → `dist/`) + `tsc` (сервер → `dist/server/`) |
 | Запуск (прод) | `npm start` (=`node dist/server/server.js`) | сервер на :7777, раздаёт `dist/` + `/api/*` |
 | Проверка типов | `npm run typecheck` / `npm run typecheck:node` | TS strict на фронте / сервере — **главный статический шлюз** |
-| Тесты | `npm test` (=`vitest run`) | 37 тестов на `src/shared/*`: `tax`, `asset`, `fx-channels`, `retail-tax`, `advisor` (TD-4) |
+| Тесты | `npm test` (=`vitest run`) | 49 тестов на `src/shared/*`: `tax`, `asset`, `fx-channels`, `retail-tax`, `advisor`, `deposit` (TD-4) |
 | Сборка образа | `docker build .` | multi-stage деплой-тест |
 | Smoke эндпоинтов | `curl -s localhost:7777/api/cbr-key-rate` и `/api/cbr-rates`, `/api/cbr-metals` | ручная проверка прокси |
 | id-контракт | `grep -nE "byId\('[^']+'\)" src/calculators/*.ts` ↔ `id="..."` в `index.html` | синхронизация DOM-ID (теперь через хелпер `byId`) |
@@ -94,7 +94,8 @@ DOM-калькуляторы и серверные `/api/*` тестами не 
 ## 6. Конвенции кода (Hard rules)
 
 1. **Размер:** новый/изменённый файл **< 300 строк**, функция **< 80 строк** — иначе реджект.
-   Все модули `src/` < 300 строк (крупнейший `calculators/bank.ts` ≈ 188).
+   Все модули `src/` < 300 строк (крупнейшие: `app/components/BankCalculator.vue` 228,
+   `calculators/currency.ts` 193).
 2. **Чистая бизнес-логика.** Функции-расчётчики (`calculateTax`, `calculateAssetRoundTrip`,
    `calculateRetailMetrics`) принимают число/объект, возвращают типизированный объект и **не трогают**
    `document.*`. Образец — `src/shared/tax.ts`, `src/shared/asset.ts`. DOM читается/пишется
@@ -151,7 +152,7 @@ DOM-калькуляторы и серверные `/api/*` тестами не 
 ## 9. Definition of Done (обязательно для исполнителя)
 
 - [ ] `npm run typecheck` **и** `npm run typecheck:node` — exit 0 (главный статический шлюз)
-- [ ] `npm test` — все тесты зелёные (37 на 02.12.2026); при правке `src/shared/*` — добавлен кейс
+- [ ] `npm test` — все тесты зелёные (49 на 02.12.2026); при правке `src/shared/*` — добавлен кейс
 - [ ] `npm run build` succeeds → `dist/` (фронт) + `dist/server/server.js` созданы
 - [ ] `npm start` (=`node dist/server/server.js`) стартует; `GET /` и `GET /api/*` отвечают (ручная smoke)
 - [ ] `docker build .` succeeds — если трогал `Dockerfile`/`package.json`/`tsconfig*.json`

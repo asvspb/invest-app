@@ -4,7 +4,6 @@
  * Deleted wholesale when the Vue layer lands.
  */
 
-import { calculateBankProfit, clearBankForm } from "../calculators/bank";
 import {
   calculateCurrency,
   clearCurrencyForm,
@@ -17,10 +16,7 @@ import { fetchCbrRate } from "../cbr";
 
 /** id → click handler; one addEventListener per button, no globals. */
 const ACTIONS: ReadonlyArray<readonly [string, () => void]> = [
-  ["fetch-cbr-rate", fetchCbrRate],
   ["adv-fetch-rate", fetchCbrRate],
-  ["bank-calculate", calculateBankProfit],
-  ["bank-clear", clearBankForm],
   ["retail-calculate", calculateRetail],
   ["retail-clear", clearRetailForm],
   ["fetch-cbr-rates-btn", fetchCbrRates],

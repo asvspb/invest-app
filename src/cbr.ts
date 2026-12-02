@@ -9,9 +9,18 @@ import type { CbrRateResponse } from "@shared/types";
 
 /** Input ids that share the synced CBR key rate across calculators. */
 export const CBR_RATE_INPUTS = [
-  "cbr-rate",
   "adv-keyrate",
 ] as const;
+
+/** Fetches the CBR key rate as a number; no DOM, so Vue components can reuse it. */
+export async function fetchCbrRateValue(): Promise<number> {
+  const resp = await fetch("/api/cbr-key-rate?refresh=true");
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  const data = (await resp.json()) as CbrRateResponse;
+  const rate = parseFloat(String(data.rate));
+  if (isNaN(rate)) throw new Error("Invalid rate value");
+  return rate;
+}
 
 export async function fetchCbrRate(): Promise<void> {
   const allBtns = document.querySelectorAll<HTMLButtonElement>(".btn-fetch-cbr");
@@ -21,18 +30,11 @@ export async function fetchCbrRate(): Promise<void> {
   });
 
   try {
-    const resp = await fetch("/api/cbr-key-rate?refresh=true");
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const data = (await resp.json()) as CbrRateResponse;
-    const rate = parseFloat(String(data.rate));
-    if (!isNaN(rate)) {
-      CBR_RATE_INPUTS.forEach((id) => {
-        const input = document.getElementById(id);
-        if (input instanceof HTMLInputElement) input.value = rate.toFixed(1);
-      });
-    } else {
-      throw new Error("Invalid rate value");
-    }
+    const rate = await fetchCbrRateValue();
+    CBR_RATE_INPUTS.forEach((id) => {
+      const input = document.getElementById(id);
+      if (input instanceof HTMLInputElement) input.value = rate.toFixed(1);
+    });
   } catch (err) {
     console.error("Failed to fetch CBR rate:", err);
   } finally {
