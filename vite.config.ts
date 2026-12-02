@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import vue from '@vitejs/plugin-vue';
 import { resolve } from 'node:path';
 
 // Vite config: dev-server с proxy к Express (:7777), билд в dist/
@@ -6,6 +7,7 @@ import { resolve } from 'node:path';
 // Prod: npm run build → dist/ (фронт); Express раздаёт dist/ + /api/*
 export default defineConfig({
   root: '.',
+  plugins: [vue()],
   resolve: {
     alias: {
       '@shared': resolve(__dirname, 'src/shared'),

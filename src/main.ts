@@ -6,6 +6,7 @@ import "./styles/calculators.css";
 import "./styles/modal.css";
 import "./styles/advisor.css";
 
+import { mountVueApp } from "./app/mount";
 import { initAdvisor } from "./calculators/advisor";
 import { initFxMode } from "./calculators/fx-compare";
 import { init } from "./init";
@@ -20,6 +21,7 @@ function bootstrap(): void {
   initTabs();
   initTheme();
   initAdvisor();
+  mountVueApp();
 }
 
 if (document.readyState === "loading") {

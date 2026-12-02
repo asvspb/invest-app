@@ -19,7 +19,7 @@
 
 | Слой | Технологии |
 |---|---|
-| Фронт | **Vite 8 + TypeScript 7** (strict), модульная структура `src/`, no UI-фреймворк (vanilla DOM) |
+| Фронт | **Vite 8 + TypeScript 7** (strict), модульная структура `src/`; **Vue 3 в сборке с 02.12.2026** (`@vitejs/plugin-vue`, этап 1 — пустой `#vue-root`), UI пока vanilla DOM |
 | Бэк | **Node 22 + Express 4** на TypeScript (`server/server.ts`), компилируется в CJS `dist/server/server.js`, порт `process.env.PORT \|\| 7777` |
 | Интеграции | ЦБ РФ: `https://www.cbr.ru/hd_base/KeyRate/` (HTML), `/scripts/XML_daily.asp` (валюты), `/scripts/XML_metall.asp` (металлы) |
 | Дев-режим | `npm run dev` = Vite `:5173` (HMR) + `tsx watch server/server.ts`; Vite проксирует `/api/*` → Express `:7777` |
@@ -32,6 +32,8 @@
 src/                          # TypeScript-исходники фронта (entrypoint: src/main.ts)
 ├── shared/                   # чистая логика: types.ts, format.ts, tax.ts, asset.ts
 ├── calculators/              # bank.ts, retail.ts, currency.ts, metals.ts
+├── app/                      # Vue-каркас: App.vue (пустой корень), mount.ts, vue-shim.d.ts
+├── ui/                       # привязка кнопок (actions.ts), табы, тема
 ├── cbr.ts                    # fetchCbrRate (общий), CBR_RATE_INPUTS
 ├── init.ts                   # DOMContentLoaded: форматирование полей, синхр. ставки
 └── main.ts                   # entrypoint: bootstrap — стили, init-функции, привязка кнопок
@@ -54,11 +56,11 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 
 Этого **нет** (и ссылки на это в промптах/ТЗ — критический дефект):
 
-- UI-фреймворка **пока нет** — фронт vanilla-DOM на TS, но **решение о миграции на
-  Vue 3 принято владельцем 16.10.2026** и стоит в первых рядах задач:
-  см. `docs/plan-vue-migration.md` (этапы, блокеры, инварианты). До завершения
-  миграции новые фичи UI — по текущему vanilla-паттерну, если иное не указано в ТЗ
-  миграции; **React/Vue/Svelte в чужих ТЗ, кроме Vue 3 по плану, — по-прежнему дефект**.
+- Готовых компонентов на Vue **пока нет**: Vue 3 подключён в сборку (этап 1, 02.12.2026 —
+  пустой `#vue-root`), UI продолжает работать на vanilla-DOM. **Решение о миграции принято
+  владельцем 16.10.2026**, этапы и блокеры — `docs/plan-vue-migration.md`; TD-4 и TD-2
+  (предусловия) закрыты. До этапа 2 новые фичи UI — по vanilla-паттерну, если иное не
+  указано в ТЗ миграции; **React/Vue/Svelte в чужих ТЗ, кроме Vue 3 по плану, — дефект**.
 - ORM, базы данных, миграций
 - ESLint, Prettier (форматирование — ручное); `tsconfig` **есть**, но только для TS-компиляции
 - Тест-раннера для **DOM-калькуляторов и сервера**; `vitest` покрывает только чистые
