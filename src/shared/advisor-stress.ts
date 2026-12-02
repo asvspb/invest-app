@@ -28,6 +28,8 @@ export const STRESS_SCENARIOS: StressScenario[] = [
     descRu: "Удар по длинным ОФЗ и корпоратам (дюрация × 2%)",
     impacts: {
       money_market: 0.2,
+      // −7,6% = дюрация 3,8 × 2 п.п.: оставлено от версии плана с 26238; при фактической
+      // дюрации рукава 3,1 шок консервативнее расчётного (−6,2%) — снижать не следует.
       ofz_pd_ladder: -7.6,
       corporate_bonds: -4.4,
       replacement_bonds: -1.0,
@@ -41,7 +43,8 @@ export const STRESS_SCENARIOS: StressScenario[] = [
     titleRu: "Ставка −300 б.п.",
     descRu: "Риск реинвестирования: тело ОФЗ растёт, новые деньги — под низкую ставку",
     impacts: {
-      money_market: -1.5,
+      // пай ФДМ при снижении ставки не дешевеет — падает его доходность (правка v2.2)
+      money_market: 0,
       ofz_pd_ladder: 11.4,
       corporate_bonds: 6.6,
       replacement_bonds: 2.0,

@@ -46,7 +46,7 @@ export const ASSET_CLASSES: Record<AssetClassId, AssetClassDef> = {
   money_market: {
     id: "money_market",
     nameRu: "Фонды денежного рынка",
-    roleRu: "Резерв 3–6 мес. расходов; не ядро (нет АСВ, НДФЛ ежегодно)",
+    roleRu: "Резерв 3–6 мес. расходов; не ядро (нет АСВ; НДФЛ при продаже пая)",
     yieldGrossPercent: 14.0,
     durationYears: 0.1,
     stateExposureRatio: 0.8,
@@ -57,10 +57,10 @@ export const ASSET_CLASSES: Record<AssetClassId, AssetClassDef> = {
     id: "ofz_pd_ladder",
     nameRu: "ОФЗ-ПД, лестница 2029–2031",
     roleRu: "Ядро: фиксация доходности на горизонте",
-    yieldGrossPercent: 15.2,
-    durationYears: 3.8,
+    yieldGrossPercent: 15.5,
+    durationYears: 3.1,
     stateExposureRatio: 1.0,
-    instrumentsRu: "ОФЗ 26242 (2029), 26239 (2031)",
+    instrumentsRu: "ОФЗ 26242 (2029, без ЛДВ), 26239 (2031)",
     sourceTag: "факт",
   },
   corporate_bonds: {
@@ -80,13 +80,13 @@ export const ASSET_CLASSES: Record<AssetClassId, AssetClassDef> = {
     yieldGrossPercent: 8.5,
     durationYears: 3.0,
     stateExposureRatio: 0.7,
-    instrumentsRu: "Газпром Капитал ЗО28, Новатэк ЗО26",
+    instrumentsRu: "Газпром Капитал ЗО28 (гасится 06.02.2028); «Новатэк ЗО26» не существует",
     sourceTag: "провайдер",
   },
   gold: {
     id: "gold",
     nameRu: "Золото",
-    roleRu: "Диверсификатор; биржевые инструменты дают ЛДВ",
+    roleRu: "Диверсификатор; по GOLD01 ЛДВ не будет (погашение 31.03.2028)",
     yieldGrossPercent: 11.0,
     durationYears: 0,
     stateExposureRatio: 0.0,
@@ -100,7 +100,7 @@ export const ASSET_CLASSES: Record<AssetClassId, AssetClassDef> = {
     yieldGrossPercent: 16.5,
     durationYears: 0,
     stateExposureRatio: 0.4,
-    instrumentsRu: "TMOS + EQMX (равновзвешенный)",
+    instrumentsRu: "TMOS + EQMX (оба на индекс МосБиржи)",
     sourceTag: "модель",
   },
   bank_deposits: {
@@ -115,7 +115,7 @@ export const ASSET_CLASSES: Record<AssetClassId, AssetClassDef> = {
   },
 };
 
-/** Согласованный план «v2» — SSOT: docs/investment-plan-v2.md (v2.1, правка 26239). */
+/** Согласованный план «v2» — SSOT: docs/investment-plan-v2.md (v2.2, 29.11.2026). */
 export const PLAN_V2_SHARES: Allocation = {
   money_market: 6,
   ofz_pd_ladder: 40,
