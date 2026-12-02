@@ -3,9 +3,13 @@
  * Extracted from the SFC to keep both files under the 300-line rule.
  */
 
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { formatDecimal, formatInputNumber, formatNumber, formatRate, parseFormattedNumber } from "@shared/format";
 import { calculateAssetRoundTrip } from "@shared/asset";
+import {
+  METALS_CHANNEL_DEFAULTS,
+  compareMetalsChannels,
+} from "@shared/metals-channels";
 import type { AssetRoundTripResult, CbrMetalsResponse } from "@shared/types";
 
 const metal = ref("Au");
@@ -21,6 +25,34 @@ const cbrLoading = ref(false);
 
 const error = ref("");
 const result = ref<AssetRoundTripResult | null>(null);
+
+const mode = ref<"deal" | "channels">("deal");
+const basePrice = ref("0");
+const barsSpread = ref(String(METALS_CHANNEL_DEFAULTS.barsSpreadPercent));
+const omsSpread = ref(String(METALS_CHANNEL_DEFAULTS.omsSpreadPercent));
+const fundFee = ref(String(METALS_CHANNEL_DEFAULTS.fundFeePercent));
+const exchangeFee = ref(String(METALS_CHANNEL_DEFAULTS.exchangeFeePercent));
+
+const channels = computed(() => {
+  if (mode.value !== "channels") return null;
+  const amountValue = parseFormattedNumber(amount.value);
+  const base = parseFloat(basePrice.value);
+  const sBars = parseFloat(barsSpread.value);
+  const sOms = parseFloat(omsSpread.value);
+  const fFund = parseFloat(fundFee.value);
+  const fExch = parseFloat(exchangeFee.value);
+  if (!(amountValue > 0) || !(base > 0)) return null;
+  if (!(sBars >= 0) || !(sOms >= 0) || !(fFund >= 0) || !(fExch >= 0)) return null;
+  return compareMetalsChannels({
+    amount: amountValue,
+    basePrice: base,
+    metal: metal.value,
+    barsSpreadPercent: sBars,
+    omsSpreadPercent: sOms,
+    fundFeePercent: fFund,
+    exchangeFeePercent: fExch,
+  });
+});
 
 // Цена одного металла не должна применяться к другому.
 watch(metal, () => {
@@ -60,6 +92,7 @@ async function refreshCbrMetals(): Promise<void> {
     cbrPrice.value = price;
     buyPrice.value = formatRate(price);
     sellPrice.value = formatRate(price);
+    basePrice.value = formatRate(price);
     const stale = data.stale === true ? " · устаревший кэш" : "";
     cbrHint.value = `${formatRate(price)} ₽/г · на ${data.date}${stale}`;
   } catch (err) {
@@ -110,6 +143,11 @@ function clear(): void {
   amount.value = "0";
   buyPrice.value = "0";
   sellPrice.value = "0";
+  basePrice.value = "0";
+  barsSpread.value = String(METALS_CHANNEL_DEFAULTS.barsSpreadPercent);
+  omsSpread.value = String(METALS_CHANNEL_DEFAULTS.omsSpreadPercent);
+  fundFee.value = String(METALS_CHANNEL_DEFAULTS.fundFeePercent);
+  exchangeFee.value = String(METALS_CHANNEL_DEFAULTS.exchangeFeePercent);
   holdPeriod.value = "365";
   hasDocs.value = true;
   error.value = "";
@@ -126,6 +164,7 @@ export function useMetalsCalculator() {
   return {
     metal, amount, buyPrice, sellPrice, holdPeriod, hasDocs,
     cbrHint, cbrLoading, error, result,
+    mode, basePrice, barsSpread, omsSpread, fundFee, exchangeFee, channels,
     onDigits, onDecimal, refreshCbrMetals, calculate, clear,
     money, pct, units, signed, dec,
   };

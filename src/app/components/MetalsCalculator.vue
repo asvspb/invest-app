@@ -1,12 +1,27 @@
 <script setup lang="ts">
+import { computed } from "vue";
+import { formatDecimal, formatNumber, formatRate } from "@shared/format";
+import type { MetalsChannelId } from "@shared/metals-channels";
 import { useMetalsCalculator } from "./useMetalsCalculator";
 
 const {
   metal, amount, buyPrice, sellPrice, holdPeriod, hasDocs,
   cbrHint, cbrLoading, error, result,
+  mode, basePrice, barsSpread, omsSpread, fundFee, exchangeFee, channels,
   onDigits, onDecimal, refreshCbrMetals, calculate, clear,
   money, pct, units, signed, dec,
 } = useMetalsCalculator();
+
+const bestChannel = computed(
+  () => channels.value?.channels.find((c) => c.channel === channels.value?.better) ?? null,
+);
+
+const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
+  bars: "Слитки (банк)",
+  oms: "ОМС",
+  fund: "БПИФ",
+  exchange: "Биржа (GLDRUB_TOM)",
+};
 </script>
 
 <template>
@@ -37,7 +52,54 @@ const {
                 :value="amount" @input="amount = onDigits($event)">
             </div>
 
-            <div class="form-row">
+            <div class="form-group">
+              <label>Режим расчёта</label>
+              <div class="form-check">
+                <input id="metals-mode-deal" type="radio" name="metals-mode" value="deal" v-model="mode">
+                <label for="metals-mode-deal">По ценам сделки</label>
+              </div>
+              <div class="form-check">
+                <input id="metals-mode-channels" type="radio" name="metals-mode" value="channels" v-model="mode">
+                <label for="metals-mode-channels">Сравнить каналы</label>
+              </div>
+            </div>
+
+            <div v-if="mode === 'channels'">
+              <div class="form-group">
+                <label for="metals-base-price">Базовая цена (₽/г)</label>
+                <input id="metals-base-price" type="text" class="form-control" inputmode="decimal"
+                  :value="basePrice" @input="basePrice = onDecimal($event)">
+                <small class="field-hint">По умолчанию — учётная цена ЦБ, нажмите ↻</small>
+              </div>
+              <div class="form-row">
+                <div class="form-group col-md-6">
+                  <label for="metals-bars-spread">Слитки: спред, %</label>
+                  <input id="metals-bars-spread" type="text" class="form-control" inputmode="decimal"
+                    :value="barsSpread" @input="barsSpread = onDecimal($event)">
+                </div>
+                <div class="form-group col-md-6">
+                  <label for="metals-oms-spread">ОМС: спред, %</label>
+                  <input id="metals-oms-spread" type="text" class="form-control" inputmode="decimal"
+                    :value="omsSpread" @input="omsSpread = onDecimal($event)">
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="form-group col-md-6">
+                  <label for="metals-fund-fee">БПИФ: комиссия, %</label>
+                  <input id="metals-fund-fee" type="text" class="form-control" inputmode="decimal"
+                    :value="fundFee" @input="fundFee = onDecimal($event)">
+                </div>
+                <div class="form-group col-md-6">
+                  <label for="metals-exchange-fee">Биржа: комиссия, %</label>
+                  <input id="metals-exchange-fee" type="text" class="form-control" inputmode="decimal"
+                    :value="exchangeFee" @input="exchangeFee = onDecimal($event)">
+                </div>
+              </div>
+              <small class="field-hint">Спреды и комиссии — допущения, проверяйте тарифы банка и
+                брокера. Для Ag/Pt/Pd цена покупки слитков включает НДС 20%.</small>
+            </div>
+
+            <div class="form-row" v-if="mode === 'deal'">
               <div class="form-group col-md-6">
                 <label for="metal-buy-price">Цена покупки (₽/г)</label>
                 <input id="metal-buy-price" type="text" class="form-control" inputmode="decimal"
@@ -49,7 +111,7 @@ const {
                   :value="sellPrice" @input="sellPrice = onDecimal($event)">
               </div>
             </div>
-            <small class="field-hint">НДС: для серебра, платины и палладия цена покупки у банка
+            <small class="field-hint" v-if="mode === 'deal'">НДС: для серебра, платины и палладия цена покупки у банка
               обычно включает НДС 20%, а цена выкупа — нет (разрыв ≈17% помимо спреда).
               По золоту НДС при продаже слитков отменён — уточните у банка.</small>
 
@@ -72,7 +134,35 @@ const {
       </div>
 
       <div class="calc-result">
-        <div class="result">
+        <div class="result" v-if="mode === 'channels'">
+          <h2>Сравнение каналов</h2>
+          <p v-if="!channels" class="field-hint">Укажите сумму и базовую цену (цена ЦБ — по «↻»).</p>
+          <template v-else>
+            <table class="fx-table">
+              <thead>
+                <tr><th>Канал</th><th>Покупка</th><th>Продажа</th><th>Издержки</th><th>На руках</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="c in channels.channels" :key="c.channel">
+                  <td>{{ CHANNEL_NAMES[c.channel] }}</td>
+                  <td>{{ formatRate(c.buyPrice) }}</td>
+                  <td>{{ formatRate(c.sellPrice) }}</td>
+                  <td>{{ formatNumber(Math.abs(c.net)) }} ₽
+                    <span class="spread-pct">{{ pct(c.costPercent) }}</span></td>
+                  <td>{{ formatNumber(c.proceeds) }} ₽</td>
+                </tr>
+              </tbody>
+            </table>
+            <p>Выгоднее: <span>{{ CHANNEL_NAMES[channels.better] }},
+              экономия ≈ {{ formatNumber(channels.savingsRub) }} ₽</span></p>
+            <p v-if="bestChannel">Безубыток: +{{ formatDecimal(bestChannel.breakEvenGrowthPercent) }} %
+              до {{ formatRate(bestChannel.breakEvenPrice) }} ₽/г
+              ({{ CHANNEL_NAMES[bestChannel.channel] }})</p>
+            <p class="field-hint">Экономия — разница между лучшим и худшим каналом при продаже
+              по базовой цене. Спреды и комиссии — допущения.</p>
+          </template>
+        </div>
+        <div class="result" v-else>
           <p v-if="error" class="field-hint">{{ error }}</p>
           <h2>Результат:
             <span :class="(result?.profit ?? 0) >= 0 ? 'profit-positive' : 'profit-negative'">

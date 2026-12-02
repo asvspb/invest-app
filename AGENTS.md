@@ -62,7 +62,7 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 - ORM, базы данных, миграций
 - ESLint, Prettier (форматирование — ручное); `tsconfig` **есть**, но только для TS-компиляции
 - Тест-раннера для **Vue-компонентов (калькуляторы и советник) и сервера**; `vitest`
-  покрывает только чистые `src/shared/*` (58 тестов, TD-4 закрыт 02.12.2026); e2e и coverage нет
+  покрывает только чистые `src/shared/*` (65 тестов, TD-4 закрыт 02.12.2026); e2e и coverage нет
 - CI/CD (`.github/` отсутствует), Sonar, depcruise, Codegraph MCP
 - `.env`, секретов, API-ключей (GEMINI и пр.) — **всё состояние публичное**
 - i18n-фреймворка, логгера (Pino/Winston) — только голый `console.*`
@@ -78,7 +78,7 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 | Сборка | `npm run build` | `vite build` (фронт → `dist/`) + `tsc` (сервер → `dist/server/`) |
 | Запуск (прод) | `npm start` (=`node dist/server/server.js`) | сервер на :7777, раздаёт `dist/` + `/api/*` |
 | Проверка типов | `npm run typecheck` / `npm run typecheck:node` | TS strict на фронте / сервере — **главный статический шлюз** |
-| Тесты | `npm test` (=`vitest run`) | 58 тестов на `src/shared/*`: `tax`, `asset`, `fx-channels`, `retail-tax`, `advisor`, `deposit`, `retail-metrics` (TD-4) |
+| Тесты | `npm test` (=`vitest run`) | 65 тестов на `src/shared/*`: `tax`, `asset`, `fx-channels`, `retail-tax`, `advisor`, `deposit`, `retail-metrics`, `metals-channels` (TD-4) |
 | Сборка образа | `docker build .` | multi-stage деплой-тест |
 | Smoke эндпоинтов | `curl -s localhost:7777/api/cbr-key-rate` и `/api/cbr-rates`, `/api/cbr-metals` | ручная проверка прокси |
 
@@ -150,7 +150,7 @@ Vue-компоненты и серверные `/api/*` тестами не по
 ## 9. Definition of Done (обязательно для исполнителя)
 
 - [ ] `npm run typecheck` **и** `npm run typecheck:node` — exit 0 (главный статический шлюз)
-- [ ] `npm test` — все тесты зелёные (58 на 02.12.2026); при правке `src/shared/*` — добавлен кейс
+- [ ] `npm test` — все тесты зелёные (65 на 02.12.2026); при правке `src/shared/*` — добавлен кейс
 - [ ] `npm run build` succeeds → `dist/` (фронт) + `dist/server/server.js` созданы
 - [ ] `npm start` (=`node dist/server/server.js`) стартует; `GET /` и `GET /api/*` отвечают (ручная smoke)
 - [ ] `docker build .` succeeds — если трогал `Dockerfile`/`package.json`/`tsconfig*.json`
