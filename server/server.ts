@@ -22,6 +22,8 @@ import { requireWriteAccess } from "./write-access";
 import { registerPortfolioHistoryRoutes } from "./history-matrix";
 import { registerPortfolioRoutes } from "./portfolio-routes";
 import { registerPortfolioValuationRoutes } from "./portfolio-valuation";
+import { registerPortfolioRebalanceRoutes } from "./portfolio-rebalance";
+import { registerPortfolioEventRoutes } from "./portfolio-events";
 import { startMarketHistory } from "./market-history";
 
 const app = express();
@@ -170,6 +172,8 @@ registerChartRoutes(app);
 registerPortfolioHistoryRoutes(app);
 registerPortfolioRoutes(app);
 registerPortfolioValuationRoutes(app);
+registerPortfolioRebalanceRoutes(app);
+registerPortfolioEventRoutes(app);
 
 /**
  * Unknown /api/* must be JSON 404, not the SPA index.html.

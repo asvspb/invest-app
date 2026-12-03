@@ -21,6 +21,8 @@ export interface SecurityQuote {
   faceValue: number | null;
   /** ISS FACEUNIT, e.g. "SUR", "USD", "EUR", "CNY". */
   faceUnit: string;
+  /** ISS DURATION in days (bonds); null for non-bond instruments. */
+  durationDays?: number | null;
   priceSource?: "moex_iss" | "cbr_metal";
 }
 
@@ -144,6 +146,7 @@ async function fetchQuoteForMarket(secid: string, market: MarketKind): Promise<S
       asOf,
       faceValue: num(item.row.FACEVALUE),
       faceUnit: resolveQuoteCurrency(market, item.row.FACEUNIT, item.row.CURRENCYID),
+      durationDays: num(item.row.DURATION),
     };
   }
   return null;

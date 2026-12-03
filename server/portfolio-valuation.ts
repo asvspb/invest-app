@@ -35,6 +35,8 @@ export interface LotValuation {
   fxRateUsed: number;
   asOf: string;
   stale: boolean;
+  /** Weighted duration of the bond sleeve, years; null when no bond quote. */
+  durationYears: number | null;
 }
 
 export interface ValuationResponse {
@@ -43,6 +45,7 @@ export interface ValuationResponse {
   totals: { marketValueRub: number; costBasisRub: number; pnlRub: number };
   byClass: Record<string, { valueRub: number; share: number }>;
   stale: boolean;
+  durationYears: number | null;
   g8: G8Result;
 }
 
@@ -88,14 +91,14 @@ export function valueLot(
     return {
       lotId: lot.id, secid: lot.secid, quantity: lot.quantity,
       priceRub: lot.avgBuyPrice, valueRub: costBasis, priceSource: "cost_basis",
-      currency: "RUB", fxRateUsed: 1, asOf: today, stale: false,
+      currency: "RUB", fxRateUsed: 1, asOf: today, stale: false, durationYears: null,
     };
   }
   if (!quote) {
     return {
       lotId: lot.id, secid: lot.secid, quantity: lot.quantity,
       priceRub: lot.avgBuyPrice, valueRub: costBasis, priceSource: "cost_basis",
-      currency: "RUB", fxRateUsed: 1, asOf: today, stale: true,
+      currency: "RUB", fxRateUsed: 1, asOf: today, stale: true, durationYears: null,
     };
   }
   const currency = quote.faceUnit === "SUR" ? "RUB" : quote.faceUnit;
@@ -104,7 +107,7 @@ export function valueLot(
     return {
       lotId: lot.id, secid: lot.secid, quantity: lot.quantity,
       priceRub: lot.avgBuyPrice, valueRub: costBasis, priceSource: "cost_basis",
-      currency, fxRateUsed: 1, asOf: today, stale: true,
+      currency, fxRateUsed: 1, asOf: today, stale: true, durationYears: null,
     };
   }
   const isBond = quote.market === "bonds";
@@ -121,6 +124,7 @@ export function valueLot(
     fxRateUsed: fx,
     asOf: quote.asOf,
     stale: tradingDaysBetween(quote.asOf, today) > STALE_DAYS,
+    durationYears: isBond && quote.durationDays != null ? quote.durationDays / 365 : null,
   };
 }
 
@@ -147,6 +151,13 @@ export function buildValuation(input: ValuationInput): ValuationResponse {
   for (const [id, value] of classTotals) {
     byClass[id] = { valueRub: value, share: marketValueRub > 0 ? value / marketValueRub : 0 };
   }
+  let durationSum = 0;
+  let durationWeight = 0;
+  valuations.forEach((item) => {
+    if (item.durationYears === null) return;
+    durationSum += item.durationYears * item.valueRub;
+    durationWeight += item.valueRub;
+  });
   return {
     asOfDate: input.today,
     lots: valuations,
@@ -157,6 +168,7 @@ export function buildValuation(input: ValuationInput): ValuationResponse {
     },
     byClass,
     stale: valuations.some((item) => item.stale),
+    durationYears: durationWeight > 0 ? durationSum / durationWeight : null,
     g8: evaluateG8(input.lots, valuations, input.quotes, input.advs),
   };
 }
@@ -176,34 +188,47 @@ const toSource = (lot: LotRow): LotSource => ({
   faceValue: lot.face_value,
 });
 
+let valuationPromise: Promise<ValuationResponse> | null = null;
+
+/** Shared valuation used by the route, the planner and events; ?refresh deduped. */
+export async function getValuation(refresh = false): Promise<ValuationResponse> {
+  if (refresh && valuationPromise) return valuationPromise;
+  const run = (async (): Promise<ValuationResponse> => {
+    const lots = listLots(getDb(), "open").map(toSource);
+    const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
+    const secids = [...new Set(lots.filter((lot) => lot.assetClass !== "bank_deposits").map((lot) => lot.secid))];
+    const rates = await fetchFxRates();
+    const quotes = new Map<string, SecurityQuote | null>();
+    const advs = new Map<string, AdvResult | null>();
+    await Promise.all(secids.map(async (secid) => {
+      const lot = lots.find((item) => item.secid === secid)!;
+      const market = marketFor(lot);
+      let quote = await fetchSecurityQuote(secid, market, refresh);
+      if (!quote && secid === "GLDRUB_TOM") {
+        const gold = await fetchCbrGoldRate();
+        if (gold) {
+          quote = {
+            secid, market: "currency", boardId: "CBR", shortName: "Золото, учётная цена ЦБ",
+            price: gold.price, live: false, asOf: gold.asOf, faceValue: null,
+            faceUnit: "SUR", priceSource: "cbr_metal",
+          };
+        }
+      }
+      quotes.set(secid, quote);
+      advs.set(secid, await fetchAdv(secid, quote?.market ?? market, refresh));
+    }));
+    return buildValuation({ lots, quotes, advs, rates, today });
+  })();
+  if (!refresh) return run;
+  valuationPromise = run.finally(() => { valuationPromise = null; });
+  return valuationPromise;
+}
+
 export function registerPortfolioValuationRoutes(app: Express): void {
   app.get("/api/portfolio/valuation", async (req: Request, res: Response) => {
     const refresh = req.query.refresh === "1" || req.query.refresh === "true";
     try {
-      const lots = listLots(getDb(), "open").map(toSource);
-      const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
-      const secids = [...new Set(lots.filter((lot) => lot.assetClass !== "bank_deposits").map((lot) => lot.secid))];
-      const rates = await fetchFxRates();
-      const quotes = new Map<string, SecurityQuote | null>();
-      const advs = new Map<string, AdvResult | null>();
-      await Promise.all(secids.map(async (secid) => {
-        const lot = lots.find((item) => item.secid === secid)!;
-        const market = marketFor(lot);
-        let quote = await fetchSecurityQuote(secid, market, refresh);
-        if (!quote && secid === "GLDRUB_TOM") {
-          const gold = await fetchCbrGoldRate();
-          if (gold) {
-            quote = {
-              secid, market: "currency", boardId: "CBR", shortName: "Золото, учётная цена ЦБ",
-              price: gold.price, live: false, asOf: gold.asOf, faceValue: null,
-              faceUnit: "SUR", priceSource: "cbr_metal",
-            };
-          }
-        }
-        quotes.set(secid, quote);
-        advs.set(secid, await fetchAdv(secid, quote?.market ?? market, refresh));
-      }));
-      res.json(buildValuation({ lots, quotes, advs, rates, today }));
+      res.json(await getValuation(refresh));
     } catch (error) {
       console.error("portfolio valuation failed:", (error as Error).message);
       res.status(500).json({ error: "valuation_failed" });

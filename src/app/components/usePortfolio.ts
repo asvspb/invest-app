@@ -182,7 +182,7 @@ export function usePortfolio() {
     return { id, name: ASSET_CLASSES[id].nameRu, target, fact, delta: fact - target };
   }));
 
-  async function load(): Promise<void> {
+  async function load(refresh = false): Promise<void> {
     loading.value = true;
     errorText.value = "";
     try {
@@ -196,7 +196,9 @@ export function usePortfolio() {
       transactions.value = (txPayload as { transactions?: TransactionRow[] }).transactions ?? [];
       if (lots.value.some((lot) => lot.status === "open")) {
         try {
-          valuation.value = await apiFetch("/api/portfolio/valuation") as ValuationResponse;
+          valuation.value = await apiFetch(
+            `/api/portfolio/valuation${refresh ? "?refresh=1" : ""}`,
+          ) as ValuationResponse;
         } catch (error) {
           // Quotes unavailable: keep cost-basis drift and show the reason.
           valuation.value = null;

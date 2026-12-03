@@ -2,6 +2,8 @@
 import { reactive, ref } from "vue";
 import { ASSET_CLASSES, ASSET_ORDER } from "@shared/advisor-portfolio";
 import { usePortfolio, type NewLot } from "./usePortfolio";
+import PortfolioPlanPanel from "./PortfolioPlanPanel.vue";
+import { usePortfolioPlan } from "./usePortfolioPlan";
 
 const {
   openLots,
@@ -23,6 +25,21 @@ const {
   money,
   round2,
 } = usePortfolio();
+
+const {
+  plan,
+  events,
+  planBusy,
+  planMessage,
+  planError,
+  confirmPlan,
+  refreshAll,
+} = usePortfolioPlan(() => load(true));
+
+function refreshAllData(): void {
+  void load(true);
+  void refreshAll();
+}
 
 const ACCOUNT_TYPES = ["IIS3", "BROKER", "DEPOSIT"] as const;
 const today = new Date().toISOString().slice(0, 10);
@@ -99,7 +116,7 @@ async function close(lotId: number): Promise<void> {
             G8: {{ g8.status }} — проверено лотов: {{ g8.checkedLots }}
             <template v-if="g8.reasons.length">({{ g8.reasons.join("; ") }})</template>
           </p>
-          <button type="button" class="btn btn-secondary" :disabled="loading" @click="load">
+          <button type="button" class="btn btn-secondary" :disabled="loading" @click="refreshAllData">
             Обновить
           </button>
         </div>
@@ -163,7 +180,7 @@ async function close(lotId: number): Promise<void> {
           <p class="field-hint">Факт: {{ money(factTotal) }} ₽</p>
           <table class="gates-table">
             <thead>
-              <tr><th>Класс</th><th>Цель</th><th>Факт</th><th>Δ</th></tr>
+              <tr><th>Класс</th><th>Цель</th><th>Факт</th><th>Δ</th><th>После</th></tr>
             </thead>
             <tbody>
               <tr v-for="row in drift" :key="row.id"
@@ -175,6 +192,7 @@ async function close(lotId: number): Promise<void> {
                   {{ row.delta > 0 ? "+" : "" }}{{ round2(row.delta) }} п.п.
                 </td>
                 <td v-else>—</td>
+                <td>{{ plan ? `${round2((plan.after[row.id] ?? 0) * 100)} %` : "—" }}</td>
               </tr>
             </tbody>
           </table>
@@ -210,6 +228,9 @@ async function close(lotId: number): Promise<void> {
           <p v-if="openLots.length === 0" class="field-hint">Открытых лотов нет.</p>
           <p v-else class="field-hint">* — цена устарела или котировка недоступна, взята цена покупки.</p>
         </div>
+
+        <PortfolioPlanPanel :plan="plan" :events="events" :busy="planBusy"
+          :message="planMessage" :error-text="planError" @confirm="confirmPlan" />
 
         <div class="result">
           <h3 class="tax-title">Журнал операций</h3>

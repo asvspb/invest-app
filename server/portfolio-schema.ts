@@ -54,6 +54,11 @@ CREATE TABLE IF NOT EXISTS portfolio_transactions (
 );
 CREATE INDEX IF NOT EXISTS idx_tx_lot ON portfolio_transactions(lot_id);
 CREATE INDEX IF NOT EXISTS idx_tx_ts ON portfolio_transactions(ts);
+CREATE TABLE IF NOT EXISTS rebalance_confirmations (
+  plan_id TEXT PRIMARY KEY,
+  policy_version_id INTEGER NOT NULL,
+  confirmed_at TEXT NOT NULL
+);
 `;
 
 export function applyPortfolioSchema(db: Database.Database): void {

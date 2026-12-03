@@ -27,6 +27,17 @@
     "src/shared/advisor-portfolio.ts",
     "src/shared/advisor-types.ts",
     "src/shared/portfolio-presets.ts",
-    "src/shared/portfolio-types.ts"
+    "src/shared/portfolio-types.ts",
+    "src/shared/portfolio-matrix.ts",
+    "src/shared/portfolio-stats.ts",
+    "src/shared/portfolio-profile.ts",
+    "src/shared/portfolio-stress.ts",
+    "src/shared/portfolio-projection.ts",
+    "src/shared/portfolio-cvar.ts",
+    "src/shared/portfolio-optimizer.ts",
+    "src/shared/portfolio-gates.ts",
+    "src/shared/portfolio-gate-inputs.ts",
+    "src/shared/portfolio-gates-run.ts",
+    "src/shared/portfolio-rebalance.ts"
   ]
 }

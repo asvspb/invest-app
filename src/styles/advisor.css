@@ -405,3 +405,33 @@
 .portfolio-drift-warn td {
   color: var(--color-danger);
 }
+
+/* Портфель: очередь событий (информирование, без исполнения) */
+.portfolio-events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.portfolio-events li {
+  padding: 0.3rem 0.5rem;
+  font-size: 0.78rem;
+  border-left: 3px solid var(--color-border);
+  background: var(--color-surface-hover);
+}
+
+.portfolio-event-critical {
+  border-left-color: var(--color-danger) !important;
+  color: var(--color-danger);
+}
+
+.portfolio-event-warning {
+  border-left-color: var(--color-fetch) !important;
+}
+
+.portfolio-event-info {
+  border-left-color: var(--color-primary) !important;
+}
