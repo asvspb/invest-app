@@ -7,10 +7,13 @@ import { ASSET_ORDER } from "./advisor-portfolio";
 
 export interface Bounds { low: number[]; high: number[]; }
 
-export const MAX_DYKSTRA_ITERS = 200;
+export const MAX_DYKSTRA_ITERS = 600;
 export const DYKSTRA_TOL = 1e-7;
 export const WEIGHT_SUM_TOL = 1e-4;
 export const BOUND_TOL = 1e-6;
+
+/** Bisection depth for the capped-simplex projection; 60 halvings are far below 1e-12. */
+const CAPPED_SIMPLEX_ITERS = 60;
 
 /** Σw = 1 and l ≤ w ≤ u; shared by the candidate cards and the CVaR fallback. */
 export function boundViolations(vector: number[], bounds: Bounds): string[] {
@@ -49,6 +52,59 @@ export function projectBounds(vector: number[], bounds: Bounds): number[] {
   ));
 }
 
+/**
+ * Exact Euclidean projection onto {w : Σw = 1, l ≤ w ≤ u}. The solution is
+ * w_i(λ) = clamp(v_i − λ, l_i, u_i) for the unique λ where Σw_i(λ) = 1; Σw_i(λ) is
+ * non-increasing in λ, so a 60-step bisection lands well inside 1e-12. This replaces the
+ * two-set Dykstra pair (simplex, box), which stalled on corner optima and left the
+ * candidate a hair outside a box (false feasible = false at w = 0.30 exactly).
+ */
+export function projectCappedSimplex(vector: number[], bounds: Bounds): number[] {
+  const n = vector.length;
+  const clampAt = (lambda: number): number[] => vector.map((value, i) => Math.min(
+    bounds.high[i] ?? 1,
+    Math.max(bounds.low[i] ?? 0, value - lambda),
+  ));
+  const sumAt = (lambda: number): number => clampAt(lambda).reduce((acc, value) => acc + value, 0);
+
+  let left = Number.POSITIVE_INFINITY;
+  let right = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i < n; i += 1) {
+    left = Math.min(left, (vector[i] ?? 0) - (bounds.high[i] ?? 1));
+    right = Math.max(right, (vector[i] ?? 0) - (bounds.low[i] ?? 0));
+  }
+  // No λ can reach Σw = 1 when the box itself cannot hold the unit mass: caller decides.
+  if (!Number.isFinite(left) || !Number.isFinite(right)
+    || sumAt(left) < 1 || sumAt(right) > 1) {
+    return projectBounds(vector, bounds);
+  }
+  for (let iter = 0; iter < CAPPED_SIMPLEX_ITERS; iter += 1) {
+    const mid = (left + right) / 2;
+    if (sumAt(mid) > 1) left = mid;
+    else right = mid;
+  }
+  return clampAt((left + right) / 2);
+}
+
+/**
+ * Best value of c·w over the box alone (Σw = 1 ignored). For maximisation this upper-bounds
+ * the true simplex optimum and for minimisation it lower-bounds it — so a failing test here
+ * proves infeasibility without running the alternating projections.
+ */
+export function extremeOverBox(
+  coefficients: number[],
+  bounds: Bounds,
+  maximise: boolean,
+): number {
+  let total = 0;
+  for (let i = 0; i < coefficients.length; i += 1) {
+    const value = coefficients[i] ?? 0;
+    const useHigh = maximise ? value >= 0 : value < 0;
+    total += value * (useHigh ? (bounds.high[i] ?? 1) : (bounds.low[i] ?? 0));
+  }
+  return total;
+}
+
 export function projectHalfSpace(
   vector: number[],
   coefficients: number[],
@@ -62,7 +118,6 @@ export function projectHalfSpace(
   const shift = (current - bound) / norm;
   return vector.map((value, i) => value - shift * (coefficients[i] ?? 0));
 }
-
 function residual(vector: number[], projectors: Projector[]): number {
   return projectors.reduce((worst, project) => {
     const projected = project(vector);

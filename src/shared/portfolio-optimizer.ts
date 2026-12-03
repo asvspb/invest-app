@@ -13,9 +13,7 @@ import {
   type Matrix,
 } from "./portfolio-matrix";
 import {
-  projectBounds,
-  projectDykstra,
-  projectSimplex,
+  projectCappedSimplex,
   type Bounds,
 } from "./portfolio-projection";
 import { solveMinCvarVector } from "./portfolio-cvar";
@@ -100,10 +98,7 @@ function sumOf(vector: number[]): number {
 }
 
 function projectOntoPolicy(vector: number[], bounds: Bounds): number[] {
-  return projectDykstra(vector, [
-    projectSimplex,
-    (v) => projectBounds(v, bounds),
-  ]).vector;
+  return projectCappedSimplex(vector, bounds);
 }
 
 /**

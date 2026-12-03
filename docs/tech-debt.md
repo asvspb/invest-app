@@ -7,6 +7,19 @@
 
 ## Открытые
 
+### TD-28. Витрины советника показывают спотовые доходности, а движок — μ(H) по §6.1
+
+- **Где:** `src/shared/advisor-portfolio.ts` (`ASSET_CLASSES.yieldGrossPercent`),
+  таблица классов в «Советнике»; маркер `shortcut: TD-28` в `portfolio-presets.ts`.
+- **Что:** расчёт μ переведён на §6.1 (`src/shared/portfolio-mu.ts`: ФДМ по G-кривой,
+  корпораты `YTM − E[CL]`, замещающие с `E[ΔFX]`, акции `r_f + ERP`, золото по §6.1).
+  Но `ASSET_CLASSES` по-прежнему держит спотовые значения (ФДМ 14 %, золото 11 %,
+  акции 11 %) и питает витрину и `calcPortfolioSummary`. Итог: в таблице классов ФДМ
+  14 %, а CVaR-оптимизатор и G2 живут на 9,78 % — расхождение видно владельцу.
+- **Решение:** `ASSET_CLASSES.yieldGrossPercent` и `calcPortfolioSummary` перевести на
+  `buildExpectedReturns` с индикацией `[факт]`/`[модель]` в UI; срез и горизонт — из профиля.
+- **Связано:** §6.1 методики, WP «Модель μ(H)», `portfolio-mu.ts`.
+
 ### TD-27. Бэкапы SQLite запускаются только вручную
 
 - **Где:** `scripts/backup-db.mjs` (есть `npm run db:backup`).

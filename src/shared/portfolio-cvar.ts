@@ -8,7 +8,8 @@ import { dot, quantile } from "./portfolio-matrix";
 import {
   BOUND_TOL,
   boundViolations,
-  projectBounds,
+  extremeOverBox,
+  projectCappedSimplex,
   projectDykstra,
   projectHalfSpace,
   projectSimplex,
@@ -17,6 +18,10 @@ import {
 
 const CVAR_ALPHA = 0.95;
 const CVAR_MAX_ITERS = 300;
+/** Stop after this many steps without a new best admissible point (tail CVaR plateaus). */
+const CVAR_PATIENCE = 25;
+/** Improvements below this are numerical noise, not progress — they must not reset patience. */
+const CVAR_GAIN_MIN = 1e-6;
 
 export interface CvarSolutionVector {
   vector: number[];
@@ -55,11 +60,12 @@ export function solveMinCvarVector(
   bounds: Bounds,
 ): CvarSolutionVector {
   const n = muNet.length;
+  // Capped simplex goes LAST so the returned point always has Σw = 1 inside the box; a
+  // violated μ/duration face is then the honest feasibility signal instead of junk.
   const projectors = [
-    projectSimplex,
-    (v: number[]) => projectBounds(v, bounds),
     (v: number[]) => projectHalfSpace(v, durations, dMax, false),
     (v: number[]) => projectHalfSpace(v, muNet, rReqNetNom, true),
+    (v: number[]) => projectCappedSimplex(v, bounds),
   ];
   const equal = new Array<number>(n).fill(1 / n);
   const lowSum = bounds.low.reduce((acc, value) => acc + value, 0);
@@ -68,7 +74,23 @@ export function solveMinCvarVector(
     const fallback = projectSimplex(equal);
     const violation = lowSum > 1 + 1e-9 ? "Σ l_i > 1" : "Σ u_i < 1";
     return { vector: fallback, feasible: false,
-      violations: [`${violation}: симплекс и боксы несовместны`],
+      violations: [`${violation}: симплекс и боксы несовместимы`],
+      cvar95: cvarOf(fallback, scenarioReturns, CVAR_ALPHA) };
+  }
+  // Cheap relaxations: a box-only optimum bounds the true one, so these two tests can
+  // reject an unreachable r_req / D_max up front instead of grinding Dykstra for seconds.
+  const maxMu = extremeOverBox(muNet, bounds, true);
+  const minDuration = extremeOverBox(durations, bounds, false);
+  if (maxMu < rReqNetNom - BOUND_TOL || minDuration > dMax + BOUND_TOL) {
+    const fallback = projectCappedSimplex(equal, bounds);
+    const violations: string[] = [];
+    if (maxMu < rReqNetNom - BOUND_TOL) {
+      violations.push(`μ_net^T w < r_req: максимум в коробках ${(maxMu * 100).toFixed(2)} %`);
+    }
+    if (minDuration > dMax + BOUND_TOL) {
+      violations.push(`Duration(w) > D_max: минимум в коробках ${minDuration.toFixed(2)} г.`);
+    }
+    return { vector: fallback, feasible: false, violations,
       cvar95: cvarOf(fallback, scenarioReturns, CVAR_ALPHA) };
   }
   const admissible = (vector: number[], converged: boolean): boolean => (
@@ -82,6 +104,7 @@ export function solveMinCvarVector(
   let bestCvar = cvarOf(best, scenarioReturns, CVAR_ALPHA);
   let bestAdmissible = admissible(best, initial.converged);
   let current = [...best];
+  let stale = 0;
   for (let iter = 1; iter <= CVAR_MAX_ITERS; iter += 1) {
     const gradient = tailGradient(current, scenarioReturns, CVAR_ALPHA);
     const step = 0.8 / Math.sqrt(iter);
@@ -94,10 +117,17 @@ export function solveMinCvarVector(
     const currentAdmissible = admissible(candidate, projection.converged);
     // An admissible candidate always beats an inadmissible one; among equals, lower CVaR wins.
     if ((currentAdmissible && !bestAdmissible)
-      || (currentAdmissible === bestAdmissible && value < bestCvar)) {
+      || (currentAdmissible === bestAdmissible && value < bestCvar - CVAR_GAIN_MIN)) {
       best = candidate;
       bestCvar = value;
       bestAdmissible = currentAdmissible;
+      stale = 0;
+    } else if (bestAdmissible) {
+      // Patience applies only while polishing an already admissible point: the tail gradient
+      // is non-smooth and may not improve every step, but the search must never stop before
+      // any feasible point has been found.
+      stale += 1;
+      if (stale >= CVAR_PATIENCE) break;
     }
     current = candidate;
   }

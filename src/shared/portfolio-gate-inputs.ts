@@ -58,14 +58,16 @@ export interface GateAssembly {
   /** Covariance with ρ + 0.20 for G7. */
   perturbedSigma: Matrix;
   annualVols: number[];
-  muNet: number[];
+  /** §6.1 μ_net vector; defaults to ASSET_PARAMS so G2 and the CVaR solver never diverge. */
+  muNet?: number[];
   riskBudget: RiskContributionReport;
 }
 
 export function buildGateInputs(assembly: GateAssembly): GateInputs {
   const { weights, profile, derivedRisk, riskBudget } = assembly;
+  const muNet = assembly.muNet ?? ASSET_ORDER.map((id) => ASSET_PARAMS[id].muNet);
   const expectedNetReturn = ASSET_ORDER.reduce(
-    (sum, id) => sum + (weights[id] ?? 0) * ASSET_PARAMS[id].muNet,
+    (sum, id, i) => sum + (weights[id] ?? 0) * (muNet[i] ?? 0),
     0,
   );
   return {
@@ -91,7 +93,7 @@ export function buildGateInputs(assembly: GateAssembly): GateInputs {
     reverseStress: assembly.reverseStress,
     perturbedWorstLoss: perturbedWorstLoss(
       weights,
-      assembly.muNet,
+      muNet,
       assembly.annualVols,
       assembly.perturbedSigma,
       assembly.syntheticWorstLoss,

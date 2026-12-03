@@ -91,6 +91,7 @@ describe("portfolio-gate-inputs: assembly", () => {
   });
 
   it("wires the canonical bounds, expected net return and derived thresholds", () => {
+    const muNet = ASSET_ORDER.map(() => 0.1);
     const inputs = buildGateInputs({
       weights,
       profile,
@@ -103,12 +104,13 @@ describe("portfolio-gate-inputs: assembly", () => {
       reverseStress: { shockVector: weightsOf({}), mahalanobisDistance: 3, passesDistanceGate: true },
       perturbedSigma: [[0]],
       annualVols: ASSET_ORDER.map(() => 0.1),
-      muNet: ASSET_ORDER.map(() => 0.1),
+      muNet,
       riskBudget,
     });
     expect(inputs.bounds).toBe(WEIGHT_BOUNDS);
+    // G2 must use the same μ vector the CVaR solver got, not the preset default.
     const expected = ASSET_ORDER.reduce(
-      (sum, id) => sum + (weights[id] ?? 0) * ASSET_PARAMS[id].muNet,
+      (sum, id, i) => sum + (weights[id] ?? 0) * (muNet[i] ?? 0),
       0,
     );
     expect(inputs.expectedNetReturn).toBeCloseTo(expected, 12);
@@ -117,5 +119,27 @@ describe("portfolio-gate-inputs: assembly", () => {
     expect(inputs.maxDurationYears).toBe(1.71);
     expect(inputs.fxShare).toBeCloseTo(0.15, 12);
     expect(inputs.perturbedWorstLoss).toBeGreaterThanOrEqual(0.1465);
+  });
+
+  it("falls back to the preset μ vector when the assembly omits it", () => {
+    const inputs = buildGateInputs({
+      weights,
+      profile,
+      derivedRisk,
+      maxDurationYears: 1.71,
+      historicalWorstMdd: 0.218,
+      bootstrapProbExceedStop: 0.03,
+      bootstrapCvar95Mdd: 0.19,
+      syntheticWorstLoss: 0.1465,
+      reverseStress: { shockVector: weightsOf({}), mahalanobisDistance: 3, passesDistanceGate: true },
+      perturbedSigma: [[0]],
+      annualVols: ASSET_ORDER.map(() => 0.1),
+      riskBudget,
+    });
+    const expected = ASSET_ORDER.reduce(
+      (sum, id) => sum + (weights[id] ?? 0) * ASSET_PARAMS[id].muNet,
+      0,
+    );
+    expect(inputs.expectedNetReturn).toBeCloseTo(expected, 12);
   });
 });

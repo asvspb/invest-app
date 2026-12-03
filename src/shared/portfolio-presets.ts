@@ -19,9 +19,10 @@
 
 import { ASSET_ORDER } from "./advisor-portfolio";
 import type { AssetClassId } from "./advisor-types";
+import { DEFAULT_MU_INPUTS, buildExpectedReturns } from "./portfolio-mu";
 
 export interface AssetClassParams {
-  /** Expected gross return, fraction per year (docs/investment-plan-v2.md, срез 2026-10). */
+  /** Expected gross return, fraction per year (§6.1 model, portfolio-mu.ts). */
   muGross: number;
   /** Expected net return after a uniform 13 % tax, fraction per year. */
   muNet: number;
@@ -32,18 +33,32 @@ export interface AssetClassParams {
   annualVol: number;
 }
 
-/** Calibrated per-class parameters (sources: plan v2 §2, backtest-2006-reference).
+/** Calibrated per-class parameters (sources: backtest-2006-reference).
+ * muGross/muNet come from the §6.1 model (portfolio-mu.ts, DEFAULT_MU_INPUTS: horizon 4 y,
+ * π 6 %, G-curve decay 14 % → 8 %); they are no longer spot yields held flat.
  * annualVol for risk assets follows the 2006–2025 historical table in
  * docs/consensus/backtest-2006-reference.md (ОФЗ 6.2, корп 4.4, замещ 18.1,
  * золото 23.1, акции 24.4); ФДМ/вклады — near-cash proxy 0.5 % (history: 1.1 %). */
+const DEFAULT_MU = buildExpectedReturns(DEFAULT_MU_INPUTS);
+// shortcut: витрина «Советника» (ASSET_CLASSES.yieldGrossPercent) остаётся на спот-доходностях → docs/tech-debt.md TD-28
+
+/** Non-return parameters are calibrated constants; μ is injected from the §6.1 model. */
+function classParams(
+  id: AssetClassId,
+  base: Omit<AssetClassParams, "muGross" | "muNet">,
+): AssetClassParams {
+  const mu = DEFAULT_MU[id];
+  return { ...base, muGross: mu.muGross, muNet: mu.muNet };
+}
+
 export const ASSET_PARAMS: Record<AssetClassId, AssetClassParams> = {
-  money_market: { muGross: 0.14, muNet: 0.1218, durationYears: 0.1, convexity: 0, annualVol: 0.005 },
-  ofz_pd_ladder: { muGross: 0.155, muNet: 0.13485, durationYears: 3.1, convexity: 0.1, annualVol: 0.062 },
-  corporate_bonds: { muGross: 0.168, muNet: 0.14616, durationYears: 2.2, convexity: 0.06, annualVol: 0.044 },
-  replacement_bonds: { muGross: 0.085, muNet: 0.07395, durationYears: 3.0, convexity: 0.07, annualVol: 0.181 },
-  gold: { muGross: 0.11, muNet: 0.0957, durationYears: 0, convexity: 0, annualVol: 0.231 },
-  index_equities: { muGross: 0.11, muNet: 0.0957, durationYears: 0, convexity: 0, annualVol: 0.244 },
-  bank_deposits: { muGross: 0.141, muNet: 0.12267, durationYears: 1.0, convexity: 0, annualVol: 0.005 },
+  money_market: classParams("money_market", { durationYears: 0.1, convexity: 0, annualVol: 0.005 }),
+  ofz_pd_ladder: classParams("ofz_pd_ladder", { durationYears: 3.1, convexity: 0.1, annualVol: 0.062 }),
+  corporate_bonds: classParams("corporate_bonds", { durationYears: 2.2, convexity: 0.06, annualVol: 0.044 }),
+  replacement_bonds: classParams("replacement_bonds", { durationYears: 3.0, convexity: 0.07, annualVol: 0.181 }),
+  gold: classParams("gold", { durationYears: 0, convexity: 0, annualVol: 0.231 }),
+  index_equities: classParams("index_equities", { durationYears: 0, convexity: 0, annualVol: 0.244 }),
+  bank_deposits: classParams("bank_deposits", { durationYears: 1.0, convexity: 0, annualVol: 0.005 }),
 };
 
 /** Correlation matrix in ASSET_ORDER (positive definite, min eigenvalue ≈ 0.13). */

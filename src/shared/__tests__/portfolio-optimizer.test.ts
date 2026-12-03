@@ -137,6 +137,9 @@ describe("portfolio-optimizer: minimum CVaR", () => {
   });
 
   it("never returns a violating point as feasible when return and duration bind", () => {
+    // Two of the four r_req values are unreachable inside the boxes, so the solver now runs the
+    // full 300-step loop for them (patience never stops before an admissible point exists).
+    // That is ~4 s of honest work — hence the explicit timeout instead of the 5 s default.
     const tiltedMu = [0.1218, 0.13485, 0.14616, 0.07395, 0.0957, 0.0957, 0.12267];
     const tiltedDurations = [0.1, 3.1, 2.2, 3, 0, 0, 1];
     const policy: Bounds = {
@@ -154,7 +157,7 @@ describe("portfolio-optimizer: minimum CVaR", () => {
         expect(solution.violations.length).toBeGreaterThan(0);
       }
     }
-  });
+  }, 20_000);
 
   it("reports violations instead of silently clipping when infeasible", () => {
     const tight: Bounds = { low: ASSET_ORDER.map(() => 0), high: ASSET_ORDER.map(() => 0.05) };
@@ -163,6 +166,28 @@ describe("portfolio-optimizer: minimum CVaR", () => {
     expect(solution.violations.length).toBeGreaterThan(0);
     const total = vector(solution.weights).reduce((a, b) => a + b, 0);
     expect(total).toBeCloseTo(1, 6);
+  });
+
+  it("stays feasible when the optimum sits exactly on a policy box corner", () => {
+    // Regression: the (simplex, box) Dykstra pair stalled here and returned
+    // feasible = false with w_corporate_bonds a hair above 0.30.
+    // Return is reachable only through the corporate cap: 0.30·0.30 + 0.70·0.10 = 0.16.
+    const cornerMu = ASSET_ORDER.map((_, i) => (i === 2 ? 0.3 : 0.1));
+    const flatDurations = ASSET_ORDER.map(() => 1);
+    const policy: Bounds = {
+      low: ASSET_ORDER.map(() => 0),
+      high: [0.5, 0.6, 0.3, 0.2, 0.2, 0.3, 0.15],
+    };
+    const solution = solveMinCvar(scenarios, cornerMu, 0.16, flatDurations, 5, policy);
+    const w = vector(solution.weights);
+    expect(solution.feasible).toBe(true);
+    expect(solution.violations).toEqual([]);
+    expect(Math.abs(w.reduce((a, b) => a + b, 0) - 1)).toBeLessThan(1e-6);
+    w.forEach((value, i) => {
+      expect(value).toBeGreaterThanOrEqual((policy.low[i] ?? 0) - 1e-6);
+      expect(value).toBeLessThanOrEqual((policy.high[i] ?? 1) + 1e-6);
+    });
+    expect(w[2]).toBeCloseTo(0.3, 6);
   });
 });
 
@@ -183,7 +208,7 @@ describe("portfolio-optimizer: Dykstra projection", () => {
       expect(value).toBeGreaterThanOrEqual(bounds.low[i]! - 1e-9);
       expect(value).toBeLessThanOrEqual(bounds.high[i]! + 1e-9);
     });
-    expect(MAX_DYKSTRA_ITERS).toBe(200);
+    expect(MAX_DYKSTRA_ITERS).toBe(600);
   });
 
   it("reports converged = false when the convex sets do not intersect", () => {

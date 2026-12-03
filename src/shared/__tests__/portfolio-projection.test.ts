@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { ASSET_ORDER } from "@shared/advisor-portfolio";
+import { mulberry32 } from "@shared/portfolio-stress";
+import {
+  MAX_DYKSTRA_ITERS,
+  projectCappedSimplex,
+  type Bounds,
+} from "@shared/portfolio-projection";
+
+const policy: Bounds = {
+  low: ASSET_ORDER.map(() => 0),
+  high: [0.5, 0.6, 0.3, 0.2, 0.2, 0.3, 0.15],
+};
+
+function check(vector: number[], bounds: Bounds): void {
+  const sum = vector.reduce((acc, value) => acc + value, 0);
+  expect(Math.abs(sum - 1)).toBeLessThan(1e-10);
+  vector.forEach((value, i) => {
+    expect(value).toBeGreaterThanOrEqual((bounds.low[i] ?? 0) - 1e-12);
+    expect(value).toBeLessThanOrEqual((bounds.high[i] ?? 1) + 1e-12);
+  });
+}
+
+describe("portfolio-projection: capped simplex", () => {
+  it("lands exactly on a box corner when the optimum is w_corporate = 0.30", () => {
+    // corporate (index 2) is the only asset above 0.30 mass-wise: the answer must pin it.
+    const vector = ASSET_ORDER.map((_, i) => (i === 2 ? 0.9 : 0.02));
+    const projected = projectCappedSimplex(vector, policy);
+    check(projected, policy);
+    expect(projected[2]).toBeCloseTo(0.3, 10);
+  });
+
+  it("handles vectors pushed below the lower bound and above the upper bound", () => {
+    const vector = ASSET_ORDER.map((_, i) => (i % 2 === 0 ? 1.5 : -0.4));
+    check(projectCappedSimplex(vector, policy), policy);
+  });
+
+  it("is exact for random vectors, including all-negative ones", () => {
+    const random = mulberry32(20261204);
+    for (let draw = 0; draw < 50; draw += 1) {
+      const vector = ASSET_ORDER.map(() => random() * 2 - 1);
+      const projected = projectCappedSimplex(vector, policy);
+      check(projected, policy);
+      const negative = ASSET_ORDER.map(() => -random());
+      check(projectCappedSimplex(negative, policy), policy);
+    }
+  });
+
+  it("leaves a feasible interior vector almost untouched", () => {
+    const interior = [0.1, 0.3, 0.2, 0.1, 0.1, 0.1, 0.1];
+    const projected = projectCappedSimplex(interior, policy);
+    projected.forEach((value, i) => expect(value).toBeCloseTo(interior[i] ?? 0, 10));
+  });
+
+  it("raises the Dykstra iteration cap for the remaining multi-set projections", () => {
+    expect(MAX_DYKSTRA_ITERS).toBe(600);
+  });
+});

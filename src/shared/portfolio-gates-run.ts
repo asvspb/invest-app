@@ -13,6 +13,7 @@ import {
   boundsVectors,
   type HistoricalEpisode,
 } from "./portfolio-presets";
+import { DEFAULT_MU_INPUTS, buildExpectedReturns } from "./portfolio-mu";
 import { correlationFromCovariance, covarianceFromCorrelation } from "./portfolio-matrix";
 import { computeCovarianceSet, computeEulerRiskBudget } from "./portfolio-stats";
 import { deriveRiskProfile } from "./portfolio-profile";
@@ -52,13 +53,25 @@ const STRESS_COVARIANCE_CONFIG = { parametricLift: 0.3, parametricVolMultiplier:
 
 const VOLS = ASSET_ORDER.map((id) => ASSET_PARAMS[id].annualVol);
 const CALM_SIGMA = covarianceFromCorrelation(CLASS_CORRELATIONS, VOLS);
-const MU = ASSET_ORDER.map((id) => ASSET_PARAMS[id].muNet);
 const DURATIONS = ASSET_ORDER.map((id) => ASSET_PARAMS[id].durationYears);
 const DURATION_RECORD = Object.fromEntries(
   ASSET_ORDER.map((id) => [id, ASSET_PARAMS[id].durationYears]),
 ) as Record<AssetClassId, number>;
-const MAX_MU_NET = Math.max(...MU);
 const MIN_LIVE_DAYS = 60;
+
+/**
+ * μ_net(H, π) from the §6.1 model, recomputed per profile so that changing the horizon
+ * or inflation honestly moves ФДМ, вклады, замещающие, золото and акции.
+ */
+function muNetForProfile(profile: RiskProfileInput): number[] {
+  const breakdown = buildExpectedReturns({
+    ...DEFAULT_MU_INPUTS,
+    horizonYears: profile.horizonYears,
+    piRub: profile.expectedInflation,
+  });
+  return ASSET_ORDER.map((id) => breakdown[id].muNet);
+}
+
 const PRESET_EPISODE = HISTORICAL_EPISODES.find((item) => item.id === BOOTSTRAP_EPISODE_ID)
   ?? HISTORICAL_EPISODES[0]!;
 const PRESET_SCENARIOS = Array.from(
@@ -172,6 +185,7 @@ function buildOptimizers(
   rReqNetNom: number,
   dMax: number,
   context: GatesContext,
+  muNet: number[],
 ): OptimizerResult[] {
   const bounds = boundsVectors();
   const sigma = context.sigma;
@@ -182,7 +196,7 @@ function buildOptimizers(
     sigma,
     covarianceOf: (rows: number[][]) => computeCovarianceSet(rows, STRESS_COVARIANCE_CONFIG).stress,
   };
-  const cvar = solveMinCvar(context.scenarios, MU, rReqNetNom, DURATIONS, dMax, bounds);
+  const cvar = solveMinCvar(context.scenarios, muNet, rReqNetNom, DURATIONS, dMax, bounds);
   const erc = solveErc(sigma, undefined, bounds);
   const hrp = solveHrp(sigma, bounds);
   const ercBands = computeBootstrapWeightBands("ERC", context.scenarios, bandOptions);
@@ -199,7 +213,10 @@ function buildOptimizers(
     weights: candidate,
     bandLow: low,
     bandHigh: high,
-    expectedNetReturn: ASSET_ORDER.reduce((sum, id) => sum + (candidate[id] ?? 0) * ASSET_PARAMS[id].muNet, 0),
+    expectedNetReturn: ASSET_ORDER.reduce(
+      (sum, id, i) => sum + (candidate[id] ?? 0) * (muNet[i] ?? 0),
+      0,
+    ),
     worstStressLoss: runCalibratedStress(candidate).worstLoss,
     feasible,
     violations,
@@ -217,8 +234,9 @@ function buildOptimizers(
 export function runGates(request: GatesRunRequest): GatesRunResult {
   const { weights, profile, mode, keyRatePercent } = request;
   const context = contextFor(request.history);
+  const muNet = muNetForProfile(profile);
   const riskFreeNet = (keyRatePercent / 100) * (1 - ADVISOR_TAX);
-  const derivedRisk = deriveRiskProfile(profile, riskFreeNet, MAX_MU_NET);
+  const derivedRisk = deriveRiskProfile(profile, riskFreeNet, Math.max(...muNet));
   const dMax = DURATION_SAFETY * derivedRisk.dTest / RATE_SHOCK_STEP;
 
   const historical = evalHistoricalDrawdown(weights);
@@ -228,7 +246,7 @@ export function runGates(request: GatesRunRequest): GatesRunResult {
     { mode, paths: mode === "express" ? EXPRESS_PATHS : FULL_PATHS, horizonYears: profile.horizonYears },
   );
   const synthetic = runCalibratedStress(weights);
-  const reverse = computeReverseStress(weights, MU, context.sigma, derivedRisk.dStop);
+  const reverse = computeReverseStress(weights, muNet, context.sigma, derivedRisk.dStop);
   const riskBudget = computeEulerRiskBudget(weights, context.sigma, context.scenarios, DURATION_RECORD);
 
   const report = evaluateGates(buildGateInputs({
@@ -246,12 +264,12 @@ export function runGates(request: GatesRunRequest): GatesRunResult {
     reverseStress: reverse,
     perturbedSigma: PERTURBED_SIGMA,
     annualVols: VOLS,
-    muNet: MU,
+    muNet,
     riskBudget,
   }));
   return {
     report,
-    options: buildOptimizers(derivedRisk.rReqNetNom, dMax, context),
+    options: buildOptimizers(derivedRisk.rReqNetNom, dMax, context, muNet),
     thresholds: {
       dCapacity: derivedRisk.dCapacity,
       dTolerance: profile.dTolerance,
