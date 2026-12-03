@@ -1,46 +1,21 @@
 /**
  * @fileoverview Gates + optimizer candidates for the advisor tab (Iteration 1 §7).
- * Maps advisor inputs/allocation onto the canonical engine, recomputes on a 250 ms
- * debounce in express mode (1 000 bootstrap paths) and provides a full 10 000 run.
- *
- * // shortcut: TD-23 — у таба «Советник» нет поля годового изъятия: профиль считается
- * // с C_net = 0 и ожидаемой инфляцией 6 % → docs/tech-debt.md
- * // shortcut: TD-24 — гейты считаются синхронно в главном потоке: gatesBusy не успевает
- * // отрисоваться, полный прогон 10 000 блокирует UI → docs/tech-debt.md
+ * The heavy pipeline runs in a module Web Worker (TD-24) with a synchronous fallback;
+ * recompute is debounced 250 ms, stale results are dropped by runId.
  */
 
 import { onUnmounted, ref, watch, type Ref } from "vue";
 import { ASSET_ORDER } from "@shared/advisor-portfolio";
-import type { AdvisorInputs, Allocation, AssetClassId } from "@shared/advisor-types";
-import { deriveRiskProfile } from "@shared/portfolio-profile";
+import type { AdvisorInputs, Allocation } from "@shared/advisor-types";
+import { optimizerAllocation } from "@shared/portfolio-optimizer";
 import {
-  ASSET_PARAMS,
-  BOOTSTRAP_EPISODE_ID,
-  CLASS_CORRELATIONS,
-  HISTORICAL_EPISODES,
-  boundsVectors,
-} from "@shared/portfolio-presets";
-import { correlationFromCovariance, covarianceFromCorrelation } from "@shared/portfolio-matrix";
-import { computeCovarianceSet, computeEulerRiskBudget } from "@shared/portfolio-stats";
-import {
-  BOOTSTRAP_SEED,
-  EXPRESS_PATHS,
-  FULL_PATHS,
-  computeReverseStress,
-  evalHistoricalDrawdown,
-  evaluateGates,
-  portfolioReturnSeries,
-  runBlockBootstrap,
-  runCalibratedStress,
-} from "@shared/portfolio-stress";
-import {
-  boundViolations,
-  computeBootstrapWeightBands,
-  solveErc,
-  solveHrp,
-  solveMinCvar,
-} from "@shared/portfolio-optimizer";
-import { buildGateInputs } from "@shared/portfolio-gate-inputs";
+  runGates,
+  type GatesRunRequest,
+  type GatesRunResult,
+  type GatesThresholds,
+  type GatesWorkerRequest,
+  type GatesWorkerResponse,
+} from "@shared/portfolio-gates-run";
 import type {
   CanonicalStressReport,
   OptimizerResult,
@@ -52,28 +27,7 @@ const DEBOUNCE_MS = 250;
 const ADVISOR_INFLATION = 0.06;
 const ADVISOR_TAX = 0.13;
 const ADVISOR_FEE_DRAG = 0.003;
-const RATE_SHOCK_STEP = 0.03;
-const DURATION_SAFETY = 0.6;
-const BAND_SAMPLES = 24;
-const MAX_CORRELATION = 0.95;
-const STRESS_COVARIANCE_CONFIG = { parametricLift: 0.3, parametricVolMultiplier: 1.5 };
-
-const VOLS = ASSET_ORDER.map((id) => ASSET_PARAMS[id].annualVol);
-const CALM_SIGMA = covarianceFromCorrelation(CLASS_CORRELATIONS, VOLS);
-const MU = ASSET_ORDER.map((id) => ASSET_PARAMS[id].muNet);
-const DURATIONS = ASSET_ORDER.map((id) => ASSET_PARAMS[id].durationYears);
-const DURATION_RECORD = Object.fromEntries(
-  ASSET_ORDER.map((id) => [id, ASSET_PARAMS[id].durationYears]),
-) as Record<AssetClassId, number>;
-const MAX_MU_NET = Math.max(...MU);
-const EPISODE = HISTORICAL_EPISODES.find((item) => item.id === BOOTSTRAP_EPISODE_ID)
-  ?? HISTORICAL_EPISODES[0]!;
-const SCENARIOS = Array.from(
-  { length: EPISODE.observations },
-  (_, t) => ASSET_ORDER.map((id) => EPISODE.returns[id]?.[t] ?? 0),
-);
-const COVARIANCE_SET = computeCovarianceSet(SCENARIOS, STRESS_COVARIANCE_CONFIG);
-const STRESS_SIGMA = COVARIANCE_SET.stress;
+const WORKER_TIMEOUT_MS = 20_000;
 
 const weightsOf = (allocation: Allocation): Weights => {
   const weights = {} as Weights;
@@ -81,34 +35,13 @@ const weightsOf = (allocation: Allocation): Weights => {
   return weights;
 };
 
-const vector = (weights: Weights): number[] => ASSET_ORDER.map((id) => weights[id] ?? 0);
-
-function toAllocation(weights: Weights): Allocation {
-  const exact = ASSET_ORDER.map((id) => ({ id, value: (weights[id] ?? 0) * 100 }));
-  const result = {} as Allocation;
-  let assigned = 0;
-  const remainders: { id: AssetClassId; fraction: number }[] = [];
-  for (const item of exact) {
-    const floor = Math.floor(item.value);
-    result[item.id] = floor;
-    assigned += floor;
-    remainders.push({ id: item.id, fraction: item.value - floor });
-  }
-  remainders.sort((a, b) => b.fraction - a.fraction);
-  for (let i = 0; i < 100 - assigned; i += 1) {
-    const target = remainders[i % remainders.length];
-    if (target) result[target.id] = (result[target.id] ?? 0) + 1;
-  }
-  return result;
-}
-
 function buildProfile(input: AdvisorInputs): RiskProfileInput {
   return {
     capitalRub: input.capitalRub,
-    externalCushionRub: 0,
+    externalCushionRub: input.externalCushionRub,
     horizonYears: input.horizonYears,
-    annualNetWithdrawalRub: 0,
-    preserveMode: "real",
+    annualNetWithdrawalRub: input.annualNetWithdrawalRub,
+    preserveMode: input.preserveMode,
     expectedInflation: ADVISOR_INFLATION,
     effectiveTaxRate: ADVISOR_TAX,
     feeDrag: ADVISOR_FEE_DRAG,
@@ -122,66 +55,12 @@ function buildProfile(input: AdvisorInputs): RiskProfileInput {
   };
 }
 
-function perturbedSigma(): number[][] {
-  const correlations = correlationFromCovariance(CALM_SIGMA).map((row) => [...row]);
-  for (let i = 0; i < correlations.length; i += 1) {
-    for (let j = i + 1; j < correlations.length; j += 1) {
-      const lifted = Math.min(MAX_CORRELATION, (correlations[i]?.[j] ?? 0) + 0.2);
-      correlations[i]![j] = lifted;
-      correlations[j]![i] = lifted;
-    }
-  }
-  return covarianceFromCorrelation(correlations, VOLS);
-}
-
-const PERTURBED_SIGMA = perturbedSigma();
-
-function buildOptimizers(rReqNetNom: number, dMax: number): OptimizerResult[] {
-  const bounds = boundsVectors();
-  const bandOptions = {
-    seed: BOOTSTRAP_SEED,
-    samples: BAND_SAMPLES,
-    bounds,
-    sigma: STRESS_SIGMA,
-    covarianceOf: (rows: number[][]) => computeCovarianceSet(rows, STRESS_COVARIANCE_CONFIG).stress,
-  };
-  const cvar = solveMinCvar(SCENARIOS, MU, rReqNetNom, DURATIONS, dMax, bounds);
-  const erc = solveErc(STRESS_SIGMA, undefined, bounds);
-  const hrp = solveHrp(STRESS_SIGMA, bounds);
-  const ercBands = computeBootstrapWeightBands("ERC", SCENARIOS, bandOptions);
-  const hrpBands = computeBootstrapWeightBands("HRP", SCENARIOS, bandOptions);
-  const option = (
-    method: "ERC" | "HRP" | "CVAR",
-    candidate: Weights,
-    low: Weights,
-    high: Weights,
-    feasible = true,
-    violations: string[] = [],
-  ): OptimizerResult => ({
-    method,
-    weights: candidate,
-    bandLow: low,
-    bandHigh: high,
-    expectedNetReturn: ASSET_ORDER.reduce((sum, id) => sum + (candidate[id] ?? 0) * ASSET_PARAMS[id].muNet, 0),
-    worstStressLoss: runCalibratedStress(candidate).worstLoss,
-    feasible,
-    violations,
-  });
-  const ercViolations = boundViolations(vector(erc), bounds);
-  const hrpViolations = boundViolations(vector(hrp), bounds);
-  return [
-    option("ERC", erc, ercBands.bandLow, ercBands.bandHigh, ercViolations.length === 0, ercViolations),
-    option("HRP", hrp, hrpBands.bandLow, hrpBands.bandHigh, hrpViolations.length === 0, hrpViolations),
-    option("CVAR", cvar.weights, cvar.weights, cvar.weights, cvar.feasible, cvar.violations),
-  ];
-}
-
 export interface AdvisorGateState {
   canonicalReport: Ref<CanonicalStressReport | null>;
   optimizerOptions: Ref<OptimizerResult[]>;
   gatesBusy: Ref<boolean>;
   bootstrapLabel: Ref<string>;
-  riskThresholds: Ref<{ dCapacity: number; dTolerance: number; dTest: number } | null>;
+  riskThresholds: Ref<GatesThresholds | null>;
   applyOptimizerWeights: (method: "ERC" | "HRP" | "CVAR") => void;
   runFullGates: () => void;
 }
@@ -194,8 +73,66 @@ export function useAdvisorGates(
   const optimizerOptions = ref<OptimizerResult[]>([]);
   const gatesBusy = ref(false);
   const bootstrapLabel = ref("");
-  const riskThresholds = ref<{ dCapacity: number; dTolerance: number; dTest: number } | null>(null);
+  const riskThresholds = ref<GatesThresholds | null>(null);
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let workerTimer: ReturnType<typeof setTimeout> | null = null;
+  let worker: Worker | null = null;
+  let workerBroken = false;
+  let runId = 0;
+  let pending: GatesRunRequest | null = null;
+
+  function applyResult(result: GatesRunResult): void {
+    canonicalReport.value = result.report;
+    optimizerOptions.value = result.options;
+    riskThresholds.value = result.thresholds;
+    bootstrapLabel.value = result.bootstrapLabel;
+  }
+
+  function runSync(request: GatesRunRequest): void {
+    try {
+      applyResult(runGates(request));
+    } catch (error) {
+      console.error("portfolio gates: synchronous fallback failed", error);
+    } finally {
+      gatesBusy.value = false;
+    }
+  }
+
+  function fallbackFromWorker(reason: string): void {
+    console.error("portfolio gates: worker fallback", reason);
+    workerBroken = true;
+    worker?.terminate();
+    worker = null;
+    if (pending) runSync(pending);
+  }
+
+  function ensureWorker(): Worker | null {
+    if (workerBroken || typeof Worker === "undefined") return null;
+    if (!worker) {
+      try {
+        worker = new Worker(
+          new URL("../workers/portfolio-gates.worker.ts", import.meta.url),
+          { type: "module" },
+        );
+      } catch (error) {
+        console.error("portfolio gates: worker unavailable", error);
+        workerBroken = true;
+        return null;
+      }
+      worker.onmessage = (event: MessageEvent<GatesWorkerResponse>) => {
+        const message = event.data;
+        if (message.runId !== runId) return;
+        if (message.result) {
+          applyResult(message.result);
+          gatesBusy.value = false;
+          return;
+        }
+        fallbackFromWorker(message.error ?? "unknown worker error");
+      };
+      worker.onerror = (event) => fallbackFromWorker(event.message);
+    }
+    return worker;
+  }
 
   function compute(mode: "express" | "full"): void {
     const input = inputs.value;
@@ -203,47 +140,28 @@ export function useAdvisorGates(
       canonicalReport.value = null;
       optimizerOptions.value = [];
       riskThresholds.value = null;
+      gatesBusy.value = false;
       return;
     }
+    const request: GatesRunRequest = {
+      mode,
+      weights: weightsOf(allocation.value),
+      profile: buildProfile(input),
+      keyRatePercent: input.keyRatePercent,
+    };
+    pending = request;
     gatesBusy.value = true;
-    const profile = buildProfile(input);
-    const riskFreeNet = (input.keyRatePercent / 100) * (1 - ADVISOR_TAX);
-    const derivedRisk = deriveRiskProfile(profile, riskFreeNet, MAX_MU_NET);
-    const dTest = derivedRisk.dTest;
-    riskThresholds.value = { dCapacity: derivedRisk.dCapacity, dTolerance: profile.dTolerance, dTest };
-    const dMax = DURATION_SAFETY * dTest / RATE_SHOCK_STEP;
-    const weights = weightsOf(allocation.value);
-
-    const historical = evalHistoricalDrawdown(weights);
-    const bootstrap = runBlockBootstrap(
-      portfolioReturnSeries(weights, EPISODE),
-      derivedRisk.dStop,
-      { mode, paths: mode === "express" ? EXPRESS_PATHS : FULL_PATHS, horizonYears: input.horizonYears },
-    );
-    const synthetic = runCalibratedStress(weights);
-    const reverse = computeReverseStress(weights, MU, STRESS_SIGMA, derivedRisk.dStop);
-    const riskBudget = computeEulerRiskBudget(weights, STRESS_SIGMA, SCENARIOS, DURATION_RECORD);
-
-    canonicalReport.value = evaluateGates(buildGateInputs({
-      weights,
-      profile,
-      derivedRisk,
-      maxDurationYears: dMax,
-      historicalWorstMdd: historical.worstMdd,
-      bootstrapProbExceedStop: bootstrap.probExceedStop,
-      bootstrapCvar95Mdd: bootstrap.cvar95Mdd,
-      syntheticWorstLoss: synthetic.worstLoss,
-      reverseStress: reverse,
-      perturbedSigma: PERTURBED_SIGMA,
-      annualVols: VOLS,
-      muNet: MU,
-      riskBudget,
-    }));
-    optimizerOptions.value = buildOptimizers(derivedRisk.rReqNetNom, dMax);
-    bootstrapLabel.value = mode === "express"
-      ? "Предварительный экспресс-расчёт: 1 000 траекторий (нажмите «Полный прогон»)"
-      : "Полный прогон: 10 000 траекторий";
-    gatesBusy.value = false;
+    const active = ensureWorker();
+    if (!active) {
+      runSync(request);
+      return;
+    }
+    runId += 1;
+    active.postMessage({ runId, ...request } satisfies GatesWorkerRequest);
+    if (workerTimer) clearTimeout(workerTimer);
+    workerTimer = setTimeout(() => {
+      if (gatesBusy.value) fallbackFromWorker("timeout");
+    }, WORKER_TIMEOUT_MS);
   }
 
   function schedule(): void {
@@ -254,11 +172,14 @@ export function useAdvisorGates(
   watch([inputs, allocation], schedule, { deep: true, immediate: true });
   onUnmounted(() => {
     if (timer) clearTimeout(timer);
+    if (workerTimer) clearTimeout(workerTimer);
+    worker?.terminate();
   });
 
   function applyOptimizerWeights(method: "ERC" | "HRP" | "CVAR"): void {
     const option = optimizerOptions.value.find((item) => item.method === method);
-    if (option) allocation.value = toAllocation(option.weights);
+    const next = optimizerAllocation(option);
+    if (next) allocation.value = next;
   }
 
   function runFullGates(): void {

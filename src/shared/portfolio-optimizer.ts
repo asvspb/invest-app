@@ -20,7 +20,8 @@ import {
 } from "./portfolio-projection";
 import { solveMinCvarVector } from "./portfolio-cvar";
 import { mulberry32 } from "./portfolio-stress";
-import type { Weights } from "./portfolio-types";
+import type { Allocation } from "./advisor-types";
+import type { OptimizerResult, Weights } from "./portfolio-types";
 
 export {
   BOUND_TOL,
@@ -56,6 +57,32 @@ export function vectorToWeights(vector: number[]): Weights {
   const weights = {} as Weights;
   ASSET_ORDER.forEach((id, i) => { weights[id] = vector[i] ?? 0; });
   return weights;
+}
+
+/** Exact fractions → whole percents with Σ = 100 (largest remainder). */
+export function weightsToAllocation(weights: Weights): Allocation {
+  const exact = ASSET_ORDER.map((id) => ({ id, value: (weights[id] ?? 0) * 100 }));
+  const result = {} as Allocation;
+  let assigned = 0;
+  const remainders: { id: (typeof ASSET_ORDER)[number]; fraction: number }[] = [];
+  for (const item of exact) {
+    const floor = Math.floor(item.value);
+    result[item.id] = floor;
+    assigned += floor;
+    remainders.push({ id: item.id, fraction: item.value - floor });
+  }
+  remainders.sort((a, b) => b.fraction - a.fraction);
+  for (let i = 0; i < 100 - assigned; i += 1) {
+    const target = remainders[i % remainders.length];
+    if (target) result[target.id] = (result[target.id] ?? 0) + 1;
+  }
+  return result;
+}
+
+/** Allocation of a feasible optimizer candidate; null when it violates constraints. */
+export function optimizerAllocation(option: OptimizerResult | undefined): Allocation | null {
+  if (!option?.feasible) return null;
+  return weightsToAllocation(option.weights);
 }
 
 function weightsToVector(weights: Weights): number[] {
@@ -94,16 +121,21 @@ export function solveErc(sigma: Matrix, riskBudgets?: number[], bounds?: Bounds)
   let previous = normalize(y);
   for (let iter = 0; iter < ERC_MAX_ITERS; iter += 1) {
     for (let i = 0; i < n; i += 1) {
+      const budget = b[i] ?? 0;
+      if (budget <= 0) {
+        y[i] = 0;
+        continue;
+      }
       const row = sigma[i] ?? [];
       let a = 0;
       for (let j = 0; j < n; j += 1) {
         if (j !== i) a += (row[j] ?? 0) * (y[j] ?? 0);
       }
       const diagonal = Math.max(MIN_VARIANCE, row[i] ?? 0);
-      const root = Math.sqrt(a * a + 4 * diagonal * (b[i] ?? 0));
+      const root = Math.sqrt(a * a + 4 * diagonal * budget);
       // (√(a²+4σb) − a) / 2σ; the first form avoids cancellation when a > 0.
       const next = a >= 0
-        ? (2 * (b[i] ?? 0)) / (a + root)
+        ? (2 * budget) / (a + root)
         : (root - a) / (2 * diagonal);
       y[i] = Math.max(MIN_VARIANCE, next);
     }

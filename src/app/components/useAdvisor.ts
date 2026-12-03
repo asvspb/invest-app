@@ -32,6 +32,9 @@ export const DEFAULTS = {
   maxKeyRate: 16,
   targetYield: 20,
   targetCapital: 50_000_000,
+  withdrawal: 0,
+  cushion: 0,
+  preserveMode: "real" as const,
 };
 
 export const INPUT_ERROR =
@@ -52,6 +55,9 @@ export function useAdvisor() {
   const maxKeyRateRaw = ref(String(DEFAULTS.maxKeyRate));
   const targetYieldRaw = ref(String(DEFAULTS.targetYield));
   const targetCapitalRaw = ref(formatNumber(DEFAULTS.targetCapital));
+  const withdrawalRaw = ref(formatNumber(DEFAULTS.withdrawal));
+  const cushionRaw = ref(formatNumber(DEFAULTS.cushion));
+  const preserveMode = ref<"real" | "nominal">(DEFAULTS.preserveMode);
   const autobalance = ref(true);
 
   const allocation = ref<Allocation>({ ...PLAN_V2_SHARES });
@@ -74,6 +80,9 @@ export function useAdvisor() {
     return {
       capitalRub,
       horizonYears: Math.round(horizon),
+      annualNetWithdrawalRub: Math.max(0, parseFormattedNumber(withdrawalRaw.value)),
+      preserveMode: preserveMode.value,
+      externalCushionRub: Math.max(0, parseFormattedNumber(cushionRaw.value)),
       stopPercent: -stopAbs,
       keyRatePercent,
       maxKeyRateOfYearPercent: maxKeyRate > 0 ? maxKeyRate : keyRatePercent,
@@ -227,6 +236,9 @@ export function useAdvisor() {
     maxKeyRateRaw,
     targetYieldRaw,
     targetCapitalRaw,
+    withdrawalRaw,
+    cushionRaw,
+    preserveMode,
     rateLoading,
     copyLabel,
     inputs,

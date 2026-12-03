@@ -27,7 +27,7 @@ const thresholdLine = (t: Thresholds): string => {
   const head = strict
     ? `D_cap = ${pct2(t.dCapacity)} < допуск ${pct2(t.dTolerance)} → порог D_test = ${pct2(t.dTest)} (строже допуска)`
     : `D_cap = ${pct2(t.dCapacity)} ≥ допуск ${pct2(t.dTolerance)} → порог D_test = ${pct2(t.dTest)}`;
-  return `${head}; профиль без годовых изъятий — TD-23`;
+  return head;
 };
 </script>
 

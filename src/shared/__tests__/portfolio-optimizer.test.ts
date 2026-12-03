@@ -3,11 +3,13 @@ import { ASSET_ORDER } from "@shared/advisor-portfolio";
 import {
   MAX_DYKSTRA_ITERS,
   computeBootstrapWeightBands,
+  optimizerAllocation,
   projectDykstra,
   projectSimplex,
   solveErc,
   solveHrp,
   solveMinCvar,
+  weightsToAllocation,
   type Bounds,
 } from "@shared/portfolio-optimizer";
 import { dot } from "@shared/portfolio-matrix";
@@ -16,7 +18,7 @@ import {
   HISTORICAL_EPISODES,
 } from "@shared/portfolio-presets";
 import { computeCovarianceSet } from "@shared/portfolio-stats";
-import type { Weights } from "@shared/portfolio-types";
+import type { OptimizerResult, Weights } from "@shared/portfolio-types";
 
 const diagonalSigma = (vols: number[], rho = 0.2): number[][] => vols.map(
   (vi, i) => vols.map((vj, j) => (i === j ? vi * vi : rho * vi * vj)),
@@ -71,6 +73,15 @@ describe("portfolio-optimizer: ERC", () => {
     const weights = solveErc(sigma, budgets);
     const contributions = riskContributions(sigma, vector(weights));
     expect(contributions[0]).toBeCloseTo(0.4, 2);
+  });
+
+  it("gives zero weight to a zero risk budget without NaN", () => {
+    const sigma = diagonalSigma([0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35]);
+    const budgets = [0, 1, 1, 1, 1, 1, 1];
+    const weights = vector(solveErc(sigma, budgets));
+    expect(weights[0]).toBeCloseTo(0, 12);
+    expect(weights.every((value) => Number.isFinite(value))).toBe(true);
+    expect(weights.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
   });
 });
 
@@ -209,5 +220,35 @@ describe("portfolio-optimizer: bootstrap weight bands", () => {
       const total = ASSET_ORDER.reduce((sum, id) => sum + bands.weights[id], 0);
       expect(total).toBeCloseTo(1, 8);
     }
+  });
+});
+
+describe("portfolio-optimizer: allocation bridge", () => {
+  const equalWeights = (): Weights => {
+    const weights = {} as Weights;
+    for (const id of ASSET_ORDER) weights[id] = 1 / ASSET_ORDER.length;
+    return weights;
+  };
+  const candidate = (feasible: boolean): OptimizerResult => {
+    const weights = equalWeights();
+    return {
+      method: "ERC", weights, bandLow: weights, bandHigh: weights,
+      expectedNetReturn: 0.1, worstStressLoss: 0.1, feasible, violations: [],
+    };
+  };
+
+  it("rounds weights to whole percents summing to 100", () => {
+    const allocation = weightsToAllocation(equalWeights());
+    const total = ASSET_ORDER.reduce((sum, id) => sum + (allocation[id] ?? 0), 0);
+    expect(total).toBe(100);
+    expect(ASSET_ORDER.every((id) => Number.isInteger(allocation[id]))).toBe(true);
+  });
+
+  it("returns null for an infeasible candidate and an allocation for a feasible one", () => {
+    expect(optimizerAllocation(candidate(false))).toBeNull();
+    expect(optimizerAllocation(undefined)).toBeNull();
+    const feasible = optimizerAllocation(candidate(true));
+    expect(feasible).not.toBeNull();
+    expect(ASSET_ORDER.reduce((sum, id) => sum + (feasible?.[id] ?? 0), 0)).toBe(100);
   });
 });

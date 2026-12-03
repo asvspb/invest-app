@@ -132,6 +132,12 @@ export interface ReframingResult {
 export interface AdvisorInputs {
   capitalRub: number;
   horizonYears: number;
+  /** Годовое нетто-изъятие, номинальные ₽/год (без автоиндексации). */
+  annualNetWithdrawalRub: number;
+  /** "real" — сохранить реальную стоимость (дефолт), "nominal" — номинал. */
+  preserveMode: "real" | "nominal";
+  /** Внешняя подушка, ₽: уменьшает Контур А, из капитала не вычитается. */
+  externalCushionRub: number;
   /** Стоп-триггер, % (отрицательный, напр. −12.5). */
   stopPercent: number;
   /** Текущая ключевая ставка ЦБ, % [факт, cbr.ru]. */

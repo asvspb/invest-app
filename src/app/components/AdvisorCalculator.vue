@@ -23,6 +23,9 @@ const {
   maxKeyRateRaw,
   targetYieldRaw,
   targetCapitalRaw,
+  withdrawalRaw,
+  cushionRaw,
+  preserveMode,
   rateLoading,
   copyLabel,
   inputs,
@@ -88,6 +91,27 @@ function onDecimal(event: Event): string {
             <input id="adv-stop" type="text" class="form-control" inputmode="decimal"
               :value="stopRaw" @change="stopRaw = onDecimal($event)">
           </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group col-md-6">
+            <label for="adv-withdrawal">Годовое изъятие (₽/год, номинал)</label>
+            <input id="adv-withdrawal" type="text" class="form-control" inputmode="numeric"
+              :value="withdrawalRaw" @change="withdrawalRaw = onMoney($event)">
+            <small class="field-hint">Не индексируется; в режиме real инфляция учтена в требуемой доходности</small>
+          </div>
+          <div class="form-group col-md-6">
+            <label for="adv-cushion">Внешняя подушка (₽)</label>
+            <input id="adv-cushion" type="text" class="form-control" inputmode="numeric"
+              :value="cushionRaw" @change="cushionRaw = onMoney($event)">
+            <small class="field-hint">Уменьшает Контур А, из капитала не вычитается</small>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="adv-preserve">Режим сохранения</label>
+          <select id="adv-preserve" class="form-control" v-model="preserveMode">
+            <option value="real">Сохранить реальную стоимость</option>
+            <option value="nominal">Сохранить номинал</option>
+          </select>
         </div>
         <div class="form-row">
           <div class="form-group col-md-6">

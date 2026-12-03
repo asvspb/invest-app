@@ -113,4 +113,25 @@ describe("portfolio-profile: feasibility and ALM", () => {
     expect(alm.contourAShare).toBeCloseTo(0.048, 10);
     expect(alm.monthsCovered).toBeCloseTo(24, 10);
   });
+
+  it("lets the external cushion shrink Contour A without touching capital", () => {
+    const covered = splitAlmContours({ ...baseProfile, externalCushionRub: 1_200_000 }, 2);
+    expect(covered.contourARub).toBe(0);
+    expect(covered.contourBRub).toBe(25_000_000);
+    expect(covered.monthsCovered).toBe(0);
+
+    const partial = splitAlmContours({ ...baseProfile, externalCushionRub: 300_000 }, 2);
+    expect(partial.contourARub).toBeCloseTo(900_000, 6);
+    expect(partial.contourBRub).toBeCloseTo(24_100_000, 6);
+  });
+
+  it("caps Contour A at capital and ignores a negative cushion", () => {
+    const huge = splitAlmContours({
+      ...baseProfile,
+      externalCushionRub: -500_000,
+      annualNetWithdrawalRub: 20_000_000,
+    }, 3);
+    expect(huge.contourARub).toBe(25_000_000);
+    expect(huge.contourBRub).toBe(0);
+  });
 });

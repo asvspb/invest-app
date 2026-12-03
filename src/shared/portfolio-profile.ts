@@ -166,8 +166,10 @@ export function splitAlmContours(
 ): AlmContours {
   const capital = nonNegative(profile.capitalRub);
   const withdrawal = nonNegative(profile.annualNetWithdrawalRub);
+  const cushion = nonNegative(profile.externalCushionRub);
   const years = Math.max(0, finite(contourAYears, DEFAULT_CONTOUR_A_YEARS));
-  const contourARub = Math.min(capital, withdrawal * years);
+  const need = Math.max(0, withdrawal * years - cushion);
+  const contourARub = Math.min(capital, need);
   const contourBRub = Math.max(0, capital - contourARub);
   return {
     contourARub,
