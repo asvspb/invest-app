@@ -5,6 +5,7 @@ function setActiveTab(tabId: string): void {
   document.querySelectorAll<HTMLElement>(".tab-panel").forEach((panel) => {
     panel.classList.toggle("active", panel.dataset.tab === tabId);
   });
+  document.dispatchEvent(new CustomEvent("tab:changed", { detail: { tab: tabId } }));
 }
 
 /** Programmatic tab switch (used by the calculator-to-ladder handoff). */

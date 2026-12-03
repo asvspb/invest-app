@@ -10,6 +10,10 @@ const {
   gatesStatus,
   drift,
   factTotal,
+  valuation,
+  valuationByLot,
+  g8,
+  marketPnl,
   loading,
   busy,
   errorText,
@@ -68,7 +72,8 @@ async function close(lotId: number): Promise<void> {
   <div class="calculator-container">
     <h2 class="calculator-title">Портфель — лоты и политика</h2>
     <p class="field-hint">
-      Цель — утверждённая политика; факт — открытые лоты по цене покупки (переоценка — Итерация 3).
+      Цель — утверждённая политика; факт — рыночная оценка открытых лотов
+      (при недоступной котировке — цена покупки).
     </p>
     <p v-if="errorText" class="adv-error">{{ errorText }}</p>
     <p v-if="loading" class="field-hint">Загрузка…</p>
@@ -83,8 +88,17 @@ async function close(lotId: number): Promise<void> {
               Утверждена {{ activePolicy.approved_at.slice(0, 10) }}; стоп
               {{ round2(activePolicy.d_stop * 100) }} %; гейты: {{ gatesStatus || "—" }}
             </p>
+            <p v-if="valuation" class="field-hint">
+              Рыночная стоимость: {{ money(valuation.totals.marketValueRub) }} ₽;
+              P&L: {{ money(marketPnl) }} ₽; срез {{ valuation.asOfDate }}
+              <template v-if="valuation.stale"> — есть устаревшие цены</template>
+            </p>
           </template>
-          <p v-else class="field-hint">Политика не утверждена — дрейф не считается.</p>
+          <p v-else class="field-hint">Политика не утверждена — цель и Δ не считаются.</p>
+          <p v-if="g8" class="field-hint">
+            G8: {{ g8.status }} — проверено лотов: {{ g8.checkedLots }}
+            <template v-if="g8.reasons.length">({{ g8.reasons.join("; ") }})</template>
+          </p>
           <button type="button" class="btn btn-secondary" :disabled="loading" @click="load">
             Обновить
           </button>
@@ -146,7 +160,7 @@ async function close(lotId: number): Promise<void> {
       <div class="calc-result adv-results">
         <div class="result">
           <h3 class="tax-title">Факт vs Политика</h3>
-          <p class="field-hint">Факт: {{ money(factTotal) }} ₽ по цене покупки</p>
+          <p class="field-hint">Факт: {{ money(factTotal) }} ₽</p>
           <table class="gates-table">
             <thead>
               <tr><th>Класс</th><th>Цель</th><th>Факт</th><th>Δ</th></tr>
@@ -174,14 +188,18 @@ async function close(lotId: number): Promise<void> {
           </div>
           <table class="gates-table">
             <thead>
-              <tr><th>Счёт</th><th>Инструмент</th><th>Кол-во</th><th>Цена</th><th></th></tr>
+              <tr><th>Счёт</th><th>Инструмент</th><th>Кол-во</th><th>Цена</th><th>Оценка</th><th></th></tr>
             </thead>
             <tbody>
               <tr v-for="lot in openLots" :key="lot.id">
                 <td>{{ lot.account_type }}</td>
                 <td>{{ lot.secid }} — {{ lot.title }}</td>
                 <td>{{ lot.quantity }}</td>
-                <td>{{ money(lot.avg_buy_price) }}</td>
+                <td>
+                  {{ money(valuationByLot[lot.id]?.priceRub ?? lot.avg_buy_price) }}
+                  <span v-if="valuationByLot[lot.id]?.stale" title="устаревшая цена / цена покупки">*</span>
+                </td>
+                <td>{{ valuationByLot[lot.id] ? money(valuationByLot[lot.id]?.valueRub ?? 0) : "—" }}</td>
                 <td>
                   <button type="button" class="btn btn-secondary" :disabled="busy"
                     @click="close(lot.id)">Закрыть</button>
@@ -190,6 +208,7 @@ async function close(lotId: number): Promise<void> {
             </tbody>
           </table>
           <p v-if="openLots.length === 0" class="field-hint">Открытых лотов нет.</p>
+          <p v-else class="field-hint">* — цена устарела или котировка недоступна, взята цена покупки.</p>
         </div>
 
         <div class="result">

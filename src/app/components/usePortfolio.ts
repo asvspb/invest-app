@@ -3,7 +3,7 @@
  * Reads /api/portfolio/*; writes only via explicit user actions.
  */
 
-import { computed, ref } from "vue";
+import { computed, onUnmounted, ref } from "vue";
 import { ASSET_CLASSES, ASSET_ORDER } from "@shared/advisor-portfolio";
 import type { AssetClassId } from "@shared/advisor-types";
 
@@ -62,6 +62,33 @@ export interface DriftRow {
   delta: number;
 }
 
+export interface ValuationLot {
+  lotId: number;
+  secid: string;
+  priceRub: number;
+  valueRub: number;
+  priceSource: "moex_iss" | "cbr_metal" | "cost_basis";
+  currency: string;
+  fxRateUsed: number;
+  asOf: string;
+  stale: boolean;
+}
+
+export interface G8Result {
+  status: "PASS" | "FAIL" | "UNVERIFIED";
+  reasons: string[];
+  checkedLots: number;
+}
+
+export interface ValuationResponse {
+  asOfDate: string;
+  lots: ValuationLot[];
+  totals: { marketValueRub: number; costBasisRub: number; pnlRub: number };
+  byClass: Record<string, { valueRub: number; share: number }>;
+  stale: boolean;
+  g8: G8Result;
+}
+
 const API_TIMEOUT_MS = 8_000;
 
 async function apiFetch(path: string, init: RequestInit = {}): Promise<unknown> {
@@ -86,6 +113,7 @@ export function usePortfolio() {
   const policies = ref<PolicyRow[]>([]);
   const lots = ref<LotRow[]>([]);
   const transactions = ref<TransactionRow[]>([]);
+  const valuation = ref<ValuationResponse | null>(null);
   const loading = ref(false);
   const busy = ref(false);
   const errorText = ref("");
@@ -117,6 +145,13 @@ export function usePortfolio() {
   const openLots = computed(() => lots.value.filter((lot) => lot.status === "open"));
 
   const factByClass = computed<Record<string, number>>(() => {
+    if (valuation.value && openLots.value.length > 0) {
+      const totals: Record<string, number> = {};
+      for (const [id, entry] of Object.entries(valuation.value.byClass)) {
+        totals[id] = entry.valueRub;
+      }
+      return totals;
+    }
     const totals: Record<string, number> = {};
     for (const lot of openLots.value) {
       const value = lot.quantity * lot.avg_buy_price;
@@ -125,7 +160,19 @@ export function usePortfolio() {
     return totals;
   });
 
-  const factTotal = computed(() => Object.values(factByClass.value).reduce((a, b) => a + b, 0));
+  const factTotal = computed(() => {
+    if (valuation.value && openLots.value.length > 0) return valuation.value.totals.marketValueRub;
+    return Object.values(factByClass.value).reduce((a, b) => a + b, 0);
+  });
+
+  const valuationByLot = computed<Record<number, ValuationLot>>(() => {
+    const map: Record<number, ValuationLot> = {};
+    for (const lot of valuation.value?.lots ?? []) map[lot.lotId] = lot;
+    return map;
+  });
+
+  const g8 = computed(() => valuation.value?.g8 ?? null);
+  const marketPnl = computed(() => valuation.value?.totals.pnlRub ?? 0);
 
   const drift = computed<DriftRow[]>(() => ASSET_ORDER.map((id) => {
     const target = (targetWeights.value[id] ?? 0) * 100;
@@ -147,6 +194,17 @@ export function usePortfolio() {
       policies.value = (policyPayload as { policies?: PolicyRow[] }).policies ?? [];
       lots.value = (lotPayload as { lots?: LotRow[] }).lots ?? [];
       transactions.value = (txPayload as { transactions?: TransactionRow[] }).transactions ?? [];
+      if (lots.value.some((lot) => lot.status === "open")) {
+        try {
+          valuation.value = await apiFetch("/api/portfolio/valuation") as ValuationResponse;
+        } catch (error) {
+          // Quotes unavailable: keep cost-basis drift and show the reason.
+          valuation.value = null;
+          errorText.value = (error as Error).message;
+        }
+      } else {
+        valuation.value = null;
+      }
     } catch (error) {
       errorText.value = (error as Error).message;
     } finally {
@@ -194,11 +252,22 @@ export function usePortfolio() {
 
   void load();
 
+  function onTabChanged(event: Event): void {
+    const detail = (event as CustomEvent<{ tab?: string }>).detail;
+    if (detail?.tab === "portfolio") void load();
+  }
+  document.addEventListener("tab:changed", onTabChanged);
+  onUnmounted(() => document.removeEventListener("tab:changed", onTabChanged));
+
   return {
     policies,
     lots,
     openLots,
     transactions,
+    valuation,
+    valuationByLot,
+    g8,
+    marketPnl,
     activePolicy,
     gatesStatus,
     drift,

@@ -53,6 +53,7 @@ const {
   riskThresholds,
   historyLabel,
   policyMessage,
+  approving,
   applyOptimizerWeights,
   runFullGates,
   approveCurrentPolicy,
@@ -182,7 +183,7 @@ function onDecimal(event: Event): string {
             <label for="adv-policy-label">Метка версии политики</label>
             <div class="input-with-btn">
               <input id="adv-policy-label" type="text" class="form-control" v-model="policyLabel">
-              <button type="button" class="btn btn-secondary" :disabled="gatesBusy"
+              <button type="button" class="btn btn-secondary" :disabled="gatesBusy || approving"
                 @click="approveCurrentPolicy(policyLabel)">Утвердить политику</button>
             </div>
             <small v-if="policyMessage" class="field-hint">{{ policyMessage }}</small>

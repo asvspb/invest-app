@@ -64,6 +64,7 @@ export interface AdvisorGateState {
   riskThresholds: Ref<GatesThresholds | null>;
   historyLabel: Ref<string>;
   policyMessage: Ref<string>;
+  approving: Ref<boolean>;
   applyOptimizerWeights: (method: "ERC" | "HRP" | "CVAR") => void;
   runFullGates: () => void;
   approveCurrentPolicy: (versionLabel: string) => Promise<void>;
@@ -79,6 +80,7 @@ export function useAdvisorGates(
   const bootstrapLabel = ref("");
   const riskThresholds = ref<GatesThresholds | null>(null);
   const policyMessage = ref("");
+  const approving = ref(false);
   const { history, historyLabel } = useAdvisorHistory(() => schedule());
   let timer: ReturnType<typeof setTimeout> | null = null;
   let workerTimer: ReturnType<typeof setTimeout> | null = null;
@@ -221,6 +223,7 @@ export function useAdvisorGates(
     }
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8_000);
+    approving.value = true;
     try {
       const profile = buildProfile(input);
       const response = await fetch("/api/portfolio/policies", {
@@ -249,6 +252,7 @@ export function useAdvisorGates(
         : (error as Error).message;
     } finally {
       clearTimeout(timeout);
+      approving.value = false;
     }
   }
 
@@ -260,6 +264,7 @@ export function useAdvisorGates(
     riskThresholds,
     historyLabel,
     policyMessage,
+    approving,
     applyOptimizerWeights,
     runFullGates,
     approveCurrentPolicy,

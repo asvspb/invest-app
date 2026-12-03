@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import { ASSET_CLASSES, ASSET_ORDER } from "@shared/advisor-portfolio";
 import { useBondLadder } from "./useBondLadder";
 import BondLadderTable from "./BondLadderTable.vue";
 import BondLadderSummary from "./BondLadderSummary.vue";
@@ -36,6 +37,7 @@ const {
 } = useBondLadder();
 
 const portfolioAccount = ref("IIS3");
+const handoffClass = ref("auto");
 const portfolioMessage = ref("");
 const handoffBusy = ref(false);
 
@@ -50,7 +52,9 @@ async function toPortfolio(): Promise<void> {
     const unitPrice = (rung.cost - rung.accruedInt) / rung.quantity;
     const response = await postLot({
       accountType: portfolioAccount.value,
-      assetClass: assetClassForSecid(rung.bond.secid),
+      assetClass: handoffClass.value === "auto"
+        ? assetClassForSecid(rung.bond.secid)
+        : handoffClass.value,
       secid: rung.bond.secid,
       title: rung.bond.shortName,
       quantity: rung.quantity,
@@ -215,6 +219,10 @@ async function toPortfolio(): Promise<void> {
               <select id="ladder-portfolio-account" class="form-control" v-model="portfolioAccount">
                 <option value="IIS3">ИИС-3</option>
                 <option value="BROKER">Брокерский</option>
+              </select>
+              <select id="ladder-portfolio-class" class="form-control" v-model="handoffClass">
+                <option value="auto">Класс: авто</option>
+                <option v-for="id in ASSET_ORDER" :key="id" :value="id">{{ ASSET_CLASSES[id].nameRu }}</option>
               </select>
               <button type="button" class="btn btn-secondary" :disabled="handoffBusy"
                 @click="toPortfolio">В портфель</button>

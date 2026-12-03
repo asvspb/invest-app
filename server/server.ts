@@ -21,6 +21,7 @@ import { registerMoexGoldRoute } from "./moex-gold";
 import { requireWriteAccess } from "./write-access";
 import { registerPortfolioHistoryRoutes } from "./history-matrix";
 import { registerPortfolioRoutes } from "./portfolio-routes";
+import { registerPortfolioValuationRoutes } from "./portfolio-valuation";
 import { startMarketHistory } from "./market-history";
 
 const app = express();
@@ -168,6 +169,7 @@ registerSectorRoutes(app);
 registerChartRoutes(app);
 registerPortfolioHistoryRoutes(app);
 registerPortfolioRoutes(app);
+registerPortfolioValuationRoutes(app);
 
 /**
  * Unknown /api/* must be JSON 404, not the SPA index.html.

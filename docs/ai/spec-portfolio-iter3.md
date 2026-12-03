@@ -63,8 +63,12 @@ interface LotValuation {
   secid: string;
   quantity: number;
   priceRub: number;                 // за единицу
-  valueRub: number;                 // quantity × price
+  valueRub: number;                 // quantity × price (с конвертацией)
   priceSource: "moex_iss" | "cbr_metal" | "cost_basis";
+  /** Валюта номинала/цены из ISS FACEUNIT; "SUR" = рубли. */
+  currency: string;
+  /** Курс ЦБ, применённый к валютной позиции; 1 для рублёвых. */
+  fxRateUsed: number;
   asOf: string;                     // YYYY-MM-DD
   stale: boolean;
 }
@@ -78,7 +82,15 @@ interface ValuationResponse {
 ```
 
 - Цены берутся сервером, не браузером (CORS/ключи/таймауты — на сервере).
-- Один запрос на вкладку; кэш TTL 15 мин; `?refresh=1` — с in-flight dedup.
+- Номинал и валюта облигаций — из ISS (`FACEVALUE`, `FACEUNIT = SUR/USD/EUR/CNY`);
+  `portfolio_lots.face_value` — только fallback. `LotValuation` фиксирует `currency` и
+  `fxRateUsed`.
+- **Биржевой фонд на золото** (`GOLD`, `TGLD` и т.п. на TQTF) оценивается по собственному
+  тикеру/цене пая, **не** умножением паёв на цену грамма `GLDRUB_TOM`. `GLDRUB_TOM`/ЦБ —
+  только для граммовых позиций (`secid === "GLDRUB_TOM"`).
+- **Stale — это только `asOf` старше 5 торговых дней** (как в history-matrix). Свежий
+  `PREVPRICE` вчерашнего закрытия — `stale: false`; иначе G8 падал бы каждые выходные и
+  до 10:00 МСК.
 - Ошибка источника по лоту не валит ответ: `priceRub = cost basis`, `stale: true`,
   `priceSource: "cost_basis"`.
 - Депозиты и любые лоты без `secid` в ISS — `cost_basis` (до Итерации 4).
@@ -90,7 +102,7 @@ interface ValuationResponse {
 | `ofz_pd_ladder`, `corporate_bonds`, `replacement_bonds` | SECID облигации | ISS marketdata: LAST → MARKETPRICE → PREVPRICE (как в `moex.ts`) |
 | `index_equities` | тикер фонда | ISS LAST/PREVPRICE |
 | `money_market` | тикер ФДМ | ISS LAST/PREVPRICE |
-| `gold` | `GLDRUB_TOM` / тикер | ISS LAST/PREVPRICE; fallback — ЦБ |
+| `gold` | `GLDRUB_TOM` (граммы) или тикер фонда на TQTF | ISS LAST/PREVPRICE по тикеру лота; ЦБ — только для `GLDRUB_TOM` |
 | `bank_deposits` | без тикера | `cost_basis` |
 
 - Номинал облигации: `pricePercent × face_value / 100`; НКД для оценки **не** добавляем
@@ -122,12 +134,17 @@ interface LiquidityRow {
 
 ### 3.2. Статусы G8
 
-- **PASS** — все открытые лоты существуют на ISS, цена свежая, `valueRub / advRub ≤ 0.10`.
-- **FAIL** — лот не найден на ISS, или `value / ADV > 0.10`, или ADV недоступен и данных
-  нет вовсе.
-- **UNVERIFIED** — данные stale (п. 3.1) или лоты без ISS-цены (вклады — исключение:
-  они не торгуются и в G8 не входят).
+- **PASS** — все открытые торгуемые лоты существуют на ISS, цены не stale,
+  `Σ valueRub(secid) / advRub ≤ 0.10` (суммарно по всем лотам одного secid — разбивка
+  на ИИС-3 + БС не обходит лимит).
+- **FAIL** — лот не найден на ISS, или `Σ value(secid) / ADV > 0.10`, или ADV недоступен
+  и данных нет вовсе.
+- **UNVERIFIED** — данных меньше 20 дней (stale), цены stale, **или в портфеле ноль
+  торгуемых лотов** (пустой портфель / только вклады) — это не «vacuous PASS».
+- Вклады в G8 не входят (не торгуются).
 - G8 остаётся в общем агрегате: любой FAIL → FAIL; иначе любой UNVERIFIED → UNVERIFIED.
+- «Советник» при моделировании целевых весов (лотов ещё нет) держит G8 = `UNVERIFIED`
+  с явной подписью; реальные статусы G8 — в «Портфеле» по текущим N лотам.
 
 ---
 
@@ -184,7 +201,11 @@ interface RebalancePlan {
 - `POST /api/portfolio/rebalance/confirm` — принимает `planId`/подписанный список
   ордеров, проверяет, что политика не менялась с момента плана, и в одной транзакции
   пишет `portfolio_transactions` + обновляет `portfolio_lots` (partial sell/close/buy).
-- Повторное подтверждение того же плана → 409 (idempotency key).
+- Идемпотентность переживает рестарт: таблица
+  `rebalance_confirmations(plan_id TEXT PRIMARY KEY, policy_version_id INTEGER NOT NULL,
+  confirmed_at TEXT NOT NULL)`. В одной транзакции проверяются: `policyVersionId ===
+  activePolicy.id` (иначе 409), отсутствие `plan_id` (иначе 409), `sell.quantity ≤
+  lot.quantity` (иначе 400).
 
 ---
 
@@ -198,9 +219,11 @@ interface RebalancePlan {
 | Оферта | `offer_date` | 60 / 14 дней |
 | Roll-down | текущая дюрация по ISS vs `D_target` | ниже `D_target − 0.5` или выше `D_max` |
 | ЛДВ | `buy_date` | за 30 дней до 3-летия |
-| КС ЦБ | `observations` | `|КС − anchor| ≥ 2 п.п.` |
+| КС ЦБ | `observations`; если пуст/stale — текущая `cachedKeyRate` | `|КС − activePolicy.anchor_key_rate| ≥ 2 п.п.` |
 | Свежесть | `asOf` источников | старше 5 торговых дней |
 
+- Источники `D_target`/`D_max` для Roll-down: `activePolicy.profile_json`
+  (`maxDurationYears`) и `d_stop`/`d_buffer` версии политики.
 - События только информируют и предлагают действие (открыть «Лестницу», показать план);
   ничего не исполняют.
 - UI: блок в «Портфеле»; ссылки ведут в «Облигации»/«Лестницу» с предзаполнением.
@@ -237,8 +260,8 @@ interface RebalancePlan {
 
 ## ⚠️ Риски
 
-- **ISS не отдаёт цену вне сессии** — уже решено fallback `PREVPRICE/PREVDATE`; оценка
-  помечается stale, дрейф не блокируется.
+- **ISS не отдаёт цену вне сессии** — `PREVPRICE/PREVDATE` — валидная цена закрытия,
+  `stale: false`; stale только при отставании `asOf` > 5 торговых дней.
 - **Валютные лоты**: без конвертации дрейф замещающих искажён в разы — конвертация
   обязательна, курс фиксируется в ответе.
 - **ADV на тонких выпусках**: 60-дневное среднее может быть нулевым; такие лоты → FAIL

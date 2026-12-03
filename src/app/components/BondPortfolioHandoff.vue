@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import { ASSET_CLASSES, ASSET_ORDER } from "@shared/advisor-portfolio";
 import type { BondIssDetails } from "@shared/bond-moex";
 import { assetClassForSecid, postLot } from "./portfolio-handoff";
 
@@ -11,6 +12,7 @@ const props = defineProps<{
 }>();
 
 const account = ref("IIS3");
+const assetClass = ref(assetClassForSecid(props.bond.secid));
 const message = ref("");
 const busy = ref(false);
 
@@ -25,7 +27,7 @@ async function submit(): Promise<void> {
   busy.value = true;
   const response = await postLot({
     accountType: account.value,
-    assetClass: assetClassForSecid(props.bond.secid),
+    assetClass: assetClass.value,
     secid: props.bond.secid,
     title: props.bond.shortName,
     quantity: props.quantity,
@@ -46,6 +48,9 @@ async function submit(): Promise<void> {
       <select id="bond-portfolio-account" class="form-control" v-model="account">
         <option value="IIS3">ИИС-3</option>
         <option value="BROKER">Брокерский</option>
+      </select>
+      <select id="bond-portfolio-class" class="form-control" v-model="assetClass">
+        <option v-for="id in ASSET_ORDER" :key="id" :value="id">{{ ASSET_CLASSES[id].nameRu }}</option>
       </select>
       <button type="button" class="btn btn-secondary" :disabled="busy" @click="submit">
         В портфель
