@@ -23,14 +23,17 @@ const GOLD_TTL_MS = 60_000;
 let goldCache: { data: MoexGoldData | null; ts: number } = { data: null, ts: 0 };
 
 async function loadGold(): Promise<MoexGoldData> {
-  const resp = await fetchWithTimeout(`${GOLD_ISS_URL}?iss.meta=off&iss.only=marketdata`);
+  const resp = await fetchWithTimeout(
+    `${GOLD_ISS_URL}?iss.meta=off&iss.only=marketdata,securities`,
+  );
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   const parsed = parseIssMarketData(await resp.json(), true);
-  if (!parsed) throw new Error("No MARKETPRICE/LAST for GLDRUB_TOM");
+  if (!parsed) throw new Error("No MARKETPRICE/LAST/PREVPRICE for GLDRUB_TOM");
 
   const data: MoexGoldData = {
     price: parsed.price,
-    date: new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" }),
+    date: parsed.date
+      || new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" }),
     time: parsed.time,
   };
   goldCache = { data, ts: Date.now() };

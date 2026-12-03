@@ -113,7 +113,7 @@ function readIssValue(raw: unknown): number | null {
 async function snapshotIndex(secid: string, metric: string): Promise<void> {
   try {
     const resp = await fetchWithTimeout(
-      `${MOEX_INDEX}/${secid}.json?iss.meta=off&iss.only=marketdata`,
+      `${MOEX_INDEX}/${secid}.json?iss.meta=off&iss.only=marketdata,securities`,
     );
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const value = readIssValue(await resp.json());
@@ -131,19 +131,21 @@ async function snapshotMoex(): Promise<void> {
   ]);
   try {
     const resp = await fetchWithTimeout(
-      `${MOEX_CURRENCY}/USD000UTSTOM.json?iss.meta=off&iss.only=marketdata`,
+      `${MOEX_CURRENCY}/USD000UTSTOM.json?iss.meta=off&iss.only=marketdata,securities`,
     );
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const parsed = parseIssMarketData(await resp.json());
-    if (parsed) upsertObservation("usd_moex", todayMsk(), parsed.price, "moex");
+    if (parsed) upsertObservation("usd_moex", parsed.date || todayMsk(), parsed.price, "moex");
   } catch (err) {
     console.error("Snapshot MOEX usd failed:", (err as Error).message);
   }
   try {
-    const resp = await fetchWithTimeout(`${MOEX_GOLD}?iss.meta=off&iss.only=marketdata`);
+    const resp = await fetchWithTimeout(
+      `${MOEX_GOLD}?iss.meta=off&iss.only=marketdata,securities`,
+    );
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const parsed = parseIssMarketData(await resp.json(), true);
-    if (parsed) upsertObservation("gold_rub", todayMsk(), parsed.price, "moex");
+    if (parsed) upsertObservation("gold_rub", parsed.date || todayMsk(), parsed.price, "moex");
   } catch (err) {
     console.error("Snapshot MOEX gold failed:", (err as Error).message);
   }

@@ -73,11 +73,6 @@ async function loadCbrKeyRate(): Promise<void> {
 
 // --- Middleware & endpoints ---
 
-/**
- * Serve built static files from dist/ (production). In dev, Vite serves the client.
- */
-app.use(express.static(path.join(APP_ROOT, "dist")));
-
 app.get("/api/cbr-key-rate", async (req: Request, res: Response) => {
   try {
     if (req.query.refresh === "true") {
@@ -161,6 +156,19 @@ initDb();
 registerForecastRoutes(app);
 registerSectorRoutes(app);
 registerChartRoutes(app);
+
+/**
+ * Unknown /api/* must be JSON 404, not the SPA index.html.
+ * Registered before static and the SPA fallback.
+ */
+app.use("/api", (_req: Request, res: Response) => {
+  res.status(404).json({ error: "API route not found" });
+});
+
+/**
+ * Serve built static files from dist/ (production). In dev, Vite serves the client.
+ */
+app.use(express.static(path.join(APP_ROOT, "dist")));
 
 // --- SPA fallback: serve index.html for non-/api, non-static routes ---
 app.get("/", (_req: Request, res: Response) => {

@@ -33,6 +33,10 @@ const cause = (err: unknown): string => (err instanceof Error ? err.message : St
 async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const resp = await fetch(url, signal ? { signal } : undefined);
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  const contentType = resp.headers.get("content-type") ?? "";
+  if (!contentType.includes("application/json")) {
+    throw new Error(`ответ не JSON (${contentType || "тип не указан"})`);
+  }
   return (await resp.json()) as T;
 }
 
