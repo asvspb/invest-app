@@ -16,6 +16,7 @@
   "main": "dist/server/server.js",
   "scripts": {
     "test": "vitest run",
+    "db:backup": "node scripts/backup-db.mjs",
     "dev": "concurrently -n vite,server -c green,cyan \"vite\" \"tsx watch server/server.ts\"",
     "dev:client": "vite",
     "dev:server": "tsx watch server/server.ts",

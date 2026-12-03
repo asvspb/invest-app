@@ -19,9 +19,9 @@
 
 | Слой | Технологии |
 |---|---|
-| Фронт | **Vite 8 + TypeScript 7** (strict) + **Vue 3** (`@vitejs/plugin-vue`): четыре калькулятора и советник — SFC + композаблы в `src/app/` |
+| Фронт | **Vite 8 + TypeScript 7** (strict) + **Vue 3** (`@vitejs/plugin-vue`): калькуляторы, советник, «Портфель», «Рынок», «Книга», «График» — SFC + композаблы в `src/app/` |
 | Бэк | **Node 22 + Express 4** на TypeScript (`server/server.ts`), компилируется в CJS `dist/server/server.js`, порт `process.env.PORT \|\| 7777` |
-| Интеграции | ЦБ РФ (ставка/курсы/металлы), MOEX ISS (курсы, индексы, золото), Polymarket/Metaculus (опц.); книга прогнозов — SQLite |
+| Интеграции | ЦБ РФ (ставка/курсы/металлы), MOEX ISS (котировки, индексы, история, ADV), Polymarket/Metaculus (опц.); книга, светофор и портфель — SQLite |
 | Дев-режим | `npm run dev` = Vite `:5173` (HMR) + `tsx watch server/server.ts`; Vite проксирует `/api/*` → Express `:7777` |
 | Деплой | Docker multi-stage (`Dockerfile`), `docker-compose.yml`; runtime-образ = prod-deps + `dist/` |
 | Дев-зависимости | `vite`, `typescript`, `tsx`, `concurrently`, `vitest`, `@vitejs/plugin-vue`, `@types/node`, `@types/express` |
@@ -30,10 +30,11 @@
 
 ```
 src/                          # TypeScript-исходники фронта (entrypoint: src/main.ts)
-├── shared/                   # чистая логика: types, format, tax, asset, deposit, retail-metrics,
-│                             #   retail-tax, fx-channels, metals-channels, sector-rules, advisor-*
-├── app/                      # Vue: mount.ts, vue-shim.d.ts, components/ — калькуляторы, советник
-│                             #   и вкладка «Рынок» (+ композаблы)
+├── shared/                   # чистая логика: tax, asset, deposit, retail-*, fx/metals-channels,
+│                             #   advisor-*, portfolio-* (profile/matrix/stress/optimizer/gates/
+│                             #   rebalance/nav), sector-rules
+├── app/                      # Vue: mount.ts, components/ — все вкладки, советник, «Портфель»,
+│                             #   «Рынок», «Книга», «График» (+ композаблы)
 ├── ui/                       # табы, тема
 ├── cbr.ts                    # fetchCbrRate/fetchCbrRateValue/fetchCbrRatesValue, CBR_RATE_INPUTS
 └── main.ts                   # entrypoint: bootstrap — стили, монтирование Vue, привязка кнопок
@@ -44,6 +45,9 @@ server/
 ├── snapshots.ts              # часовые снапшоты ЦБ/MOEX/Polymarket/Metaculus
 ├── sectorRoutes.ts           # светофор /api/sector/*, недельные снапшоты
 ├── sector-data.ts            # ISS: текущие значения и истории секторов
+├── portfolio-*.ts            # ledger, valuation/G8, history-matrix, rebalance, events, nav
+├── write-access.ts           # requireWriteAccess (DATA_TOKEN или loopback)
+├── market-history.ts         # market_history_daily, ADV
 └── cbr-parse.ts, http.ts, moex.ts, moex-gold.ts, score.ts
 index.html                    # корневой шаблон Vite (type=module src=/src/main.ts)
 styles.css                    # стили (импортируется в main.ts)
@@ -57,20 +61,20 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
                               # docs/investment-plan-v2.md — SSOT утверждённого портфеля (план v2.1)
                               # docs/portfolio-construction-methodology.md — методика сборки портфеля
                               # docs/tech-debt.md — реестр долга (правило §6.8)
+scripts/                      # бэктест, стресс-история, backup-db.mjs (SQLite backup + integrity_check)
 ```
 
 ## 4. ⚠️ Чего в проекте НЕТ (не галлюцинируй эти инструменты)
 
 Этого **нет** (и ссылки на это в промптах/ТЗ — критический дефект):
 
-- **Миграция UI не завершена:** калькуляторы и советник уже на Vue 3 (SFC + композаблы,
-  отдельный `createApp` на блок), остался дашборд (этап 4 плана `docs/plan-vue-migration.md`).
-  TD-4 и TD-2 (предусловия) закрыты. **React/Vue/Svelte в чужих ТЗ, кроме Vue 3 по плану, — дефект.**
+- **Миграция UI завершена:** все экраны на Vue 3 (SFC + композаблы, отдельный `createApp`
+  на блок), TD-11 закрыт. **React/Svelte в чужих ТЗ — дефект; Vue 3 — действующий стек.**
 - ORM и миграционного фреймворка: хранилище — `better-sqlite3` (`data/invest.db`, WAL),
   схема создаётся `CREATE TABLE IF NOT EXISTS` при старте сервера
 - ESLint, Prettier (форматирование — ручное); `tsconfig` **есть**, но только для TS-компиляции
 - Тест-раннера для **Vue-компонентов (калькуляторы и советник) и сервера**; `vitest`
-  покрывает чистые `src/shared/*` и `server/*` (300 тестов, TD-4 закрыт 02.12.2026); e2e и coverage нет
+  покрывает чистые `src/shared/*` и `server/*` (302 тестов, TD-4 закрыт 02.12.2026); e2e и coverage нет
 - CI/CD (`.github/` отсутствует), Sonar, depcruise, Codegraph MCP
 - `.env`, секретов, API-ключей — **всё состояние публичное**, кроме одного исключения:
   `METACULUS_TOKEN` (решение владельца 02.12.2026, Forecast Book) живёт только в `.env`
@@ -87,8 +91,9 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
 | Дев | `npm run dev` | Vite `:5173` (HMR) + tsx-watch сервер `:7777`; `/api` проксируется |
 | Сборка | `npm run build` | `vite build` (фронт → `dist/`) + `tsc` (сервер → `dist/server/`) |
 | Запуск (прод) | `npm start` (=`node dist/server/server.js`) | сервер на :7777, раздаёт `dist/` + `/api/*` |
+| Бэкап БД | `npm run db:backup` | online-копия SQLite + `integrity_check`, ротация `BACKUP_KEEP` |
 | Проверка типов | `npm run typecheck` / `npm run typecheck:node` | TS strict на фронте / сервере — **главный статический шлюз** |
-| Тесты | `npm test` (=`vitest run`) | 300 тестов на `src/shared/*` и чистые `server/*`: `tax`, `asset`, `fx-channels`, `retail-tax`, `advisor`, `deposit`, `bonds`, `bonds-v2`, `bond-moex`, `bond-board`, `bond-ladder`, `bond-ladder-rung`, `bond-ladder-modes`, `retail-metrics`, `metals-channels`, `sector-rules`, `portfolio-profile`, `portfolio-stats`, `portfolio-presets`, `portfolio-stress`, `portfolio-optimizer`, `portfolio-gates`, `portfolio-gate-inputs`, `portfolio-gates-run` (TD-4) |
+| Тесты | `npm test` (=`vitest run`) | 302 тестов на `src/shared/*` и чистые `server/*`: `tax`, `asset`, `fx-channels`, `retail-tax`, `advisor`, `deposit`, `bonds`, `bonds-v2`, `bond-moex`, `bond-board`, `bond-ladder`, `bond-ladder-rung`, `bond-ladder-modes`, `retail-metrics`, `metals-channels`, `sector-rules`, `portfolio-profile`, `portfolio-stats`, `portfolio-presets`, `portfolio-stress`, `portfolio-optimizer`, `portfolio-gates`, `portfolio-gate-inputs`, `portfolio-gates-run`, `portfolio-rebalance`, `portfolio-nav` (TD-4) |
 | Сборка образа | `docker build .` | **не используется** в текущем режиме (dev-only с 02.12.2026); только по отдельной задаче о деплое |
 | Smoke эндпоинтов | `curl -s localhost:7777/api/cbr-key-rate` и `/api/cbr-rates`, `/api/cbr-metals` | ручная проверка прокси |
 
