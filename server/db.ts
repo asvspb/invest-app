@@ -6,6 +6,7 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
+import { applyPortfolioSchema } from "./portfolio-schema";
 
 const DATA_DIR = process.env.DATA_DIR ?? "data";
 const DB_PATH = path.join(DATA_DIR, "invest.db");
@@ -72,6 +73,7 @@ export function initDb(): void {
   db = new Database(DB_PATH);
   db.pragma("journal_mode = WAL");
   db.exec(DDL);
+  applyPortfolioSchema(db);
   console.info(`Forecast book DB ready: ${DB_PATH}`);
 }
 

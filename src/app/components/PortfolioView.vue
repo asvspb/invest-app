@@ -1,0 +1,206 @@
+<script setup lang="ts">
+import { reactive, ref } from "vue";
+import { ASSET_CLASSES, ASSET_ORDER } from "@shared/advisor-portfolio";
+import { usePortfolio, type NewLot } from "./usePortfolio";
+
+const {
+  openLots,
+  transactions,
+  activePolicy,
+  gatesStatus,
+  drift,
+  factTotal,
+  loading,
+  busy,
+  errorText,
+  addLot,
+  closeLot,
+  load,
+  money,
+  round2,
+} = usePortfolio();
+
+const ACCOUNT_TYPES = ["IIS3", "BROKER", "DEPOSIT"] as const;
+const today = new Date().toISOString().slice(0, 10);
+const closeReason = ref("закрыт вручную");
+const formMessage = ref("");
+
+const form = reactive<NewLot>({
+  accountType: "IIS3",
+  assetClass: "ofz_pd_ladder",
+  secid: "",
+  title: "",
+  quantity: 1,
+  avgBuyPrice: 0,
+  buyDate: today,
+  maturityDate: null,
+});
+
+function driftClass(delta: number, target: number): string {
+  const corridor = Math.max(3, 0.25 * target);
+  return Math.abs(delta) > corridor ? "portfolio-drift-warn" : "";
+}
+
+async function submit(): Promise<void> {
+  const ok = await addLot({
+    ...form,
+    secid: form.secid.trim(),
+    title: form.title.trim(),
+    maturityDate: form.maturityDate?.trim() ? form.maturityDate.trim() : null,
+  });
+  formMessage.value = ok ? "Лот добавлен" : "";
+  if (ok) {
+    form.secid = "";
+    form.title = "";
+    form.quantity = 1;
+    form.avgBuyPrice = 0;
+  }
+}
+</script>
+
+<template>
+  <div class="calculator-container">
+    <h2 class="calculator-title">Портфель — лоты и политика</h2>
+    <p class="field-hint">
+      Цель — утверждённая политика; факт — открытые лоты по цене покупки (переоценка — Итерация 3).
+    </p>
+    <p v-if="errorText" class="adv-error">{{ errorText }}</p>
+    <p v-if="loading" class="field-hint">Загрузка…</p>
+
+    <div class="calc-layout">
+      <div class="calc-form">
+        <div class="result">
+          <h3 class="tax-title">Активная политика</h3>
+          <template v-if="activePolicy">
+            <p><strong>{{ activePolicy.version_label }}</strong> — срез {{ activePolicy.as_of_date }}</p>
+            <p class="field-hint">
+              Утверждена {{ activePolicy.approved_at.slice(0, 10) }}; стоп
+              {{ round2(activePolicy.d_stop * 100) }} %; гейты: {{ gatesStatus || "—" }}
+            </p>
+          </template>
+          <p v-else class="field-hint">Политика не утверждена — дрейф не считается.</p>
+          <button type="button" class="btn btn-secondary" :disabled="loading" @click="load">
+            Обновить
+          </button>
+        </div>
+
+        <div class="result">
+          <h3 class="tax-title">Добавить лот</h3>
+          <div class="form-row">
+            <div class="form-group col-md-6">
+              <label for="pf-account">Счёт</label>
+              <select id="pf-account" class="form-control" v-model="form.accountType">
+                <option v-for="account in ACCOUNT_TYPES" :key="account" :value="account">{{ account }}</option>
+              </select>
+            </div>
+            <div class="form-group col-md-6">
+              <label for="pf-class">Класс актива</label>
+              <select id="pf-class" class="form-control" v-model="form.assetClass">
+                <option v-for="id in ASSET_ORDER" :key="id" :value="id">{{ ASSET_CLASSES[id].nameRu }}</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group col-md-6">
+              <label for="pf-secid">Тикер / ISIN</label>
+              <input id="pf-secid" class="form-control" type="text" v-model="form.secid">
+            </div>
+            <div class="form-group col-md-6">
+              <label for="pf-title">Название</label>
+              <input id="pf-title" class="form-control" type="text" v-model="form.title">
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group col-md-4">
+              <label for="pf-qty">Количество</label>
+              <input id="pf-qty" class="form-control" type="number" min="0" step="any" v-model.number="form.quantity">
+            </div>
+            <div class="form-group col-md-4">
+              <label for="pf-price">Цена покупки (₽)</label>
+              <input id="pf-price" class="form-control" type="number" min="0" step="any" v-model.number="form.avgBuyPrice">
+            </div>
+            <div class="form-group col-md-4">
+              <label for="pf-date">Дата покупки</label>
+              <input id="pf-date" class="form-control" type="date" v-model="form.buyDate">
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="pf-maturity">Погашение (необязательно)</label>
+            <input id="pf-maturity" class="form-control" type="date"
+              :value="form.maturityDate ?? ''"
+              @change="form.maturityDate = ($event.target as HTMLInputElement).value || null">
+          </div>
+          <button type="button" class="btn btn-primary" :disabled="busy" @click="submit">
+            Добавить лот
+          </button>
+          <span v-if="formMessage" class="field-hint"> {{ formMessage }}</span>
+        </div>
+      </div>
+
+      <div class="calc-result adv-results">
+        <div class="result">
+          <h3 class="tax-title">Факт vs Политика</h3>
+          <p class="field-hint">Факт: {{ money(factTotal) }} ₽ по цене покупки</p>
+          <table class="gates-table">
+            <thead>
+              <tr><th>Класс</th><th>Цель</th><th>Факт</th><th>Δ</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in drift" :key="row.id" :class="driftClass(row.delta, row.target)">
+                <td>{{ row.name }}</td>
+                <td>{{ round2(row.target) }} %</td>
+                <td>{{ round2(row.fact) }} %</td>
+                <td>{{ row.delta > 0 ? "+" : "" }}{{ round2(row.delta) }} п.п.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="result">
+          <h3 class="tax-title">Открытые лоты ({{ openLots.length }})</h3>
+          <div class="form-group">
+            <label for="pf-close-reason">Причина закрытия</label>
+            <input id="pf-close-reason" class="form-control" type="text" v-model="closeReason">
+          </div>
+          <table class="gates-table">
+            <thead>
+              <tr><th>Счёт</th><th>Инструмент</th><th>Кол-во</th><th>Цена</th><th></th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="lot in openLots" :key="lot.id">
+                <td>{{ lot.account_type }}</td>
+                <td>{{ lot.secid }} — {{ lot.title }}</td>
+                <td>{{ lot.quantity }}</td>
+                <td>{{ money(lot.avg_buy_price) }}</td>
+                <td>
+                  <button type="button" class="btn btn-secondary" :disabled="busy"
+                    @click="closeLot(lot.id, closeReason)">Закрыть</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <p v-if="openLots.length === 0" class="field-hint">Открытых лотов нет.</p>
+        </div>
+
+        <div class="result">
+          <h3 class="tax-title">Журнал операций</h3>
+          <table class="gates-table">
+            <thead>
+              <tr><th>Дата</th><th>Тип</th><th>Инструмент</th><th>Сумма</th><th>Причина</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="tx in transactions" :key="tx.id">
+                <td>{{ tx.ts.slice(0, 10) }}</td>
+                <td>{{ tx.kind }}</td>
+                <td>{{ tx.secid }}</td>
+                <td>{{ money(tx.amount_rub) }}</td>
+                <td>{{ tx.reason ?? "—" }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p v-if="transactions.length === 0" class="field-hint">Операций нет.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>

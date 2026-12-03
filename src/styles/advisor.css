@@ -400,3 +400,8 @@
   font-size: 0.74rem;
   color: var(--color-danger);
 }
+
+/* Портфель: подсветка дрейфа за коридором max(3 п.п., 0.25·w*) */
+.portfolio-drift-warn td {
+  color: var(--color-danger);
+}

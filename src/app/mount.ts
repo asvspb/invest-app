@@ -8,6 +8,7 @@ import MetalsCalculator from "./components/MetalsCalculator.vue";
 import AdvisorCalculator from "./components/AdvisorCalculator.vue";
 import MarketDashboard from "./components/MarketDashboard.vue";
 import ForecastBook from "./components/ForecastBook.vue";
+import PortfolioView from "./components/PortfolioView.vue";
 
 /** Stage 2: bank calculator is fully Vue-owned inside its tab panel. */
 export function mountBankCalculator(): void {
@@ -70,6 +71,13 @@ export function mountForecastBook(): void {
   const el = document.getElementById("book-root");
   if (!el) throw new Error("[vue] missing #book-root");
   createApp(ForecastBook).mount(el);
+}
+
+/** Portfolio ledger tab (policies, lots, transactions, drift). */
+export function mountPortfolioView(): void {
+  const el = document.getElementById("portfolio-root");
+  if (!el) throw new Error("[vue] missing #portfolio-root");
+  createApp(PortfolioView).mount(el);
 }
 
 /** Chart tab: deferred mount — lightweight-charts loads only on first open. */

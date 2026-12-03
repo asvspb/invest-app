@@ -15,6 +15,7 @@ import {
   mountChartView,
   mountForecastBook,
   mountMarketDashboard,
+  mountPortfolioView,
   mountMetalsCalculator,
   mountRetailCalculator,
 } from "./app/mount";
@@ -30,6 +31,7 @@ function bootstrap(): void {
   mountMetalsCalculator();
   mountAdvisorCalculator();
   mountMarketDashboard();
+  mountPortfolioView();
   mountForecastBook();
   mountChartView();
   initTabs();
