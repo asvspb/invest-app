@@ -146,7 +146,7 @@ async function fetchQuoteForMarket(secid: string, market: MarketKind): Promise<S
       asOf,
       faceValue: num(item.row.FACEVALUE),
       faceUnit: resolveQuoteCurrency(market, item.row.FACEUNIT, item.row.CURRENCYID),
-      durationDays: num(item.row.DURATION),
+      durationDays: num(item.md.DURATION) ?? num(item.row.DURATION),
     };
   }
   return null;

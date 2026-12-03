@@ -16,6 +16,8 @@ import {
   type SecurityQuote,
 } from "./portfolio-prices";
 import { evaluateG8, type G8Result } from "./portfolio-g8";
+import { ASSET_PARAMS } from "../src/shared/portfolio-presets";
+import type { AssetClassId } from "../src/shared/advisor-types";
 
 export { evaluateG8, type G8Position, type G8Result, type G8Status } from "./portfolio-g8";
 
@@ -153,10 +155,12 @@ export function buildValuation(input: ValuationInput): ValuationResponse {
   }
   let durationSum = 0;
   let durationWeight = 0;
-  valuations.forEach((item) => {
-    if (item.durationYears === null) return;
-    durationSum += item.durationYears * item.valueRub;
-    durationWeight += item.valueRub;
+  input.lots.forEach((lot, index) => {
+    const value = valuations[index]?.valueRub ?? 0;
+    const quoted = valuations[index]?.durationYears;
+    const fallback = ASSET_PARAMS[lot.assetClass as AssetClassId]?.durationYears ?? 0;
+    durationSum += (quoted ?? fallback) * value;
+    durationWeight += value;
   });
   return {
     asOfDate: input.today,

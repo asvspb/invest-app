@@ -25,6 +25,7 @@ import { registerPortfolioValuationRoutes } from "./portfolio-valuation";
 import { registerPortfolioRebalanceRoutes } from "./portfolio-rebalance";
 import { registerPortfolioEventRoutes } from "./portfolio-events";
 import { startMarketHistory } from "./market-history";
+import { getCachedKeyRate, setCachedKeyRate } from "./key-rate-state";
 
 const app = express();
 app.use(express.json());
@@ -36,7 +37,7 @@ const port = Number(process.env.PORT) || DEFAULT_PORT;
 const APP_ROOT = process.cwd();
 
 // --- Named constants (AGENTS.md §6.4) ---
-let cachedKeyRate = 21;
+
 interface RateData {
   date: string;
   rates: Record<string, number>;
@@ -70,8 +71,8 @@ async function loadCbrKeyRate(): Promise<void> {
     const html = await cbrRes.text();
     const rate = parseCbrKeyRateHtml(html);
     if (rate !== null) {
-      cachedKeyRate = rate;
-      console.log(`CBR key rate loaded: ${cachedKeyRate}%`);
+      setCachedKeyRate(rate);
+      console.log(`CBR key rate loaded: ${getCachedKeyRate()}%`);
     }
   } catch (err) {
     console.error("Failed to load CBR key rate:", (err as Error).message);
@@ -85,7 +86,7 @@ app.get("/api/cbr-key-rate", async (req: Request, res: Response) => {
     if (req.query.refresh === "true") {
       await loadCbrKeyRate();
     }
-    res.json({ rate: cachedKeyRate });
+    res.json({ rate: getCachedKeyRate() });
   } catch (err) {
     console.error("CBR key-rate endpoint error:", (err as Error).message);
     res.status(500).json({ error: "Internal server error" });

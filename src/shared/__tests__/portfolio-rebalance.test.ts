@@ -84,3 +84,36 @@ describe("portfolio-rebalance: funnel and taxes", () => {
     expect(plan.violations.length).toBeGreaterThan(0);
   });
 });
+
+describe("portfolio-rebalance: LDV and cash flow", () => {
+  it("charges no tax for a brokered lot held over three years and does not flag it", () => {
+    const plan = buildRebalancePlan(input({
+      lots: [lot({ id: 1, accountType: "BROKER", quantity: 600, buyDate: "2021-01-01" })],
+    }));
+    const sell = plan.orders.find((order) => order.side === "sell");
+    expect(sell?.estimatedTaxRub).toBe(0);
+    expect(sell?.warnings).not.toContain("LDV_AT_RISK");
+  });
+
+  it("never flags IIS-3 lots with LDV_AT_RISK", () => {
+    const plan = buildRebalancePlan(input({
+      lots: [lot({ id: 1, accountType: "IIS3", quantity: 600, buyDate: "2024-01-15" })],
+    }));
+    const sell = plan.orders.find((order) => order.side === "sell");
+    expect(sell?.warnings).not.toContain("LDV_AT_RISK");
+    expect(sell?.estimatedTaxRub).toBe(0);
+  });
+
+  it("uses free cash before selling overweight lots", () => {
+    const plan = buildRebalancePlan(input({
+      cashRub: 200_000,
+      lots: [lot({ id: 1, quantity: 600, avgBuyPrice: 900, priceRub: 1_000 })],
+    }));
+    const cashBuy = plan.orders.find((order) => order.reason === "cash_flow");
+    const sell = plan.orders.find((order) => order.side === "sell");
+    expect(cashBuy?.amountRub).toBeCloseTo(200_000, 6);
+    // targets grow with the cash: OFZ must shrink by 120k, financed partly by cash
+    expect(sell?.amountRub).toBeCloseTo(120_000, 6);
+    expect(plan.feasible).toBe(true);
+  });
+});

@@ -54,6 +54,8 @@ export interface RebalanceInput {
   ldvWarnDays?: number;
   minCorridorPp?: number;
   relativeCorridor?: number;
+  /** Classes for which an instrument exists (defaults + existing lots). */
+  purchasableClasses?: AssetClassId[];
 }
 
 const DAYS_IN_YEAR = 365;
@@ -117,13 +119,14 @@ function rankCandidates(lots: RebalanceLot[], asOfDate: string, taxRate: number)
   return lots.map((lot) => {
     const daysHeld = daysBetween(lot.buyDate, asOfDate);
     const unitProfit = lot.priceRub - lot.avgBuyPrice;
+    const ldvExempt = lot.accountType === "BROKER" && daysHeld >= LDV_YEARS * DAYS_IN_YEAR;
+    const taxed = lot.accountType === "BROKER" && !ldvExempt;
     return {
       lot,
       daysHeld,
-      taxPerUnit: unitProfit > 0 && daysHeld < LDV_YEARS * DAYS_IN_YEAR ? unitProfit * taxRate : 0,
-      ldvAtRisk: daysHeld < LDV_YEARS * DAYS_IN_YEAR
-        && LDV_YEARS * DAYS_IN_YEAR - daysHeld < LDV_WARN_DAYS,
-      taxed: lot.accountType === "BROKER",
+      taxPerUnit: taxed && unitProfit > 0 ? unitProfit * taxRate : 0,
+      ldvAtRisk: taxed && LDV_YEARS * DAYS_IN_YEAR - daysHeld < LDV_WARN_DAYS,
+      taxed,
     };
   }).sort((a, b) => {
     if (a.lot.accountType === "IIS3" && b.lot.accountType !== "IIS3") return -1;
@@ -138,11 +141,12 @@ function rankCandidates(lots: RebalanceLot[], asOfDate: string, taxRate: number)
   });
 }
 
-/** Plans sells for one class down to its target, then buys underweights with proceeds. */
+/** Plans cash-first buys, then sells (IIS-3 before broker), then buys from proceeds. */
 export function buildRebalancePlan(input: RebalanceInput): RebalancePlanCore {
   const before = normalized(input.currentWeights);
   const target = normalized(input.targetWeights);
   const total = Math.max(0, input.totalValueRub);
+  const initialCash = Math.max(0, input.cashRub ?? 0);
   const taxRate = input.taxRate ?? TAX_RATE;
   const trigger: RebalancePlanCore["trigger"] = input.calendarDue
     ? "calendar"
@@ -153,22 +157,39 @@ export function buildRebalancePlan(input: RebalanceInput): RebalancePlanCore {
   }
 
   const orders: RebalanceOrder[] = [];
-  let available = Math.max(0, input.cashRub ?? 0);
+  let cash = initialCash;
   const deltas = zeroWeights();
-  for (const id of ASSET_ORDER) deltas[id] = (target[id] - before[id]) * total;
+  const totalWithCash = total + initialCash;
+  for (const id of ASSET_ORDER) {
+    deltas[id] = target[id] * totalWithCash - before[id] * total;
+  }
 
-  const sellClasses = ASSET_ORDER.filter((id) => deltas[id] < 0);
-  for (const id of sellClasses) {
-    const need = -deltas[id]!;
+  // Level A — Cash-Flow First: free cash covers underweights before any sale.
+  for (const id of ASSET_ORDER) {
+    if (deltas[id]! <= 0 || cash <= 1) continue;
+    const use = Math.min(deltas[id]!, cash);
+    if (use <= 1) continue;
+    orders.push({
+      lotId: null, accountType: "BROKER", assetClass: id, secid: "", side: "buy",
+      quantity: 0, amountRub: round2(use), estimatedTaxRub: 0,
+      feeRub: round2(use * FEE_RATE), reason: "cash_flow", warnings: [],
+    });
+    deltas[id] = deltas[id]! - use;
+    cash -= use;
+  }
+
+  // Levels B/C — sells, IIS-3 first, then broker sorted by tax/LDV.
+  let available = cash;
+  for (const id of ASSET_ORDER) {
+    if (deltas[id]! >= 0) continue;
+    let remaining = -deltas[id]!;
     const candidates = rankCandidates(
-      input.lots.filter((lot) => lot.assetClass === id && lot.accountType !== "DEPOSIT" && lot.quantity > 0),
+      input.lots.filter((lot) => lot.assetClass === id && lot.accountType !== "DEPOSIT" && lot.quantity > 0 && lot.priceRub > 0),
       input.asOfDate, taxRate,
     );
-    let remaining = need;
     for (const candidate of candidates) {
       if (remaining <= 1e-6) break;
-      const maxUnits = candidate.lot.quantity;
-      const units = Math.min(maxUnits, Math.max(1, Math.ceil(remaining / candidate.lot.priceRub)));
+      const units = Math.min(candidate.lot.quantity, Math.max(1, Math.ceil(remaining / candidate.lot.priceRub)));
       if (units <= 0) continue;
       const amount = units * candidate.lot.priceRub;
       const tax = candidate.taxed ? taxFor(candidate.lot, units, taxRate) : 0;
@@ -195,26 +216,21 @@ export function buildRebalancePlan(input: RebalanceInput): RebalancePlanCore {
 
   const buyAccount = orders.some((order) => order.side === "sell" && order.accountType === "IIS3")
     ? "IIS3" : "BROKER";
-  const buyClasses = ASSET_ORDER.filter((id) => deltas[id] > 0);
+  const buyClasses = ASSET_ORDER.filter((id) => deltas[id]! > 0);
   const needed = buyClasses.reduce((sum, id) => sum + deltas[id]!, 0);
   const budget = Math.min(available, needed);
   for (const id of buyClasses) {
-    if (deltas[id]! <= 0) continue;
+    if (input.purchasableClasses && !input.purchasableClasses.includes(id)) {
+      violations.push(`${id}: нет инструмента для покупки — добавьте лот`);
+      continue;
+    }
     const share = needed > 0 ? deltas[id]! / needed : 0;
     const amount = budget * share;
     if (amount <= 1) continue;
     orders.push({
-      lotId: null,
-      accountType: buyAccount,
-      assetClass: id,
-      secid: "",
-      side: "buy",
-      quantity: 0,
-      amountRub: round2(amount),
-      estimatedTaxRub: 0,
-      feeRub: round2(amount * FEE_RATE),
-      reason: "drift",
-      warnings: [],
+      lotId: null, accountType: buyAccount, assetClass: id, secid: "", side: "buy",
+      quantity: 0, amountRub: round2(amount), estimatedTaxRub: 0,
+      feeRub: round2(amount * FEE_RATE), reason: "drift", warnings: [],
     });
   }
   if (budget + 1e-6 < needed) {
@@ -222,12 +238,12 @@ export function buildRebalancePlan(input: RebalanceInput): RebalancePlanCore {
   }
 
   const after = { ...before };
+  const scale = total + initialCash;
   for (const order of orders) {
-    const shift = (order.side === "sell" ? -order.amountRub : order.amountRub) / total;
+    const shift = (order.side === "sell" ? -order.amountRub : order.amountRub) / scale;
     after[order.assetClass] = (after[order.assetClass] ?? 0) + shift;
   }
-  const feasible = violations.length === 0;
-  return { asOfDate: input.asOfDate, trigger, before, after, orders, feasible, violations };
+  return { asOfDate: input.asOfDate, trigger, before, after, orders, feasible: violations.length === 0, violations };
 }
 
 const round2 = (value: number): number => Math.round(value * 100) / 100;

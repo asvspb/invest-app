@@ -5,12 +5,14 @@
  */
 
 import crypto from "node:crypto";
+import type Database from "better-sqlite3";
 import type { Express, Request, Response } from "express";
 import { getDb } from "./db";
 import { isRecord } from "./http";
 import { StoreError } from "./portfolio-errors";
 import { listLots, listPolicies } from "./portfolio-store";
 import { getValuation } from "./portfolio-valuation";
+import { fetchSecurityQuote, type MarketKind } from "./portfolio-prices";
 import { readHistoryRows } from "./market-history";
 import { assembleHistoryMatrix, buildPresetFallback } from "./history-matrix";
 import { buildRebalancePlan, type RebalanceOrder } from "../src/shared/portfolio-rebalance";
@@ -22,6 +24,27 @@ import type { RiskProfileInput } from "../src/shared/portfolio-types";
 const PLAN_DISCLAIMER_RU =
   "План — предложение для человека, а не рекомендация и не исполнение. "
   + "Налоги оценочные (TD-17); решение и подтверждение за владельцем.";
+
+const DEFAULT_INSTRUMENTS: Partial<Record<AssetClassId, { secid: string; market: MarketKind }>> = {
+  money_market: { secid: "LQDT", market: "shares" },
+  index_equities: { secid: "TMOS", market: "shares" },
+  gold: { secid: "GLDRUB_TOM", market: "currency" },
+  ofz_pd_ladder: { secid: "SU26242RMFS6", market: "bonds" },
+};
+
+export interface Representative {
+  secid: string;
+  title: string;
+  priceRub: number;
+}
+
+export interface ConfirmInput {
+  planId: string;
+  policyVersionId: number;
+  orders: RebalanceOrder[];
+  representatives: Map<string, Representative>;
+  today: string;
+}
 
 function mskToday(): string {
   return new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
@@ -48,8 +71,7 @@ function calendarDue(approvedAt: string): boolean {
 
 function parseWeights(json: string): Record<AssetClassId, number> {
   const parsed = JSON.parse(json) as Record<string, number>;
-  const weights = Object.fromEntries(ASSET_ORDER.map((id) => [id, parsed[id] ?? 0])) as Record<AssetClassId, number>;
-  return weights;
+  return Object.fromEntries(ASSET_ORDER.map((id) => [id, parsed[id] ?? 0])) as Record<AssetClassId, number>;
 }
 
 function planOrder(value: unknown): RebalanceOrder {
@@ -84,6 +106,89 @@ function planOrder(value: unknown): RebalanceOrder {
   };
 }
 
+/** Transactional confirmation; testable on an in-memory database. */
+export function confirmRebalance(db: Database.Database, input: ConfirmInput): void {
+  const active = db.prepare("SELECT id FROM policy_versions WHERE is_active = 1")
+    .get() as { id: number } | undefined;
+  if (!active || active.id !== input.policyVersionId) {
+    throw new StoreError(409, "policy changed since the plan was built");
+  }
+  const write = db.transaction((): void => {
+    const duplicate = db.prepare("SELECT plan_id FROM rebalance_confirmations WHERE plan_id = ?")
+      .get(input.planId);
+    if (duplicate) throw new StoreError(409, "plan already confirmed");
+    const now = new Date().toISOString();
+    for (const order of input.orders) {
+      if (order.side === "sell") {
+        const lot = db.prepare("SELECT * FROM portfolio_lots WHERE id = ?")
+          .get(order.lotId) as { id: number; quantity: number; status: string; account_type: string; secid: string } | undefined;
+        if (!lot) throw new StoreError(404, `lot ${order.lotId} not found`);
+        if (lot.status !== "open") throw new StoreError(409, `lot ${order.lotId} is closed`);
+        if (order.quantity > lot.quantity + 1e-9) {
+          throw new StoreError(400, `sell quantity exceeds lot ${order.lotId}`);
+        }
+        const left = Math.max(0, lot.quantity - order.quantity);
+        db.prepare("UPDATE portfolio_lots SET quantity = ?, status = ? WHERE id = ?")
+          .run(left, left <= 1e-9 ? "closed" : "open", order.lotId);
+        db.prepare(
+          "INSERT INTO portfolio_transactions (lot_id, ts, kind, account_type, secid, quantity,"
+          + " amount_rub, tax_rub, fee_rub, policy_version_id, reason)"
+          + " VALUES (?, ?, 'sell', ?, ?, ?, ?, ?, ?, ?, 'rebalance')",
+        ).run(
+          lot.id, now, lot.account_type, lot.secid, order.quantity,
+          order.amountRub, order.estimatedTaxRub, order.feeRub, input.policyVersionId,
+        );
+        continue;
+      }
+      const representative = input.representatives.get(order.assetClass);
+      if (!representative) {
+        throw new StoreError(400, `no instrument to buy for ${order.assetClass}; load a lot first`);
+      }
+      const quantity = order.amountRub / Math.max(1e-9, representative.priceRub);
+      const info = db.prepare(
+        "INSERT INTO portfolio_lots (account_type, asset_class, secid, title, quantity,"
+        + " avg_buy_price, buy_date, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'open')",
+      ).run(
+        order.accountType, order.assetClass, representative.secid,
+        `Ребаланс: ${representative.title}`, quantity, representative.priceRub, input.today,
+      );
+      db.prepare(
+        "INSERT INTO portfolio_transactions (lot_id, ts, kind, account_type, secid, quantity,"
+        + " amount_rub, tax_rub, fee_rub, policy_version_id, reason)"
+        + " VALUES (?, ?, 'buy', ?, ?, ?, ?, 0, ?, ?, 'rebalance')",
+      ).run(
+        Number(info.lastInsertRowid), now, order.accountType, representative.secid, quantity,
+        order.amountRub, order.feeRub, input.policyVersionId,
+      );
+    }
+    db.prepare(
+      "INSERT INTO rebalance_confirmations (plan_id, policy_version_id, confirmed_at) VALUES (?, ?, ?)",
+    ).run(input.planId, input.policyVersionId, now);
+  });
+  write();
+}
+
+async function representativesFor(
+  lots: ReturnType<typeof listLots>,
+  valuation: Awaited<ReturnType<typeof getValuation>>,
+): Promise<Map<string, Representative>> {
+  const map = new Map<string, Representative>();
+  for (const lot of lots) {
+    if (map.has(lot.asset_class)) continue;
+    const priced = valuation.lots.find((item) => item.lotId === lot.id);
+    map.set(lot.asset_class, { secid: lot.secid, title: lot.title, priceRub: priced?.priceRub ?? lot.avg_buy_price });
+  }
+  for (const [id, instrument] of Object.entries(DEFAULT_INSTRUMENTS)) {
+    if (map.has(id) || !instrument) continue;
+    const quote = await fetchSecurityQuote(instrument.secid, instrument.market);
+    if (!quote) continue;
+    const face = quote.faceValue ?? 1_000;
+    const priceRub = instrument.market === "bonds" ? (face * quote.price) / 100 : quote.price;
+    map.set(id, { secid: instrument.secid, title: quote.shortName ?? instrument.secid, priceRub });
+  }
+  return map;
+}
+
 export function registerPortfolioRebalanceRoutes(app: Express): void {
   app.get("/api/portfolio/rebalance-plan", async (_req: Request, res: Response) => {
     try {
@@ -116,6 +221,12 @@ export function registerPortfolioRebalanceRoutes(app: Express): void {
         lots,
         cashRub: 0,
         calendarDue: calendarDue(policy.approved_at),
+        purchasableClasses: [
+          ...new Set([
+            ...lots.map((lot) => lot.assetClass),
+            ...Object.keys(DEFAULT_INSTRUMENTS) as AssetClassId[],
+          ]),
+        ],
       });
       const history = assembleHistoryMatrix(readHistoryRows(), buildPresetFallback(), {
         today: mskToday(),
@@ -149,66 +260,13 @@ export function registerPortfolioRebalanceRoutes(app: Express): void {
       if (!Number.isInteger(policyVersionId)) throw new StoreError(400, "policyVersionId is required");
       if (!Array.isArray(req.body.orders)) throw new StoreError(400, "orders must be an array");
       const orders = req.body.orders.map(planOrder);
-      const policy = activePolicy();
-      if (!policy || policy.id !== policyVersionId) {
-        throw new StoreError(409, "policy changed since the plan was built");
-      }
       const db = getDb();
+      const lots = listLots(db, "open");
       const valuation = await getValuation(false);
-      const openLots = listLots(db, "open");
-      const representativeByClass = new Map<string, { secid: string; priceRub: number }>();
-      for (const lot of openLots) {
-        if (representativeByClass.has(lot.asset_class)) continue;
-        const priced = valuation.lots.find((item) => item.lotId === lot.id);
-        representativeByClass.set(lot.asset_class, {
-          secid: lot.secid,
-          priceRub: priced?.priceRub ?? lot.avg_buy_price,
-        });
-      }
-      const confirm = db.transaction((): void => {
-        const duplicate = db.prepare("SELECT plan_id FROM rebalance_confirmations WHERE plan_id = ?").get(planId);
-        if (duplicate) throw new StoreError(409, "plan already confirmed");
-        const now = new Date().toISOString();
-        for (const order of orders) {
-          if (order.side === "sell") {
-            const lot = db.prepare("SELECT * FROM portfolio_lots WHERE id = ?")
-              .get(order.lotId) as { id: number; quantity: number; status: string; account_type: string; secid: string } | undefined;
-            if (!lot) throw new StoreError(404, `lot ${order.lotId} not found`);
-            if (lot.status !== "open") throw new StoreError(409, `lot ${order.lotId} is closed`);
-            if (order.quantity > lot.quantity + 1e-9) {
-              throw new StoreError(400, `sell quantity exceeds lot ${order.lotId}`);
-            }
-            const left = Math.max(0, lot.quantity - order.quantity);
-            db.prepare("UPDATE portfolio_lots SET quantity = ?, status = ? WHERE id = ?")
-              .run(left, left <= 1e-9 ? "closed" : "open", order.lotId);
-          }
-          db.prepare(
-            "INSERT INTO portfolio_transactions (lot_id, ts, kind, account_type, secid, quantity,"
-            + " amount_rub, tax_rub, fee_rub, policy_version_id, reason)"
-            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'rebalance')",
-          ).run(
-            order.lotId, now, order.side, order.accountType, order.secid, order.quantity,
-            order.amountRub, order.estimatedTaxRub, order.feeRub, policyVersionId,
-          );
-          if (order.side === "buy") {
-            const representative = representativeByClass.get(order.assetClass);
-            if (representative) {
-              const quantity = order.amountRub / Math.max(1e-9, representative.priceRub);
-              db.prepare(
-                "INSERT INTO portfolio_lots (account_type, asset_class, secid, title, quantity,"
-                + " avg_buy_price, buy_date, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'open')",
-              ).run(
-                order.accountType, order.assetClass, representative.secid,
-                `Ребаланс: ${order.assetClass}`, quantity, representative.priceRub, mskToday(),
-              );
-            }
-          }
-        }
-        db.prepare(
-          "INSERT INTO rebalance_confirmations (plan_id, policy_version_id, confirmed_at) VALUES (?, ?, ?)",
-        ).run(planId, policyVersionId, now);
+      const representatives = await representativesFor(lots, valuation);
+      confirmRebalance(db, {
+        planId, policyVersionId, orders, representatives, today: mskToday(),
       });
-      confirm();
       res.json({ confirmed: true, planId });
     } catch (error) {
       sendError(res, error);
