@@ -5,5 +5,5 @@ export default defineConfig({
   resolve: {
     alias: { "@shared": fileURLToPath(new URL("./src/shared", import.meta.url)) },
   },
-  test: { environment: "node", include: ["src/**/*.test.ts"] },
+  test: { environment: "node", include: ["src/**/*.test.ts", "server/**/*.test.ts"] },
 });

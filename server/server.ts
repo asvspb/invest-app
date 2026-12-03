@@ -18,6 +18,9 @@ import { startSnapshots } from "./snapshots";
 import { initSectorMonitor, registerSectorRoutes } from "./sectorRoutes";
 import { registerChartRoutes } from "./chartRoutes";
 import { registerMoexGoldRoute } from "./moex-gold";
+import { requireWriteAccess } from "./write-access";
+import { registerPortfolioHistoryRoutes } from "./history-matrix";
+import { startMarketHistory } from "./market-history";
 
 const app = express();
 app.use(express.json());
@@ -153,9 +156,16 @@ registerMoexRoutes(app);
 registerBondRoutes(app);
 registerMoexGoldRoute(app);
 initDb();
+
+// Write protection (TD-13): reads stay open; POST/PATCH/DELETE need a bearer token or loopback.
+app.use("/api/portfolio", requireWriteAccess);
+app.use("/api/fc", requireWriteAccess);
+app.use("/api/sector", requireWriteAccess);
+
 registerForecastRoutes(app);
 registerSectorRoutes(app);
 registerChartRoutes(app);
+registerPortfolioHistoryRoutes(app);
 
 /**
  * Unknown /api/* must be JSON 404, not the SPA index.html.
@@ -179,6 +189,7 @@ app.listen(port, () => {
   // fire-and-forget: do not block startup on CBR availability (AGENTS.md §8.1 fix)
   loadCbrKeyRate();
   startSnapshots();
+  startMarketHistory();
   void initSectorMonitor().catch((e) => console.error("Sector monitor init failed:", e));
   console.log(`Investment calculator running at http://localhost:${port}`);
 });

@@ -55,6 +55,16 @@ CREATE TABLE IF NOT EXISTS sector_events (
 );
 CREATE INDEX IF NOT EXISTS idx_forecasts_open ON forecasts(metric, target_date);
 CREATE INDEX IF NOT EXISTS idx_obs_metric_date ON observations(metric, as_of_date);
+CREATE TABLE IF NOT EXISTS market_history_daily (
+  series_id TEXT NOT NULL,
+  trade_date TEXT NOT NULL,
+  close REAL NOT NULL,
+  source TEXT NOT NULL,
+  fetched_at TEXT NOT NULL,
+  PRIMARY KEY (series_id, trade_date)
+);
+CREATE INDEX IF NOT EXISTS idx_market_history_daily_date
+  ON market_history_daily (trade_date);
 `;
 
 export function initDb(): void {

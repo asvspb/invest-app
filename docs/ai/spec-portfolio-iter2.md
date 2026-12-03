@@ -91,7 +91,7 @@ CREATE INDEX IF NOT EXISTS idx_market_history_daily_date
 |---|---|---|
 | `money_market` | MOEX ISS `RUSFARIND` | дневной TR-индекс |
 | `ofz_pd_ladder` | MOEX ISS `RGBITR` | дневной TR-индекс |
-| `corporate_bonds` | MOEX ISS `RUCBITR` | дневной TR-индекс |
+| `corporate_bonds` | MOEX ISS `RUCBITR1Y` | `RUCBITR` перестал публиковаться 31.05.2023; `RUCBITR1Y` — живой TR-прокси (все рейтинги, дюрация ≤ 1 года против ≤ 3 лет в плане) |
 | `index_equities` | MOEX ISS `MCFTR` | дневной TR-индекс |
 | `replacement_bonds` | ЦБ `XML_dynamic.asp` (USD) | прокси валютной компоненты; дисконты {0, 0.20, 0.35} остаются в `portfolio-stress.ts` |
 | `gold` | ЦБ `XML_metall.asp` | учётная цена золота |
@@ -131,7 +131,8 @@ export function assembleHistoryMatrix(
   затем `returns[t] = close[t]/close[t−1] − 1`.
 - `minCommonDays = 60`; меньше — считаем таблицу недостаточной.
 - Нет данных/недостаточно и есть fallback → `source: "snapshot_fallback"`, `stale: true`,
-  `staleReason: "empty_table"`, `asOfDate` снапшота.
+  `staleReason: "empty_table"`, `asOfDate` снапшота. В fallback **`dates: []`** (снапшот хранит
+  доходности без точных дат), `returns` — по индексам.
 - Данные есть, но `upstreamError` или последняя дата старше 5 торговых дней → `stale: true`
   с причиной; **payload всё равно возвращается**.
 - `GET /api/portfolio/history-matrix?days=1250&refresh=1`: `days` ограничить 60…1250

@@ -13,8 +13,8 @@
  * bank_deposits is derived from money_market). Proxy discount {0, 0.20, 0.35} is
  * applied by the stress engine as a one-time replacement-sleeve haircut.
  *
- * // shortcut: TD-22 — калиброванные эталонные ряды вместо живого /api/portfolio/history-matrix
- * // (подключается в Итерации 2) → docs/tech-debt.md
+ * The snapshot stays the immutable G3 reference for 2008/2014/2022; live daily data
+ * comes from /api/portfolio/history-matrix (TD-22 closed in iteration 2).
  */
 
 import { ASSET_ORDER } from "./advisor-portfolio";

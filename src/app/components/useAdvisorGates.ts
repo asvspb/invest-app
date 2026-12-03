@@ -81,6 +81,13 @@ export function useAdvisorGates(
   let runId = 0;
   let pending: GatesRunRequest | null = null;
 
+  function clearWorkerTimer(): void {
+    if (workerTimer) {
+      clearTimeout(workerTimer);
+      workerTimer = null;
+    }
+  }
+
   function applyResult(result: GatesRunResult): void {
     canonicalReport.value = result.report;
     optimizerOptions.value = result.options;
@@ -100,6 +107,7 @@ export function useAdvisorGates(
 
   function fallbackFromWorker(reason: string): void {
     console.error("portfolio gates: worker fallback", reason);
+    clearWorkerTimer();
     workerBroken = true;
     worker?.terminate();
     worker = null;
@@ -123,6 +131,7 @@ export function useAdvisorGates(
         const message = event.data;
         if (message.runId !== runId) return;
         if (message.result) {
+          clearWorkerTimer();
           applyResult(message.result);
           gatesBusy.value = false;
           return;
@@ -137,6 +146,9 @@ export function useAdvisorGates(
   function compute(mode: "express" | "full"): void {
     const input = inputs.value;
     if (!input) {
+      runId += 1;
+      pending = null;
+      clearWorkerTimer();
       canonicalReport.value = null;
       optimizerOptions.value = [];
       riskThresholds.value = null;

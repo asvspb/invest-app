@@ -23,6 +23,10 @@
     "src/shared/bond-moex.ts",
     "src/shared/bond-dates.ts",
     "src/shared/bond-board.ts",
-    "src/shared/sector-rules.ts"
+    "src/shared/sector-rules.ts",
+    "src/shared/advisor-portfolio.ts",
+    "src/shared/advisor-types.ts",
+    "src/shared/portfolio-presets.ts",
+    "src/shared/portfolio-types.ts"
   ]
 }
