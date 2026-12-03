@@ -71,7 +71,21 @@ function arithmeticGate(inputs: GateInputs): GateEvaluation {
     && inputs.fxShare <= inputs.maxFxShare + 1e-9
     && inputs.maxFactorCvarShare <= inputs.maxSingleFactorCvarShare + 1e-9
     && inputs.equityCvarShare <= inputs.maxEquityCvarShare + 1e-9;
-  const detail = outOfBounds.length > 0 ? `вне границ: ${outOfBounds.join(", ")}` : "все лимиты соблюдены";
+  const reasons: string[] = [];
+  if (outOfBounds.length > 0) reasons.push(`вне границ: ${outOfBounds.join(", ")}`);
+  if (inputs.portfolioDuration > inputs.maxDurationYears + 1e-9) {
+    reasons.push(`D = ${inputs.portfolioDuration.toFixed(2)} > D_max = ${inputs.maxDurationYears.toFixed(2)}`);
+  }
+  if (inputs.fxShare > inputs.maxFxShare + 1e-9) {
+    reasons.push(`FX = ${pct(inputs.fxShare)} > FX_max = ${pct(inputs.maxFxShare)}`);
+  }
+  if (inputs.maxFactorCvarShare > inputs.maxSingleFactorCvarShare + 1e-9) {
+    reasons.push(`factor CVaR = ${pct(inputs.maxFactorCvarShare)} > ${pct(inputs.maxSingleFactorCvarShare)}`);
+  }
+  if (inputs.equityCvarShare > inputs.maxEquityCvarShare + 1e-9) {
+    reasons.push(`equity CVaR = ${pct(inputs.equityCvarShare)} > ${pct(inputs.maxEquityCvarShare)}`);
+  }
+  const detail = reasons.length > 0 ? reasons.join("; ") : "все лимиты соблюдены";
   return gate("G1", "Арифметика и ограничения", ok,
     `Σw = ${sum.toFixed(4)}; D = ${inputs.portfolioDuration.toFixed(2)}; FX = ${pct(inputs.fxShare)}`,
     "Σw = 1; l ≤ w ≤ u; D ≤ D_max; FX ≤ FX_max; factor/equity CVaR в потолках", detail);

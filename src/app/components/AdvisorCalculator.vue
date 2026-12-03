@@ -3,6 +3,7 @@ import { formatNumber, parseFormattedNumber } from "@shared/format";
 import AdvisorAllocationTable from "./AdvisorAllocationTable.vue";
 import AdvisorAudit from "./AdvisorAudit.vue";
 import AdvisorDeposit from "./AdvisorDeposit.vue";
+import AdvisorGatesPanel from "./AdvisorGatesPanel.vue";
 import AdvisorStopBinding from "./AdvisorStopBinding.vue";
 import AdvisorStressGrid from "./AdvisorStressGrid.vue";
 import AdvisorSummary from "./AdvisorSummary.vue";
@@ -41,6 +42,13 @@ const {
   applyCut,
   refreshRate,
   copyReport,
+  canonicalReport,
+  optimizerOptions,
+  gatesBusy,
+  bootstrapLabel,
+  riskThresholds,
+  applyOptimizerWeights,
+  runFullGates,
 } = useAdvisor();
 
 void ASSET_CLASSES;
@@ -133,6 +141,12 @@ function onDecimal(event: Event): string {
         <div class="result" v-if="binding">
           <h3 class="tax-title">Стоп-связка (§7)</h3>
           <AdvisorStopBinding :binding="binding" @cut="applyCut" />
+        </div>
+        <div class="result">
+          <h3 class="tax-title">Канонические гейты (G1–G8)</h3>
+          <AdvisorGatesPanel :report="canonicalReport" :options="optimizerOptions"
+            :bootstrap-label="bootstrapLabel" :busy="gatesBusy" :thresholds="riskThresholds"
+            @apply="applyOptimizerWeights" @run-full="runFullGates" />
         </div>
         <div class="result" v-if="stress">
           <h3 class="tax-title">Стресс-сценарии (§9)</h3>

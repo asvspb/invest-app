@@ -22,6 +22,7 @@ import { analyzeReframing, analyzeYieldCeiling, unleveredWorstStress } from "@sh
 import { buildAdvisorReport } from "@shared/advisor-report";
 import type { AdvisorInputs, Allocation, AssetClassId } from "@shared/advisor-types";
 import { fetchCbrRateValue } from "../../cbr";
+import { useAdvisorGates } from "./useAdvisorGates";
 
 export const DEFAULTS = {
   capital: 25_000_000,
@@ -212,6 +213,8 @@ export function useAdvisor() {
     if (copyTimer) clearTimeout(copyTimer);
   });
 
+  const gateState = useAdvisorGates(inputs, allocation);
+
   return {
     ASSET_CLASSES,
     PRIORITY_CHAIN_RU,
@@ -243,5 +246,6 @@ export function useAdvisor() {
     applyCut,
     refreshRate,
     copyReport,
+    ...gateState,
   };
 }

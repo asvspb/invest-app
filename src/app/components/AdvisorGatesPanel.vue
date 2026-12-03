@@ -1,0 +1,102 @@
+<script setup lang="ts">
+import { ASSET_CLASSES } from "@shared/advisor-portfolio";
+import type { AssetClassId } from "@shared/advisor-types";
+import type { CanonicalStressReport, GateStatus, OptimizerResult } from "@shared/portfolio-types";
+
+const props = defineProps<{
+  report: CanonicalStressReport | null;
+  options: OptimizerResult[];
+  bootstrapLabel: string;
+  busy: boolean;
+  thresholds: { dCapacity: number; dTolerance: number; dTest: number } | null;
+}>();
+const emit = defineEmits<{ apply: [method: "ERC" | "HRP" | "CVAR"]; runFull: [] }>();
+
+const METHOD_LABEL: Record<OptimizerResult["method"], string> = {
+  ERC: "ERC",
+  HRP: "HRP",
+  CVAR: "CVaR",
+};
+const classes = Object.keys(ASSET_CLASSES) as AssetClassId[];
+const statusClass = (status: GateStatus): string => `gates-status gates-status-${status.toLowerCase()}`;
+const pct1 = (value: number): string => `${(value * 100).toFixed(1)} %`;
+const pct2 = (value: number): string => `${(value * 100).toFixed(2)} %`;
+type Thresholds = { dCapacity: number; dTolerance: number; dTest: number };
+const thresholdLine = (t: Thresholds): string => {
+  const strict = t.dCapacity < t.dTolerance;
+  const head = strict
+    ? `D_cap = ${pct2(t.dCapacity)} < допуск ${pct2(t.dTolerance)} → порог D_test = ${pct2(t.dTest)} (строже допуска)`
+    : `D_cap = ${pct2(t.dCapacity)} ≥ допуск ${pct2(t.dTolerance)} → порог D_test = ${pct2(t.dTest)}`;
+  return `${head}; профиль без годовых изъятий — TD-23`;
+};
+</script>
+
+<template>
+  <div class="gates-panel">
+    <template v-if="props.report">
+      <div class="gates-banner" :class="statusClass(props.report.overallStatus)">
+        <strong>Гейты G1–G8: {{ props.report.overallStatus }}</strong>
+        <span v-if="props.busy" class="gates-busy">пересчёт…</span>
+      </div>
+      <p v-if="props.thresholds" class="gates-thresholds">
+        {{ thresholdLine(props.thresholds) }}
+      </p>
+      <p class="gates-disclaimer">
+        PASS — отсутствие опровержения в рамках модели, не гарантия доходности/устойчивости.
+      </p>
+      <p class="gates-express">
+        {{ props.bootstrapLabel }}
+        <button type="button" class="btn btn-secondary gates-full-btn"
+          :disabled="props.busy" @click="emit('runFull')">Полный прогон (10 000)</button>
+      </p>
+      <table class="gates-table">
+        <thead>
+          <tr>
+            <th>Гейт</th>
+            <th>Статус</th>
+            <th>Факт</th>
+            <th>Порог</th>
+            <th>Пояснение</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="gate in props.report.gates" :key="gate.id">
+            <td class="gates-id" :title="gate.titleRu">{{ gate.id }}</td>
+            <td><span :class="statusClass(gate.status)">{{ gate.status }}</span></td>
+            <td class="gates-fact">{{ gate.actualRu }}</td>
+            <td class="gates-threshold">{{ gate.thresholdRu }}</td>
+            <td class="gates-detail">{{ gate.detailRu }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="gates-note">{{ props.report.disclaimerRu }}</p>
+
+      <h4 class="gates-subtitle">Кандидаты оптимизатора</h4>
+      <div class="gates-candidates">
+        <div v-for="option in props.options" :key="option.method" class="gates-candidate">
+          <div class="gates-candidate-head">
+            <strong>{{ METHOD_LABEL[option.method] }}</strong>
+            <span class="gates-metric">μ_net {{ pct1(option.expectedNetReturn) }}</span>
+            <span class="gates-metric">стресс {{ pct1(option.worstStressLoss) }}</span>
+            <span v-if="!option.feasible" class="gates-status gates-status-fail">несовместно</span>
+            <button type="button" class="btn btn-primary gates-apply"
+              @click="emit('apply', option.method)">Подставить веса</button>
+          </div>
+          <div class="gates-chips">
+            <span v-for="id in classes" v-show="(option.weights[id] ?? 0) >= 0.005"
+              :key="id" class="gates-chip">
+              {{ ASSET_CLASSES[id].nameRu }} <b>{{ pct1(option.weights[id] ?? 0) }}</b>
+              <template v-if="option.method !== 'CVAR'">
+                <span class="gates-band">[{{ pct1(option.bandLow[id] ?? 0) }}–{{ pct1(option.bandHigh[id] ?? 0) }}]</span>
+              </template>
+            </span>
+          </div>
+          <p v-if="option.violations.length" class="gates-violations">
+            {{ option.violations.join("; ") }}
+          </p>
+        </div>
+      </div>
+    </template>
+    <p v-else class="field-hint">Введите корректные входные данные, чтобы увидеть гейты G1–G8.</p>
+  </div>
+</template>

@@ -208,4 +208,30 @@ describe("portfolio-stress: gate aggregation G1–G8", () => {
     expect(report.gates.find((g) => g.id === "G8")?.status).toBe("UNVERIFIED");
     expect(report.overallStatus).toBe("UNVERIFIED");
   });
+
+  it("explains a real G1 violation instead of claiming all limits hold", () => {
+    const base = buildInputs(conservative, 0.125, 0.105);
+    const violated = evaluateGates({ ...base, portfolioDuration: base.maxDurationYears + 0.5 });
+    const failed = violated.gates.find((g) => g.id === "G1");
+    expect(failed?.status).toBe("FAIL");
+    expect(failed?.detailRu).toMatch(/D = .* > D_max/);
+
+    const ok = evaluateGates(base);
+    expect(ok.gates.find((g) => g.id === "G1")?.detailRu).toBe("все лимиты соблюдены");
+  });
+
+  it("prints the actual CVaR shares and caps, not hardcoded percentages", () => {
+    const base = buildInputs(conservative, 0.125, 0.105);
+    const report = evaluateGates({
+      ...base,
+      maxFactorCvarShare: 0.2,
+      maxSingleFactorCvarShare: 0.01,
+      equityCvarShare: 0.4,
+      maxEquityCvarShare: 0.15,
+    });
+    const g1 = report.gates.find((g) => g.id === "G1");
+    expect(g1?.status).toBe("FAIL");
+    expect(g1?.detailRu).toContain("factor CVaR = 20.00 % > 1.00 %");
+    expect(g1?.detailRu).toContain("equity CVaR = 40.00 % > 15.00 %");
+  });
 });
