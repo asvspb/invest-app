@@ -4,12 +4,13 @@
  * recompute is debounced 250 ms, stale results are dropped by runId.
  */
 
-import { onUnmounted, ref, watch, type Ref } from "vue";
+import { onUnmounted, ref, shallowRef, watch, type Ref } from "vue";
 import { ASSET_ORDER } from "@shared/advisor-portfolio";
-import type { AdvisorInputs, Allocation } from "@shared/advisor-types";
+import type { AdvisorInputs, Allocation, AssetClassId } from "@shared/advisor-types";
 import { optimizerAllocation } from "@shared/portfolio-optimizer";
 import {
   runGates,
+  type GatesHistory,
   type GatesRunRequest,
   type GatesRunResult,
   type GatesThresholds,
@@ -28,6 +29,8 @@ const ADVISOR_INFLATION = 0.06;
 const ADVISOR_TAX = 0.13;
 const ADVISOR_FEE_DRAG = 0.003;
 const WORKER_TIMEOUT_MS = 20_000;
+const HISTORY_URL = "/api/portfolio/history-matrix?days=1250";
+const HISTORY_TIMEOUT_MS = 8_000;
 
 const weightsOf = (allocation: Allocation): Weights => {
   const weights = {} as Weights;
@@ -55,12 +58,49 @@ function buildProfile(input: AdvisorInputs): RiskProfileInput {
   };
 }
 
+/** Structural guard for the history-matrix payload (no user input, but never trust JSON). */
+function toHistory(value: unknown): GatesHistory | null {
+  if (typeof value !== "object" || value === null) return null;
+  const record = value as Record<string, unknown>;
+  const rawReturns = record.returns;
+  if (typeof rawReturns !== "object" || rawReturns === null) return null;
+  const source = rawReturns as Record<string, unknown>;
+  const returns = {} as Record<AssetClassId, number[]>;
+  for (const id of ASSET_ORDER) {
+    const series = source[id];
+    if (!Array.isArray(series)) return null;
+    returns[id] = series.map((item) => (typeof item === "number" && Number.isFinite(item) ? item : 0));
+  }
+  return {
+    returns,
+    dates: Array.isArray(record.dates)
+      ? record.dates.filter((item): item is string => typeof item === "string")
+      : [],
+    asOfDate: typeof record.asOfDate === "string" ? record.asOfDate : "",
+    source: record.source === "sqlite" ? "sqlite" : "snapshot_fallback",
+    stale: record.stale !== false,
+  };
+}
+
+function historyLabelOf(value: GatesHistory | null): string {
+  if (!value) {
+    return "Живая история недоступна — расчёт на эталонном снапшоте 2022 (предварительный)";
+  }
+  if (value.source === "snapshot_fallback") {
+    return `Снапшот 2022 (${value.asOfDate}) — таблица истории пуста, расчёт предварительный`;
+  }
+  return value.stale
+    ? `Живая история ${value.asOfDate} — данные устарели (stale)`
+    : `Живая история ${value.asOfDate} — SQLite`;
+}
+
 export interface AdvisorGateState {
   canonicalReport: Ref<CanonicalStressReport | null>;
   optimizerOptions: Ref<OptimizerResult[]>;
   gatesBusy: Ref<boolean>;
   bootstrapLabel: Ref<string>;
   riskThresholds: Ref<GatesThresholds | null>;
+  historyLabel: Ref<string>;
   applyOptimizerWeights: (method: "ERC" | "HRP" | "CVAR") => void;
   runFullGates: () => void;
 }
@@ -74,6 +114,10 @@ export function useAdvisorGates(
   const gatesBusy = ref(false);
   const bootstrapLabel = ref("");
   const riskThresholds = ref<GatesThresholds | null>(null);
+  // shallowRef: a deep reactive proxy cannot be structured-cloned into the Worker.
+  const history = shallowRef<GatesHistory | null>(null);
+  const historyLabel = ref(historyLabelOf(null));
+  let historyController: AbortController | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let workerTimer: ReturnType<typeof setTimeout> | null = null;
   let worker: Worker | null = null;
@@ -160,6 +204,7 @@ export function useAdvisorGates(
       weights: weightsOf(allocation.value),
       profile: buildProfile(input),
       keyRatePercent: input.keyRatePercent,
+      history: history.value,
     };
     pending = request;
     gatesBusy.value = true;
@@ -169,7 +214,12 @@ export function useAdvisorGates(
       return;
     }
     runId += 1;
-    active.postMessage({ runId, ...request } satisfies GatesWorkerRequest);
+    try {
+      active.postMessage({ runId, ...request } satisfies GatesWorkerRequest);
+    } catch (error) {
+      fallbackFromWorker(`postMessage failed: ${(error as Error).message}`);
+      return;
+    }
     if (workerTimer) clearTimeout(workerTimer);
     workerTimer = setTimeout(() => {
       if (gatesBusy.value) fallbackFromWorker("timeout");
@@ -181,8 +231,34 @@ export function useAdvisorGates(
     timer = setTimeout(() => compute("express"), DEBOUNCE_MS);
   }
 
+  async function loadHistory(): Promise<void> {
+    historyController?.abort();
+    const controller = new AbortController();
+    historyController = controller;
+    const timeout = setTimeout(() => controller.abort(), HISTORY_TIMEOUT_MS);
+    try {
+      const response = await fetch(HISTORY_URL, { signal: controller.signal });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const parsed = toHistory(await response.json());
+      if (!parsed) throw new Error("unexpected history payload");
+      if (historyController !== controller) return;
+      history.value = parsed;
+      historyLabel.value = historyLabelOf(parsed);
+      schedule();
+    } catch (error) {
+      if ((error as Error).name !== "AbortError") {
+        console.error("history-matrix unavailable", (error as Error).message);
+      }
+      if (historyController === controller) historyLabel.value = historyLabelOf(null);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
   watch([inputs, allocation], schedule, { deep: true, immediate: true });
+  void loadHistory();
   onUnmounted(() => {
+    historyController?.abort();
     if (timer) clearTimeout(timer);
     if (workerTimer) clearTimeout(workerTimer);
     worker?.terminate();
@@ -205,6 +281,7 @@ export function useAdvisorGates(
     gatesBusy,
     bootstrapLabel,
     riskThresholds,
+    historyLabel,
     applyOptimizerWeights,
     runFullGates,
   };

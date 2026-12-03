@@ -52,6 +52,7 @@ export interface GateAssembly {
   historicalWorstMdd: number;
   bootstrapProbExceedStop: number;
   bootstrapCvar95Mdd: number;
+  bootstrapWindowRu?: string;
   syntheticWorstLoss: number;
   reverseStress: ReverseStressResult;
   /** Covariance with ρ + 0.20 for G7. */
@@ -85,6 +86,7 @@ export function buildGateInputs(assembly: GateAssembly): GateInputs {
     historicalWorstMdd: assembly.historicalWorstMdd,
     bootstrapProbExceedStop: assembly.bootstrapProbExceedStop,
     bootstrapCvar95Mdd: assembly.bootstrapCvar95Mdd,
+    ...(assembly.bootstrapWindowRu ? { bootstrapWindowRu: assembly.bootstrapWindowRu } : {}),
     syntheticWorstLoss: assembly.syntheticWorstLoss,
     reverseStress: assembly.reverseStress,
     perturbedWorstLoss: perturbedWorstLoss(

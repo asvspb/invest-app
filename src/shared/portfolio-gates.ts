@@ -40,6 +40,8 @@ export interface GateInputs {
   historicalWorstMdd: number;
   bootstrapProbExceedStop: number;
   bootstrapCvar95Mdd: number;
+  /** Human-readable bootstrap window; defaults to the 2022 preset note. */
+  bootstrapWindowRu?: string;
   syntheticWorstLoss: number;
   reverseStress: ReverseStressResult;
   perturbedWorstLoss: number;
@@ -104,7 +106,8 @@ function evaluateAllGates(inputs: GateInputs): GateEvaluation[] {
     gate("G4", "Блок-бутстрэп", inputs.bootstrapProbExceedStop <= MDD_ALPHA
       && inputs.bootstrapCvar95Mdd <= inputs.dTest + 1e-12,
       `P(MDD > D_stop) = ${pct(inputs.bootstrapProbExceedStop)}; CVaR95 = ${pct(inputs.bootstrapCvar95Mdd)}`,
-      "P ≤ 5 % и CVaR95(MDD) ≤ D_test", "Politis–Romano (окно 2022, TD-22), детерминированный seed"),
+      "P ≤ 5 % и CVaR95(MDD) ≤ D_test",
+      `Politis–Romano (${inputs.bootstrapWindowRu ?? "окно 2022, TD-22"}), детерминированный seed`),
     gate("G5", "Синтетические стрессы", inputs.syntheticWorstLoss <= inputs.dTest + 1e-12,
       `worst L = ${pct(inputs.syntheticWorstLoss)}`, `≤ D_test = ${pct(inputs.dTest)}`,
       "7 калиброванных сценариев §5.3"),

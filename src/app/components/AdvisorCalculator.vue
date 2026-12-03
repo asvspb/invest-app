@@ -50,6 +50,7 @@ const {
   gatesBusy,
   bootstrapLabel,
   riskThresholds,
+  historyLabel,
   applyOptimizerWeights,
   runFullGates,
 } = useAdvisor();
@@ -170,6 +171,7 @@ function onDecimal(event: Event): string {
           <h3 class="tax-title">Канонические гейты (G1–G8)</h3>
           <AdvisorGatesPanel :report="canonicalReport" :options="optimizerOptions"
             :bootstrap-label="bootstrapLabel" :busy="gatesBusy" :thresholds="riskThresholds"
+            :history-label="historyLabel"
             @apply="applyOptimizerWeights" @run-full="runFullGates" />
         </div>
         <div class="result" v-if="stress">

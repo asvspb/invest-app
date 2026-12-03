@@ -59,3 +59,39 @@ describe("portfolio-gates-run: worker payload", () => {
     expect(() => structuredClone(result)).not.toThrow();
   });
 });
+
+describe("portfolio-gates-run: live history", () => {
+  const history = (observations: number): Parameters<typeof runGates>[0]["history"] => {
+    const returns = {} as Record<string, number[]>;
+    for (const id of ASSET_ORDER) {
+      returns[id] = Array.from({ length: observations }, (_, t) => (
+        0.0004 + 0.001 * Math.sin((t + 1) * (ASSET_ORDER.indexOf(id) + 1) * 0.13)
+      ));
+    }
+    return {
+      returns: returns as NonNullable<Parameters<typeof runGates>[0]["history"]>["returns"],
+      dates: Array.from({ length: observations }, (_, t) => `2026-${String(1 + (t % 9)).padStart(2, "0")}`),
+      asOfDate: "2026-12-02",
+      source: "sqlite",
+      stale: false,
+    };
+  };
+
+  it("uses a live window of 60+ observations deterministically", () => {
+    const request = { ...requestBase(), history: history(120) };
+    const first = runGates(request);
+    const second = runGates(request);
+    expect(second.report).toEqual(first.report);
+    expect(() => structuredClone(first)).not.toThrow();
+  });
+
+  it("falls back to the preset episode when the live window is too short", () => {
+    const preset = runGates(requestBase());
+    const shortLive = runGates({ ...requestBase(), history: history(10) });
+    expect(shortLive.report).toEqual(preset.report);
+  });
+});
+
+function requestBase(): GatesRunRequest {
+  return { mode: "express", weights, profile, keyRatePercent: 14 };
+}

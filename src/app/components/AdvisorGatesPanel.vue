@@ -9,6 +9,7 @@ const props = defineProps<{
   bootstrapLabel: string;
   busy: boolean;
   thresholds: { dCapacity: number; dTolerance: number; dTest: number } | null;
+  historyLabel: string;
 }>();
 const emit = defineEmits<{ apply: [method: "ERC" | "HRP" | "CVAR"]; runFull: [] }>();
 
@@ -41,6 +42,7 @@ const thresholdLine = (t: Thresholds): string => {
       <p v-if="props.thresholds" class="gates-thresholds">
         {{ thresholdLine(props.thresholds) }}
       </p>
+      <p class="gates-thresholds">{{ props.historyLabel }}</p>
       <p class="gates-disclaimer">
         PASS — отсутствие опровержения в рамках модели, не гарантия доходности/устойчивости.
       </p>

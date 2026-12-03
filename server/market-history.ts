@@ -22,6 +22,7 @@ const CBR_METALS_URL = "https://www.cbr.ru/scripts/XML_metall.asp";
 const USD_VAL_NM_RQ = "R01235";
 const GOLD_CODE = "1";
 const PAGE_SIZE = 100;
+const MAX_PAGES = 50;
 const HISTORY_YEARS = 5;
 const REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const MS_PER_DAY = 86_400_000;
@@ -96,17 +97,16 @@ function parseCbrGold(xml: string): SeriesPoint[] {
     const code = /Code="(\d+)"/.exec(match[0])?.[1];
     if (code !== GOLD_CODE) continue;
     const date = fromCbrDate(match[1] ?? "");
-    const buy = /<Buy>([\d,]+)<\/Buy>/.exec(match[2] ?? "")?.[1];
+    const buy = /<Buy>([\d.,]+)<\/Buy>/.exec(match[2] ?? "")?.[1];
     if (!date || !buy) continue;
-    const close = Number(buy.replace(",", "."));
-    if (Number.isFinite(close) && close > 0) points.push({ trade_date: date, close });
+    const close = Number(buy.replace(",", "."));    if (Number.isFinite(close) && close > 0) points.push({ trade_date: date, close });
   }
   return points;
 }
 
 async function fetchIssSeries(ticker: string, from: string, till: string): Promise<SeriesPoint[]> {
   const points: SeriesPoint[] = [];
-  for (let start = 0; ; start += PAGE_SIZE) {
+  for (let start = 0; start < PAGE_SIZE * MAX_PAGES; start += PAGE_SIZE) {
     const url = `${ISS_HISTORY}/${ticker}.json?from=${from}&till=${till}`
       + `&history.columns=TRADEDATE,CLOSE&iss.meta=off&start=${start}`;
     const response = await fetchWithTimeout(url);
@@ -162,18 +162,27 @@ async function refreshSeries(series: (typeof SERIES)[number], full: boolean): Pr
   storeSeries(series.id, series.source, points);
 }
 
-let refreshPromise: Promise<void> | null = null;
+let refreshPromise: Promise<RefreshResult> | null = null;
 
-/** Incremental refresh with in-flight dedup; per-series failures are logged, not thrown. */
-export function refreshMarketHistory(options: { full?: boolean } = {}): Promise<void> {
+export interface RefreshResult {
+  /** Series ids that failed in this refresh (empty when every series succeeded). */
+  failed: StoredSeriesId[];
+}
+
+/** Incremental refresh with in-flight dedup; per-series failures are reported, not thrown. */
+export function refreshMarketHistory(options: { full?: boolean } = {}): Promise<RefreshResult> {
   if (refreshPromise) return refreshPromise;
   const run = Promise.all(SERIES.map(async (series) => {
     try {
       await refreshSeries(series, options.full ?? false);
+      return null;
     } catch (error) {
       console.error(`market-history: ${series.id} refresh failed`, (error as Error).message);
+      return series.id;
     }
-  })).then(() => undefined);
+  })).then((ids) => ({
+    failed: ids.filter((id): id is StoredSeriesId => id !== null),
+  }));
   refreshPromise = run.finally(() => { refreshPromise = null; });
   return refreshPromise;
 }

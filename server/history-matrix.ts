@@ -170,11 +170,10 @@ export function registerPortfolioHistoryRoutes(app: Express): void {
     const days = parseDays(req.query.days);
     let upstreamError: string | undefined;
     if (req.query.refresh === "1" || req.query.refresh === "true") {
-      try {
-        await refreshMarketHistory();
-      } catch (error) {
-        upstreamError = (error as Error).message;
-      }
+      const result = await refreshMarketHistory();
+      upstreamError = result.failed.length > 0
+        ? `refresh failed: ${result.failed.join(", ")}`
+        : undefined;
     }
     try {
       const matrix = assembleHistoryMatrix(readHistoryRows(), buildPresetFallback(), {

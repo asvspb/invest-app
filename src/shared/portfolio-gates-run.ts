@@ -11,6 +11,7 @@ import {
   CLASS_CORRELATIONS,
   HISTORICAL_EPISODES,
   boundsVectors,
+  type HistoricalEpisode,
 } from "./portfolio-presets";
 import { correlationFromCovariance, covarianceFromCorrelation } from "./portfolio-matrix";
 import { computeCovarianceSet, computeEulerRiskBudget } from "./portfolio-stats";
@@ -57,14 +58,70 @@ const DURATION_RECORD = Object.fromEntries(
   ASSET_ORDER.map((id) => [id, ASSET_PARAMS[id].durationYears]),
 ) as Record<AssetClassId, number>;
 const MAX_MU_NET = Math.max(...MU);
-const EPISODE = HISTORICAL_EPISODES.find((item) => item.id === BOOTSTRAP_EPISODE_ID)
+const MIN_LIVE_DAYS = 60;
+const PRESET_EPISODE = HISTORICAL_EPISODES.find((item) => item.id === BOOTSTRAP_EPISODE_ID)
   ?? HISTORICAL_EPISODES[0]!;
-const SCENARIOS = Array.from(
-  { length: EPISODE.observations },
-  (_, t) => ASSET_ORDER.map((id) => EPISODE.returns[id]?.[t] ?? 0),
+const PRESET_SCENARIOS = Array.from(
+  { length: PRESET_EPISODE.observations },
+  (_, t) => ASSET_ORDER.map((id) => PRESET_EPISODE.returns[id]?.[t] ?? 0),
 );
-const COVARIANCE_SET = computeCovarianceSet(SCENARIOS, STRESS_COVARIANCE_CONFIG);
-const STRESS_SIGMA = COVARIANCE_SET.stress;
+const PRESET_SIGMA = computeCovarianceSet(PRESET_SCENARIOS, STRESS_COVARIANCE_CONFIG).stress;
+
+/** Live daily window from /api/portfolio/history-matrix (TD-22). */
+export interface GatesHistory {
+  returns: Record<AssetClassId, number[]>;
+  dates: string[];
+  asOfDate: string;
+  source: "sqlite" | "snapshot_fallback";
+  stale: boolean;
+}
+
+interface GatesContext {
+  episode: HistoricalEpisode;
+  scenarios: number[][];
+  sigma: number[][];
+}
+
+const PRESET_CONTEXT: GatesContext = {
+  episode: PRESET_EPISODE,
+  scenarios: PRESET_SCENARIOS,
+  sigma: PRESET_SIGMA,
+};
+
+let liveCache: { history: GatesHistory; context: GatesContext } | null = null;
+
+/**
+ * Live history when it has enough observations, otherwise the immutable 2022 episode.
+ * G3 (evalHistoricalDrawdown) always stays on the 2008/2014/2022 reference episodes.
+ */
+function contextFor(history?: GatesHistory | null): GatesContext {
+  if (!history) return PRESET_CONTEXT;
+  const observations = Math.min(...ASSET_ORDER.map((id) => history.returns[id]?.length ?? 0));
+  if (observations < MIN_LIVE_DAYS) return PRESET_CONTEXT;
+  if (liveCache?.history === history) return liveCache.context;
+  const scenarios = Array.from(
+    { length: observations },
+    (_, t) => ASSET_ORDER.map((id) => history.returns[id]?.[t] ?? 0),
+  );
+  const context: GatesContext = {
+    episode: {
+      id: "live",
+      labelRu: "Живая дневная история",
+      startDate: history.dates[0] ?? "",
+      endDate: history.asOfDate,
+      aggregation: "daily",
+      observations,
+      proxyTickersRu: "",
+      sourceRu: "MOEX ISS / ЦБ (history-matrix)",
+      snapshotDate: history.asOfDate,
+      returns: history.returns,
+    },
+    scenarios,
+    sigma: computeCovarianceSet(scenarios, STRESS_COVARIANCE_CONFIG).stress,
+  };
+  liveCache = { history, context };
+  return context;
+}
 
 function perturbedSigma(): number[][] {
   const correlations = correlationFromCovariance(CALM_SIGMA).map((row) => [...row]);
@@ -85,6 +142,8 @@ export interface GatesRunRequest {
   weights: Weights;
   profile: RiskProfileInput;
   keyRatePercent: number;
+  /** Live history matrix; null/absent falls back to the 2022 preset episode. */
+  history?: GatesHistory | null;
 }
 
 export interface GatesThresholds { dCapacity: number; dTolerance: number; dTest: number; }
@@ -107,20 +166,25 @@ export interface GatesWorkerResponse {
 
 const vector = (weights: Weights): number[] => ASSET_ORDER.map((id) => weights[id] ?? 0);
 
-function buildOptimizers(rReqNetNom: number, dMax: number): OptimizerResult[] {
+function buildOptimizers(
+  rReqNetNom: number,
+  dMax: number,
+  context: GatesContext,
+): OptimizerResult[] {
   const bounds = boundsVectors();
+  const sigma = context.sigma;
   const bandOptions = {
     seed: BOOTSTRAP_SEED,
     samples: BAND_SAMPLES,
     bounds,
-    sigma: STRESS_SIGMA,
+    sigma,
     covarianceOf: (rows: number[][]) => computeCovarianceSet(rows, STRESS_COVARIANCE_CONFIG).stress,
   };
-  const cvar = solveMinCvar(SCENARIOS, MU, rReqNetNom, DURATIONS, dMax, bounds);
-  const erc = solveErc(STRESS_SIGMA, undefined, bounds);
-  const hrp = solveHrp(STRESS_SIGMA, bounds);
-  const ercBands = computeBootstrapWeightBands("ERC", SCENARIOS, bandOptions);
-  const hrpBands = computeBootstrapWeightBands("HRP", SCENARIOS, bandOptions);
+  const cvar = solveMinCvar(context.scenarios, MU, rReqNetNom, DURATIONS, dMax, bounds);
+  const erc = solveErc(sigma, undefined, bounds);
+  const hrp = solveHrp(sigma, bounds);
+  const ercBands = computeBootstrapWeightBands("ERC", context.scenarios, bandOptions);
+  const hrpBands = computeBootstrapWeightBands("HRP", context.scenarios, bandOptions);
   const option = (
     method: "ERC" | "HRP" | "CVAR",
     candidate: Weights,
@@ -150,19 +214,20 @@ function buildOptimizers(rReqNetNom: number, dMax: number): OptimizerResult[] {
 /** Canonical gates pipeline; the only entry point used by the Worker and the fallback. */
 export function runGates(request: GatesRunRequest): GatesRunResult {
   const { weights, profile, mode, keyRatePercent } = request;
+  const context = contextFor(request.history);
   const riskFreeNet = (keyRatePercent / 100) * (1 - ADVISOR_TAX);
   const derivedRisk = deriveRiskProfile(profile, riskFreeNet, MAX_MU_NET);
   const dMax = DURATION_SAFETY * derivedRisk.dTest / RATE_SHOCK_STEP;
 
   const historical = evalHistoricalDrawdown(weights);
   const bootstrap = runBlockBootstrap(
-    portfolioReturnSeries(weights, EPISODE),
+    portfolioReturnSeries(weights, context.episode),
     derivedRisk.dStop,
     { mode, paths: mode === "express" ? EXPRESS_PATHS : FULL_PATHS, horizonYears: profile.horizonYears },
   );
   const synthetic = runCalibratedStress(weights);
-  const reverse = computeReverseStress(weights, MU, STRESS_SIGMA, derivedRisk.dStop);
-  const riskBudget = computeEulerRiskBudget(weights, STRESS_SIGMA, SCENARIOS, DURATION_RECORD);
+  const reverse = computeReverseStress(weights, MU, context.sigma, derivedRisk.dStop);
+  const riskBudget = computeEulerRiskBudget(weights, context.sigma, context.scenarios, DURATION_RECORD);
 
   const report = evaluateGates(buildGateInputs({
     weights,
@@ -172,6 +237,9 @@ export function runGates(request: GatesRunRequest): GatesRunResult {
     historicalWorstMdd: historical.worstMdd,
     bootstrapProbExceedStop: bootstrap.probExceedStop,
     bootstrapCvar95Mdd: bootstrap.cvar95Mdd,
+    bootstrapWindowRu: context.episode.id === "live"
+      ? `живое окно ${context.episode.observations} дней`
+      : "окно 2022, TD-22",
     syntheticWorstLoss: synthetic.worstLoss,
     reverseStress: reverse,
     perturbedSigma: PERTURBED_SIGMA,
@@ -181,7 +249,7 @@ export function runGates(request: GatesRunRequest): GatesRunResult {
   }));
   return {
     report,
-    options: buildOptimizers(derivedRisk.rReqNetNom, dMax),
+    options: buildOptimizers(derivedRisk.rReqNetNom, dMax, context),
     thresholds: {
       dCapacity: derivedRisk.dCapacity,
       dTolerance: profile.dTolerance,
