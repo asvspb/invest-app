@@ -3,6 +3,8 @@ import { reactive, ref } from "vue";
 import { ASSET_CLASSES, ASSET_ORDER } from "@shared/advisor-portfolio";
 import { usePortfolio, type NewLot } from "./usePortfolio";
 import PortfolioPlanPanel from "./PortfolioPlanPanel.vue";
+import PortfolioNavPanel from "./PortfolioNavPanel.vue";
+import { usePortfolioNav } from "./usePortfolioNav";
 import { usePortfolioPlan } from "./usePortfolioPlan";
 
 const {
@@ -35,6 +37,15 @@ const {
   confirmPlan,
   refreshAll,
 } = usePortfolioPlan(() => load(true));
+
+const {
+  points: navPoints,
+  current: navCurrent,
+  trigger: navTrigger,
+  recomputing: navBusy,
+  message: navMessage,
+  recompute: recomputeNav,
+} = usePortfolioNav();
 
 function refreshAllData(): void {
   void load(true);
@@ -228,6 +239,9 @@ async function close(lotId: number): Promise<void> {
           <p v-if="openLots.length === 0" class="field-hint">Открытых лотов нет.</p>
           <p v-else class="field-hint">* — цена устарела или котировка недоступна, взята цена покупки.</p>
         </div>
+
+        <PortfolioNavPanel :points="navPoints" :current="navCurrent" :trigger="navTrigger"
+          :recomputing="navBusy" :message="navMessage" @recompute="recomputeNav" />
 
         <PortfolioPlanPanel :plan="plan" :events="events" :busy="planBusy"
           :message="planMessage" :error-text="planError" @confirm="confirmPlan" />

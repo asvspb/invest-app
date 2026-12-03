@@ -24,6 +24,7 @@ import { registerPortfolioRoutes } from "./portfolio-routes";
 import { registerPortfolioValuationRoutes } from "./portfolio-valuation";
 import { registerPortfolioRebalanceRoutes } from "./portfolio-rebalance";
 import { registerPortfolioEventRoutes } from "./portfolio-events";
+import { registerPortfolioNavRoutes, startPortfolioNav } from "./portfolio-nav";
 import { startMarketHistory } from "./market-history";
 import { getCachedKeyRate, setCachedKeyRate } from "./key-rate-state";
 
@@ -175,6 +176,7 @@ registerPortfolioRoutes(app);
 registerPortfolioValuationRoutes(app);
 registerPortfolioRebalanceRoutes(app);
 registerPortfolioEventRoutes(app);
+registerPortfolioNavRoutes(app);
 
 /**
  * Unknown /api/* must be JSON 404, not the SPA index.html.
@@ -199,6 +201,7 @@ app.listen(port, () => {
   loadCbrKeyRate();
   startSnapshots();
   startMarketHistory();
+  startPortfolioNav();
   void initSectorMonitor().catch((e) => console.error("Sector monitor init failed:", e));
   console.log(`Investment calculator running at http://localhost:${port}`);
 });

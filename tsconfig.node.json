@@ -38,6 +38,7 @@
     "src/shared/portfolio-gates.ts",
     "src/shared/portfolio-gate-inputs.ts",
     "src/shared/portfolio-gates-run.ts",
-    "src/shared/portfolio-rebalance.ts"
+    "src/shared/portfolio-rebalance.ts",
+    "src/shared/portfolio-nav.ts"
   ]
 }

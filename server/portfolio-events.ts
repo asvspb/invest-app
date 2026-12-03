@@ -13,11 +13,13 @@ import { ASSET_PARAMS } from "../src/shared/portfolio-presets";
 import { ASSET_ORDER } from "../src/shared/advisor-portfolio";
 import type { AssetClassId } from "../src/shared/advisor-types";
 import type { RiskProfileInput } from "../src/shared/portfolio-types";
+import type { DrawdownTrigger } from "../src/shared/portfolio-nav";
+import { currentNavTrigger } from "./portfolio-nav";
 
 type Severity = "info" | "warning" | "critical";
 
 export interface PortfolioEvent {
-  type: "maturity" | "offer" | "roll_down" | "ldv" | "key_rate" | "stale";
+  type: "maturity" | "offer" | "roll_down" | "ldv" | "key_rate" | "stale" | "drawdown";
   severity: Severity;
   titleRu: string;
   detailRu: string;
@@ -51,6 +53,7 @@ export interface EventsInput {
   keyRate: number | null;
   keyRateDate: string;
   keyRateSource: "observations" | "cached";
+  drawdown?: DrawdownTrigger | null;
 }
 
 const MS_PER_DAY = 86_400_000;
@@ -156,6 +159,15 @@ function policyEvents(input: EventsInput): PortfolioEvent[] {
 /** Pure event assembly; the route only adds DB/valuation data. */
 export function buildEventsFromData(input: EventsInput): PortfolioEvent[] {
   const events = [...lotEvents(input), ...policyEvents(input)];
+  if (input.drawdown?.active) {
+    events.push({
+      type: "drawdown",
+      severity: input.drawdown.level === "L2" ? "critical" : "warning",
+      titleRu: `Просадка ${input.drawdown.level}`,
+      detailRu: input.drawdown.reasonRu,
+      date: input.today,
+    });
+  }
   if (input.valuationStale) {
     events.push({
       type: "stale", severity: "warning",
@@ -197,6 +209,7 @@ export function registerPortfolioEventRoutes(app: Express): void {
         keyRate,
         keyRateDate: observation?.as_of_date ?? today,
         keyRateSource: observation ? "observations" : "cached",
+        drawdown: currentNavTrigger(getDb()),
       });
       res.json({ asOfDate: today, events });
     } catch (error) {

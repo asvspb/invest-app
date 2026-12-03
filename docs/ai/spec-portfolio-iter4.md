@@ -96,6 +96,11 @@ export function drawdownTrigger(point: NavPoint, dStop: number, dBuffer: number)
 
 - Первый день: `TR = 1`, `HWM = 1`, `drawdown = 0`, счётчики 0.
 - `dailyReturn = (NAV − flow) / NAV_prev − 1`; защита `NAV_prev > 0`.
+- **После stale-дня** базой служит последняя не-stale точка, а поток суммируется за весь
+  интервал `(lastValidDate, date]`; иначе деление на деградированный NAV даёт ложный скачок.
+- `totalValueRub <= 0` (нет лотов) — день не пишется; при `NAV_prev <= 0` или
+  `NAV − flow <= 0` `dailyReturn = 0` и `valuation_stale = true`, TR никогда не ≤ 0/NaN.
+- Знак потока: `+Math.abs(amount)` для `deposit_in`, `−Math.abs(amount)` для `withdraw`.
 - Поток в первый день не создаёт доходность (TR = 1).
 - `drawdown = max(0, (HWM − TR)/HWM)`; `HWM = max(prev.HWM, TR)`.
 - L1-счётчик: `drawdown ≥ max(0, dStop − dBuffer)`; L2: `drawdown ≥ dStop`; иначе 0.
@@ -119,8 +124,12 @@ export function drawdownTrigger(point: NavPoint, dStop: number, dBuffer: number)
      ниже, HWM остаётся максимумом по всем известным TR).
 - Планировщик: `setInterval` проверяет раз в 10 минут, что сегодня торговый день, время
   ≥ 19:30 МСК и записи за сегодня нет → расчёт. `unref()`, не блокирует старт.
-- Ручной запуск: `POST /api/portfolio/nav/recompute` (под `requireWriteAccess`),
-  тело `{ date }` — для восстановления после сбоя; ответ — точка.
+- Ручной запуск: `POST /api/portfolio/nav/recompute` (под `requireWriteAccess`) принимает
+  **только сегодняшнюю дату МСК** (прошлая/будущая → 400): `getValuation()` отдаёт текущие
+  котировки, а не исторические. При повторном расчёте
+  `hwm = max(step.hwm, SELECT MAX(hwm_peak))`, чтобы HWM не снизился.
+- Даты транзакций хранятся в UTC ISO, а `as_of_date` — МСК: `ts` приводится к МСК-дате
+  в JS (`Europe/Moscow`), не через `substr` в SQL.
 
 ### 4.2. `GET /api/portfolio/nav?days=365`
 
@@ -156,6 +165,10 @@ interface NavResponse {
   - L1 — «заморозить докупку риска, разобрать декомпозицию по классам»;
   - L2 — «диагностика: кредитный слом vs системная переоценка; план возврата 3 траншами».
 - Никаких кнопок «сбросить HWM» и «продать автоматически».
+- График — лёгкий inline-SVG (линия TR, пунктир HWM, серые stale-точки), без
+  lightweight-charts в основном бандле.
+- Активный триггер L1/L2 дублируется в `GET /api/portfolio/events` (warning/critical),
+  чтобы все алерты были в одной ленте.
 
 ---
 

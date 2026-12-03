@@ -115,7 +115,12 @@ interface SellCandidate {
 }
 
 /** Funnel B (IIS-3, no withholding) before C (broker, LDV-aware), losses first. */
-function rankCandidates(lots: RebalanceLot[], asOfDate: string, taxRate: number): SellCandidate[] {
+function rankCandidates(
+  lots: RebalanceLot[],
+  asOfDate: string,
+  taxRate: number,
+  ldvWarnDays: number,
+): SellCandidate[] {
   return lots.map((lot) => {
     const daysHeld = daysBetween(lot.buyDate, asOfDate);
     const unitProfit = lot.priceRub - lot.avgBuyPrice;
@@ -125,7 +130,7 @@ function rankCandidates(lots: RebalanceLot[], asOfDate: string, taxRate: number)
       lot,
       daysHeld,
       taxPerUnit: taxed && unitProfit > 0 ? unitProfit * taxRate : 0,
-      ldvAtRisk: taxed && LDV_YEARS * DAYS_IN_YEAR - daysHeld < LDV_WARN_DAYS,
+      ldvAtRisk: taxed && LDV_YEARS * DAYS_IN_YEAR - daysHeld < ldvWarnDays,
       taxed,
     };
   }).sort((a, b) => {
@@ -185,7 +190,9 @@ export function buildRebalancePlan(input: RebalanceInput): RebalancePlanCore {
     let remaining = -deltas[id]!;
     const candidates = rankCandidates(
       input.lots.filter((lot) => lot.assetClass === id && lot.accountType !== "DEPOSIT" && lot.quantity > 0 && lot.priceRub > 0),
-      input.asOfDate, taxRate,
+      input.asOfDate,
+      taxRate,
+      input.ldvWarnDays ?? LDV_WARN_DAYS,
     );
     for (const candidate of candidates) {
       if (remaining <= 1e-6) break;
@@ -214,8 +221,12 @@ export function buildRebalancePlan(input: RebalanceInput): RebalancePlanCore {
     if (remaining > 1e-6) violations.push(`${id}: не хватает лотов, чтобы продать ${round2(remaining)} ₽`);
   }
 
-  const buyAccount = orders.some((order) => order.side === "sell" && order.accountType === "IIS3")
-    ? "IIS3" : "BROKER";
+  const pools = new Map<"IIS3" | "BROKER", number>([["IIS3", 0], ["BROKER", cash]]);
+  for (const order of orders) {
+    if (order.side !== "sell") continue;
+    const account = order.accountType === "IIS3" ? "IIS3" : "BROKER";
+    pools.set(account, (pools.get(account) ?? 0) + order.amountRub - order.estimatedTaxRub);
+  }
   const buyClasses = ASSET_ORDER.filter((id) => deltas[id]! > 0);
   const needed = buyClasses.reduce((sum, id) => sum + deltas[id]!, 0);
   const budget = Math.min(available, needed);
@@ -225,20 +236,29 @@ export function buildRebalancePlan(input: RebalanceInput): RebalancePlanCore {
       continue;
     }
     const share = needed > 0 ? deltas[id]! / needed : 0;
-    const amount = budget * share;
-    if (amount <= 1) continue;
-    orders.push({
-      lotId: null, accountType: buyAccount, assetClass: id, secid: "", side: "buy",
-      quantity: 0, amountRub: round2(amount), estimatedTaxRub: 0,
-      feeRub: round2(amount * FEE_RATE), reason: "drift", warnings: [],
-    });
+    let left = budget * share;
+    if (left <= 1) continue;
+    for (const account of ["IIS3", "BROKER"] as const) {
+      if (left <= 1) break;
+      const pool = pools.get(account) ?? 0;
+      const use = Math.min(pool, left);
+      if (use <= 1) continue;
+      orders.push({
+        lotId: null, accountType: account, assetClass: id, secid: "", side: "buy",
+        quantity: 0, amountRub: round2(use), estimatedTaxRub: 0,
+        feeRub: round2(use * FEE_RATE), reason: "drift", warnings: [],
+      });
+      pools.set(account, pool - use);
+      left -= use;
+    }
   }
   if (budget + 1e-6 < needed) {
     violations.push(`недостаточно средств: нужно ${round2(needed)} ₽, доступно ${round2(budget)} ₽`);
   }
 
-  const after = { ...before };
   const scale = total + initialCash;
+  const after = zeroWeights();
+  for (const id of ASSET_ORDER) after[id] = (before[id] ?? 0) * total / scale;
   for (const order of orders) {
     const shift = (order.side === "sell" ? -order.amountRub : order.amountRub) / scale;
     after[order.assetClass] = (after[order.assetClass] ?? 0) + shift;

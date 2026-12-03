@@ -54,6 +54,18 @@ CREATE TABLE IF NOT EXISTS portfolio_transactions (
 );
 CREATE INDEX IF NOT EXISTS idx_tx_lot ON portfolio_transactions(lot_id);
 CREATE INDEX IF NOT EXISTS idx_tx_ts ON portfolio_transactions(ts);
+CREATE TABLE IF NOT EXISTS portfolio_nav (
+  as_of_date TEXT PRIMARY KEY,
+  total_value_rub REAL NOT NULL,
+  external_flow_rub REAL NOT NULL DEFAULT 0,
+  total_return_index REAL NOT NULL,
+  hwm_peak REAL NOT NULL,
+  drawdown REAL NOT NULL,
+  days_below_d_test INTEGER NOT NULL DEFAULT 0,
+  days_below_d_stop INTEGER NOT NULL DEFAULT 0,
+  valuation_stale INTEGER NOT NULL DEFAULT 0,
+  computed_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS rebalance_confirmations (
   plan_id TEXT PRIMARY KEY,
   policy_version_id INTEGER NOT NULL,
