@@ -1,0 +1,229 @@
+/**
+ * @fileoverview Four-contour stress engine (methodology §5). Pure functions,
+ * deterministic, no DOM. All losses use the non-negative convention.
+ * The G1–G8 collector lives in portfolio-gates.ts and is re-exported here.
+ */
+
+import { ASSET_ORDER } from "./advisor-portfolio";
+import type { AssetClassId } from "./advisor-types";
+import { dot, matVec, type Matrix } from "./portfolio-matrix";
+import {
+  ASSET_PARAMS,
+  HISTORICAL_EPISODES,
+  PROXY_DISCOUNTS,
+  SHOCK_SCENARIOS,
+  type AssetClassParams,
+  type HistoricalEpisode,
+  type ShockScenario,
+} from "./portfolio-presets";
+import type { ReverseStressResult, Weights } from "./portfolio-types";
+
+export { evaluateGates, GATE_DISCLAIMER_RU, type GateInputs } from "./portfolio-gates";
+
+export const BOOTSTRAP_SEED = 20261202;
+export const AVG_BLOCK_LEN = 21;
+export const EXPRESS_PATHS = 1_000;
+export const FULL_PATHS = 10_000;
+export const DEFAULT_PATHS = 2_000;
+const MDD_ALPHA = 0.05;
+const ZERO_VARIANCE = 1e-18;
+
+/** Deterministic PRNG — no Math.random() anywhere in the engine. */
+export function mulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function weightsToVector(weights: Weights): number[] {
+  return ASSET_ORDER.map((id) => weights[id] ?? 0);
+}
+
+/** Contour 1 input: daily/weekly portfolio return series with a one-off proxy haircut. */
+export function portfolioReturnSeries(
+  weights: Weights,
+  episode: HistoricalEpisode,
+  proxyDiscount = 0,
+): Float64Array {
+  const w = weightsToVector(weights);
+  const fx = ASSET_ORDER.indexOf("replacement_bonds");
+  const n = episode.observations;
+  const out = new Float64Array(n);
+  for (let t = 0; t < n; t += 1) {
+    let r = 0;
+    for (let i = 0; i < w.length; i += 1) {
+      r += (w[i] ?? 0) * (episode.returns[ASSET_ORDER[i]!]?.[t] ?? 0);
+    }
+    if (t === 0) r -= (w[fx] ?? 0) * proxyDiscount;
+    out[t] = r;
+  }
+  return out;
+}
+
+export function maxDrawdown(series: Float64Array): number {
+  let value = 1;
+  let peak = 1;
+  let worst = 0;
+  for (let i = 0; i < series.length; i += 1) {
+    value *= 1 + (series[i] ?? 0);
+    if (value > peak) peak = value;
+    const drawdown = peak > 0 ? (peak - value) / peak : 0;
+    if (drawdown > worst) worst = drawdown;
+  }
+  return worst;
+}
+
+export interface HistoricalStressResult {
+  worstMdd: number;
+  byEpisode: { id: string; worstMdd: number }[];
+}
+
+/** Contour 1 — worst drawdown across real episodes and proxy discounts. */
+export function evalHistoricalDrawdown(
+  weights: Weights,
+  episodes: HistoricalEpisode[] = HISTORICAL_EPISODES,
+  discounts: readonly number[] = PROXY_DISCOUNTS,
+): HistoricalStressResult {
+  const byEpisode = episodes.map((episode) => {
+    let worst = 0;
+    for (const discount of discounts) {
+      worst = Math.max(worst, maxDrawdown(portfolioReturnSeries(weights, episode, discount)));
+    }
+    return { id: episode.id, worstMdd: worst };
+  });
+  return { worstMdd: Math.max(0, ...byEpisode.map((e) => e.worstMdd)), byEpisode };
+}
+
+export interface BootstrapConfig {
+  paths?: number;
+  horizonYears?: number;
+  avgBlockLen?: number;
+  seed?: number;
+  mode?: "express" | "full";
+}
+
+export interface BootstrapResult {
+  mode: "express" | "full";
+  paths: number;
+  seed: number;
+  avgBlockLen: number;
+  probExceedStop: number;
+  cvar95Mdd: number;
+}
+
+/** Contour 2 — stationary block bootstrap (Politis–Romano) on a scalar 1D return series. */
+export function runBlockBootstrap(
+  portfolioReturns: Float64Array,
+  dStop: number,
+  config: BootstrapConfig = {},
+): BootstrapResult {
+  const mode = config.mode ?? "full";
+  const paths = config.paths
+    ?? (mode === "express" ? EXPRESS_PATHS : mode === "full" ? FULL_PATHS : DEFAULT_PATHS);
+  const avgBlockLen = config.avgBlockLen ?? AVG_BLOCK_LEN;
+  const seed = config.seed ?? BOOTSTRAP_SEED;
+  const horizonDays = Math.max(1, Math.round((config.horizonYears ?? 5) * 252));
+  const n = portfolioReturns.length;
+  if (n === 0 || paths <= 0) {
+    return { mode, paths: Math.max(0, paths), seed, avgBlockLen, probExceedStop: 0, cvar95Mdd: 0 };
+  }
+
+  const random = mulberry32(seed);
+  const newStart = 1 / avgBlockLen;
+  const mdds: number[] = [];
+  let exceed = 0;
+  for (let p = 0; p < paths; p += 1) {
+    let index = Math.floor(random() * n);
+    let value = 1;
+    let peak = 1;
+    let worst = 0;
+    for (let t = 0; t < horizonDays; t += 1) {
+      value *= 1 + (portfolioReturns[index] ?? 0);
+      if (value > peak) peak = value;
+      const drawdown = peak > 0 ? (peak - value) / peak : 0;
+      if (drawdown > worst) worst = drawdown;
+      index = random() < newStart ? Math.floor(random() * n) : (index + 1) % n;
+    }
+    mdds.push(worst);
+    if (worst > dStop) exceed += 1;
+  }
+
+  mdds.sort((a, b) => b - a);
+  const tailCount = Math.max(1, Math.ceil(paths * MDD_ALPHA));
+  let tailSum = 0;
+  for (let i = 0; i < tailCount; i += 1) tailSum += mdds[i] ?? 0;
+  return {
+    mode,
+    paths,
+    seed,
+    avgBlockLen,
+    probExceedStop: exceed / paths,
+    cvar95Mdd: tailSum / tailCount,
+  };
+}
+
+export interface SyntheticStressResult {
+  worstLoss: number;
+  scenarios: { id: string; titleRu: string; loss: number }[];
+}
+
+function classRateLoss(params: AssetClassParams, rateShock: number): number {
+  if (rateShock <= 0 || params.durationYears <= 0) return 0;
+  const gain = -params.durationYears * rateShock
+    + 0.5 * params.convexity * rateShock * rateShock;
+  return Math.max(0, -gain);
+}
+
+/** Contour 3 — calibrated analytic shock matrix (methodology §5.3). */
+export function runCalibratedStress(
+  weights: Weights,
+  params: Record<AssetClassId, AssetClassParams> = ASSET_PARAMS,
+  scenarios: ShockScenario[] = SHOCK_SCENARIOS,
+): SyntheticStressResult {
+  const result = scenarios.map((scenario) => {
+    const rateShock = scenario.rateShockBp / 10_000;
+    let loss = 0;
+    for (const id of ASSET_ORDER) {
+      const fixed = scenario.fixedLoss[id] ?? 0;
+      const total = Math.max(0, fixed + classRateLoss(params[id], rateShock));
+      loss += (weights[id] ?? 0) * total;
+    }
+    return { id: scenario.id, titleRu: scenario.titleRu, loss };
+  });
+  return { worstLoss: Math.max(0, ...result.map((r) => r.loss)), scenarios: result };
+}
+
+const MAHALANOBIS_MIN = 2.5;
+
+/** Contour 4 — closed-form reverse stress and Mahalanobis distance. */
+export function computeReverseStress(
+  weights: Weights,
+  mu: number[],
+  sigmaStress: Matrix,
+  dStop: number,
+): ReverseStressResult {
+  const w = weightsToVector(weights);
+  const sigmaW = matVec(sigmaStress, w);
+  const varW = dot(w, sigmaW);
+  if (!(varW > ZERO_VARIANCE)) {
+    const zero = {} as Weights;
+    for (const id of ASSET_ORDER) zero[id] = 0;
+    return { shockVector: zero, mahalanobisDistance: Number.POSITIVE_INFINITY, passesDistanceGate: true };
+  }
+  const numerator = dStop + dot(w, mu);
+  const shockVector = {} as Weights;
+  ASSET_ORDER.forEach((id, i) => {
+    shockVector[id] = (mu[i] ?? 0) - (numerator / varW) * (sigmaW[i] ?? 0);
+  });
+  const distance = Math.abs(numerator) / Math.sqrt(varW);
+  return {
+    shockVector,
+    mahalanobisDistance: distance,
+    passesDistanceGate: distance >= MAHALANOBIS_MIN,
+  };
+}

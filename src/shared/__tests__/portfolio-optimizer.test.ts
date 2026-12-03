@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import { ASSET_ORDER } from "@shared/advisor-portfolio";
+import {
+  MAX_DYKSTRA_ITERS,
+  computeBootstrapWeightBands,
+  projectDykstra,
+  projectSimplex,
+  solveErc,
+  solveHrp,
+  solveMinCvar,
+  type Bounds,
+} from "@shared/portfolio-optimizer";
+import { dot } from "@shared/portfolio-matrix";
+import type { Weights } from "@shared/portfolio-types";
+
+const diagonalSigma = (vols: number[], rho = 0.2): number[][] => vols.map(
+  (vi, i) => vols.map((vj, j) => (i === j ? vi * vi : rho * vi * vj)),
+);
+
+const vector = (weights: Weights): number[] => ASSET_ORDER.map((id) => weights[id] ?? 0);
+
+describe("portfolio-optimizer: ERC", () => {
+  it("equalizes volatility risk contributions for equal budgets", () => {
+    const sigma = diagonalSigma([0.01, 0.06, 0.05, 0.12, 0.2, 0.24, 0.01]);
+    const weights = solveErc(sigma);
+    const w = vector(weights);
+    const sigmaW = sigma.map((row) => dot(row, w));
+    const variance = dot(w, sigmaW);
+    const contributions = w.map((wi, i) => (wi * (sigmaW[i] ?? 0)) / variance);
+    for (const rc of contributions) expect(rc).toBeCloseTo(1 / ASSET_ORDER.length, 2);
+    expect(w.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
+  });
+
+  it("respects an explicit risk-budget vector", () => {
+    const sigma = diagonalSigma([0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35]);
+    const budgets = [0.4, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1];
+    const weights = solveErc(sigma, budgets);
+    const w = vector(weights);
+    const sigmaW = sigma.map((row) => dot(row, w));
+    const variance = dot(w, sigmaW);
+    expect((w[0]! * (sigmaW[0] ?? 0)) / variance).toBeCloseTo(0.4, 1);
+  });
+});
+
+describe("portfolio-optimizer: HRP", () => {
+  it("returns normalized non-negative weights and favours lower volatility", () => {
+    const sigma = diagonalSigma([0.05, 0.1, 0.12, 0.15, 0.18, 0.3, 0.06], 0.2);
+    const weights = solveHrp(sigma);
+    const w = vector(weights);
+    expect(w.every((value) => value >= -1e-12)).toBe(true);
+    expect(w.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
+    const lowVol = weights.money_market;
+    const highVol = weights.index_equities;
+    expect(lowVol).toBeGreaterThan(highVol);
+  });
+});
+
+describe("portfolio-optimizer: minimum CVaR", () => {
+  const scenarios = Array.from({ length: 240 }, (_, t) => {
+    const shock = t % 12 === 0 ? -0.12 : 0.004 + 0.001 * Math.sin(t);
+    return ASSET_ORDER.map((_, j) => (j === 0 ? 0.0002 : shock * (1 + 0.05 * j)));
+  });
+  const muNet = ASSET_ORDER.map(() => 0.09);
+  const durations = ASSET_ORDER.map(() => 1.5);
+  const bounds: Bounds = {
+    low: ASSET_ORDER.map(() => 0),
+    high: ASSET_ORDER.map(() => 1),
+  };
+
+  const equal = ASSET_ORDER.map(() => 1 / ASSET_ORDER.length);
+  const equalLosses = scenarios.map((row) => -dot(row, equal)).sort((a, b) => a - b);
+  const tailStart = Math.floor(equalLosses.length * 0.95);
+  const equalCvar = equalLosses.slice(tailStart).reduce((a, b) => a + b, 0)
+    / (equalLosses.length - tailStart);
+
+  it("beats or matches the equal-weight CVaR and obeys duration", () => {
+    const solution = solveMinCvar(scenarios, muNet, 0, durations, 3, bounds);
+    expect(solution.cvar95).toBeLessThanOrEqual(equalCvar + 1e-9);
+    expect(dot(vector(solution.weights), durations)).toBeLessThanOrEqual(3 + 1e-6);
+    expect(solution.feasible).toBe(true);
+    expect(solution.violations).toHaveLength(0);
+  });
+
+  it("reports violations instead of silently clipping when infeasible", () => {
+    const tight: Bounds = { low: ASSET_ORDER.map(() => 0), high: ASSET_ORDER.map(() => 0.05) };
+    const solution = solveMinCvar(scenarios, muNet, 0.5, durations, 0.01, tight);
+    expect(solution.feasible).toBe(false);
+    expect(solution.violations.length).toBeGreaterThan(0);
+    const total = vector(solution.weights).reduce((a, b) => a + b, 0);
+    expect(total).toBeCloseTo(1, 6);
+  });
+});
+
+describe("portfolio-optimizer: Dykstra projection", () => {
+  it("enforces simplex and box without collapsing the vector", () => {
+    const bounds: Bounds = {
+      low: ASSET_ORDER.map(() => 0.02),
+      high: ASSET_ORDER.map(() => 0.4),
+    };
+    const start = ASSET_ORDER.map((_, i) => (i === 0 ? 2 : -0.5));
+    const projected = projectDykstra(start, [
+      projectSimplex,
+      (v) => v.map((value, i) => Math.min(bounds.high[i]!, Math.max(bounds.low[i]!, value))),
+    ]);
+    expect(projected.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6);
+    projected.forEach((value, i) => {
+      expect(value).toBeGreaterThanOrEqual(bounds.low[i]! - 1e-9);
+      expect(value).toBeLessThanOrEqual(bounds.high[i]! + 1e-9);
+    });
+    expect(MAX_DYKSTRA_ITERS).toBe(200);
+  });
+});
+
+describe("portfolio-optimizer: bootstrap weight bands", () => {
+  const returns = Array.from({ length: 120 }, (_, t) => ASSET_ORDER.map(
+    (_, j) => 0.0005 * Math.sin((t + 1) * (j + 1) * 0.17) + 0.002 * (j + 1) / 7,
+  ));
+
+  it("produces ordered [w25, w75] bands for ERC and HRP", () => {
+    for (const method of ["ERC", "HRP"] as const) {
+      const bands = computeBootstrapWeightBands(method, returns, 20261202, 20);
+      for (const id of ASSET_ORDER) {
+        expect(bands.bandLow[id]).toBeLessThanOrEqual(bands.bandHigh[id] + 1e-12);
+      }
+      const total = ASSET_ORDER.reduce((sum, id) => sum + bands.weights[id], 0);
+      expect(total).toBeCloseTo(1, 8);
+    }
+  });
+});

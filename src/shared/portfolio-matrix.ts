@@ -160,3 +160,29 @@ export function regularize(matrix: Matrix): Matrix {
   }
   return out;
 }
+
+/** Solve Σx = rhs through Cholesky L Lᵀ (no unstable direct inversion). */
+export function choleskySolve(matrix: Matrix, rhs: number[]): number[] {
+  const n = matrix.length;
+  const lower = zeros(n);
+  for (let i = 0; i < n; i += 1) {
+    for (let j = 0; j <= i; j += 1) {
+      let sum = matrix[i]?.[j] ?? 0;
+      for (let k = 0; k < j; k += 1) sum -= (lower[i]?.[k] ?? 0) * (lower[j]?.[k] ?? 0);
+      lower[i]![j] = i === j ? Math.sqrt(Math.max(1e-18, sum)) : sum / (lower[j]?.[j] || 1);
+    }
+  }
+  const y = new Array<number>(n).fill(0);
+  for (let i = 0; i < n; i += 1) {
+    let sum = rhs[i] ?? 0;
+    for (let k = 0; k < i; k += 1) sum -= (lower[i]?.[k] ?? 0) * (y[k] ?? 0);
+    y[i] = sum / (lower[i]?.[i] || 1);
+  }
+  const x = new Array<number>(n).fill(0);
+  for (let i = n - 1; i >= 0; i -= 1) {
+    let sum = y[i] ?? 0;
+    for (let k = i + 1; k < n; k += 1) sum -= (lower[k]?.[i] ?? 0) * (x[k] ?? 0);
+    x[i] = sum / (lower[i]?.[i] || 1);
+  }
+  return x;
+}

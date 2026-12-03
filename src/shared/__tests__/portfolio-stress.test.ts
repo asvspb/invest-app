@@ -1,0 +1,211 @@
+import { describe, expect, it } from "vitest";
+import { ASSET_ORDER, PLAN_V2_SHARES } from "@shared/advisor-portfolio";
+import type { Allocation } from "@shared/advisor-types";
+import {
+  CLASS_CORRELATIONS,
+  HISTORICAL_EPISODES,
+  WEIGHT_BOUNDS,
+  ASSET_PARAMS,
+} from "@shared/portfolio-presets";
+import { covarianceFromCorrelation, dot } from "@shared/portfolio-matrix";
+import {
+  BOOTSTRAP_SEED,
+  GATE_DISCLAIMER_RU,
+  computeReverseStress,
+  evalHistoricalDrawdown,
+  evaluateGates,
+  maxDrawdown,
+  portfolioReturnSeries,
+  runBlockBootstrap,
+  runCalibratedStress,
+  type GateInputs,
+} from "@shared/portfolio-stress";
+import { choleskySolve } from "@shared/portfolio-matrix";
+import type { RiskContributionReport, Weights } from "@shared/portfolio-types";
+
+const weightsFromShares = (shares: Allocation): Weights => {
+  const weights = {} as Weights;
+  for (const id of ASSET_ORDER) weights[id] = (shares[id] ?? 0) / 100;
+  return weights;
+};
+
+const ZERO_WEIGHTS = (): Weights => {
+  const weights = {} as Weights;
+  for (const id of ASSET_ORDER) weights[id] = 0;
+  return weights;
+};
+
+const plan = weightsFromShares(PLAN_V2_SHARES);
+const conservative: Weights = {
+  money_market: 0.5,
+  ofz_pd_ladder: 0.25,
+  corporate_bonds: 0.05,
+  replacement_bonds: 0.05,
+  gold: 0.1,
+  index_equities: 0,
+  bank_deposits: 0.05,
+};
+
+const muVector = ASSET_ORDER.map((id) => ASSET_PARAMS[id].muNet);
+const vols = ASSET_ORDER.map((id) => ASSET_PARAMS[id].annualVol);
+const sigma = covarianceFromCorrelation(CLASS_CORRELATIONS, vols);
+
+const dummyBudget = (weights: Weights): RiskContributionReport => {
+  const zero = ZERO_WEIGHTS();
+  return {
+    volAnnual: 0,
+    cvar95: 0,
+    rcVol: { ...zero },
+    rcCvar: { ...zero },
+    portfolioDuration: ASSET_ORDER.reduce((sum, id) => sum + (weights[id] ?? 0) * ASSET_PARAMS[id].durationYears, 0),
+    maxFactorCvarShare: 0,
+    equityCvarShare: 0,
+  };
+};
+
+function buildInputs(weights: Weights, dStop: number, dTest: number): GateInputs {
+  const historical = evalHistoricalDrawdown(weights);
+  const bootstrap = runBlockBootstrap(portfolioReturnSeries(weights, HISTORICAL_EPISODES[0]!), dStop, {
+    paths: 200,
+    horizonYears: 5,
+  });
+  const synthetic = runCalibratedStress(weights);
+  const reverse = computeReverseStress(weights, muVector, sigma, dStop);
+  const fxShare = weights.replacement_bonds;
+  return {
+    weights,
+    bounds: WEIGHT_BOUNDS,
+    portfolioDuration: ASSET_ORDER.reduce((sum, id) => sum + (weights[id] ?? 0) * ASSET_PARAMS[id].durationYears, 0),
+    maxDurationYears: 4,
+    fxShare,
+    maxFxShare: 0.3,
+    maxFactorCvarShare: 0,
+    maxSingleFactorCvarShare: 0.45,
+    equityCvarShare: 0,
+    maxEquityCvarShare: 0.35,
+    expectedNetReturn: ASSET_ORDER.reduce((sum, id) => sum + (weights[id] ?? 0) * ASSET_PARAMS[id].muNet, 0),
+    rReqNetNom: 0.08544,
+    dStop,
+    dTest,
+    historicalWorstMdd: historical.worstMdd,
+    bootstrapProbExceedStop: bootstrap.probExceedStop,
+    bootstrapCvar95Mdd: bootstrap.cvar95Mdd,
+    syntheticWorstLoss: synthetic.worstLoss,
+    reverseStress: reverse,
+    perturbedWorstLoss: historical.worstMdd,
+    riskBudget: dummyBudget(weights),
+  };
+}
+
+describe("portfolio-stress: contour 1 (historical)", () => {
+  it("breaks plan v2 on the real 2008/2022 episodes (MDD > D_test)", () => {
+    const result = evalHistoricalDrawdown(plan);
+    expect(result.worstMdd).toBeGreaterThan(0.105);
+    expect(result.byEpisode).toHaveLength(3);
+  });
+
+  it("keeps the conservative no-equity portfolio inside D_test", () => {
+    const result = evalHistoricalDrawdown(conservative);
+    expect(result.worstMdd).toBeLessThan(0.105);
+  });
+
+  it("applies the one-off proxy haircut to the replacement sleeve", () => {
+    const series = portfolioReturnSeries(conservative, HISTORICAL_EPISODES[0]!, 0.35);
+    const shifted = portfolioReturnSeries(conservative, HISTORICAL_EPISODES[0]!, 0);
+    expect((series[0] ?? 0) - (shifted[0] ?? 0)).toBeCloseTo(-0.05 * 0.35, 10);
+    expect(maxDrawdown(series)).toBeGreaterThan(maxDrawdown(shifted));
+  });
+});
+
+describe("portfolio-stress: contour 2 (block bootstrap)", () => {
+  it("is bit-for-bit deterministic for a fixed seed", () => {
+    const series = portfolioReturnSeries(plan, HISTORICAL_EPISODES[0]!);
+    const first = runBlockBootstrap(series, 0.125, { paths: 200, horizonYears: 5, seed: BOOTSTRAP_SEED });
+    const second = runBlockBootstrap(series, 0.125, { paths: 200, horizonYears: 5, seed: BOOTSTRAP_SEED });
+    expect(first.probExceedStop).toBe(second.probExceedStop);
+    expect(first.cvar95Mdd).toBe(second.cvar95Mdd);
+    expect(first.seed).toBe(BOOTSTRAP_SEED);
+  });
+
+  it("runs 1 000 express paths within the response budget", () => {
+    const series = portfolioReturnSeries(plan, HISTORICAL_EPISODES[0]!);
+    const startedAt = Date.now();
+    const result = runBlockBootstrap(series, 0.125, { mode: "express", paths: 1000 });
+    expect(result.mode).toBe("express");
+    expect(result.probExceedStop).toBeGreaterThanOrEqual(0);
+    expect(result.probExceedStop).toBeLessThanOrEqual(1);
+    expect(Date.now() - startedAt).toBeLessThan(4000);
+  });
+});
+
+describe("portfolio-stress: contour 3 (synthetic shocks)", () => {
+  it("prices the +300 bp rate shock through duration and convexity", () => {
+    const result = runCalibratedStress(plan);
+    const rate = result.scenarios.find((s) => s.id === "rate_plus_300");
+    const ofzLoss = ASSET_PARAMS.ofz_pd_ladder.durationYears * 0.03
+      - 0.5 * ASSET_PARAMS.ofz_pd_ladder.convexity * 0.03 * 0.03;
+    expect(rate?.loss).toBeGreaterThan(plan.ofz_pd_ladder * ofzLoss * 0.9);
+    expect(result.worstLoss).toBeGreaterThan(0.105);
+  });
+});
+
+describe("portfolio-stress: contour 4 (reverse stress)", () => {
+  const dStop = 0.125;
+  const reverse = computeReverseStress(plan, muVector, sigma, dStop);
+  const w = ASSET_ORDER.map((id) => plan[id] ?? 0);
+  const shock = ASSET_ORDER.map((id) => reverse.shockVector[id] ?? 0);
+
+  it("satisfies the algebraic identity −wᵀr* = D_stop", () => {
+    expect(-dot(w, shock)).toBeCloseTo(dStop, 6);
+  });
+
+  it("matches the direct Mahalanobis form via Cholesky solve", () => {
+    const deviation = shock.map((value, i) => value - (muVector[i] ?? 0));
+    const solved = choleskySolve(sigma, deviation);
+    expect(reverse.mahalanobisDistance).toBeCloseTo(Math.sqrt(dot(deviation, solved)), 5);
+    expect(reverse.passesDistanceGate).toBe(reverse.mahalanobisDistance >= 2.5);
+  });
+
+  it("returns infinite distance for a degenerate (zero) covariance", () => {
+    const zero = ASSET_ORDER.map(() => ASSET_ORDER.map(() => 0));
+    const result = computeReverseStress(plan, muVector, zero, dStop);
+    expect(result.mahalanobisDistance).toBe(Number.POSITIVE_INFINITY);
+    expect(result.passesDistanceGate).toBe(true);
+  });
+});
+
+describe("portfolio-stress: gate aggregation G1–G8", () => {
+  it("gives plan v2 a hard FAIL with G8 always UNVERIFIED", () => {
+    const report = evaluateGates(buildInputs(plan, 0.125, 0.105));
+    const g3 = report.gates.find((g) => g.id === "G3");
+    const g8 = report.gates.find((g) => g.id === "G8");
+    expect(g3?.status).toBe("FAIL");
+    expect(g8?.status).toBe("UNVERIFIED");
+    expect(report.overallStatus).toBe("FAIL");
+    expect(report.disclaimerRu).toBe(GATE_DISCLAIMER_RU);
+  });
+
+  it("passes G3/G5/G6 for the conservative portfolio but stays UNVERIFIED", () => {
+    const inputs = buildInputs(conservative, 0.125, 0.105);
+    const report = evaluateGates(inputs);
+    const status = (id: string): string | undefined => report.gates.find((g) => g.id === id)?.status;
+    expect(status("G3")).toBe("PASS");
+    expect(status("G5")).toBe("PASS");
+    expect(status("G6")).toBe("PASS");
+    expect(report.overallStatus).not.toBe("PASS");
+  });
+
+  it("never allows G8 to be PASS even if every risk gate passes", () => {
+    const inputs = buildInputs(conservative, 0.125, 0.105);
+    const report = evaluateGates({
+      ...inputs,
+      historicalWorstMdd: 0,
+      bootstrapProbExceedStop: 0,
+      bootstrapCvar95Mdd: 0,
+      syntheticWorstLoss: 0,
+      perturbedWorstLoss: 0,
+    });
+    expect(report.gates.find((g) => g.id === "G8")?.status).toBe("UNVERIFIED");
+    expect(report.overallStatus).toBe("UNVERIFIED");
+  });
+});
