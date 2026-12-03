@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { ref } from "vue";
 import { useBondLadder } from "./useBondLadder";
 import BondLadderTable from "./BondLadderTable.vue";
 import BondLadderSummary from "./BondLadderSummary.vue";
 import DateInput from "./DateInput.vue";
+import { assetClassForSecid, postLot } from "./portfolio-handoff";
 
 const {
   capital,
@@ -32,6 +34,39 @@ const {
   removeCustomDate,
   reset,
 } = useBondLadder();
+
+const portfolioAccount = ref("IIS3");
+const portfolioMessage = ref("");
+const handoffBusy = ref(false);
+
+async function toPortfolio(): Promise<void> {
+  const current = result.value;
+  if (!current || handoffBusy.value) return;
+  handoffBusy.value = true;
+  let added = 0;
+  let failed = 0;
+  for (const rung of current.rungs) {
+    if (rung.quantity <= 0) continue;
+    const unitPrice = (rung.cost - rung.accruedInt) / rung.quantity;
+    const response = await postLot({
+      accountType: portfolioAccount.value,
+      assetClass: assetClassForSecid(rung.bond.secid),
+      secid: rung.bond.secid,
+      title: rung.bond.shortName,
+      quantity: rung.quantity,
+      avgBuyPrice: Math.round(unitPrice * 100) / 100,
+      buyDate: rung.buyDate,
+      maturityDate: rung.bond.matDate,
+      offerDate: rung.bond.offerDate,
+    });
+    if (response.ok) added += 1;
+    else failed += 1;
+  }
+  portfolioMessage.value = failed === 0
+    ? `Добавлено лотов: ${added}`
+    : `Добавлено ${added}, ошибок ${failed}`;
+  handoffBusy.value = false;
+}
 </script>
 
 <template>
@@ -174,6 +209,18 @@ const {
           <BondLadderTable :rungs="result.rungs" :unfilled="result.unfilled"
             @replace="replaceRung" @remove-manual="removeManualRung" />
           <BondLadderSummary :result="result" />
+          <div class="form-group">
+            <label for="ladder-portfolio-account">Счёт для портфеля</label>
+            <div class="input-with-btn">
+              <select id="ladder-portfolio-account" class="form-control" v-model="portfolioAccount">
+                <option value="IIS3">ИИС-3</option>
+                <option value="BROKER">Брокерский</option>
+              </select>
+              <button type="button" class="btn btn-secondary" :disabled="handoffBusy"
+                @click="toPortfolio">В портфель</button>
+            </div>
+            <small v-if="portfolioMessage" class="field-hint">{{ portfolioMessage }}</small>
+          </div>
         </template>
       </div>
     </div>

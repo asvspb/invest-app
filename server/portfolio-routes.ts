@@ -17,6 +17,7 @@ import {
   listTransactions,
   updateLot,
   type LotInput,
+  type LotPatch,
   type PolicyInput,
   type TransactionInput,
 } from "./portfolio-store";
@@ -39,6 +40,12 @@ const num = (value: unknown): number | undefined => (
   typeof value === "number" ? value : value === undefined || value === null ? undefined : Number(value)
 );
 const str = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
+
+function nullableString(value: unknown, field: string): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string") throw new StoreError(400, `${field} must be a string or null`);
+  return value;
+}
 
 function policyInput(body: Record<string, unknown>): PolicyInput {
   return {
@@ -129,16 +136,15 @@ export function registerPortfolioRoutes(app: Express): void {
   app.patch("/api/portfolio/lots/:id", (req: Request, res: Response) => {
     try {
       const body = bodyOf(req);
-      const status = str(body.status);
-      if (status !== undefined && status !== "open" && status !== "closed") {
-        throw new StoreError(400, "status must be open or closed");
+      const patch: LotPatch = {};
+      if ("notes" in body) patch.notes = nullableString(body.notes, "notes");
+      if ("maturityDate" in body) patch.maturityDate = nullableString(body.maturityDate, "maturityDate");
+      if ("offerDate" in body) patch.offerDate = nullableString(body.offerDate, "offerDate");
+      if ("status" in body) {
+        if (body.status !== "closed") throw new StoreError(400, "status can only be set to closed");
+        patch.status = "closed";
       }
-      const lot = updateLot(getDb(), lotIdOf(req), {
-        notes: str(body.notes),
-        maturityDate: str(body.maturityDate),
-        offerDate: str(body.offerDate),
-        status,
-      });
+      const lot = updateLot(getDb(), lotIdOf(req), patch);
       res.json({ lot });
     } catch (error) {
       sendError(res, error);

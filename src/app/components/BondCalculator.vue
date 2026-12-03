@@ -6,6 +6,7 @@ import { useBondCalculator } from "./useBondCalculator";
 import BondAutoloadBar from "./BondAutoloadBar.vue";
 import BondCouponEditor from "./BondCouponEditor.vue";
 import BondResultPanel from "./BondResultPanel.vue";
+import BondPortfolioHandoff from "./BondPortfolioHandoff.vue";
 import DateInput from "./DateInput.vue";
 
 const {
@@ -202,6 +203,9 @@ function openLadder(): void {
 
       <div class="calc-result">
         <BondResultPanel :result="result" />
+        <BondPortfolioHandoff v-if="loadedBond && result" :bond="loadedBond"
+          :quantity="Number(quantity)" :price-percent="Number(buyPricePercent)"
+          :buy-date="buyDate" />
       </div>
     </div>
 

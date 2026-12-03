@@ -9,6 +9,7 @@ import {
   createTransaction,
   listLots,
   listTransactions,
+  updateLot,
   type PolicyInput,
 } from "../portfolio-store";
 
@@ -58,6 +59,7 @@ describe("portfolio-store: policies", () => {
     approvePolicy(db, policy("v2.2"));
     expect(() => approvePolicy(db, policy("v2.2"))).toThrowError(StoreError);
     expect(() => approvePolicy(db, { ...policy("v3"), weights: null })).toThrowError(/weights/);
+    expect(() => approvePolicy(db, { ...policy("v3"), weights: [] })).toThrowError(/weights/);
     expect(() => approvePolicy(db, { ...policy("v3"), dStop: Number.NaN })).toThrowError(/d_stop/);
   });
 });
@@ -70,6 +72,20 @@ describe("portfolio-store: lots", () => {
     expect(() => createLot(db, { ...lotInput(), accountType: "CASH" })).toThrowError(/account_type/);
     expect(() => createLot(db, { ...lotInput(), quantity: 0 })).toThrowError(/quantity/);
     expect(() => createLot(db, { ...lotInput(), buyDate: "01.06.2026" })).toThrowError(/buy_date/);
+    expect(() => createLot(db, { ...lotInput(), assetClass: "ofz_typo" })).toThrowError(/asset_class/);
+    expect(() => createLot(db, { ...lotInput(), maturityDate: "29.08.2029" })).toThrowError(/maturity_date/);
+    expect(() => createLot(db, { ...lotInput(), faceValue: Number.NaN })).toThrowError(/face_value/);
+  });
+
+  it("clears nullable fields via PATCH and never reopens a closed lot", () => {
+    const created = createLot(db, { ...lotInput(), notes: "keep", offerDate: "2027-01-15" });
+    const cleared = updateLot(db, created.id, { notes: null, offerDate: null, maturityDate: null });
+    expect(cleared.notes).toBeNull();
+    expect(cleared.offer_date).toBeNull();
+    expect(cleared.maturity_date).toBeNull();
+    const closed = updateLot(db, created.id, { status: "closed" });
+    expect(closed.status).toBe("closed");
+    expect(() => updateLot(db, created.id, { status: "closed" })).toThrowError(/already closed/);
   });
 
   it("soft-closes a lot and records the reason in transactions", () => {
@@ -91,6 +107,10 @@ describe("portfolio-store: transactions", () => {
     expect(() => createTransaction(db, {
       kind: "dividend", accountType: "BROKER", secid: "SBER", quantity: 1, amountRub: 10,
     })).toThrowError(/kind/);
+    expect(() => createTransaction(db, {
+      kind: "coupon", accountType: "BROKER", secid: "SBER", quantity: 1, amountRub: 10,
+      taxRub: Number.NaN,
+    })).toThrowError(/tax_rub/);
     const row = createTransaction(db, {
       kind: "coupon", accountType: "BROKER", secid: "SU26242RMFS6",
       quantity: 100, amountRub: 1_500, taxRub: 195,

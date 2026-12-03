@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from "vue";
 import { formatNumber, parseFormattedNumber } from "@shared/format";
 import AdvisorAllocationTable from "./AdvisorAllocationTable.vue";
 import AdvisorAudit from "./AdvisorAudit.vue";
@@ -51,9 +52,13 @@ const {
   bootstrapLabel,
   riskThresholds,
   historyLabel,
+  policyMessage,
   applyOptimizerWeights,
   runFullGates,
+  approveCurrentPolicy,
 } = useAdvisor();
+
+const policyLabel = ref("v2.2");
 
 void ASSET_CLASSES;
 
@@ -173,6 +178,15 @@ function onDecimal(event: Event): string {
             :bootstrap-label="bootstrapLabel" :busy="gatesBusy" :thresholds="riskThresholds"
             :history-label="historyLabel"
             @apply="applyOptimizerWeights" @run-full="runFullGates" />
+          <div class="form-group">
+            <label for="adv-policy-label">Метка версии политики</label>
+            <div class="input-with-btn">
+              <input id="adv-policy-label" type="text" class="form-control" v-model="policyLabel">
+              <button type="button" class="btn btn-secondary" :disabled="gatesBusy"
+                @click="approveCurrentPolicy(policyLabel)">Утвердить политику</button>
+            </div>
+            <small v-if="policyMessage" class="field-hint">{{ policyMessage }}</small>
+          </div>
         </div>
         <div class="result" v-if="stress">
           <h3 class="tax-title">Стресс-сценарии (§9)</h3>

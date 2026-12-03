@@ -63,8 +63,10 @@ export interface AdvisorGateState {
   bootstrapLabel: Ref<string>;
   riskThresholds: Ref<GatesThresholds | null>;
   historyLabel: Ref<string>;
+  policyMessage: Ref<string>;
   applyOptimizerWeights: (method: "ERC" | "HRP" | "CVAR") => void;
   runFullGates: () => void;
+  approveCurrentPolicy: (versionLabel: string) => Promise<void>;
 }
 
 export function useAdvisorGates(
@@ -76,6 +78,7 @@ export function useAdvisorGates(
   const gatesBusy = ref(false);
   const bootstrapLabel = ref("");
   const riskThresholds = ref<GatesThresholds | null>(null);
+  const policyMessage = ref("");
   const { history, historyLabel } = useAdvisorHistory(() => schedule());
   let timer: ReturnType<typeof setTimeout> | null = null;
   let workerTimer: ReturnType<typeof setTimeout> | null = null;
@@ -208,6 +211,47 @@ export function useAdvisorGates(
     compute("full");
   }
 
+  async function approveCurrentPolicy(versionLabel: string): Promise<void> {
+    const input = inputs.value;
+    const report = canonicalReport.value;
+    const thresholds = riskThresholds.value;
+    if (!input || !report || !thresholds) {
+      policyMessage.value = "Расчёт ещё не готов — дождитесь результата гейтов";
+      return;
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8_000);
+    try {
+      const profile = buildProfile(input);
+      const response = await fetch("/api/portfolio/policies", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          versionLabel: versionLabel.trim() || "policy",
+          asOfDate: profile.asOfDate,
+          anchorKeyRate: input.keyRatePercent,
+          dStop: Math.min(thresholds.dCapacity, thresholds.dTolerance),
+          dBuffer: profile.dBuffer,
+          profile,
+          weights: weightsOf(allocation.value),
+          gates: report,
+        }),
+      });
+      const payload = await response.json().catch(() => null) as
+        { error?: string; policy?: { version_label?: string } } | null;
+      policyMessage.value = response.ok
+        ? `Политика ${payload?.policy?.version_label ?? versionLabel} утверждена`
+        : payload?.error ?? `HTTP ${response.status}`;
+    } catch (error) {
+      policyMessage.value = (error as Error).name === "AbortError"
+        ? "Таймаут утверждения политики"
+        : (error as Error).message;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
   return {
     canonicalReport,
     optimizerOptions,
@@ -215,7 +259,9 @@ export function useAdvisorGates(
     bootstrapLabel,
     riskThresholds,
     historyLabel,
+    policyMessage,
     applyOptimizerWeights,
     runFullGates,
+    approveCurrentPolicy,
   };
 }

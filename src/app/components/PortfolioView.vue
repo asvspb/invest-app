@@ -42,6 +42,7 @@ function driftClass(delta: number, target: number): string {
 }
 
 async function submit(): Promise<void> {
+  formMessage.value = "";
   const ok = await addLot({
     ...form,
     secid: form.secid.trim(),
@@ -55,6 +56,11 @@ async function submit(): Promise<void> {
     form.quantity = 1;
     form.avgBuyPrice = 0;
   }
+}
+
+async function close(lotId: number): Promise<void> {
+  formMessage.value = "";
+  await closeLot(lotId, closeReason.value);
 }
 </script>
 
@@ -146,11 +152,15 @@ async function submit(): Promise<void> {
               <tr><th>Класс</th><th>Цель</th><th>Факт</th><th>Δ</th></tr>
             </thead>
             <tbody>
-              <tr v-for="row in drift" :key="row.id" :class="driftClass(row.delta, row.target)">
+              <tr v-for="row in drift" :key="row.id"
+                :class="activePolicy ? driftClass(row.delta, row.target) : ''">
                 <td>{{ row.name }}</td>
-                <td>{{ round2(row.target) }} %</td>
+                <td>{{ activePolicy ? `${round2(row.target)} %` : "—" }}</td>
                 <td>{{ round2(row.fact) }} %</td>
-                <td>{{ row.delta > 0 ? "+" : "" }}{{ round2(row.delta) }} п.п.</td>
+                <td v-if="activePolicy">
+                  {{ row.delta > 0 ? "+" : "" }}{{ round2(row.delta) }} п.п.
+                </td>
+                <td v-else>—</td>
               </tr>
             </tbody>
           </table>
@@ -174,7 +184,7 @@ async function submit(): Promise<void> {
                 <td>{{ money(lot.avg_buy_price) }}</td>
                 <td>
                   <button type="button" class="btn btn-secondary" :disabled="busy"
-                    @click="closeLot(lot.id, closeReason)">Закрыть</button>
+                    @click="close(lot.id)">Закрыть</button>
                 </td>
               </tr>
             </tbody>

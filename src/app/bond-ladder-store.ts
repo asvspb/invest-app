@@ -19,8 +19,6 @@ export interface ManualRungDraft {
 const manualRungs = ref<ManualRungDraft[]>([]);
 let counter = 0;
 
-// shortcut: TD-21 — in-memory only, manual rungs reset on page reload
-
 export function nextManualId(): string {
   counter += 1;
   return `MANUAL-${counter}`;

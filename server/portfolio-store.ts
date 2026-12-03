@@ -4,6 +4,19 @@
  */
 
 import type Database from "better-sqlite3";
+import { StoreError } from "./portfolio-errors";
+import {
+  optionalFinite,
+  optionalIsoDate,
+  optionalText,
+  requireAssetClass,
+  requireFinite,
+  requireIsoDate,
+  requireObject,
+  requireText,
+} from "./portfolio-validate";
+
+export { StoreError } from "./portfolio-errors";
 
 export const ACCOUNT_TYPES = ["IIS3", "BROKER", "DEPOSIT"] as const;
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
@@ -12,12 +25,6 @@ export const TRANSACTION_KINDS = [
   "buy", "sell", "coupon", "maturity", "deposit_in", "withdraw", "rebalance",
 ] as const;
 export type TransactionKind = (typeof TRANSACTION_KINDS)[number];
-
-export class StoreError extends Error {
-  constructor(readonly status: number, message: string) {
-    super(message);
-  }
-}
 
 export interface PolicyRow {
   id: number;
@@ -100,37 +107,24 @@ export interface TransactionInput {
   secid: string;
   quantity: number;
   amountRub: number;
-  taxRub?: number;
-  feeRub?: number;
+  taxRub?: number | null;
+  feeRub?: number | null;
   policyVersionId?: number | null;
   reason?: string | null;
 }
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-function requireText(value: string | undefined | null, field: string): string {
-  const text = (value ?? "").trim();
-  if (!text) throw new StoreError(400, `${field} is required`);
-  return text;
+export interface LotPatch {
+  notes?: string | null;
+  maturityDate?: string | null;
+  offerDate?: string | null;
+  /** Only closing is allowed; reopening a closed lot is rejected. */
+  status?: "closed";
 }
 
-function requireFinite(value: number | undefined, field: string): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    throw new StoreError(400, `${field} must be a finite number`);
+function requireAccount(value: string): void {
+  if (!(ACCOUNT_TYPES as readonly string[]).includes(value)) {
+    throw new StoreError(400, `account_type must be one of: ${ACCOUNT_TYPES.join(", ")}`);
   }
-  return value;
-}
-
-function requireIsoDate(value: string | undefined | null, field: string): string {
-  if (!ISO_DATE.test(value ?? "")) throw new StoreError(400, `${field} must be YYYY-MM-DD`);
-  return value!;
-}
-
-function requireObject(value: unknown, field: string): string {
-  if (typeof value !== "object" || value === null) {
-    throw new StoreError(400, `${field} must be an object`);
-  }
-  return JSON.stringify(value);
 }
 
 function rowById(db: Database.Database, lotId: number): LotRow {
@@ -166,7 +160,7 @@ export function approvePolicy(db: Database.Database, input: PolicyInput): Policy
       + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
     ).run(
       versionLabel, approvedAt, asOfDate, anchorKeyRate, dStop, dBuffer,
-      profileJson, weightsJson, gatesJson, input.notes ?? null,
+      profileJson, weightsJson, gatesJson, optionalText(input.notes),
     );
     return db.prepare("SELECT * FROM policy_versions WHERE id = ?")
       .get(info.lastInsertRowid) as PolicyRow;
@@ -183,17 +177,18 @@ export function listLots(db: Database.Database, status?: string): LotRow[] {
 }
 
 export function createLot(db: Database.Database, input: LotInput): LotRow {
-  if (!(ACCOUNT_TYPES as readonly string[]).includes(input.accountType)) {
-    throw new StoreError(400, `account_type must be one of: ${ACCOUNT_TYPES.join(", ")}`);
-  }
+  requireAccount(input.accountType);
+  const assetClass = requireAssetClass(input.assetClass);
   const secid = requireText(input.secid, "secid");
   const title = requireText(input.title, "title");
-  const assetClass = requireText(input.assetClass, "asset_class");
   const buyDate = requireIsoDate(input.buyDate, "buy_date");
   const quantity = requireFinite(input.quantity, "quantity");
   if (quantity <= 0) throw new StoreError(400, "quantity must be positive");
   const avgBuyPrice = requireFinite(input.avgBuyPrice, "avg_buy_price");
   if (avgBuyPrice < 0) throw new StoreError(400, "avg_buy_price must be non-negative");
+  const maturityDate = optionalIsoDate(input.maturityDate, "maturity_date");
+  const offerDate = optionalIsoDate(input.offerDate, "offer_date");
+  const faceValue = optionalFinite(input.faceValue, "face_value");
 
   const info = db.prepare(
     "INSERT INTO portfolio_lots (account_type, asset_class, secid, title, quantity,"
@@ -201,29 +196,28 @@ export function createLot(db: Database.Database, input: LotInput): LotRow {
     + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)",
   ).run(
     input.accountType, assetClass, secid, title, quantity, avgBuyPrice,
-    input.faceValue ?? null, buyDate, input.maturityDate ?? null, input.offerDate ?? null,
-    input.issuer ?? null, input.notes ?? null,
+    faceValue, buyDate, maturityDate, offerDate,
+    optionalText(input.issuer), optionalText(input.notes),
   );
   return rowById(db, Number(info.lastInsertRowid));
 }
 
-export function updateLot(
-  db: Database.Database,
-  lotId: number,
-  patch: { notes?: string | null; maturityDate?: string | null; offerDate?: string | null; status?: "open" | "closed" },
-): LotRow {
+export function updateLot(db: Database.Database, lotId: number, patch: LotPatch): LotRow {
   const lot = rowById(db, lotId);
-  const status = patch.status ?? lot.status;
-  if (status !== "open" && status !== "closed") throw new StoreError(400, "invalid status");
+  if (patch.status === "closed" && lot.status !== "open") {
+    throw new StoreError(409, "lot is already closed");
+  }
+  const notes = patch.notes !== undefined ? optionalText(patch.notes) : lot.notes;
+  const maturityDate = patch.maturityDate !== undefined
+    ? optionalIsoDate(patch.maturityDate, "maturity_date")
+    : lot.maturity_date;
+  const offerDate = patch.offerDate !== undefined
+    ? optionalIsoDate(patch.offerDate, "offer_date")
+    : lot.offer_date;
+  const status = patch.status === "closed" ? "closed" : lot.status;
   db.prepare(
     "UPDATE portfolio_lots SET notes = ?, maturity_date = ?, offer_date = ?, status = ? WHERE id = ?",
-  ).run(
-    patch.notes !== undefined ? patch.notes : lot.notes,
-    patch.maturityDate !== undefined ? patch.maturityDate : lot.maturity_date,
-    patch.offerDate !== undefined ? patch.offerDate : lot.offer_date,
-    status,
-    lotId,
-  );
+  ).run(notes, maturityDate, offerDate, status, lotId);
   return rowById(db, lotId);
 }
 
@@ -253,20 +247,20 @@ export function createTransaction(db: Database.Database, input: TransactionInput
   if (!(TRANSACTION_KINDS as readonly string[]).includes(input.kind)) {
     throw new StoreError(400, `kind must be one of: ${TRANSACTION_KINDS.join(", ")}`);
   }
-  if (!(ACCOUNT_TYPES as readonly string[]).includes(input.accountType)) {
-    throw new StoreError(400, `account_type must be one of: ${ACCOUNT_TYPES.join(", ")}`);
-  }
+  requireAccount(input.accountType);
   const secid = requireText(input.secid, "secid");
   const quantity = requireFinite(input.quantity, "quantity");
   const amountRub = requireFinite(input.amountRub, "amount_rub");
+  const taxRub = optionalFinite(input.taxRub, "tax_rub") ?? 0;
+  const feeRub = optionalFinite(input.feeRub, "fee_rub") ?? 0;
   const info = db.prepare(
     "INSERT INTO portfolio_transactions (lot_id, ts, kind, account_type, secid, quantity,"
     + " amount_rub, tax_rub, fee_rub, policy_version_id, reason)"
     + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     input.lotId ?? null, new Date().toISOString(), input.kind, input.accountType, secid,
-    quantity, amountRub, input.taxRub ?? 0, input.feeRub ?? 0, input.policyVersionId ?? null,
-    input.reason ?? null,
+    quantity, amountRub, taxRub, feeRub, input.policyVersionId ?? null,
+    optionalText(input.reason),
   );
   return db.prepare("SELECT * FROM portfolio_transactions WHERE id = ?")
     .get(info.lastInsertRowid) as TransactionRow;
