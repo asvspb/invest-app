@@ -5,6 +5,12 @@
  * Phase A (2026-07): THRESHOLD_13_PCT = 2.4M, no 13% floor on CBR rate,
  * tax-free base = 1_000_000 × CBR rate (ignores maxBalance), threshold
  * applied per year (not cumulative).
+ *
+ * 2027 (!): 363-ФЗ от 30.11.2026 spreads the five-step scale (13/15/18/20/22%)
+ * over passive income. The 2025–2026 scale stays the default for current-year
+ * calculators; 2027+ callers opt in via applyProgressiveTax2027().
+ * Scale constants come from a secondary digest — verify against the law text
+ * and ФНС clarifications before relying on them (TD-25).
  */
 
 import type { TaxResult } from "./types";
@@ -17,15 +23,61 @@ export const TAX_BRACKET_THRESHOLD = 2_400_000;
 export const TAX_RATE_13 = 0.13;
 export const TAX_RATE_15 = 0.15;
 
+/** 2027 (363-ФЗ) bracket boundaries for passive income, ₽ per year. */
+export const NDFL_2027_15_FROM = 5_000_000;
+export const NDFL_2027_18_FROM = 20_000_000;
+export const NDFL_2027_20_FROM = 50_000_000;
+export const TAX_RATE_18 = 0.18;
+export const TAX_RATE_20 = 0.2;
+export const TAX_RATE_22 = 0.22;
+
+/** One progressive bracket: the slice up to `upTo` (₽) is taxed at `rate`. */
+export interface TaxBracket {
+  upTo: number;
+  rate: number;
+}
+
+/** 2025–2026 passive-income scale: 13% up to 2.4M, 15% above. */
+export const TAX_SCALE_2026: readonly TaxBracket[] = [
+  { upTo: TAX_BRACKET_THRESHOLD, rate: TAX_RATE_13 },
+  { upTo: Infinity, rate: TAX_RATE_15 },
+];
+
+/** 2027+ passive-income scale: 13/15/18/20/22% (363-ФЗ, требует сверки). */
+export const TAX_SCALE_2027: readonly TaxBracket[] = [
+  { upTo: TAX_BRACKET_THRESHOLD, rate: TAX_RATE_13 },
+  { upTo: NDFL_2027_15_FROM, rate: TAX_RATE_15 },
+  { upTo: NDFL_2027_18_FROM, rate: TAX_RATE_18 },
+  { upTo: NDFL_2027_20_FROM, rate: TAX_RATE_20 },
+  { upTo: Infinity, rate: TAX_RATE_22 },
+];
+
+/** Sum progressive slices of `base` over `brackets`; 0 for non-positive base. */
+export function applyBrackets(base: number, brackets: readonly TaxBracket[]): number {
+  if (base <= 0) return 0;
+  let tax = 0;
+  let prev = 0;
+  for (const bracket of brackets) {
+    const slice = Math.min(base, bracket.upTo) - prev;
+    if (slice > 0) tax += slice * bracket.rate;
+    if (base <= bracket.upTo) break;
+    prev = bracket.upTo;
+  }
+  return tax;
+}
+
 /**
- * Apply progressive NDFL brackets (13% up to 2.4M, 15% above) to a tax base.
+ * Apply the 2025–2026 passive-income scale (13% up to 2.4M, 15% above).
  * Shared by deposits (ст. 214.2), property (ст. 217/220) and retail ОСНО.
  * Returns 0 for non-positive base (loss / no income).
  */
 export function applyProgressiveTax(base: number): number {
-  if (base <= 0) return 0;
-  if (base <= TAX_BRACKET_THRESHOLD) return base * TAX_RATE_13;
-  return TAX_BRACKET_THRESHOLD * TAX_RATE_13 + (base - TAX_BRACKET_THRESHOLD) * TAX_RATE_15;
+  return applyBrackets(base, TAX_SCALE_2026);
+}
+
+/** 2027+ passive-income scale (363-ФЗ): 13/15/18/20/22% at 2.4/5/20/50M. */
+export function applyProgressiveTax2027(base: number): number {
+  return applyBrackets(base, TAX_SCALE_2027);
 }
 
 /**

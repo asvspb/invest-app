@@ -6,7 +6,7 @@
  * Pure functions — no DOM.
  */
 
-import { applyProgressiveTax } from "./tax";
+import { applyProgressiveTax2027 } from "./tax";
 import type {
   AdvisorTaxResult,
   Allocation,
@@ -14,7 +14,36 @@ import type {
 } from "./advisor-types";
 import { ASSET_CLASSES, ASSET_ORDER } from "./advisor-portfolio";
 
-export const TAX_RULES_VERSION_RU = "НК РФ, редакция 2025–2026 — проверить на дату сделки";
+/** Горизонт советника начинается в 2027 — доходы считаем по шкале 363-ФЗ. */
+export const TAX_RULES_VERSION_RU =
+  "НК РФ, редакция 2025–2026; с 01.01.2027 — 363-ФЗ (шкала 13–22%) — проверить на дату сделки";
+
+/** Ставки 2027+ (363-ФЗ от 30.11.2026) — вторичный источник, требует сверки (TD-25). */
+export interface NdfL2027BracketRu {
+  rangeRu: string;
+  rateRu: string;
+}
+
+export const NDFL_2027_BRACKETS_RU: readonly NdfL2027BracketRu[] = [
+  { rangeRu: "до 2,4 млн ₽", rateRu: "13%" },
+  { rangeRu: "2,4–5 млн ₽", rateRu: "15%" },
+  { rangeRu: "5–20 млн ₽", rateRu: "18%" },
+  { rangeRu: "20–50 млн ₽", rateRu: "20%" },
+  { rangeRu: "свыше 50 млн ₽", rateRu: "22%" },
+];
+
+export const NDFL_2027_CHANGES_RU: readonly string[] = [
+  "Повышенная ставка — только к превышению порога; база считается после расходов и льгот.",
+  "Прибыль по ценным бумагам по закону суммируется с зарплатой; советник учитывает только пассивный доход — при высоком доходе итоговая ставка может быть выше.",
+  "Вклады: банк удерживает 13% при выплате, ФНС по итогам года пересчитывает по прогрессии — 13% не окончательная ставка.",
+  "Необлагаемый минимум вкладов: 1 млн ₽ × максимальная ключевая ставка на 1-е число месяцев предыдущего года.",
+  "Нерезиденты: дивиденды российских компаний и проценты в банках — 30% (СОИДН проверять отдельно).",
+  "ЗПИФ для квалинвесторов: 15% с пассивных доходов фонда; освобождение при распределении ≥90% чистого дохода не реже раза в год; НДФЛ пайщика — отдельно.",
+  "Доходы 2026 года — по прежним правилам; доплаты по уведомлениям ФНС — не ранее 2028 года.",
+];
+
+export const NDFL_2027_SOURCE_NOTE_RU =
+  "Источник — вторичный дайджест 363-ФЗ; перед применением сверить с текстом закона и разъяснениями ФНС.";
 
 /** ЛДВ (ст. 219.1 НК РФ): право после более 3 лет владения (порог — до отметки 0 ₽), далее 3 млн ₽ за каждый полный год; бумаги МосБиржи. */
 export const LDV_ANNUAL_EXEMPTION_RUB = 3_000_000;
@@ -74,7 +103,9 @@ export function calcAdvisorTax(
   const taxableDepositIncome = Math.max(0, depositIncome - depositExemption);
 
   const taxableBase = grossIncome - depositIncome + taxableDepositIncome;
-  const taxAmount = applyProgressiveTax(taxableBase);
+  // Шкала 363-ФЗ: горизонт советника — 2027+. Доходы агрегированы в одну базу
+  // (модель); по закону дивиденды считаются отдельно — см. NDFL_2027_CHANGES_RU.
+  const taxAmount = applyProgressiveTax2027(taxableBase);
   const netIncome = grossIncome - taxAmount;
 
   return {
@@ -115,6 +146,7 @@ export function compareDepositsVsBonds(
 
   // Чистые доходности: вклад — с льготой не облагается часть процентов;
   // ОФЗ — 13% без ЛДВ (право на ЛДВ возникает только после 3 лет владения с даты покупки).
+  // 13% — ставка удержания агентом с 2027; годовой пересчёт ФНС по прогрессии не моделируется.
   const exemption = DEPOSIT_EXEMPTION_BASE_RUB * (maxKeyRateOfYearPercent / 100);
   const depositTaxableFactor = Math.max(0, 1 - exemption / Math.max(depositCapitalRub * DEPOSIT_TOP_APR_PERCENT / 100, 1));
   const netDeposit = DEPOSIT_TOP_APR_PERCENT * (1 - 0.13 * depositTaxableFactor);

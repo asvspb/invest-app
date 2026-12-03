@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { formatNumber } from "@shared/format";
 import type { AdvisorTaxResult } from "@shared/advisor-types";
+import {
+  NDFL_2027_BRACKETS_RU,
+  NDFL_2027_CHANGES_RU,
+  NDFL_2027_SOURCE_NOTE_RU,
+} from "@shared/advisor-tax";
 
 const props = defineProps<{ tax: AdvisorTaxResult }>();
 const rub = (v: number): string => formatNumber(v) + " ₽";
@@ -18,4 +23,19 @@ const rub = (v: number): string => formatNumber(v) + " ₽";
     освобождение до 30 млн ₽</p>
   <p class="deposit-detail">ЛДВ: {{ props.tax.ldvEligibleClasses }} класса-кандидата × 3 млн ₽/год
     владения; право после 3 лет с покупки (до — 0 ₽, порог)</p>
+  <hr>
+  <h4 class="tax-title">С 01.01.2027 — 363-ФЗ: шкала 13–22%</h4>
+  <p class="field-hint">{{ NDFL_2027_SOURCE_NOTE_RU }}</p>
+  <table class="adv-table">
+    <thead>
+      <tr><th>Часть базы за год</th><th>Ставка</th></tr>
+    </thead>
+    <tbody>
+      <tr v-for="bracket in NDFL_2027_BRACKETS_RU" :key="bracket.rangeRu">
+        <td>{{ bracket.rangeRu }}</td>
+        <td>{{ bracket.rateRu }}</td>
+      </tr>
+    </tbody>
+  </table>
+  <p v-for="line in NDFL_2027_CHANGES_RU" :key="line" class="deposit-detail">• {{ line }}</p>
 </template>

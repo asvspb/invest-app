@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { evaluateStopBinding } from "@shared/advisor-stress";
 import { analyzeYieldCeiling } from "@shared/advisor-yield";
+import { calcAdvisorTax } from "@shared/advisor-tax";
 import type {
   Allocation,
   AssetClassId,
@@ -74,5 +75,38 @@ describe("analyzeYieldCeiling — плечо ×1.4", () => {
   it("усиливает худшую просадку в 1.4 раза", () => {
     const ceiling = analyzeYieldCeiling(-12.5, 20, -14);
     expect(ceiling.leverageWorstStressPercent).toBeCloseTo(-19.6, 1);
+  });
+});
+
+const ofzOnly: Allocation = {
+  money_market: 0,
+  ofz_pd_ladder: 100,
+  corporate_bonds: 0,
+  replacement_bonds: 0,
+  gold: 0,
+  index_equities: 0,
+  bank_deposits: 0,
+};
+
+describe("calcAdvisorTax — шкала 2027 (363-ФЗ)", () => {
+  it("50 млн в ОФЗ (15,5%): база 7,75 млн, НДФЛ 1 197 000 (18% свыше 5 млн)", () => {
+    const tax = calcAdvisorTax(ofzOnly, 50_000_000, 16);
+    expect(tax.grossIncomeRub).toBe(7_750_000);
+    expect(tax.taxableBaseRub).toBe(7_750_000);
+    expect(tax.taxAmountRub).toBe(1_197_000);
+    expect(tax.effectiveRatePercent).toBe(15.45);
+    expect(tax.netYieldPercent).toBe(13.11);
+  });
+
+  it("10 млн в ОФЗ: база ниже 2,4 млн — ставка 13%", () => {
+    const tax = calcAdvisorTax(ofzOnly, 10_000_000, 16);
+    expect(tax.taxableBaseRub).toBe(1_550_000);
+    expect(tax.taxAmountRub).toBe(201_500);
+  });
+
+  it("версия правил фиксирует переход на 2027", () => {
+    const tax = calcAdvisorTax(ofzOnly, 10_000_000, 16);
+    expect(tax.taxRulesVersionRu).toContain("2027");
+    expect(tax.taxRulesVersionRu).toContain("363-ФЗ");
   });
 });

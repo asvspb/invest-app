@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { applyProgressiveTax, calculateTax } from "@shared/tax";
+import {
+  applyBrackets,
+  applyProgressiveTax,
+  applyProgressiveTax2027,
+  TAX_SCALE_2026,
+  TAX_SCALE_2027,
+  calculateTax,
+} from "@shared/tax";
 
 describe("applyProgressiveTax — шкала 2026 (13% до 2.4 млн, 15% выше)", () => {
   it("13% ниже порога", () => {
@@ -20,6 +27,49 @@ describe("applyProgressiveTax — шкала 2026 (13% до 2.4 млн, 15% вы
 
   it("отрицательная база не облагается", () => {
     expect(applyProgressiveTax(-5)).toBe(0);
+  });
+});
+
+describe("applyProgressiveTax2027 — шкала 363-ФЗ (13/15/18/20/22)", () => {
+  it("13% до порога 2,4 млн", () => {
+    expect(applyProgressiveTax2027(1_000_000)).toBe(130_000);
+  });
+
+  it("2,4–5 млн: 15% на превышение (совпадает со шкалой 2026)", () => {
+    expect(applyProgressiveTax2027(3_400_000)).toBe(462_000);
+  });
+
+  it("5–20 млн: 18% на превышение", () => {
+    expect(applyProgressiveTax2027(6_000_000)).toBe(882_000);
+  });
+
+  it("20–50 млн: 20% на превышение", () => {
+    expect(applyProgressiveTax2027(21_000_000)).toBe(3_602_000);
+  });
+
+  it("свыше 50 млн: 22% на превышение", () => {
+    expect(applyProgressiveTax2027(60_000_000)).toBe(11_602_000);
+  });
+
+  it("ноль и отрицательная база не облагаются", () => {
+    expect(applyProgressiveTax2027(0)).toBe(0);
+    expect(applyProgressiveTax2027(-1_000_000)).toBe(0);
+  });
+});
+
+describe("applyBrackets — произвольная шкала", () => {
+  it("пустая шкала даёт ноль", () => {
+    expect(applyBrackets(1_000_000, [])).toBe(0);
+  });
+
+  it("шкала 2026 и 2027 совпадают до 5 млн", () => {
+    expect(applyBrackets(4_900_000, TAX_SCALE_2026))
+      .toBe(applyBrackets(4_900_000, TAX_SCALE_2027));
+  });
+
+  it("шкала 2027 дороже шкалы 2026 выше 5 млн", () => {
+    expect(applyBrackets(10_000_000, TAX_SCALE_2027))
+      .toBeGreaterThan(applyBrackets(10_000_000, TAX_SCALE_2026));
   });
 });
 
