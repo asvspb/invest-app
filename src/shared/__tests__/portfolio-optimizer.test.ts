@@ -11,47 +11,91 @@ import {
   type Bounds,
 } from "@shared/portfolio-optimizer";
 import { dot } from "@shared/portfolio-matrix";
+import {
+  BOOTSTRAP_EPISODE_ID,
+  HISTORICAL_EPISODES,
+} from "@shared/portfolio-presets";
+import { computeCovarianceSet } from "@shared/portfolio-stats";
 import type { Weights } from "@shared/portfolio-types";
 
 const diagonalSigma = (vols: number[], rho = 0.2): number[][] => vols.map(
   (vi, i) => vols.map((vj, j) => (i === j ? vi * vi : rho * vi * vj)),
 );
 
+/** Real 2022 stress covariance (USD/gold rose while OFZ and equities fell). */
+const stressCovariance = (): number[][] => {
+  const episode = HISTORICAL_EPISODES.find((item) => item.id === BOOTSTRAP_EPISODE_ID)
+    ?? HISTORICAL_EPISODES[0]!;
+  const scenarios = Array.from(
+    { length: episode.observations },
+    (_, t) => ASSET_ORDER.map((id) => episode.returns[id]?.[t] ?? 0),
+  );
+  return computeCovarianceSet(scenarios, { parametricLift: 0.3, parametricVolMultiplier: 1.5 }).stress;
+};
+
 const vector = (weights: Weights): number[] => ASSET_ORDER.map((id) => weights[id] ?? 0);
+
+const riskContributions = (sigma: number[][], weights: number[]): number[] => {
+  const sigmaW = sigma.map((row) => dot(row, weights));
+  const variance = dot(weights, sigmaW);
+  return weights.map((wi, i) => (wi * (sigmaW[i] ?? 0)) / variance);
+};
 
 describe("portfolio-optimizer: ERC", () => {
   it("equalizes volatility risk contributions for equal budgets", () => {
     const sigma = diagonalSigma([0.01, 0.06, 0.05, 0.12, 0.2, 0.24, 0.01]);
     const weights = solveErc(sigma);
-    const w = vector(weights);
-    const sigmaW = sigma.map((row) => dot(row, w));
-    const variance = dot(w, sigmaW);
-    const contributions = w.map((wi, i) => (wi * (sigmaW[i] ?? 0)) / variance);
+    const contributions = riskContributions(sigma, vector(weights));
     for (const rc of contributions) expect(rc).toBeCloseTo(1 / ASSET_ORDER.length, 2);
-    expect(w.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
+    expect(vector(weights).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
+  });
+
+  it("stays at equal risk on a diagonal matrix (rho = 0), where the old fixed point oscillated", () => {
+    const sigma = diagonalSigma([0.01, 0.06, 0.05, 0.12, 0.2, 0.24, 0.01], 0);
+    const contributions = riskContributions(sigma, vector(solveErc(sigma)));
+    for (const rc of contributions) expect(rc).toBeCloseTo(1 / ASSET_ORDER.length, 4);
+  });
+
+  it("stays at equal risk on the real 2022 stress covariance with negative correlations", () => {
+    const sigma = stressCovariance();
+    const weights = vector(solveErc(sigma));
+    expect(weights.every((value) => value > 0.005)).toBe(true);
+    for (const rc of riskContributions(sigma, weights)) {
+      expect(rc).toBeCloseTo(1 / ASSET_ORDER.length, 2);
+    }
   });
 
   it("respects an explicit risk-budget vector", () => {
     const sigma = diagonalSigma([0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35]);
     const budgets = [0.4, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1];
     const weights = solveErc(sigma, budgets);
-    const w = vector(weights);
-    const sigmaW = sigma.map((row) => dot(row, w));
-    const variance = dot(w, sigmaW);
-    expect((w[0]! * (sigmaW[0] ?? 0)) / variance).toBeCloseTo(0.4, 1);
+    const contributions = riskContributions(sigma, vector(weights));
+    expect(contributions[0]).toBeCloseTo(0.4, 2);
   });
 });
 
 describe("portfolio-optimizer: HRP", () => {
+  const bounds: Bounds = {
+    low: ASSET_ORDER.map(() => 0),
+    high: ASSET_ORDER.map((id) => (id === "bank_deposits" ? 0.15 : 0.5)),
+  };
+
   it("returns normalized non-negative weights and favours lower volatility", () => {
     const sigma = diagonalSigma([0.05, 0.1, 0.12, 0.15, 0.18, 0.3, 0.06], 0.2);
     const weights = solveHrp(sigma);
     const w = vector(weights);
     expect(w.every((value) => value >= -1e-12)).toBe(true);
     expect(w.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
-    const lowVol = weights.money_market;
-    const highVol = weights.index_equities;
-    expect(lowVol).toBeGreaterThan(highVol);
+    expect(weights.money_market).toBeGreaterThan(weights.index_equities);
+  });
+
+  it("honours policy boxes when they are supplied", () => {
+    const sigma = diagonalSigma([0.01, 0.06, 0.05, 0.12, 0.2, 0.24, 0.12]);
+    const w = vector(solveHrp(sigma, bounds));
+    w.forEach((value, i) => {
+      expect(value).toBeGreaterThanOrEqual((bounds.low[i] ?? 0) - 1e-6);
+      expect(value).toBeLessThanOrEqual((bounds.high[i] ?? 1) + 1e-6);
+    });
   });
 });
 
@@ -81,6 +125,26 @@ describe("portfolio-optimizer: minimum CVaR", () => {
     expect(solution.violations).toHaveLength(0);
   });
 
+  it("never returns a violating point as feasible when return and duration bind", () => {
+    const tiltedMu = [0.1218, 0.13485, 0.14616, 0.07395, 0.0957, 0.0957, 0.12267];
+    const tiltedDurations = [0.1, 3.1, 2.2, 3, 0, 0, 1];
+    const policy: Bounds = {
+      low: ASSET_ORDER.map(() => 0),
+      high: [0.5, 0.6, 0.3, 0.2, 0.2, 0.3, 0.15],
+    };
+    for (const rReq of [0.1, 0.12, 0.14, 0.5]) {
+      const solution = solveMinCvar(scenarios, tiltedMu, rReq, tiltedDurations, 1.5, policy);
+      const w = vector(solution.weights);
+      if (solution.feasible) {
+        expect(dot(w, tiltedMu)).toBeGreaterThanOrEqual(rReq - 1e-6);
+        expect(dot(w, tiltedDurations)).toBeLessThanOrEqual(1.5 + 1e-6);
+        expect(w.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6);
+      } else {
+        expect(solution.violations.length).toBeGreaterThan(0);
+      }
+    }
+  });
+
   it("reports violations instead of silently clipping when infeasible", () => {
     const tight: Bounds = { low: ASSET_ORDER.map(() => 0), high: ASSET_ORDER.map(() => 0.05) };
     const solution = solveMinCvar(scenarios, muNet, 0.5, durations, 0.01, tight);
@@ -98,10 +162,11 @@ describe("portfolio-optimizer: Dykstra projection", () => {
       high: ASSET_ORDER.map(() => 0.4),
     };
     const start = ASSET_ORDER.map((_, i) => (i === 0 ? 2 : -0.5));
-    const projected = projectDykstra(start, [
+    const { vector: projected, converged } = projectDykstra(start, [
       projectSimplex,
       (v) => v.map((value, i) => Math.min(bounds.high[i]!, Math.max(bounds.low[i]!, value))),
     ]);
+    expect(converged).toBe(true);
     expect(projected.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6);
     projected.forEach((value, i) => {
       expect(value).toBeGreaterThanOrEqual(bounds.low[i]! - 1e-9);
@@ -109,18 +174,37 @@ describe("portfolio-optimizer: Dykstra projection", () => {
     });
     expect(MAX_DYKSTRA_ITERS).toBe(200);
   });
+
+  it("reports converged = false when the convex sets do not intersect", () => {
+    const infeasible: Bounds = {
+      low: ASSET_ORDER.map(() => 0.6),
+      high: ASSET_ORDER.map(() => 1),
+    };
+    const { converged } = projectDykstra(ASSET_ORDER.map(() => 0.5), [
+      projectSimplex,
+      (v) => v.map((value, i) => Math.min(infeasible.high[i]!, Math.max(infeasible.low[i]!, value))),
+    ]);
+    expect(converged).toBe(false);
+  });
 });
 
 describe("portfolio-optimizer: bootstrap weight bands", () => {
   const returns = Array.from({ length: 120 }, (_, t) => ASSET_ORDER.map(
     (_, j) => 0.0005 * Math.sin((t + 1) * (j + 1) * 0.17) + 0.002 * (j + 1) / 7,
   ));
+  const bounds: Bounds = {
+    low: ASSET_ORDER.map(() => 0),
+    high: ASSET_ORDER.map((id) => (id === "bank_deposits" ? 0.15 : 0.5)),
+  };
 
-  it("produces ordered [w25, w75] bands for ERC and HRP", () => {
+  it("produces ordered [w25, w75] bands for ERC and HRP within the policy boxes", () => {
     for (const method of ["ERC", "HRP"] as const) {
-      const bands = computeBootstrapWeightBands(method, returns, 20261202, 20);
+      const bands = computeBootstrapWeightBands(method, returns, { seed: 20261202, samples: 20, bounds });
       for (const id of ASSET_ORDER) {
         expect(bands.bandLow[id]).toBeLessThanOrEqual(bands.bandHigh[id] + 1e-12);
+        expect(bands.bandHigh[id]).toBeLessThanOrEqual(0.5 + 1e-6);
+        expect(bands.weights[id]).toBeGreaterThanOrEqual(bands.bandLow[id] - 1e-12);
+        expect(bands.weights[id]).toBeLessThanOrEqual(bands.bandHigh[id] + 1e-12);
       }
       const total = ASSET_ORDER.reduce((sum, id) => sum + bands.weights[id], 0);
       expect(total).toBeCloseTo(1, 8);

@@ -80,9 +80,10 @@ const thresholdLine = (t: Thresholds): string => {
             <span class="gates-metric">стресс {{ pct1(option.worstStressLoss) }}</span>
             <span v-if="!option.feasible" class="gates-status gates-status-fail">несовместно</span>
             <button type="button" class="btn btn-primary gates-apply"
+              :disabled="!option.feasible || props.busy"
               @click="emit('apply', option.method)">Подставить веса</button>
           </div>
-          <div class="gates-chips">
+          <div v-if="option.feasible" class="gates-chips">
             <span v-for="id in classes" v-show="(option.weights[id] ?? 0) >= 0.005"
               :key="id" class="gates-chip">
               {{ ASSET_CLASSES[id].nameRu }} <b>{{ pct1(option.weights[id] ?? 0) }}</b>

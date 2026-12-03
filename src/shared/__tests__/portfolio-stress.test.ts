@@ -234,4 +234,13 @@ describe("portfolio-stress: gate aggregation G1–G8", () => {
     expect(g1?.detailRu).toContain("factor CVaR = 20.00 % > 1.00 %");
     expect(g1?.detailRu).toContain("equity CVaR = 40.00 % > 15.00 %");
   });
+
+  it("reports a weight-sum violation instead of claiming all limits hold", () => {
+    const base = buildInputs(conservative, 0.125, 0.105);
+    const offSum = { ...base, weights: { ...base.weights, gold: (base.weights.gold ?? 0) + 0.1 } };
+    const g1 = evaluateGates(offSum).gates.find((g) => g.id === "G1");
+    expect(g1?.status).toBe("FAIL");
+    expect(g1?.detailRu).toMatch(/Σw = 1\.1000 ≠ 1/);
+    expect(g1?.detailRu).not.toBe("все лимиты соблюдены");
+  });
 });

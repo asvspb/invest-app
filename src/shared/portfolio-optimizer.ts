@@ -1,31 +1,56 @@
 /**
- * @fileoverview Robust portfolio optimizers (methodology §7): ERC (Spinu convex form),
- * HRP (López de Prado), projected minimum-CVaR with Dykstra constraints, and
- * bootstrap weight bands. Pure functions, deterministic, no dependencies.
+ * @fileoverview Robust portfolio optimizers (methodology §7): ERC (Spinu CCD), HRP
+ * (López de Prado), projected minimum-CVaR with Dykstra constraints, and bootstrap
+ * weight bands. Pure functions, deterministic, no dependencies.
  */
 
 import { ASSET_ORDER } from "./advisor-portfolio";
 import {
   correlationFromCovariance,
-  dot,
-  matVec,
   quantile,
+  regularize,
   sampleCovariance,
   type Matrix,
 } from "./portfolio-matrix";
+import {
+  projectBounds,
+  projectDykstra,
+  projectSimplex,
+  type Bounds,
+} from "./portfolio-projection";
+import { solveMinCvarVector } from "./portfolio-cvar";
 import { mulberry32 } from "./portfolio-stress";
 import type { Weights } from "./portfolio-types";
 
-export const MAX_DYKSTRA_ITERS = 200;
-export const DYKSTRA_TOL = 1e-7;
-const ERC_MAX_ITERS = 200; const ERC_TOL = 1e-10;
-const CVAR_ALPHA = 0.95; const CVAR_MAX_ITERS = 300; const MIN_VARIANCE = 1e-18;
+export {
+  BOUND_TOL,
+  DYKSTRA_TOL,
+  MAX_DYKSTRA_ITERS,
+  WEIGHT_SUM_TOL,
+  boundViolations,
+  projectBounds,
+  projectDykstra,
+  projectSimplex,
+  type Bounds,
+  type ProjectionResult,
+} from "./portfolio-projection";
 
-export interface Bounds { low: number[]; high: number[]; }
+const ERC_MAX_ITERS = 500; const ERC_TOL = 1e-12; const MIN_VARIANCE = 1e-18;
 
 export interface CvarSolution { weights: Weights; feasible: boolean; violations: string[]; cvar95: number; }
 
 export interface BootstrapBands { weights: Weights; bandLow: Weights; bandHigh: Weights; }
+
+export interface BandOptions {
+  seed?: number;
+  samples?: number;
+  /** Policy boxes applied to both the point estimate and every resample. */
+  bounds?: Bounds;
+  /** Covariance for the point estimate; defaults to the resampling covariance. */
+  sigma?: Matrix;
+  /** Covariance estimator applied to the full matrix and every resample (regularized). */
+  covarianceOf?: (rows: number[][]) => Matrix;
+}
 
 export function vectorToWeights(vector: number[]): Weights {
   const weights = {} as Weights;
@@ -43,83 +68,52 @@ function normalize(vector: number[]): number[] {
   return vector.map((value) => Math.max(0, value) / sum);
 }
 
-/** Euclidean projection onto the probability simplex (sort-based). */
-export function projectSimplex(vector: number[]): number[] {
-  const sorted = [...vector].sort((a, b) => b - a);
-  let cumulative = 0;
-  let theta = 0;
-  for (let i = 0; i < sorted.length; i += 1) {
-    cumulative += sorted[i] ?? 0;
-    const candidate = (cumulative - 1) / (i + 1);
-    if ((sorted[i] ?? 0) - candidate > 0) theta = candidate;
-  }
-  return vector.map((value) => Math.max(0, value - theta));
+function sumOf(vector: number[]): number {
+  return vector.reduce((acc, value) => acc + value, 0);
 }
 
-function projectBox(vector: number[], bounds: Bounds): number[] {
-  return vector.map((value, i) => Math.min(
-    bounds.high[i] ?? 1,
-    Math.max(bounds.low[i] ?? 0, value),
-  ));
+function projectOntoPolicy(vector: number[], bounds: Bounds): number[] {
+  return projectDykstra(vector, [
+    projectSimplex,
+    (v) => projectBounds(v, bounds),
+  ]).vector;
 }
 
-function projectHalfSpace(
-  vector: number[],
-  coefficients: number[],
-  bound: number,
-  greaterEqual: boolean,
-): number[] {
-  const current = dot(coefficients, vector);
-  const ok = greaterEqual ? current >= bound - 1e-12 : current <= bound + 1e-12;
-  if (ok) return [...vector];
-  const norm = dot(coefficients, coefficients) || 1;
-  const shift = (current - bound) / norm;
-  return vector.map((value, i) => value - shift * (coefficients[i] ?? 0));
-}
-
-type Projector = (vector: number[]) => number[];
-
-/** Dykstra's alternating projections onto the intersection of convex sets. */
-export function projectDykstra(start: number[], projectors: Projector[]): number[] {
-  const n = start.length;
-  let x = [...start];
-  const corrections = projectors.map(() => new Array<number>(n).fill(0));
-  for (let iter = 0; iter < MAX_DYKSTRA_ITERS; iter += 1) {
-    let maxDelta = 0;
-    projectors.forEach((project, k) => {
-      const shifted = x.map((value, i) => value + (corrections[k]?.[i] ?? 0));
-      const projected = project(shifted);
-      const correction = corrections[k]!;
-      for (let i = 0; i < n; i += 1) {
-        correction[i] = (shifted[i] ?? 0) - (projected[i] ?? 0);
-        maxDelta = Math.max(maxDelta, Math.abs((projected[i] ?? 0) - (x[i] ?? 0)));
-      }
-      x = projected;
-    });
-    if (maxDelta < DYKSTRA_TOL) break;
-  }
-  return x;
-}
-
-/** ERC / risk budgeting via Spinu's convex fixed point. */
+/**
+ * ERC / risk budgeting via cyclical coordinate descent (Roncalli/Spinu):
+ * minimizes ½ yᵀΣy − Σ b_i ln y_i, which is strictly convex and converges globally.
+ * The previous fixed point y_i = b_i/(Σy)_i oscillated with period 2 on diagonal or
+ * weakly correlated matrices and collapsed weights when (Σy)_i < 0.
+ */
 export function solveErc(sigma: Matrix, riskBudgets?: number[], bounds?: Bounds): Weights {
   const n = sigma.length;
   const budgets = riskBudgets ?? new Array<number>(n).fill(1 / n);
-  let y = new Array<number>(n).fill(1);
+  const budgetSum = sumOf(budgets) || 1;
+  const b = budgets.map((value) => value / budgetSum);
+  const y = new Array<number>(n).fill(1);
+  let previous = normalize(y);
   for (let iter = 0; iter < ERC_MAX_ITERS; iter += 1) {
-    const sigmaY = matVec(sigma, y);
-    const next = y.map((_, i) => (budgets[i] ?? 0) / Math.max(MIN_VARIANCE, sigmaY[i] ?? 0));
-    const normalized = normalize(next);
-    const delta = Math.max(...normalized.map((value, i) => Math.abs(value - (y[i] ?? 0))));
-    y = normalized;
-    if (!Number.isFinite(delta) || delta < ERC_TOL) break;
+    for (let i = 0; i < n; i += 1) {
+      const row = sigma[i] ?? [];
+      let a = 0;
+      for (let j = 0; j < n; j += 1) {
+        if (j !== i) a += (row[j] ?? 0) * (y[j] ?? 0);
+      }
+      const diagonal = Math.max(MIN_VARIANCE, row[i] ?? 0);
+      const root = Math.sqrt(a * a + 4 * diagonal * (b[i] ?? 0));
+      // (√(a²+4σb) − a) / 2σ; the first form avoids cancellation when a > 0.
+      const next = a >= 0
+        ? (2 * (b[i] ?? 0)) / (a + root)
+        : (root - a) / (2 * diagonal);
+      y[i] = Math.max(MIN_VARIANCE, next);
+    }
+    const normalized = normalize(y);
+    const delta = Math.max(...normalized.map((value, i) => Math.abs(value - (previous[i] ?? 0))));
+    previous = normalized;
+    if (delta < ERC_TOL) break;
   }
   const vector = normalize(y);
-  const projected = bounds ? projectDykstra(vector, [
-    projectSimplex,
-    (v) => projectBox(v, bounds),
-  ]) : vector;
-  return vectorToWeights(projected);
+  return vectorToWeights(bounds ? projectOntoPolicy(vector, bounds) : vector);
 }
 
 function clusterVariance(indices: number[], sigma: Matrix): number {
@@ -157,7 +151,7 @@ function recursiveBisection(
 }
 
 /** Hierarchical Risk Parity with single-linkage clustering and quasi-diagonalization. */
-export function solveHrp(sigma: Matrix): Weights {
+export function solveHrp(sigma: Matrix, bounds?: Bounds): Weights {
   const n = sigma.length;
   const distance = correlationFromCovariance(sigma).map((row, i) => row.map(
     (rho, j) => Math.sqrt(Math.max(0, 0.5 * (1 - (i === j ? 1 : rho)))),
@@ -186,28 +180,8 @@ export function solveHrp(sigma: Matrix): Weights {
   }
   const weights = new Array<number>(n).fill(0);
   recursiveBisection(clusters[0] ?? [], sigma, 1, weights);
-  return vectorToWeights(normalize(weights));
-}
-
-function cvarOf(weights: number[], scenarios: number[][], alpha: number): number {
-  const losses = scenarios.map((row) => -dot(row, weights));
-  const sorted = [...losses].sort((a, b) => a - b);
-  const threshold = quantile(sorted, alpha);
-  const tail = losses.filter((loss) => loss >= threshold);
-  if (tail.length === 0) return 0;
-  return tail.reduce((acc, loss) => acc + loss, 0) / tail.length;
-}
-
-function tailGradient(weights: number[], scenarios: number[][], alpha: number): number[] {
-  const losses = scenarios.map((row) => -dot(row, weights));
-  const threshold = quantile([...losses].sort((a, b) => a - b), alpha);
-  const tail = scenarios.filter((_, index) => (losses[index] ?? 0) >= threshold);
-  const gradient = new Array<number>(weights.length).fill(0);
-  if (tail.length === 0) return gradient;
-  for (const row of tail) {
-    row.forEach((value, i) => { gradient[i] = (gradient[i] ?? 0) - value / tail.length; });
-  }
-  return gradient;
+  const vector = normalize(weights);
+  return vectorToWeights(bounds ? projectOntoPolicy(vector, bounds) : vector);
 }
 
 /** Minimum-CVaR with Dykstra projection onto simplex ∩ box ∩ duration ∩ return. */
@@ -219,62 +193,34 @@ export function solveMinCvar(
   dMax: number,
   bounds: Bounds,
 ): CvarSolution {
-  const n = muNet.length;
-  const projectors: Projector[] = [
-    projectSimplex,
-    (v) => projectBox(v, bounds),
-    (v) => projectHalfSpace(v, durations, dMax, false),
-    (v) => projectHalfSpace(v, muNet, rReqNetNom, true),
-  ];
-  const equal = new Array<number>(n).fill(1 / n);
-  const lowSum = bounds.low.reduce((acc, value) => acc + value, 0);
-  const highSum = bounds.high.reduce((acc, value) => acc + value, 0);
-  if (lowSum > 1 + 1e-9 || highSum < 1 - 1e-9) {
-    const fallback = projectSimplex(equal);
-    const violation = lowSum > 1 + 1e-9 ? "Σ l_i > 1" : "Σ u_i < 1";
-    return { weights: vectorToWeights(fallback), feasible: false,
-      violations: [`${violation}: симплекс и боксы несовместны`],
-      cvar95: cvarOf(fallback, scenarioReturns, CVAR_ALPHA) };
-  }
-  let best = projectDykstra(equal, projectors);
-  let bestCvar = cvarOf(best, scenarioReturns, CVAR_ALPHA);
-  let current = [...best];
-  for (let iter = 1; iter <= CVAR_MAX_ITERS; iter += 1) {
-    const gradient = tailGradient(current, scenarioReturns, CVAR_ALPHA);
-    const step = 0.8 / Math.sqrt(iter);
-    const candidate = projectDykstra(
-      current.map((value, i) => value - step * (gradient[i] ?? 0)),
-      projectors,
-    );
-    const value = cvarOf(candidate, scenarioReturns, CVAR_ALPHA);
-    if (value < bestCvar) {
-      best = candidate;
-      bestCvar = value;
-    }
-    current = candidate;
-  }
-  const violations: string[] = [];
-  if (Math.abs(best.reduce((acc, value) => acc + value, 0) - 1) > 1e-4) violations.push("Σw ≠ 1");
-  best.forEach((value, i) => {
-    if (value < (bounds.low[i] ?? 0) - 1e-6 || value > (bounds.high[i] ?? 1) + 1e-6) {
-      violations.push(`w_${ASSET_ORDER[i]} вне [l, u]`);
-    }
-  });
-  if (dot(best, durations) > dMax + 1e-6) violations.push("Duration(w) > D_max");
-  if (dot(best, muNet) < rReqNetNom - 1e-6) violations.push("μ_net^T w < r_req");
-  return { weights: vectorToWeights(best), feasible: violations.length === 0, violations, cvar95: bestCvar };
+  const solution = solveMinCvarVector(
+    scenarioReturns, muNet, rReqNetNom, durations, dMax, bounds,
+  );
+  return {
+    weights: vectorToWeights(solution.vector),
+    feasible: solution.feasible,
+    violations: solution.violations,
+    cvar95: solution.cvar95,
+  };
 }
 
-/** Bootstrap [w25, w75] bands for ERC/HRP over resampled covariance matrices. */
+const defaultCovariance = (rows: number[][]): Matrix => regularize(sampleCovariance(rows, 252).covariance);
+
+/**
+ * Bootstrap [w25, w75] bands for ERC/HRP over resampled covariance matrices.
+ * The point estimate uses `sigma` (or the regularized sample covariance) with the same
+ * `bounds`, so the displayed point always belongs to the same estimator family as the bands.
+ */
 export function computeBootstrapWeightBands(
   method: "ERC" | "HRP",
   returnsMatrix: number[][],
-  seed = 20261202,
-  samples = 40,
+  options: BandOptions = {},
 ): BootstrapBands {
+  const { seed = 20261202, samples = 40, bounds } = options;
+  const covarianceOf = options.covarianceOf ?? defaultCovariance;
   const n = returnsMatrix[0]?.length ?? 0;
-  const full = sampleCovariance(returnsMatrix, 252).covariance;
-  const point = method === "ERC" ? solveErc(full) : solveHrp(full);
+  const full = options.sigma ?? regularize(covarianceOf(returnsMatrix));
+  const point = method === "ERC" ? solveErc(full, undefined, bounds) : solveHrp(full, bounds);
   const random = mulberry32(seed);
   const rows = returnsMatrix.length;
   const draws: number[][] = [];
@@ -283,16 +229,20 @@ export function computeBootstrapWeightBands(
     for (let t = 0; t < rows; t += 1) {
       resample.push(returnsMatrix[Math.floor(random() * rows)] ?? []);
     }
-    const covariance = sampleCovariance(resample, 252).covariance;
-    const weights = method === "ERC" ? solveErc(covariance) : solveHrp(covariance);
+    const covariance = regularize(covarianceOf(resample));
+    const weights = method === "ERC" ? solveErc(covariance, undefined, bounds) : solveHrp(covariance, bounds);
     draws.push(weightsToVector(weights));
   }
   const bandLow = vectorToWeights(new Array<number>(n).fill(0));
   const bandHigh = vectorToWeights(new Array<number>(n).fill(0));
   for (let i = 0; i < n; i += 1) {
+    const id = ASSET_ORDER[i]!;
     const column = draws.map((row) => row[i] ?? 0).sort((a, b) => a - b);
-    bandLow[ASSET_ORDER[i]!] = quantile(column, 0.25);
-    bandHigh[ASSET_ORDER[i]!] = quantile(column, 0.75);
+    const pointValue = point[id] ?? 0;
+    // Block resampling attenuates crisis clustering, so the full-sample point can sit just
+    // outside the IQR; widen the band to cover it instead of showing a point off its own range.
+    bandLow[id] = Math.min(quantile(column, 0.25), pointValue);
+    bandHigh[id] = Math.max(quantile(column, 0.75), pointValue);
   }
   return { weights: point, bandLow, bandHigh };
 }

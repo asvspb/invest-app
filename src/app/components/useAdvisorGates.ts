@@ -18,10 +18,9 @@ import {
   BOOTSTRAP_EPISODE_ID,
   CLASS_CORRELATIONS,
   HISTORICAL_EPISODES,
-  WEIGHT_BOUNDS,
   boundsVectors,
 } from "@shared/portfolio-presets";
-import { correlationFromCovariance, covarianceFromCorrelation, dot } from "@shared/portfolio-matrix";
+import { correlationFromCovariance, covarianceFromCorrelation } from "@shared/portfolio-matrix";
 import { computeCovarianceSet, computeEulerRiskBudget } from "@shared/portfolio-stats";
 import {
   BOOTSTRAP_SEED,
@@ -35,11 +34,13 @@ import {
   runCalibratedStress,
 } from "@shared/portfolio-stress";
 import {
+  boundViolations,
   computeBootstrapWeightBands,
   solveErc,
   solveHrp,
   solveMinCvar,
 } from "@shared/portfolio-optimizer";
+import { buildGateInputs } from "@shared/portfolio-gate-inputs";
 import type {
   CanonicalStressReport,
   OptimizerResult,
@@ -51,11 +52,11 @@ const DEBOUNCE_MS = 250;
 const ADVISOR_INFLATION = 0.06;
 const ADVISOR_TAX = 0.13;
 const ADVISOR_FEE_DRAG = 0.003;
-const MDD_Z = 2.5;
 const RATE_SHOCK_STEP = 0.03;
 const DURATION_SAFETY = 0.6;
 const BAND_SAMPLES = 24;
 const MAX_CORRELATION = 0.95;
+const STRESS_COVARIANCE_CONFIG = { parametricLift: 0.3, parametricVolMultiplier: 1.5 };
 
 const VOLS = ASSET_ORDER.map((id) => ASSET_PARAMS[id].annualVol);
 const CALM_SIGMA = covarianceFromCorrelation(CLASS_CORRELATIONS, VOLS);
@@ -71,10 +72,7 @@ const SCENARIOS = Array.from(
   { length: EPISODE.observations },
   (_, t) => ASSET_ORDER.map((id) => EPISODE.returns[id]?.[t] ?? 0),
 );
-const COVARIANCE_SET = computeCovarianceSet(SCENARIOS, {
-  parametricLift: 0.3,
-  parametricVolMultiplier: 1.5,
-});
+const COVARIANCE_SET = computeCovarianceSet(SCENARIOS, STRESS_COVARIANCE_CONFIG);
 const STRESS_SIGMA = COVARIANCE_SET.stress;
 
 const weightsOf = (allocation: Allocation): Weights => {
@@ -137,25 +135,21 @@ function perturbedSigma(): number[][] {
 }
 
 const PERTURBED_SIGMA = perturbedSigma();
-const SE = VOLS.map((vol) => vol / Math.sqrt(252));
-
-function perturbedWorstLoss(weights: Weights): number {
-  const w = vector(weights);
-  const lowered = MU.map((value, i) => value - (SE[i] ?? 0));
-  const mean = dot(w, lowered);
-  const sd = Math.sqrt(Math.max(0, dot(w, PERTURBED_SIGMA.map((row) => dot(row, w)))));
-  const parametricLoss = Math.max(0, -(mean - MDD_Z * sd));
-  const synthetic = runCalibratedStress(weights).worstLoss;
-  return Math.max(parametricLoss, synthetic);
-}
 
 function buildOptimizers(rReqNetNom: number, dMax: number): OptimizerResult[] {
   const bounds = boundsVectors();
+  const bandOptions = {
+    seed: BOOTSTRAP_SEED,
+    samples: BAND_SAMPLES,
+    bounds,
+    sigma: STRESS_SIGMA,
+    covarianceOf: (rows: number[][]) => computeCovarianceSet(rows, STRESS_COVARIANCE_CONFIG).stress,
+  };
   const cvar = solveMinCvar(SCENARIOS, MU, rReqNetNom, DURATIONS, dMax, bounds);
   const erc = solveErc(STRESS_SIGMA, undefined, bounds);
-  const hrp = solveHrp(STRESS_SIGMA);
-  const ercBands = computeBootstrapWeightBands("ERC", SCENARIOS, BOOTSTRAP_SEED, BAND_SAMPLES);
-  const hrpBands = computeBootstrapWeightBands("HRP", SCENARIOS, BOOTSTRAP_SEED, BAND_SAMPLES);
+  const hrp = solveHrp(STRESS_SIGMA, bounds);
+  const ercBands = computeBootstrapWeightBands("ERC", SCENARIOS, bandOptions);
+  const hrpBands = computeBootstrapWeightBands("HRP", SCENARIOS, bandOptions);
   const option = (
     method: "ERC" | "HRP" | "CVAR",
     candidate: Weights,
@@ -173,9 +167,11 @@ function buildOptimizers(rReqNetNom: number, dMax: number): OptimizerResult[] {
     feasible,
     violations,
   });
+  const ercViolations = boundViolations(vector(erc), bounds);
+  const hrpViolations = boundViolations(vector(hrp), bounds);
   return [
-    option("ERC", erc, ercBands.bandLow, ercBands.bandHigh),
-    option("HRP", hrp, hrpBands.bandLow, hrpBands.bandHigh),
+    option("ERC", erc, ercBands.bandLow, ercBands.bandHigh, ercViolations.length === 0, ercViolations),
+    option("HRP", hrp, hrpBands.bandLow, hrpBands.bandHigh, hrpViolations.length === 0, hrpViolations),
     option("CVAR", cvar.weights, cvar.weights, cvar.weights, cvar.feasible, cvar.violations),
   ];
 }
@@ -213,7 +209,6 @@ export function useAdvisorGates(
     const profile = buildProfile(input);
     const riskFreeNet = (input.keyRatePercent / 100) * (1 - ADVISOR_TAX);
     const derivedRisk = deriveRiskProfile(profile, riskFreeNet, MAX_MU_NET);
-    const dStop = derivedRisk.dStop;
     const dTest = derivedRisk.dTest;
     riskThresholds.value = { dCapacity: derivedRisk.dCapacity, dTolerance: profile.dTolerance, dTest };
     const dMax = DURATION_SAFETY * dTest / RATE_SHOCK_STEP;
@@ -222,36 +217,28 @@ export function useAdvisorGates(
     const historical = evalHistoricalDrawdown(weights);
     const bootstrap = runBlockBootstrap(
       portfolioReturnSeries(weights, EPISODE),
-      dStop,
+      derivedRisk.dStop,
       { mode, paths: mode === "express" ? EXPRESS_PATHS : FULL_PATHS, horizonYears: input.horizonYears },
     );
     const synthetic = runCalibratedStress(weights);
-    const reverse = computeReverseStress(weights, MU, STRESS_SIGMA, dStop);
+    const reverse = computeReverseStress(weights, MU, STRESS_SIGMA, derivedRisk.dStop);
     const riskBudget = computeEulerRiskBudget(weights, STRESS_SIGMA, SCENARIOS, DURATION_RECORD);
 
-    canonicalReport.value = evaluateGates({
+    canonicalReport.value = evaluateGates(buildGateInputs({
       weights,
-      bounds: WEIGHT_BOUNDS,
-      portfolioDuration: riskBudget.portfolioDuration,
+      profile,
+      derivedRisk,
       maxDurationYears: dMax,
-      fxShare: weights.replacement_bonds,
-      maxFxShare: profile.maxFxShare,
-      maxFactorCvarShare: riskBudget.maxFactorCvarShare,
-      maxSingleFactorCvarShare: profile.maxSingleFactorCvarShare,
-      equityCvarShare: riskBudget.equityCvarShare,
-      maxEquityCvarShare: profile.maxEquityCvarShare,
-      expectedNetReturn: ASSET_ORDER.reduce((sum, id) => sum + (weights[id] ?? 0) * ASSET_PARAMS[id].muNet, 0),
-      rReqNetNom: derivedRisk.rReqNetNom,
-      dStop,
-      dTest,
       historicalWorstMdd: historical.worstMdd,
       bootstrapProbExceedStop: bootstrap.probExceedStop,
       bootstrapCvar95Mdd: bootstrap.cvar95Mdd,
       syntheticWorstLoss: synthetic.worstLoss,
       reverseStress: reverse,
-      perturbedWorstLoss: perturbedWorstLoss(weights),
+      perturbedSigma: PERTURBED_SIGMA,
+      annualVols: VOLS,
+      muNet: MU,
       riskBudget,
-    });
+    }));
     optimizerOptions.value = buildOptimizers(derivedRisk.rReqNetNom, dMax);
     bootstrapLabel.value = mode === "express"
       ? "Предварительный экспресс-расчёт: 1 000 траекторий (нажмите «Полный прогон»)"

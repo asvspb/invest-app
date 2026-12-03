@@ -1,0 +1,99 @@
+/**
+ * @fileoverview Canonical GateInputs assembly and the G7 perturbation model.
+ * SE(μ̂) = σ / √T with T = 20 years (methodology §1.2, item 3: SE ≈ 5.5 п.п. for equities),
+ * not the daily σ/√252 used before. Pure functions.
+ */
+
+import { ASSET_ORDER } from "./advisor-portfolio";
+import { dot, type Matrix } from "./portfolio-matrix";
+import { ASSET_PARAMS, WEIGHT_BOUNDS } from "./portfolio-presets";
+import type { GateInputs } from "./portfolio-gates";
+import type {
+  ReverseStressResult,
+  RiskContributionReport,
+  RiskProfileDerived,
+  RiskProfileInput,
+  Weights,
+} from "./portfolio-types";
+
+export const MDD_Z = 2.5;
+export const CALIBRATION_YEARS = 20;
+
+/** Standard error of the annual mean: σ / √T. */
+export function standardErrors(annualVols: number[], years = CALIBRATION_YEARS): number[] {
+  const horizon = Math.max(1, years);
+  return annualVols.map((vol) => vol / Math.sqrt(horizon));
+}
+
+/** Worst of the parametric (μ − 1 SE, ρ + 0.20) loss and the calibrated synthetic stress. */
+export function perturbedWorstLoss(
+  weights: Weights,
+  muNet: number[],
+  annualVols: number[],
+  perturbedSigma: Matrix,
+  syntheticWorstLoss: number,
+  z = MDD_Z,
+): number {
+  const w = ASSET_ORDER.map((id) => weights[id] ?? 0);
+  const standardError = standardErrors(annualVols);
+  const loweredMean = muNet.map((value, i) => value - (standardError[i] ?? 0));
+  const mean = dot(w, loweredMean);
+  const variance = dot(w, perturbedSigma.map((row) => dot(row, w)));
+  const parametricLoss = Math.max(0, -(mean - z * Math.sqrt(Math.max(0, variance))));
+  return Math.max(parametricLoss, syntheticWorstLoss);
+}
+
+export interface GateAssembly {
+  weights: Weights;
+  profile: RiskProfileInput;
+  derivedRisk: RiskProfileDerived;
+  /** Duration ceiling D_max from the rate-shock budget. */
+  maxDurationYears: number;
+  historicalWorstMdd: number;
+  bootstrapProbExceedStop: number;
+  bootstrapCvar95Mdd: number;
+  syntheticWorstLoss: number;
+  reverseStress: ReverseStressResult;
+  /** Covariance with ρ + 0.20 for G7. */
+  perturbedSigma: Matrix;
+  annualVols: number[];
+  muNet: number[];
+  riskBudget: RiskContributionReport;
+}
+
+export function buildGateInputs(assembly: GateAssembly): GateInputs {
+  const { weights, profile, derivedRisk, riskBudget } = assembly;
+  const expectedNetReturn = ASSET_ORDER.reduce(
+    (sum, id) => sum + (weights[id] ?? 0) * ASSET_PARAMS[id].muNet,
+    0,
+  );
+  return {
+    weights,
+    bounds: WEIGHT_BOUNDS,
+    portfolioDuration: riskBudget.portfolioDuration,
+    maxDurationYears: assembly.maxDurationYears,
+    fxShare: weights.replacement_bonds,
+    maxFxShare: profile.maxFxShare,
+    maxFactorCvarShare: riskBudget.maxFactorCvarShare,
+    maxSingleFactorCvarShare: profile.maxSingleFactorCvarShare,
+    equityCvarShare: riskBudget.equityCvarShare,
+    maxEquityCvarShare: profile.maxEquityCvarShare,
+    expectedNetReturn,
+    rReqNetNom: derivedRisk.rReqNetNom,
+    dStop: derivedRisk.dStop,
+    dTest: derivedRisk.dTest,
+    historicalWorstMdd: assembly.historicalWorstMdd,
+    bootstrapProbExceedStop: assembly.bootstrapProbExceedStop,
+    bootstrapCvar95Mdd: assembly.bootstrapCvar95Mdd,
+    syntheticWorstLoss: assembly.syntheticWorstLoss,
+    reverseStress: assembly.reverseStress,
+    perturbedWorstLoss: perturbedWorstLoss(
+      weights,
+      assembly.muNet,
+      assembly.annualVols,
+      assembly.perturbedSigma,
+      assembly.syntheticWorstLoss,
+    ),
+    riskBudget,
+  };
+}

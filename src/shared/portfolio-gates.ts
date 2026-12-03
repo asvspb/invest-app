@@ -72,6 +72,7 @@ function arithmeticGate(inputs: GateInputs): GateEvaluation {
     && inputs.maxFactorCvarShare <= inputs.maxSingleFactorCvarShare + 1e-9
     && inputs.equityCvarShare <= inputs.maxEquityCvarShare + 1e-9;
   const reasons: string[] = [];
+  if (Math.abs(sum - 1) >= 1e-4) reasons.push(`Σw = ${sum.toFixed(4)} ≠ 1`);
   if (outOfBounds.length > 0) reasons.push(`вне границ: ${outOfBounds.join(", ")}`);
   if (inputs.portfolioDuration > inputs.maxDurationYears + 1e-9) {
     reasons.push(`D = ${inputs.portfolioDuration.toFixed(2)} > D_max = ${inputs.maxDurationYears.toFixed(2)}`);
@@ -103,7 +104,7 @@ function evaluateAllGates(inputs: GateInputs): GateEvaluation[] {
     gate("G4", "Блок-бутстрэп", inputs.bootstrapProbExceedStop <= MDD_ALPHA
       && inputs.bootstrapCvar95Mdd <= inputs.dTest + 1e-12,
       `P(MDD > D_stop) = ${pct(inputs.bootstrapProbExceedStop)}; CVaR95 = ${pct(inputs.bootstrapCvar95Mdd)}`,
-      "P ≤ 5 % и CVaR95(MDD) ≤ D_test", "Politis–Romano, детерминированный seed"),
+      "P ≤ 5 % и CVaR95(MDD) ≤ D_test", "Politis–Romano (окно 2022, TD-22), детерминированный seed"),
     gate("G5", "Синтетические стрессы", inputs.syntheticWorstLoss <= inputs.dTest + 1e-12,
       `worst L = ${pct(inputs.syntheticWorstLoss)}`, `≤ D_test = ${pct(inputs.dTest)}`,
       "7 калиброванных сценариев §5.3"),
