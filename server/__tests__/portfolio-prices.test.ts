@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aggregateAdv } from "../portfolio-prices";
+import { aggregateAdv, resolveQuoteCurrency } from "../portfolio-prices";
 
 function businessDays(count: number): string[] {
   const result: string[] = [];
@@ -31,5 +31,16 @@ describe("portfolio-prices: ADV", () => {
     expect(thin?.days).toBe(10);
     expect(thin?.stale).toBe(true);
     expect(aggregateAdv("X", [])).toBeNull();
+  });
+});
+
+describe("portfolio-prices: quote currency", () => {
+  it("uses FACEUNIT for bonds and CURRENCYID for shares/currency", () => {
+    expect(resolveQuoteCurrency("bonds", "USD", "SUR")).toBe("USD");
+    expect(resolveQuoteCurrency("bonds", "SUR", "USD")).toBe("RUB");
+    // GLDRUB_TOM on CETS: FACEUNIT="GLD", CURRENCYID="RUB" — the quote is in rubles.
+    expect(resolveQuoteCurrency("currency", "GLD", "RUB")).toBe("RUB");
+    expect(resolveQuoteCurrency("shares", "SUR", "RUB")).toBe("RUB");
+    expect(resolveQuoteCurrency("shares", null, null)).toBe("RUB");
   });
 });

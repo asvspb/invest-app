@@ -7,6 +7,18 @@
 
 ## Открытые
 
+### TD-26. ADV для валютного рынка (GLDRUB_TOM) недоступен
+
+- **Где:** `server/portfolio-prices.ts` (маркер `shortcut: TD-26`).
+- **Что:** история ISS `engines/currency/markets/selt` не содержит колонку `VALUE`
+  (только OPEN/LOW/HIGH/CLOSE/NUMTRADES/WAPRICE), поэтому ADV для `GLDRUB_TOM` не
+  считается, и G8 по граммовым позициям остаётся `UNVERIFIED`.
+- **Почему:** альтернативы (VALTODAY_RUR из marketdata) дают только текущий день и не
+  образуют 60-дневное среднее; считать по NUMTRADES/WAPRICE — другая метрика.
+- **Решение:** либо дневной `VALTODAY_RUR` с явным `stale: true`, либо переход на
+  фьючерс/фонд с полноценной историей в Итерации 4.
+- **Связано:** `docs/ai/spec-portfolio-iter3.md` §3.
+
 ### TD-25. Ставки 363-ФЗ (2027) внесены по вторичному дайджесту — требует сверки
 
 - **Где:** `src/shared/tax.ts` (`TAX_SCALE_2027`, `NDFL_2027_*`), `src/shared/advisor-tax.ts`

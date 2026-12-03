@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, watch } from "vue";
 import { ASSET_CLASSES, ASSET_ORDER } from "@shared/advisor-portfolio";
 import type { BondIssDetails } from "@shared/bond-moex";
 import { assetClassForSecid, postLot } from "./portfolio-handoff";
@@ -13,6 +13,9 @@ const props = defineProps<{
 
 const account = ref("IIS3");
 const assetClass = ref(assetClassForSecid(props.bond.secid));
+watch(() => props.bond.secid, (secid) => {
+  assetClass.value = assetClassForSecid(secid);
+});
 const message = ref("");
 const busy = ref(false);
 

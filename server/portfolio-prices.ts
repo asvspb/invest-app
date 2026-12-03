@@ -83,8 +83,18 @@ function readTable(raw: unknown, key: string): IssTable | null {
   return { columns: names, rows };
 }
 
-function priceOf(row: Record<string, unknown>, preferPrev: boolean): number | null {
-  const last = num(row.LAST);
+/**
+ * Bonds are quoted in the nominal currency (FACEUNIT); shares/currency in CURRENCYID.
+ * GLDRUB_TOM has FACEUNIT="GLD" on CETS but trades in rubles (CURRENCYID="RUB").
+ */
+export function resolveQuoteCurrency(market: MarketKind, faceUnit: unknown, currencyId: unknown): string {
+  const raw = market === "bonds"
+    ? (typeof faceUnit === "string" ? faceUnit : "SUR")
+    : (typeof currencyId === "string" ? currencyId : "RUB");
+  return raw === "SUR" ? "RUB" : raw;
+}
+
+function priceOf(row: Record<string, unknown>, preferPrev: boolean): number | null {  const last = num(row.LAST);
   const market = num(row.MARKETPRICE);
   const prev = num(row.PREVPRICE) ?? num(row.PREVWAPRICE);
   return preferPrev ? prev : last ?? market ?? prev;
@@ -133,7 +143,7 @@ async function fetchQuoteForMarket(secid: string, market: MarketKind): Promise<S
       live: live !== null,
       asOf,
       faceValue: num(item.row.FACEVALUE),
-      faceUnit: typeof item.row.FACEUNIT === "string" ? item.row.FACEUNIT : "SUR",
+      faceUnit: resolveQuoteCurrency(market, item.row.FACEUNIT, item.row.CURRENCYID),
     };
   }
   return null;
@@ -169,7 +179,11 @@ function dayOffsetIso(days: number): string {
   return new Date(Date.now() - days * MS_PER_DAY).toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
 }
 
-/** Average daily ruble turnover over the last 60 trading days; stale when fewer than 20. */
+/**
+ * Average daily ruble turnover over the last 60 trading days; stale when fewer than 20.
+ * // shortcut: TD-26 — history of the currency market (CETS) has no VALUE column, so
+ * // GLDRUB_TOM ADV is unavailable and its G8 stays UNVERIFIED → docs/tech-debt.md
+ */
 export async function fetchAdv(secid: string, market: MarketKind, refresh = false): Promise<AdvResult | null> {
   const key = `${market}:${secid}`;
   const cached = advCache.get(key);

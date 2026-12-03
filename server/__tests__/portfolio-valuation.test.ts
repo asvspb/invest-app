@@ -81,6 +81,18 @@ describe("portfolio-valuation: prices", () => {
     expect(valuation.stale).toBe(true);
   });
 
+  it("keeps deposits at principal without flagging them stale", () => {
+    const valuation = valueLot(
+      lot({ assetClass: "bank_deposits", secid: "SBER", quantity: 1, avgBuyPrice: 1_000_000 }),
+      null,
+      {},
+      TODAY,
+    );
+    expect(valuation.priceSource).toBe("cost_basis");
+    expect(valuation.valueRub).toBeCloseTo(1_000_000, 6);
+    expect(valuation.stale).toBe(false);
+  });
+
   it("treats a recent PREVPRICE as fresh, flags only a >5-trading-day lag", () => {
     expect(valueLot(lot(), quote({ asOf: "2026-12-02" }), {}, TODAY).stale).toBe(false);
     expect(valueLot(lot(), quote({ asOf: "2026-11-20" }), {}, TODAY).stale).toBe(true);

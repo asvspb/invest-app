@@ -88,13 +88,13 @@ async function close(lotId: number): Promise<void> {
               Утверждена {{ activePolicy.approved_at.slice(0, 10) }}; стоп
               {{ round2(activePolicy.d_stop * 100) }} %; гейты: {{ gatesStatus || "—" }}
             </p>
-            <p v-if="valuation" class="field-hint">
-              Рыночная стоимость: {{ money(valuation.totals.marketValueRub) }} ₽;
-              P&L: {{ money(marketPnl) }} ₽; срез {{ valuation.asOfDate }}
-              <template v-if="valuation.stale"> — есть устаревшие цены</template>
-            </p>
           </template>
           <p v-else class="field-hint">Политика не утверждена — цель и Δ не считаются.</p>
+          <p v-if="valuation" class="field-hint">
+            Рыночная стоимость: {{ money(valuation.totals.marketValueRub) }} ₽;
+            P&L: {{ money(marketPnl) }} ₽; срез {{ valuation.asOfDate }}
+            <template v-if="valuation.stale"> — есть устаревшие цены</template>
+          </p>
           <p v-if="g8" class="field-hint">
             G8: {{ g8.status }} — проверено лотов: {{ g8.checkedLots }}
             <template v-if="g8.reasons.length">({{ g8.reasons.join("; ") }})</template>

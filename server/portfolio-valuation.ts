@@ -83,6 +83,14 @@ export function valueLot(
   today: string,
 ): LotValuation {
   const costBasis = lot.quantity * lot.avgBuyPrice;
+  if (lot.assetClass === "bank_deposits") {
+    // Deposits are valued at principal by design (spec §0 #3): cost basis is not stale.
+    return {
+      lotId: lot.id, secid: lot.secid, quantity: lot.quantity,
+      priceRub: lot.avgBuyPrice, valueRub: costBasis, priceSource: "cost_basis",
+      currency: "RUB", fxRateUsed: 1, asOf: today, stale: false,
+    };
+  }
   if (!quote) {
     return {
       lotId: lot.id, secid: lot.secid, quantity: lot.quantity,
@@ -193,7 +201,7 @@ export function registerPortfolioValuationRoutes(app: Express): void {
           }
         }
         quotes.set(secid, quote);
-        advs.set(secid, await fetchAdv(secid, market, refresh));
+        advs.set(secid, await fetchAdv(secid, quote?.market ?? market, refresh));
       }));
       res.json(buildValuation({ lots, quotes, advs, rates, today }));
     } catch (error) {
