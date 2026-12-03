@@ -63,6 +63,8 @@ const badgeClass = computed(() => {
         aria-label="Индекс доходности и HWM">
         <path :d="hwmPath" class="nav-hwm" fill="none" />
         <path :d="trPath" class="nav-tr" fill="none" />
+        <circle v-if="series.length === 1" :cx="x(0)" :cy="y(series[0]!.totalReturnIndex)" r="3"
+          class="nav-tr-dot" />
         <circle v-for="(dot, index) in staleDots" :key="index" :cx="dot.cx" :cy="dot.cy" r="2.5"
           class="nav-stale-dot" />
       </svg>
@@ -74,6 +76,12 @@ const badgeClass = computed(() => {
       <p v-if="current?.valuationStale" class="field-hint">Последний день помечен как stale.</p>
     </template>
     <p :class="badgeClass">{{ trigger?.reasonRu ?? "Просадка в норме" }}</p>
+    <p v-if="trigger?.active && trigger.level === 'L1'" class="field-hint">
+      Заморозить докупку риска и разобрать декомпозицию просадки по классам.
+    </p>
+    <p v-if="trigger?.active && trigger.level === 'L2'" class="field-hint">
+      Диагностика: кредитный слом vs системная переоценка; план возврата 3 траншами.
+    </p>
     <button type="button" class="btn btn-secondary" :disabled="recomputing" @click="emit('recompute')">
       Пересчитать сегодня
     </button>

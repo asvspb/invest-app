@@ -128,7 +128,10 @@ export function buildNavForDate(
 
   const maxHwm = (db.prepare("SELECT MAX(hwm_peak) AS peak FROM portfolio_nav").get() as { peak: number | null }).peak ?? 0;
   let point = step;
-  if (!step.valuationStale && maxHwm > step.hwmPeak) {
+  if (maxHwm > step.hwmPeak && step.valuationStale) {
+    // Even a stale recompute must not lower the historical peak.
+    point = { ...step, hwmPeak: maxHwm };
+  } else if (maxHwm > step.hwmPeak) {
     const hwm = maxHwm;
     const drawdown = Math.max(0, (hwm - step.totalReturnIndex) / hwm);
     const dTest = Math.max(0, dStop - dBuffer);
@@ -159,9 +162,9 @@ export function storeNavPoint(db: Database.Database, point: NavPoint): void {
   );
 }
 
-export async function computeAndStoreNav(date: string): Promise<NavComputeResult> {
+export async function computeAndStoreNav(date: string, refresh = false): Promise<NavComputeResult> {
   const db = getDb();
-  const result = buildNavForDate(db, date, await getValuation(false));
+  const result = buildNavForDate(db, date, await getValuation(refresh));
   if (result.point) storeNavPoint(db, result.point);
   return result;
 }
@@ -207,6 +210,18 @@ export function startPortfolioNav(): void {
   timer.unref();
 }
 
+function tradingDaysBetween(fromIso: string, toIso: string): number {
+  const from = Date.parse(`${fromIso}T00:00:00Z`);
+  const to = Date.parse(`${toIso}T00:00:00Z`);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return 0;
+  let days = 0;
+  for (let time = from + 86_400_000; time <= to; time += 86_400_000) {
+    const weekday = new Date(time).getUTCDay();
+    if (weekday !== 0 && weekday !== 6) days += 1;
+  }
+  return days;
+}
+
 export function registerPortfolioNavRoutes(app: Express): void {
   app.get("/api/portfolio/nav", (req: Request, res: Response) => {
     try {
@@ -216,14 +231,18 @@ export function registerPortfolioNavRoutes(app: Express): void {
       const points = listNavPoints(db, limit);
       const current = points[points.length - 1] ?? null;
       const { dStop, dBuffer, policyVersionId } = policyLimits(db);
+      const trigger = current
+        ? drawdownTrigger(current, dStop, dBuffer)
+        : { level: "normal" as const, active: false, days: 0, reasonRu: "Просадка в норме" };
+      const gap = current ? tradingDaysBetween(current.asOfDate, todayMsk()) : 0;
       res.json({
         points,
         current,
-        trigger: current ? drawdownTrigger(current, dStop, dBuffer) : null,
+        trigger,
         dStop,
         dBuffer,
         policyVersionId,
-        stale: current?.valuationStale ?? false,
+        stale: (current?.valuationStale ?? false) || gap > 5,
       });
     } catch (error) {
       console.error("portfolio nav read failed:", (error as Error).message);
@@ -239,7 +258,7 @@ export function registerPortfolioNavRoutes(app: Express): void {
         res.status(400).json({ error: "only today's date can be recomputed" });
         return;
       }
-      const result = await computeAndStoreNav(requested);
+      const result = await computeAndStoreNav(requested, true);
       res.json(result);
     } catch (error) {
       console.error("portfolio nav recompute failed:", (error as Error).message);

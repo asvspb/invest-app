@@ -80,3 +80,21 @@ describe("portfolio-nav: HWM floor and stale days", () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM portfolio_nav").get()).toEqual({ n: 0 });
   });
 });
+
+describe("portfolio-nav: stale recompute keeps HWM", () => {
+  it("does not lower the historical peak when today is recomputed as stale", () => {
+    storeNavPoint(db, {
+      asOfDate: "2026-12-03", totalValueRub: 105_000, externalFlowRub: 0,
+      totalReturnIndex: 1.05, hwmPeak: 1.05, drawdown: 0,
+      daysBelowDTest: 0, daysBelowDStop: 0, valuationStale: false,
+    });
+    storeNavPoint(db, {
+      asOfDate: "2026-12-04", totalValueRub: 120_000, externalFlowRub: 0,
+      totalReturnIndex: 1.2, hwmPeak: 1.2, drawdown: 0,
+      daysBelowDTest: 0, daysBelowDStop: 0, valuationStale: false,
+    });
+    const result = buildNavForDate(db, "2026-12-04", valuation(110_000, true));
+    expect(result.point?.valuationStale).toBe(true);
+    expect(result.point?.hwmPeak).toBeCloseTo(1.2, 10);
+  });
+});

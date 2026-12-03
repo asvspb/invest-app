@@ -68,7 +68,17 @@ export function computeNavStep(input: NavStepInput): NavPoint {
 
   const adjusted = input.totalValueRub - input.externalFlowRub;
   const valid = previous.totalValueRub > 0 && adjusted > 0;
-  const dailyReturn = valid ? adjusted / previous.totalValueRub - 1 : 0;
+  if (!valid) {
+    // Invalid base freezes the day completely: no TR, HWM or counter movement.
+    return {
+      ...previous,
+      asOfDate: input.asOfDate,
+      totalValueRub: input.totalValueRub,
+      externalFlowRub: input.externalFlowRub,
+      valuationStale: true,
+    };
+  }
+  const dailyReturn = adjusted / previous.totalValueRub - 1;
   const tr = Math.max(0, previous.totalReturnIndex * (1 + dailyReturn));
   const hwm = Math.max(previous.hwmPeak, tr);
   const drawdown = hwm > 0 ? Math.max(0, (hwm - tr) / hwm) : 0;
@@ -96,13 +106,18 @@ export function drawdownTrigger(
   confirmedDays = CONFIRMED_DAYS,
 ): DrawdownTrigger {
   const dTest = Math.max(0, dStop - dBuffer);
-  const level: DrawdownTrigger["level"] = point.drawdown >= dStop - 1e-12
+  const l2Confirmed = point.drawdown >= dStop - 1e-12 && point.daysBelowDStop >= confirmedDays;
+  const l1Confirmed = point.drawdown >= dTest - 1e-12 && point.daysBelowDTest >= confirmedDays;
+  // A confirmed L1 keeps the alert active on the first L2 day until L2 is confirmed.
+  const level: DrawdownTrigger["level"] = l2Confirmed
     ? "L2"
-    : point.drawdown >= dTest - 1e-12 ? "L1" : "normal";
+    : l1Confirmed ? "L1" : point.drawdown >= dStop - 1e-12
+      ? "L2"
+      : point.drawdown >= dTest - 1e-12 ? "L1" : "normal";
   const days = level === "L2"
     ? point.daysBelowDStop
     : level === "L1" ? point.daysBelowDTest : 0;
-  const active = level !== "normal" && days >= confirmedDays;
+  const active = l2Confirmed || l1Confirmed;
   const reasonRu = level === "normal"
     ? "Просадка в норме"
     : level === "L2"

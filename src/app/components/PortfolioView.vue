@@ -45,11 +45,18 @@ const {
   recomputing: navBusy,
   message: navMessage,
   recompute: recomputeNav,
+  load: loadNav,
 } = usePortfolioNav();
+
+async function recomputeNavAndEvents(): Promise<void> {
+  await recomputeNav();
+  await refreshAll();
+}
 
 function refreshAllData(): void {
   void load(true);
   void refreshAll();
+  void loadNav();
 }
 
 const ACCOUNT_TYPES = ["IIS3", "BROKER", "DEPOSIT"] as const;
@@ -241,7 +248,7 @@ async function close(lotId: number): Promise<void> {
         </div>
 
         <PortfolioNavPanel :points="navPoints" :current="navCurrent" :trigger="navTrigger"
-          :recomputing="navBusy" :message="navMessage" @recompute="recomputeNav" />
+          :recomputing="navBusy" :message="navMessage" @recompute="recomputeNavAndEvents" />
 
         <PortfolioPlanPanel :plan="plan" :events="events" :busy="planBusy"
           :message="planMessage" :error-text="planError" @confirm="confirmPlan" />

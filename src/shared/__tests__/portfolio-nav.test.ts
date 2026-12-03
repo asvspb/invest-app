@@ -84,3 +84,23 @@ describe("portfolio-nav: drawdown trigger", () => {
     expect(drawdownTrigger(point(), 0.125, 0.02).level).toBe("normal");
   });
 });
+
+describe("portfolio-nav: alert continuity and invalid base", () => {
+  it("keeps a confirmed L1 active on the first L2 day", () => {
+    const firstL2Day = point({ drawdown: 0.13, daysBelowDTest: 3, daysBelowDStop: 1 });
+    const trigger = drawdownTrigger(firstL2Day, 0.125, 0.02);
+    expect(trigger.level).toBe("L1");
+    expect(trigger.active).toBe(true);
+    const confirmedL2 = { ...firstL2Day, daysBelowDStop: 2 };
+    expect(drawdownTrigger(confirmedL2, 0.125, 0.02).level).toBe("L2");
+    expect(drawdownTrigger(confirmedL2, 0.125, 0.02).active).toBe(true);
+  });
+
+  it("freezes counters when the base is invalid", () => {
+    const previous = point({ daysBelowDStop: 1, daysBelowDTest: 2, totalValueRub: 0 });
+    const result = step({ previous, totalValueRub: 900_000 });
+    expect(result.valuationStale).toBe(true);
+    expect(result.daysBelowDStop).toBe(1);
+    expect(result.daysBelowDTest).toBe(2);
+  });
+});

@@ -456,6 +456,10 @@
   stroke-dasharray: 4 4;
 }
 
+.nav-tr-dot {
+  fill: var(--color-primary);
+}
+
 .nav-stale-dot {
   fill: var(--color-text-muted);
   opacity: 0.7;
