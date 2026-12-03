@@ -61,7 +61,10 @@ describe("portfolio-gates-run: worker payload", () => {
 });
 
 describe("portfolio-gates-run: live history", () => {
-  const history = (observations: number): Parameters<typeof runGates>[0]["history"] => {
+  const history = (
+    observations: number,
+    source: "sqlite" | "snapshot_fallback" = "sqlite",
+  ): Parameters<typeof runGates>[0]["history"] => {
     const returns = {} as Record<string, number[]>;
     for (const id of ASSET_ORDER) {
       returns[id] = Array.from({ length: observations }, (_, t) => (
@@ -72,7 +75,7 @@ describe("portfolio-gates-run: live history", () => {
       returns: returns as NonNullable<Parameters<typeof runGates>[0]["history"]>["returns"],
       dates: Array.from({ length: observations }, (_, t) => `2026-${String(1 + (t % 9)).padStart(2, "0")}`),
       asOfDate: "2026-12-02",
-      source: "sqlite",
+      source,
       stale: false,
     };
   };
@@ -89,6 +92,13 @@ describe("portfolio-gates-run: live history", () => {
     const preset = runGates(requestBase());
     const shortLive = runGates({ ...requestBase(), history: history(10) });
     expect(shortLive.report).toEqual(preset.report);
+  });
+
+  it("does not label the snapshot fallback as a live window", () => {
+    const preset = runGates(requestBase());
+    const snapshot = runGates({ ...requestBase(), history: history(211, "snapshot_fallback") });
+    expect(snapshot.report).toEqual(preset.report);
+    expect(snapshot.report.gates.find((gate) => gate.id === "G4")?.detailRu).toContain("окно 2022");
   });
 });
 

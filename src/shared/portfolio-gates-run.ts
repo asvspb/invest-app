@@ -88,17 +88,19 @@ const PRESET_CONTEXT: GatesContext = {
   sigma: PRESET_SIGMA,
 };
 
-let liveCache: { history: GatesHistory; context: GatesContext } | null = null;
+let liveCache: { asOfDate: string; observations: number; context: GatesContext } | null = null;
 
 /**
  * Live history when it has enough observations, otherwise the immutable 2022 episode.
  * G3 (evalHistoricalDrawdown) always stays on the 2008/2014/2022 reference episodes.
  */
 function contextFor(history?: GatesHistory | null): GatesContext {
-  if (!history) return PRESET_CONTEXT;
+  if (!history || history.source !== "sqlite") return PRESET_CONTEXT;
   const observations = Math.min(...ASSET_ORDER.map((id) => history.returns[id]?.length ?? 0));
   if (observations < MIN_LIVE_DAYS) return PRESET_CONTEXT;
-  if (liveCache?.history === history) return liveCache.context;
+  if (liveCache?.asOfDate === history.asOfDate && liveCache.observations === observations) {
+    return liveCache.context;
+  }
   const scenarios = Array.from(
     { length: observations },
     (_, t) => ASSET_ORDER.map((id) => history.returns[id]?.[t] ?? 0),
@@ -119,7 +121,7 @@ function contextFor(history?: GatesHistory | null): GatesContext {
     scenarios,
     sigma: computeCovarianceSet(scenarios, STRESS_COVARIANCE_CONFIG).stress,
   };
-  liveCache = { history, context };
+  liveCache = { asOfDate: history.asOfDate, observations, context };
   return context;
 }
 
