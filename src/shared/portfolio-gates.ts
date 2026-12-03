@@ -121,9 +121,9 @@ function evaluateAllGates(inputs: GateInputs): GateEvaluation[] {
       id: "G8",
       titleRu: "Исполнимость и свежесть",
       status: "UNVERIFIED",
-      actualRu: "живых лотов и MOEX-скрининга нет",
+      actualRu: "модельные веса без лотов",
       thresholdRu: "позиция ≤ 10 % ADV; выпуски существуют на MOEX ISS; age ≤ 5 дней",
-      detailRu: "Итерация 1: G8 всегда UNVERIFIED, никогда PASS (см. TD-22)",
+      detailRu: "G8 считается в «Портфеле» по фактическим лотам (ADV/ISS); здесь — целевые веса, поэтому UNVERIFIED",
     },
   ];
 }
