@@ -105,3 +105,15 @@ describe("portfolio-gates-run: live history", () => {
 function requestBase(): GatesRunRequest {
   return { mode: "express", weights, profile, keyRatePercent: 14 };
 }
+
+describe("portfolio-gates-run: угловые решения (§7.4)", () => {
+  it("кандидаты сообщают pinnedShare и согласованный флаг cornered", () => {
+    const result = runGates(request("express"));
+    expect(result.options).toHaveLength(3);
+    for (const option of result.options) {
+      expect(option.pinnedShare).toBeGreaterThanOrEqual(0);
+      expect(option.pinnedShare).toBeLessThanOrEqual(1);
+      expect(option.cornered).toBe(option.pinnedShare > 0.5);
+    }
+  });
+});

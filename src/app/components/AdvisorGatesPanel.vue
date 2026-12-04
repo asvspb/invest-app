@@ -22,6 +22,8 @@ const classes = Object.keys(ASSET_CLASSES) as AssetClassId[];
 const statusClass = (status: GateStatus): string => `gates-status gates-status-${status.toLowerCase()}`;
 const pct1 = (value: number): string => `${(value * 100).toFixed(1)} %`;
 const pct2 = (value: number): string => `${(value * 100).toFixed(2)} %`;
+/** §7.4: доля классов, прижатых к границам l_i/u_i, — целые проценты. */
+const pinnedPct = (value: number): string => `${Math.round(value * 100)} %`;
 type Thresholds = { dCapacity: number; dTolerance: number; dTest: number };
 const thresholdLine = (t: Thresholds): string => {
   const strict = t.dCapacity < t.dTolerance;
@@ -80,6 +82,11 @@ const thresholdLine = (t: Thresholds): string => {
             <strong>{{ METHOD_LABEL[option.method] }}</strong>
             <span class="gates-metric">μ_net {{ pct1(option.expectedNetReturn) }}</span>
             <span class="gates-metric">стресс {{ pct1(option.worstStressLoss) }}</span>
+            <span class="gates-metric" title="доля классов на границах l_i/u_i (§7.4)">
+              прижато {{ pinnedPct(option.pinnedShare) }}</span>
+            <span v-if="option.cornered" class="gates-status gates-status-fail"
+              title="> 50 % классов на границах: точка весов несёт мало информации (§7.4)">
+              угловое решение</span>
             <span v-if="!option.feasible" class="gates-status gates-status-fail">несовместно</span>
             <button type="button" class="btn btn-primary gates-apply"
               :disabled="!option.feasible || props.busy"

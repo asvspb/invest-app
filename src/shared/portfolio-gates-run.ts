@@ -31,6 +31,7 @@ import {
 import {
   boundViolations,
   computeBootstrapWeightBands,
+  pinnedShare,
   solveErc,
   solveHrp,
   solveMinCvar,
@@ -47,7 +48,11 @@ import type {
 const ADVISOR_TAX = 0.13;
 const RATE_SHOCK_STEP = 0.03;
 const DURATION_SAFETY = 0.6;
-const BAND_SAMPLES = 24;
+const BAND_SAMPLES_EXPRESS = 24;
+/** §7.4: 200 ресэмплов только в полном прогоне — ERC/HRP дёшевы, CVaR с ними не гоняем. */
+const BAND_SAMPLES_FULL = 200;
+/** §7.4: доля классов на границах, после которой решение считается угловым. */
+const CORNERED_SHARE = 0.5;
 const MAX_CORRELATION = 0.95;
 const STRESS_COVARIANCE_CONFIG = { parametricLift: 0.3, parametricVolMultiplier: 1.5 };
 
@@ -173,12 +178,13 @@ function buildOptimizers(
   dMax: number,
   context: GatesContext,
   muNet: number[],
+  samples: number,
 ): OptimizerResult[] {
   const bounds = boundsVectors();
   const sigma = context.sigma;
   const bandOptions = {
     seed: BOOTSTRAP_SEED,
-    samples: BAND_SAMPLES,
+    samples,
     bounds,
     sigma,
     covarianceOf: (rows: number[][]) => computeCovarianceSet(rows, STRESS_COVARIANCE_CONFIG).stress,
@@ -195,19 +201,24 @@ function buildOptimizers(
     high: Weights,
     feasible = true,
     violations: string[] = [],
-  ): OptimizerResult => ({
-    method,
-    weights: candidate,
-    bandLow: low,
-    bandHigh: high,
-    expectedNetReturn: ASSET_ORDER.reduce(
-      (sum, id, i) => sum + (candidate[id] ?? 0) * (muNet[i] ?? 0),
-      0,
-    ),
-    worstStressLoss: runCalibratedStress(candidate).worstLoss,
-    feasible,
-    violations,
-  });
+  ): OptimizerResult => {
+    const pinned = pinnedShare(vector(candidate), bounds);
+    return {
+      method,
+      weights: candidate,
+      bandLow: low,
+      bandHigh: high,
+      expectedNetReturn: ASSET_ORDER.reduce(
+        (sum, id, i) => sum + (candidate[id] ?? 0) * (muNet[i] ?? 0),
+        0,
+      ),
+      worstStressLoss: runCalibratedStress(candidate).worstLoss,
+      feasible,
+      violations,
+      pinnedShare: pinned,
+      cornered: pinned > CORNERED_SHARE,
+    };
+  };
   const ercViolations = boundViolations(vector(erc), bounds);
   const hrpViolations = boundViolations(vector(hrp), bounds);
   return [
@@ -260,7 +271,13 @@ export function runGates(request: GatesRunRequest): GatesRunResult {
   }));
   return {
     report,
-    options: buildOptimizers(derivedRisk.rReqNetNom, dMax, context, muNet),
+    options: buildOptimizers(
+      derivedRisk.rReqNetNom,
+      dMax,
+      context,
+      muNet,
+      mode === "full" ? BAND_SAMPLES_FULL : BAND_SAMPLES_EXPRESS,
+    ),
     thresholds: {
       dCapacity: derivedRisk.dCapacity,
       dTolerance: profile.dTolerance,

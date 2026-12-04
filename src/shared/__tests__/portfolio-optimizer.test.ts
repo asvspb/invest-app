@@ -259,6 +259,7 @@ describe("portfolio-optimizer: allocation bridge", () => {
     return {
       method: "ERC", weights, bandLow: weights, bandHigh: weights,
       expectedNetReturn: 0.1, worstStressLoss: 0.1, feasible, violations: [],
+      pinnedShare: 0, cornered: false,
     };
   };
 

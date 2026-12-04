@@ -143,4 +143,8 @@ export interface OptimizerResult {
   worstStressLoss: number;
   feasible: boolean;
   violations: string[];
+  /** Доля классов, прижатых к l_i/u_i (§7.4) — 0..1. */
+  pinnedShare: number;
+  /** `pinnedShare > 0.5`: точка весов — угловое решение. */
+  cornered: boolean;
 }

@@ -105,6 +105,21 @@ export function extremeOverBox(
   return total;
 }
 
+/**
+ * Доля классов, прижатых к границе l_i или u_i (допуск BOUND_TOL). Методика §7.4:
+ * > 50 % классов на границах — «угловое решение», точка весов несёт мало информации.
+ */
+export function pinnedShare(vector: number[], bounds: Bounds): number {
+  if (vector.length === 0) return 0;
+  let pinned = 0;
+  vector.forEach((value, i) => {
+    const low = bounds.low[i] ?? 0;
+    const high = bounds.high[i] ?? 1;
+    if (value <= low + BOUND_TOL || value >= high - BOUND_TOL) pinned += 1;
+  });
+  return pinned / vector.length;
+}
+
 export function projectHalfSpace(
   vector: number[],
   coefficients: number[],

@@ -3,6 +3,7 @@ import { ASSET_ORDER } from "@shared/advisor-portfolio";
 import { mulberry32 } from "@shared/portfolio-stress";
 import {
   MAX_DYKSTRA_ITERS,
+  pinnedShare,
   projectCappedSimplex,
   type Bounds,
 } from "@shared/portfolio-projection";
@@ -54,5 +55,30 @@ describe("portfolio-projection: capped simplex", () => {
 
   it("raises the Dykstra iteration cap for the remaining multi-set projections", () => {
     expect(MAX_DYKSTRA_ITERS).toBe(600);
+  });
+});
+
+describe("portfolio-projection: pinned share (§7.4)", () => {
+  it("считает долю классов на границах l_i/u_i", () => {
+    const narrow: Bounds = { low: ASSET_ORDER.map(() => 0), high: ASSET_ORDER.map(() => 0.3) };
+    expect(pinnedShare(ASSET_ORDER.map(() => 0), narrow)).toBe(1);
+    expect(pinnedShare([0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3], narrow)).toBe(1);
+    expect(pinnedShare([0.15, 0.15, 0.15, 0.15, 0.15, 0.15, 0.15], narrow)).toBe(0);
+  });
+
+  it("притягивает значение в пределах BOUND_TOL, но не дальше", () => {
+    const bounds: Bounds = { low: ASSET_ORDER.map(() => 0), high: ASSET_ORDER.map(() => 0.3) };
+    const atBoundary = [0.3 - 1e-7, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1];
+    const justInside = [0.3 - 1e-5, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1];
+    expect(pinnedShare(atBoundary, bounds)).toBeCloseTo(1 / 7, 12);
+    expect(pinnedShare(justInside, bounds)).toBe(0);
+  });
+
+  it("порог §7.4: 4 из 7 прижатых — угловое решение, 3 из 7 — нет", () => {
+    const bounds: Bounds = { low: ASSET_ORDER.map(() => 0), high: ASSET_ORDER.map(() => 0.3) };
+    const four = [0, 0, 0, 0, 0.2, 0.2, 0.2];
+    const three = [0, 0, 0, 0.2, 0.2, 0.2, 0.2];
+    expect(pinnedShare(four, bounds) > 0.5).toBe(true);
+    expect(pinnedShare(three, bounds) > 0.5).toBe(false);
   });
 });
