@@ -1,0 +1,213 @@
+/**
+ * @fileoverview TD-29 / methodology §7.4: expanding-window walk-forward OOS and
+ * the Deflated Sharpe Ratio (Bailey & López de Prado 2014). Pure functions,
+ * deterministic, no DOM.
+ *
+ * Rule of §7.4: weights are calibrated on [0, t) and scored strictly on
+ * [t, t+Δ) — parameter selection by in-sample Sharpe is forbidden, so the
+ * candidate list must be fixed a priori by the caller.
+ *
+ * Data caveat (owner decision 04.12.2026): the sample covers 5 years and one
+ * crisis (2022); every result carries the ONE_CRISIS_NOTE_RU label.
+ */
+
+import { ASSET_ORDER } from "./advisor-portfolio";
+import type { AssetClassId } from "./advisor-types";
+import { dot, type Matrix } from "./portfolio-matrix";
+import { ledoitWolfShrinkage } from "./portfolio-shrinkage";
+import type { Weights } from "./portfolio-types";
+
+export const WF_TRAIN_DAYS_MIN = 252;
+export const WF_STEP_DAYS = 63;
+const ANNUALIZATION_DAYS = 252;
+const EULER_MASCHERONI = 0.577_215_664_9;
+
+export const ONE_CRISIS_NOTE_RU =
+  "Выборка: 5 лет дневных рядов, один кризис (2022); длиннее — данные не позволяют.";
+
+export interface WalkCandidate {
+  name: string;
+  solve: (mu: number[], sigma: Matrix) => Weights;
+}
+
+export interface WalkForwardCandidateStat {
+  name: string;
+  oosObservations: number;
+  annualReturn: number;
+  annualVol: number;
+  sharpeAnnual: number;
+  maxDrawdown: number;
+  deflatedSharpe: number;
+}
+
+export interface WalkForwardResult {
+  steps: number;
+  trainDaysMin: number;
+  stepDays: number;
+  totalDays: number;
+  candidates: WalkForwardCandidateStat[];
+  noteRu: string;
+}
+
+function normalCdf(x: number): number {
+  // Abramowitz–Stegun 7.1.26 erf approximation, |eps| < 1.5e-7.
+  const sign = x < 0 ? -1 : 1;
+  const z = Math.abs(x) / Math.SQRT2;
+  const t = 1 / (1 + 0.327_591_1 * z);
+  const erf = 1 - (((((1.061_405_429 * t - 1.453_152_027) * t) + 1.421_413_741) * t
+    - 0.284_496_736) * t + 0.254_829_592) * t * Math.exp(-z * z);
+  return 0.5 * (1 + sign * erf);
+}
+
+/** Acklam's rational approximation of the standard normal inverse CDF. */
+function normalInv(p: number): number {
+  const a = [-3.969_683_028_665_376e1, 2.209_460_984_205_1e2, -2.759_285_104_469_687e2,
+    1.383_577_518_672_69e2, -3.066_479_806_614_716e1, 2.506_628_277_459_239];
+  const b = [-5.447_609_879_822_406e1, 1.615_858_368_580_409e2, -1.556_989_798_598_876e2,
+    6.680_131_188_126_196e1, -1.328_068_155_288_572e1];
+  const c = [-7.784_894_002_430_293e-3, -3.223_964_580_411_365e-1, -2.400_758_277_161_838,
+    -2.549_732_539_343_734, 4.374_664_141_464_968, 2.938_163_982_982_83e1,
+    2.710_930_762_038_433e2, 5.833_724_385_815_731e2];
+  const d = [7.784_695_709_041_462e-3, 3.224_671_290_700_398e-1, 2.445_134_137_142_996,
+    3.754_408_661_907_416];
+  const pLow = 0.024_25;
+  if (p < pLow) {
+    const q = Math.sqrt(-2 * Math.log(p));
+    return (((((c[0]! * q + c[1]!) * q + c[2]!) * q + c[3]!) * q + c[4]!) * q + c[5]!)
+      / ((((d[0]! * q + d[1]!) * q + d[2]!) * q + d[3]!) * q + 1);
+  }
+  if (p <= 1 - pLow) {
+    const q = p - 0.5;
+    const r = q * q;
+    return (((((a[0]! * r + a[1]!) * r + a[2]!) * r + a[3]!) * r + a[4]!) * r + a[5]!) * q
+      / (((((b[0]! * r + b[1]!) * r + b[2]!) * r + b[3]!) * r + b[4]!) * r + 1);
+  }
+  const q = Math.sqrt(-2 * Math.log(1 - p));
+  return -(((((c[0]! * q + c[1]!) * q + c[2]!) * q + c[3]!) * q + c[4]!) * q + c[5]!)
+    / ((((d[0]! * q + d[1]!) * q + d[2]!) * q + d[3]!) * q + 1);
+}
+
+/**
+ * DSR: probability that the true Sharpe exceeds zero after accounting for
+ * `trials` tried configurations and the variance of their Sharpe estimates.
+ * `sr`/`nObs` are daily-frequency OOS values. For a single trial SR0 = 0.
+ */
+export function deflatedSharpeRatio(
+  sr: number,
+  nObs: number,
+  trials: number,
+  trialsSharpeVar = 0,
+  skew = 0,
+  kurt = 3,
+): number {
+  if (!Number.isFinite(sr) || nObs < 2) return 0;
+  let sr0 = 0;
+  if (trials >= 2 && trialsSharpeVar > 0) {
+    const m = trials;
+    const gamma = EULER_MASCHERONI;
+    sr0 = Math.sqrt(trialsSharpeVar)
+      * ((1 - gamma) * normalInv(1 - 1 / m) + gamma * normalInv(1 - 1 / (m * Math.E)));
+  }
+  const denom = Math.sqrt(Math.max(0, 1 - skew * sr + ((kurt - 3) / 4) * sr * sr));
+  if (denom === 0) return 0;
+  return normalCdf(((sr - sr0) * Math.sqrt(nObs - 1)) / denom);
+}
+
+function mean(values: number[]): number {
+  return values.reduce((a, b) => a + b, 0) / values.length;
+}
+
+function stdev(values: number[], mu: number): number {
+  if (values.length < 2) return 0;
+  const variance = values.reduce((a, b) => a + (b - mu) ** 2, 0) / (values.length - 1);
+  return Math.sqrt(variance);
+}
+
+function maxDrawdown(series: number[]): number {
+  let value = 1;
+  let peak = 1;
+  let worst = 0;
+  for (const r of series) {
+    value *= 1 + r;
+    if (value > peak) peak = value;
+    worst = Math.max(worst, (peak - value) / peak);
+  }
+  return worst;
+}
+
+/**
+ * Expanding-window walk-forward. Series are aligned by tail (last value = most
+ * recent); classes missing from `series` contribute zero returns. Weights are
+ * re-calibrated on every step, never on the OOS slice itself.
+ */
+export function walkForwardOos(
+  series: Partial<Record<AssetClassId, number[]>>,
+  candidates: WalkCandidate[],
+  opts: { trainDaysMin?: number; stepDays?: number } = {},
+): WalkForwardResult {
+  const train = opts.trainDaysMin ?? WF_TRAIN_DAYS_MIN;
+  const step = opts.stepDays ?? WF_STEP_DAYS;
+  const lengths = Object.values(series).map((rows) => rows?.length ?? 0);
+  const total = Math.min(...lengths);
+  if (total <= train || candidates.length === 0) {
+    return { steps: 0, trainDaysMin: train, stepDays: step, totalDays: total, candidates: [], noteRu: ONE_CRISIS_NOTE_RU };
+  }
+  // Column-major daily returns aligned by tail.
+  const cols = ASSET_ORDER.map((id) => {
+    const rows = series[id];
+    return rows ? rows.slice(rows.length - total) : new Array<number>(total).fill(0);
+  });
+
+  const oosByCandidate = candidates.map(() => [] as number[]);
+  let steps = 0;
+  for (let t = train; t < total; t += step) {
+    const next = Math.min(t + step, total);
+    const trainRows: number[][] = [];
+    for (let i = 0; i < t; i += 1) trainRows.push(cols.map((col) => col[i]!));
+    const mu = cols.map((col) => mean(col.slice(0, t)));
+    const sigma = ledoitWolfShrinkage(trainRows).ledoitWolf;
+    for (let ci = 0; ci < candidates.length; ci += 1) {
+      const weights = candidates[ci]!.solve(mu, sigma);
+      for (let i = t; i < next; i += 1) {
+        oosByCandidate[ci]!.push(dot(ASSET_ORDER.map((id) => weights[id] ?? 0),
+          cols.map((col) => col[i]!)));
+      }
+    }
+    steps += 1;
+  }
+  const trialSharpes: number[] = [];
+  const stats = oosByCandidate.map((oos, ci) => {
+    const muOos = mean(oos);
+    const sdOos = stdev(oos, muOos);
+    const sr = sdOos > 0 ? muOos / sdOos : 0;
+    trialSharpes.push(sr);
+    const grown = oos.reduce((acc, r) => acc * (1 + r), 1);
+    const years = oos.length / ANNUALIZATION_DAYS;
+    return {
+      name: candidates[ci]!.name,
+      oosObservations: oos.length,
+      annualReturn: Math.pow(grown, 1 / years) - 1,
+      annualVol: sdOos * Math.sqrt(ANNUALIZATION_DAYS),
+      sharpeAnnual: sr * Math.sqrt(ANNUALIZATION_DAYS),
+      maxDrawdown: maxDrawdown(oos),
+      deflatedSharpe: 0,
+    };
+  });
+  const n = stats[0]?.oosObservations ?? 0;
+  const varSr = trialSharpes.length >= 2
+    ? trialSharpes.reduce((a, s) => a + (s - mean(trialSharpes)) ** 2, 0) / (trialSharpes.length - 1)
+    : 0;
+  for (const row of stats) {
+    row.deflatedSharpe = Number(deflatedSharpeRatio(
+      (row.sharpeAnnual / Math.sqrt(ANNUALIZATION_DAYS)), n, candidates.length, varSr,
+    ).toFixed(4));
+  }
+  return {
+    steps,
+    trainDaysMin: train,
+    stepDays: step,
+    totalDays: total,
+    candidates: stats,
+    noteRu: ONE_CRISIS_NOTE_RU,
+  };
+}

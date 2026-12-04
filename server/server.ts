@@ -27,6 +27,7 @@ import { registerPortfolioEventRoutes } from "./portfolio-events";
 import { registerPortfolioNavRoutes, startPortfolioNav } from "./portfolio-nav";
 import { startMarketHistory } from "./market-history";
 import { startAutoBackups } from "./backups";
+import { registerWalkforwardRoutes } from "./walkforward-routes";
 import { getCachedKeyRate, setCachedKeyRate } from "./key-rate-state";
 
 const app = express();
@@ -178,6 +179,7 @@ registerPortfolioValuationRoutes(app);
 registerPortfolioRebalanceRoutes(app);
 registerPortfolioEventRoutes(app);
 registerPortfolioNavRoutes(app);
+registerWalkforwardRoutes(app);
 
 /**
  * Unknown /api/* must be JSON 404, not the SPA index.html.
