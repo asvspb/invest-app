@@ -19,11 +19,39 @@
   transition: background var(--transition), box-shadow var(--transition);
 }
 
+.app-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.brand-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm, 6px);
+  flex-shrink: 0;
+}
+
 .app-title {
   font-size: 1.25rem;
   font-weight: 700;
   color: var(--color-text-primary);
   white-space: nowrap;
+  margin: 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .tab-nav {
