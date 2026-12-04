@@ -75,7 +75,9 @@ export function applyProgressiveTax(base: number): number {
   return applyBrackets(base, TAX_SCALE_2026);
 }
 
-/** 2027+ passive-income scale (363-ФЗ): 13/15/18/20/22% at 2.4/5/20/50M. */
+/** 2027+ general-base scale (363-ФЗ): 13/15/18/20/22% at 2.4/5/20/50M.
+ *  Passive incomes (deposits, dividends) keep the separate 13/15 base —
+ *  see applyProgressiveTax (TD-25, сверено 04.12.2026). */
 export function applyProgressiveTax2027(base: number): number {
   return applyBrackets(base, TAX_SCALE_2027);
 }

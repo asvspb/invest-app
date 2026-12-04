@@ -3,6 +3,7 @@ import { ASSET_ORDER, PLAN_V2_SHARES, calcPortfolioSummary, auditAllocation } fr
 import { evaluateStopBinding } from "@shared/advisor-stress";
 import { analyzeYieldCeiling } from "@shared/advisor-yield";
 import { calcAdvisorTax, calcIisTerminalBenefit, compareDepositsVsBonds } from "@shared/advisor-tax";
+import { applyProgressiveTax2027 } from "@shared/tax";
 import {
   DEFAULT_MU_INPUTS,
   buildExpectedReturns,
@@ -121,6 +122,24 @@ describe("calcAdvisorTax — шкала 2027 (363-ФЗ)", () => {
     const tax = calcAdvisorTax(ofzOnly, 10_000_000, 16, mu);
     expect(tax.taxableBaseRub).toBe(1_560_500);
     expect(tax.taxAmountRub).toBe(202_865);
+  });
+
+  it("TD-25: проценты по вкладам — отдельная пассивная база 13/15, а не шкала 13–22", () => {
+    // 50/50 ОФЗ/вклады, 50 млн, без ИИС: ОФЗ-доход 3,9 млн (основная база 15%),
+    // вкладной остаток после льготы ~2,67 млн (пассивная база 13/15, max 15%).
+    const mixed: Allocation = { ...ofzOnly, ofz_pd_ladder: 50, bank_deposits: 50 };
+    const tax = calcAdvisorTax(mixed, 50_000_000, 16, mu, 0);
+    const ofzRaw = 25_000_000 * mu.ofz_pd_ladder.muGross;
+    const depRaw = 25_000_000 * mu.bank_deposits.muGross - 160_000;
+    const passiveTax =
+      0.13 * Math.min(depRaw, 2_400_000) + 0.15 * Math.max(0, depRaw - 2_400_000);
+    const expected = Math.round(applyProgressiveTax2027(ofzRaw) + passiveTax);
+    expect(tax.taxAmountRub).toBe(expected);
+    // Мутационная проверка: агрегатная модель (одна база 13–22) дала бы больше —
+    // вклады по закону не могут облагаться выше 15%.
+    const oldModel = Math.round(applyProgressiveTax2027(ofzRaw + depRaw));
+    expect(oldModel).toBeGreaterThan(expected);
+    expect(tax.taxAmountRub).toBeLessThan(oldModel);
   });
 
   it("версия правил фиксирует переход на 2027", () => {

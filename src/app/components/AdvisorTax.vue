@@ -51,7 +51,8 @@ const terminalBenefit = computed(() =>
   <p class="deposit-detail">ЛДВ: {{ props.tax.ldvEligibleClasses }} класса-кандидата × 3 млн ₽/год
     владения; право после 3 лет с покупки (до — 0 ₽, порог)</p>
   <hr>
-  <h4 class="tax-title">С 01.01.2027 — 363-ФЗ: шкала 13–22%</h4>
+  <h4 class="tax-title">С 01.01.2027 — 363-ФЗ: основная база 13–22%</h4>
+  <p class="field-hint">Проценты по вкладам — отдельная пассивная база 13/15% (порог 2,4 млн), расчёт ниже учитывает это.</p>
   <p class="field-hint">{{ NDFL_2027_SOURCE_NOTE_RU }}</p>
   <table class="adv-table">
     <thead>
