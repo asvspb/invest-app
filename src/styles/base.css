@@ -8,6 +8,8 @@
 
 html {
   font-size: 16px;
+  /* Reserve scrollbar space so tabs don't shift when content height changes. */
+  scrollbar-gutter: stable;
 }
 
 body {

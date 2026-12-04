@@ -12,21 +12,27 @@
     <div class="app">
         <header class="app-header">
             <h1 class="app-title">Инвестиционный калькулятор</h1>
-            <nav class="tab-nav">
-                <button class="tab-btn active" data-tab="bank">Банковский</button>
-                <button class="tab-btn" data-tab="bonds">Облигации</button>
-                <button class="tab-btn" data-tab="ladder">Лестница</button>
-                <button class="tab-btn" data-tab="retail">Ретейл</button>
-                <button class="tab-btn" data-tab="currency">Валюта</button>
-                <button class="tab-btn" data-tab="metals">Драгметаллы</button>
-                <button class="tab-btn" data-tab="advisor">Советник</button>
-                <button class="tab-btn" data-tab="portfolio">Портфель</button>
-                <button class="tab-btn" data-tab="market">Рынок</button>
-                <button class="tab-btn" data-tab="book">Книга</button>
-                <button class="tab-btn" data-tab="chart">График</button>
+            <nav class="tab-nav" aria-label="Разделы">
+                <button class="group-btn active" data-group="calc">Калькуляторы</button>
+                <button class="group-btn" data-group="manage">Управление</button>
+                <button class="group-btn" data-group="data">Данные</button>
             </nav>
             <button class="theme-toggle" id="themeToggle" aria-label="Переключить тему">🌙</button>
         </header>
+
+        <nav class="tab-subnav" aria-label="Вкладки раздела">
+            <button class="tab-btn active" data-tab="bank" data-group="calc">Банковский</button>
+            <button class="tab-btn" data-tab="bonds" data-group="calc">Облигации</button>
+            <button class="tab-btn" data-tab="ladder" data-group="calc">Лестница</button>
+            <button class="tab-btn" data-tab="retail" data-group="calc">Ретейл</button>
+            <button class="tab-btn" data-tab="currency" data-group="calc">Валюта</button>
+            <button class="tab-btn" data-tab="metals" data-group="calc">Драгметаллы</button>
+            <button class="tab-btn" data-tab="advisor" data-group="manage">Советник</button>
+            <button class="tab-btn" data-tab="portfolio" data-group="manage">Портфель</button>
+            <button class="tab-btn" data-tab="market" data-group="data">Рынок</button>
+            <button class="tab-btn" data-tab="book" data-group="data">Книга</button>
+            <button class="tab-btn" data-tab="chart" data-group="data">График</button>
+        </nav>
 
         <main>
             <section class="tab-panel active" data-tab="bank">
