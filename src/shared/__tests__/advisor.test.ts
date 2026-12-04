@@ -89,9 +89,9 @@ describe("evaluateStopBinding — порог |стоп| − буфер 2 п.п."
 
 describe("analyzeYieldCeiling — плечо ×1.4", () => {
   it("потолок и плечо считаются на μ(H), а не на спотах", () => {
-    const ceiling = analyzeYieldCeiling(-12.5, 20, -14, mu);
-    expect(ceiling.honestCeilingGrossPercent).toBeCloseTo(13.63, 2);
-    expect(ceiling.leverageGrossPercent).toBeCloseTo(13.7, 1);
+    const ceiling = analyzeYieldCeiling(-15, 20, -14, mu);
+    expect(ceiling.honestCeilingGrossPercent).toBeCloseTo(13.60, 2);
+    expect(ceiling.leverageGrossPercent).toBeCloseTo(13.6, 1);
     expect(ceiling.leverageWorstStressPercent).toBeCloseTo(-19.6, 1);
     expect(ceiling.isContradictingStop).toBe(true);
   });
@@ -142,16 +142,17 @@ const only = (id: AssetClassId, value: number): Allocation => {
   return result;
 };
 
+// Профиль по умолчанию владельца (04.12.2026): 20 млн на ИИС-3, изъятий нет, подушка 6 млн.
 const profile: RiskProfileInput = {
-  capitalRub: 25_000_000,
-  externalCushionRub: 0,
+  capitalRub: 20_000_000,
+  externalCushionRub: 6_000_000,
   horizonYears: DEFAULT_MU_INPUTS.horizonYears,
   annualNetWithdrawalRub: 0,
   preserveMode: "real",
   expectedInflation: DEFAULT_MU_INPUTS.piRub,
   effectiveTaxRate: DEFAULT_MU_INPUTS.taxRate,
   feeDrag: 0.003,
-  dTolerance: 0.125,
+  dTolerance: 0.15,
   dBuffer: 0.02,
   asOfDate: "2026-12-04",
   maxDurationYears: 4,
@@ -226,12 +227,7 @@ describe("TD-28: инвариант «витрина = движок» при К�
       keyRatePercent: 21,
     }));
     const summary21 = calcPortfolioSummary(PLAN_V2_SHARES, 25_000_000, mu21);
-    const gates21 = runGates({
-      mode: "express",
-      weights: weightsOf(PLAN_V2_SHARES),
-      profile,
-      keyRatePercent: 21,
-    });
+    const gates21 = runGates({ mode: "express", weights: weightsOf(PLAN_V2_SHARES), profile, keyRatePercent: 21 });
     const g2 = gates21.report.gates.find((gate) => gate.id === "G2");
     expect(g2?.actualRu).toBe(`μ_net = ${summary21.weightedYieldNet.toFixed(2)} %`);
 

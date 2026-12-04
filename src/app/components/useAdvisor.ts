@@ -26,15 +26,15 @@ import { fetchCbrRateValue } from "../../cbr";
 import { useAdvisorGates } from "./useAdvisorGates";
 
 export const DEFAULTS = {
-  capital: 25_000_000,
+  capital: 20_000_000,
   horizon: 4,
-  stop: 12.5,
+  stop: 15,
   keyRate: 14,
   maxKeyRate: 16,
   targetYield: 20,
   targetCapital: 50_000_000,
   withdrawal: 0,
-  cushion: 0,
+  cushion: 6_000_000,
   preserveMode: "real" as const,
 };
 
