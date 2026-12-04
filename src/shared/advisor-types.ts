@@ -99,6 +99,18 @@ export interface AdvisorTaxResult {
   netYieldPercent: number;
   ldvEligibleClasses: number;
   iis3DeadlineRu: string;
+  /** TD-30 (опционально): сумма на ИИС-3, ₽. Отсутствует в старых вызовах. */
+  iisRub?: number;
+  /** TD-30 (опционально): capitalRub − iisRub — часть на обычном счёте, ₽. */
+  bsRub?: number;
+  /** TD-30 (опционально): брутто-доход ИИС-части (НДФЛ 0), ₽. */
+  iisGrossIncomeRub?: number;
+  /** TD-30 (опционально): брутто-доход БС-части, ₽. */
+  bsGrossIncomeRub?: number;
+  /** TD-30 (опционально): НДФЛ гипотезы «весь капитал на обычном счёте», ₽. */
+  taxIfAllOnRegularRub?: number;
+  /** TD-30 (опционально): taxIfAllOnRegularRub − taxAmountRub — экономия ИИС, ₽. */
+  taxSavedRub?: number;
 }
 
 /** Сравнение вкладов с облигациями (§12). */
@@ -150,4 +162,6 @@ export interface AdvisorInputs {
   requestedYieldPercent: number;
   /** Целевая сумма к горизонту, ₽. */
   targetCapitalRub: number;
+  /** TD-30: Сумма капитала на ИИС-3, ₽; аллокация считается одинаковой на обеих частях [модель]. */
+  iisRub?: number;
 }

@@ -35,6 +35,7 @@ export const DEFAULTS = {
   targetCapital: 50_000_000,
   withdrawal: 0,
   cushion: 6_000_000,
+  iis: 20_000_000,
   preserveMode: "real" as const,
 };
 
@@ -58,6 +59,7 @@ export function useAdvisor() {
   const targetCapitalRaw = ref(formatNumber(DEFAULTS.targetCapital));
   const withdrawalRaw = ref(formatNumber(DEFAULTS.withdrawal));
   const cushionRaw = ref(formatNumber(DEFAULTS.cushion));
+  const iisRaw = ref(formatNumber(DEFAULTS.iis));
   const preserveMode = ref<"real" | "nominal">(DEFAULTS.preserveMode);
   const autobalance = ref(true);
 
@@ -89,6 +91,7 @@ export function useAdvisor() {
       maxKeyRateOfYearPercent: maxKeyRate > 0 ? maxKeyRate : keyRatePercent,
       requestedYieldPercent: targetYield,
       targetCapitalRub: targetCapital > 0 ? targetCapital : capitalRub,
+      iisRub: Math.max(0, parseFormattedNumber(iisRaw.value)),
     };
   });
 
@@ -114,6 +117,7 @@ export function useAdvisor() {
           inputs.value.capitalRub,
           inputs.value.maxKeyRateOfYearPercent,
           mu.value,
+          inputs.value.iisRub,
         )
       : null,
   );
@@ -255,6 +259,7 @@ export function useAdvisor() {
     targetCapitalRaw,
     withdrawalRaw,
     cushionRaw,
+    iisRaw,
     preserveMode,
     rateLoading,
     copyLabel,

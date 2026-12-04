@@ -18,6 +18,19 @@ const rub = (v: number): string => formatNumber(v) + " ₽";
   <p class="tax-info">Налоговая база: {{ rub(props.tax.taxableBaseRub) }}</p>
   <p class="tax-highlight">НДФЛ к уплате: {{ rub(props.tax.taxAmountRub) }}</p>
   <p class="tax-info">Эффективная ставка: {{ props.tax.effectiveRatePercent }} %</p>
+  <template v-if="props.tax.iisRub !== undefined">
+    <hr>
+    <h4 class="tax-title">Разбивка по местам учёта</h4>
+    <p class="deposit-detail">На ИИС-3: {{ rub(props.tax.iisRub) }} — доход
+      {{ rub(props.tax.iisGrossIncomeRub ?? 0) }}, НДФЛ 0 ₽ (льгота ≤ 30 млн при закрытии
+      после 5 лет, реинвест внутри счёта)</p>
+    <p class="deposit-detail">На обычном счёте: {{ rub(props.tax.bsRub ?? 0) }} — доход
+      {{ rub(props.tax.bsGrossIncomeRub ?? 0) }}</p>
+    <p class="deposit-detail">НДФЛ, если бы весь капитал был на обычном счёте:
+      {{ rub(props.tax.taxIfAllOnRegularRub ?? 0) }}</p>
+    <p class="tax-highlight">Экономия ИИС-3 за год: {{ rub(props.tax.taxSavedRub ?? 0) }}</p>
+    <p class="field-hint">Аллокация считается одинаковой на обеих частях [модель]</p>
+  </template>
   <hr>
   <p class="deposit-detail">ИИС-3: дедлайн открытия {{ props.tax.iis3DeadlineRu }} (последний год);
     освобождение до 30 млн ₽</p>

@@ -65,6 +65,16 @@ export function buildAdvisorReport(
   lines.push(`- Чистая доходность: ${tax.netYieldPercent}% годовых`);
   lines.push(`- ЛДВ: классов-кандидатов ${tax.ldvEligibleClasses} (3 млн ₽/год владения; право после 3 лет с даты покупки — порог, до отметки 0 ₽)`);
   lines.push(`- ИИС-3: открытие до ${IIS3_DEADLINE_RU} на ${5} лет, освобождение до 30 млн ₽`);
+  if (tax.iisRub !== undefined && tax.taxSavedRub !== undefined) {
+    lines.push(
+      `- Места учёта: ИИС-3 ${rub(tax.iisRub)} (доход ${rub(tax.iisGrossIncomeRub ?? 0)}, НДФЛ 0),`
+      + ` обычный счёт ${rub(tax.bsRub ?? 0)} (доход ${rub(tax.bsGrossIncomeRub ?? 0)})`,
+    );
+    lines.push(
+      `- Экономия ИИС-3: ${rub(tax.taxSavedRub)} ₽/год`
+      + ` (гипотеза «всё на БС»: ${rub(tax.taxIfAllOnRegularRub ?? 0)})`,
+    );
+  }
   lines.push("");
 
   lines.push("5. СТРЕСС-ТЕСТИРОВАНИЕ И СТОП-СВЯЗКА (§7, §9):");

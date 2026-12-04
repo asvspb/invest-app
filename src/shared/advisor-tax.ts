@@ -76,37 +76,57 @@ const DEPOSIT_TRAPS_RU: string[] = [
   "Реинвестирование: при смягчении ДКП новая ставка будет ниже",
 ];
 
-/** Единый налоговый расчёт портфеля: льгота вкладов агрегатная + прогрессивный НДФЛ. */
+/** Единый налоговый расчёт портфеля: льгота вкладов агрегатная + прогрессивный НДФЛ.
+ *  TD-30: опциональный iisRub — часть капитала на ИИС-3 (НДФЛ 0, льгота вкладов —
+ *  только от БС-части); параллельно считается гипотеза «весь капитал на БС». */
 export function calcAdvisorTax(
   allocation: Allocation,
   capitalRub: number,
   maxKeyRateOfYearPercent: number,
   mu: MuByClass,
+  iisRub = 0,
 ): AdvisorTaxResult {
+  // TD-30: клампинг вместо throw — инпут-ошибки не роняют экран.
+  const iisRubClamped = Math.min(Math.max(iisRub, 0), Math.max(capitalRub, 0));
+  const bsRub = capitalRub - iisRubClamped;
   let grossIncome = 0;
+  let iisGrossIncome = 0;
   let ldvEligibleClasses = 0;
 
   for (const id of ASSET_ORDER) {
     const share = allocation[id] ?? 0;
     if (share === 0) continue;
     const assetCapital = (capitalRub * share) / 100;
-    grossIncome += assetCapital * mu[id].muGross;
+    const assetIncome = assetCapital * mu[id].muGross;
+    grossIncome += assetIncome;
+    // [модель]: одна аллокация — доля ИИС пропорциональна доле счёта в капитале.
+    iisGrossIncome += assetIncome * (iisRubClamped / capitalRub);
     if (id === "ofz_pd_ladder" || id === "corporate_bonds" || id === "index_equities") {
       ldvEligibleClasses += 1;
     }
   }
+  const bsGrossIncome = grossIncome - iisGrossIncome;
 
   const depositShare = allocation.bank_deposits ?? 0;
   const depositIncome =
     (capitalRub * depositShare / 100) * mu.bank_deposits.muGross;
+  // Льгота вкладов — только от БС-части вкладов (ИИС не облагается, льгота не нужна).
+  const depositIncomeBS =
+    (bsRub * depositShare / 100) * mu.bank_deposits.muGross;
   const depositExemption =
     DEPOSIT_EXEMPTION_BASE_RUB * (maxKeyRateOfYearPercent / 100);
-  const taxableDepositIncome = Math.max(0, depositIncome - depositExemption);
 
-  const taxableBase = grossIncome - depositIncome + taxableDepositIncome;
-  // Шкала 363-ФЗ: горизонт советника — 2027+. Доходы агрегированы в одну базу
-  // (модель); по закону дивиденды считаются отдельно — см. NDFL_2027_CHANGES_RU.
-  const taxAmount = applyProgressiveTax2027(taxableBase);
+  const taxOn = (gross: number, depositPart: number): number =>
+    // Шкала 363-ФЗ: горизонт советника — 2027+. Доходы агрегированы в одну базу
+    // (модель); по закону дивиденды считаются отдельно — см. NDFL_2027_CHANGES_RU.
+    applyProgressiveTax2027(
+      gross - depositPart + Math.max(0, depositPart - depositExemption),
+    );
+
+  const taxableBase =
+    bsGrossIncome - depositIncomeBS + Math.max(0, depositIncomeBS - depositExemption);
+  const taxAmount = taxOn(bsGrossIncome, depositIncomeBS);
+  const taxIfAllOnRegular = taxOn(grossIncome, depositIncome);
   const netIncome = grossIncome - taxAmount;
 
   return {
@@ -122,6 +142,12 @@ export function calcAdvisorTax(
       capitalRub > 0 ? Number(((netIncome / capitalRub) * 100).toFixed(2)) : 0,
     ldvEligibleClasses,
     iis3DeadlineRu: IIS3_DEADLINE_RU,
+    iisRub: Math.round(iisRubClamped),
+    bsRub: Math.round(bsRub),
+    iisGrossIncomeRub: Math.round(iisGrossIncome),
+    bsGrossIncomeRub: Math.round(bsGrossIncome),
+    taxIfAllOnRegularRub: Math.round(taxIfAllOnRegular),
+    taxSavedRub: Math.round(taxIfAllOnRegular - taxAmount),
   };
 }
 

@@ -130,6 +130,80 @@ describe("calcAdvisorTax — шкала 2027 (363-ФЗ)", () => {
   });
 });
 
+describe("TD-30: разбивка БС vs ИИС-3", () => {
+  const depositsOnly: Allocation = {
+    money_market: 0,
+    ofz_pd_ladder: 0,
+    corporate_bonds: 0,
+    replacement_bonds: 0,
+    gold: 0,
+    index_equities: 0,
+    bank_deposits: 100,
+  };
+
+  it("кейс 1: регрессия 4-арг вызова — все старые числа без изменений", () => {
+    const tax = calcAdvisorTax(ofzOnly, 50_000_000, 16, mu);
+    expect(tax.grossIncomeRub).toBe(7_802_500);
+    expect(tax.taxableBaseRub).toBe(7_802_500);
+    expect(tax.taxAmountRub).toBe(1_206_450);
+    expect(tax.effectiveRatePercent).toBe(15.46);
+    expect(tax.netYieldPercent).toBe(13.19);
+    expect(tax.netIncomeRub).toBe(6_596_050);
+  });
+
+  it("кейс 2: iisRub=0 — результат побитово равен 4-арг вызову", () => {
+    const fourArg = calcAdvisorTax(ofzOnly, 50_000_000, 16, mu);
+    const fiveArg = calcAdvisorTax(ofzOnly, 50_000_000, 16, mu, 0);
+    expect(fiveArg).toEqual(fourArg);
+    expect(fiveArg.bsRub).toBe(50_000_000);
+    expect(fiveArg.iisRub).toBe(0);
+    expect(fiveArg.iisGrossIncomeRub).toBe(0);
+    expect(fiveArg.bsGrossIncomeRub).toBe(7_802_500);
+    expect(fiveArg.taxIfAllOnRegularRub).toBe(1_206_450);
+    expect(fiveArg.taxSavedRub).toBe(0);
+  });
+
+  it("кейс 3: 20 млн на ИИС-3 из 50 млн в ОФЗ — НДФЛ только с БС (30 млн)", () => {
+    const tax = calcAdvisorTax(ofzOnly, 50_000_000, 16, mu, 20_000_000);
+    // БС = 30 млн × 15,605 % = 4 681 500; НДФЛ БС = 312 000 + 342 225 = 654 225.
+    expect(tax.bsRub).toBe(30_000_000);
+    expect(tax.iisGrossIncomeRub).toBe(3_121_000);
+    expect(tax.bsGrossIncomeRub).toBe(4_681_500);
+    expect(tax.taxableBaseRub).toBe(4_681_500);
+    expect(tax.taxAmountRub).toBe(654_225);
+    expect(tax.taxIfAllOnRegularRub).toBe(1_206_450);
+    expect(tax.taxSavedRub).toBe(552_225);
+    // netIncome = 7 802 500 − 654 225 (доход ИИС включён, налог только с БС).
+    expect(tax.netIncomeRub).toBe(7_148_275);
+    expect(tax.effectiveRatePercent).toBe(13.97);
+    expect(tax.netYieldPercent).toBe(14.30);
+  });
+
+  it("кейс 4: вклады 25 млн, ИИС 10 млн — льгота считается только от БС-части", () => {
+    const tax = calcAdvisorTax(depositsOnly, 25_000_000, 16, mu, 10_000_000);
+    // БС вкладов = 15 млн × μ (11,3096… %) = 1 696 447 > льготы 160 000 → база 1 536 447.
+    // (μ вкладов не ровно 11,31 % — ожидания точные по μ, как в кейсах TD-28.)
+    expect(tax.bsRub).toBe(15_000_000);
+    expect(tax.iisGrossIncomeRub).toBe(Math.round(10_000_000 * mu.bank_deposits.muGross));
+    expect(tax.bsGrossIncomeRub).toBe(Math.round(15_000_000 * mu.bank_deposits.muGross));
+    expect(tax.depositExemptionRub).toBe(160_000);
+    expect(tax.taxableBaseRub).toBe(1_536_447);
+    expect(tax.taxAmountRub).toBe(199_738);
+  });
+
+  it("кейс 5: iisRub > capitalRub — кламп к капиталу, налог 0, экономия = полная гипотеза", () => {
+    const tax = calcAdvisorTax(ofzOnly, 50_000_000, 16, mu, 60_000_000);
+    expect(tax.iisRub).toBe(50_000_000);
+    expect(tax.bsRub).toBe(0);
+    expect(tax.taxableBaseRub).toBe(0);
+    expect(tax.taxAmountRub).toBe(0);
+    expect(tax.taxIfAllOnRegularRub).toBe(1_206_450);
+    expect(tax.taxSavedRub).toBe(1_206_450);
+    // Весь доход (включая ИИС) нетто.
+    expect(tax.netIncomeRub).toBe(7_802_500);
+  });
+});
+
 const weightsOf = (shares: Allocation): Weights => {
   const result = {} as Weights;
   for (const id of ASSET_ORDER) result[id] = (shares[id] ?? 0) / 100;

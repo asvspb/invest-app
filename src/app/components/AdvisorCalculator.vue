@@ -26,6 +26,7 @@ const {
   targetCapitalRaw,
   withdrawalRaw,
   cushionRaw,
+  iisRaw,
   preserveMode,
   rateLoading,
   copyLabel,
@@ -115,6 +116,12 @@ function onDecimal(event: Event): string {
           </div>
         </div>
         <div class="form-group">
+          <label for="adv-iis">На ИИС-3 (₽)</label>
+          <input id="adv-iis" type="text" class="form-control" inputmode="numeric"
+            :value="iisRaw" @change="iisRaw = onMoney($event)">
+          <small class="field-hint">НДФЛ внутри ИИС-3 не удерживается; аллокация одна [модель]</small>
+        </div>
+        <div class="form-group">
           <label for="adv-preserve">Режим сохранения</label>
           <select id="adv-preserve" class="form-control" v-model="preserveMode">
             <option value="real">Сохранить реальную стоимость</option>
@@ -168,7 +175,8 @@ function onDecimal(event: Event): string {
       <div class="calc-result adv-results">
         <div class="result" v-if="summary && tax">
           <h3 class="deposit-title">{{ planLabel }}</h3>
-          <AdvisorSummary :summary="summary" :tax="tax" />
+          <AdvisorSummary :summary="summary" :tax="tax"
+            :external-cushion-rub="inputs?.externalCushionRub" />
         </div>
         <div class="result" v-if="binding">
           <h3 class="tax-title">Стоп-связка (§7)</h3>
