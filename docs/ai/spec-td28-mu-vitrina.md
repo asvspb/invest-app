@@ -83,8 +83,8 @@ analyzeYieldCeiling(stopPercent, requestedYieldPercent, unleveredWorstStressPerc
 - В `useAdvisor` один `computed` — `mu = buildExpectedReturns(muInputsFor({ horizonYears,
   piRub: ADVISOR_INFLATION, keyRatePercent }))`; он же уходит в summary/tax/ceiling.
 - `AdvisorAllocationTable` получает `mu` пропом; ячейка доходности показывает
-  `[{{ provenance }}] {{ muGross }}% ({{ muNet }}% нетто)`; `title` — `formulaRu`.
-- «Показать вычисление» должно показывать ту же формулу (`formulaRu`), что и движок.
+  `[{{ provenance }}] {{ muGross }}% ({{ muNet }}% нетто)`; `formulaRu` — в `title` ячейки
+  (кнопки «Показать вычисление» у «Советника» нет, отдельного окна не делаем).
 
 ## Критерии приёмки
 

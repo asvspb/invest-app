@@ -7,7 +7,8 @@
  *  - замещающие: YTM + E[ΔFX] − E[CL] − c_infra;
  *  - акции: r_f_avg + ERP_RU с нижним полом π + 2 п.п.;
  *  - золото: реальная доходность × (1 + π_USD) × (1 + E[ΔFX]) − TER.
- * Pure functions, no DOM, no value imports (only type AssetClassId) — safe from import cycles.
+ * Pure functions, no DOM. Единственный value-import — ASSET_ORDER (порядок вектора μ);
+ * остальные связи — только типы, поэтому цикла с advisor-portfolio нет.
  */
 
 import { ASSET_ORDER } from "./advisor-portfolio";
@@ -208,19 +209,4 @@ export function muInputsFor(ctx: MuContext): MuModelInputs {
 /** μ_net в порядке ASSET_ORDER — для гейтов, CVaR и аудита. */
 export function muNetVector(mu: MuByClass): number[] {
   return ASSET_ORDER.map((id) => mu[id].muNet);
-}
-
-/** Средневзвешенные брутто/нетто по аллокации в долях (Σ = 1). */
-export function weightedMu(
-  mu: MuByClass,
-  shares: Record<AssetClassId, number>,
-): { gross: number; net: number } {
-  let gross = 0;
-  let net = 0;
-  for (const id of ASSET_ORDER) {
-    const share = shares[id] ?? 0;
-    gross += share * mu[id].muGross;
-    net += share * mu[id].muNet;
-  }
-  return { gross, net };
 }

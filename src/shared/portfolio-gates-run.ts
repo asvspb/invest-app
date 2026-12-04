@@ -13,7 +13,7 @@ import {
   boundsVectors,
   type HistoricalEpisode,
 } from "./portfolio-presets";
-import { DEFAULT_MU_INPUTS, buildExpectedReturns } from "./portfolio-mu";
+import { buildExpectedReturns, muInputsFor, muNetVector } from "./portfolio-mu";
 import { correlationFromCovariance, covarianceFromCorrelation } from "./portfolio-matrix";
 import { computeCovarianceSet, computeEulerRiskBudget } from "./portfolio-stats";
 import { deriveRiskProfile } from "./portfolio-profile";
@@ -58,19 +58,6 @@ const DURATION_RECORD = Object.fromEntries(
   ASSET_ORDER.map((id) => [id, ASSET_PARAMS[id].durationYears]),
 ) as Record<AssetClassId, number>;
 const MIN_LIVE_DAYS = 60;
-
-/**
- * μ_net(H, π) from the §6.1 model, recomputed per profile so that changing the horizon
- * or inflation honestly moves ФДМ, вклады, замещающие, золото and акции.
- */
-function muNetForProfile(profile: RiskProfileInput): number[] {
-  const breakdown = buildExpectedReturns({
-    ...DEFAULT_MU_INPUTS,
-    horizonYears: profile.horizonYears,
-    piRub: profile.expectedInflation,
-  });
-  return ASSET_ORDER.map((id) => breakdown[id].muNet);
-}
 
 const PRESET_EPISODE = HISTORICAL_EPISODES.find((item) => item.id === BOOTSTRAP_EPISODE_ID)
   ?? HISTORICAL_EPISODES[0]!;
@@ -234,7 +221,11 @@ function buildOptimizers(
 export function runGates(request: GatesRunRequest): GatesRunResult {
   const { weights, profile, mode, keyRatePercent } = request;
   const context = contextFor(request.history);
-  const muNet = muNetForProfile(profile);
+  const muNet = muNetVector(buildExpectedReturns(muInputsFor({
+    horizonYears: profile.horizonYears,
+    piRub: profile.expectedInflation,
+    keyRatePercent,
+  })));
   const riskFreeNet = (keyRatePercent / 100) * (1 - ADVISOR_TAX);
   const derivedRisk = deriveRiskProfile(profile, riskFreeNet, Math.max(...muNet));
   const dMax = DURATION_SAFETY * derivedRisk.dTest / RATE_SHOCK_STEP;

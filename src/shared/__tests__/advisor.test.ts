@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ASSET_ORDER, PLAN_V2_SHARES, calcPortfolioSummary, auditAllocation } from "@shared/advisor-portfolio";
 import { evaluateStopBinding } from "@shared/advisor-stress";
 import { analyzeYieldCeiling } from "@shared/advisor-yield";
-import { calcAdvisorTax } from "@shared/advisor-tax";
+import { calcAdvisorTax, compareDepositsVsBonds } from "@shared/advisor-tax";
 import {
   DEFAULT_MU_INPUTS,
   buildExpectedReturns,
@@ -88,9 +88,12 @@ describe("evaluateStopBinding — порог |стоп| − буфер 2 п.п."
 });
 
 describe("analyzeYieldCeiling — плечо ×1.4", () => {
-  it("усиливает худшую просадку в 1.4 раза", () => {
+  it("потолок и плечо считаются на μ(H), а не на спотах", () => {
     const ceiling = analyzeYieldCeiling(-12.5, 20, -14, mu);
+    expect(ceiling.honestCeilingGrossPercent).toBeCloseTo(14.03, 2);
+    expect(ceiling.leverageGrossPercent).toBeCloseTo(14.2, 1);
     expect(ceiling.leverageWorstStressPercent).toBeCloseTo(-19.6, 1);
+    expect(ceiling.isContradictingStop).toBe(true);
   });
 });
 
@@ -188,5 +191,52 @@ describe("инвариант «витрина = движок» (TD-28)", () => {
     const low = buildExpectedReturns(muInputsFor({ horizonYears: 4, piRub: 0.06, keyRatePercent: 10 }));
     expect(high.money_market.muGross).toBeGreaterThan(low.money_market.muGross);
     expect(high.index_equities.muGross).toBeGreaterThan(low.index_equities.muGross);
+  });
+});
+
+describe("TD-28: вклады и сравнение с ОФЗ на μ(H)", () => {
+  const depositsOnly = (): Allocation => {
+    const result = {} as Allocation;
+    for (const id of ASSET_ORDER) result[id] = id === "bank_deposits" ? 100 : 0;
+    return result;
+  };
+
+  it("grossIncome по μ вкладов (11,23 %), а не по споту 14,1 %", () => {
+    expect(mu.bank_deposits.muGross).toBeCloseTo(0.112284, 5);
+    const tax = calcAdvisorTax(depositsOnly(), 25_000_000, 16, mu);
+    expect(tax.grossIncomeRub).toBe(Math.round(25_000_000 * mu.bank_deposits.muGross));
+    expect(tax.grossIncomeRub).toBeLessThan(Math.round(25_000_000 * 0.141));
+    expect(tax.depositExemptionRub).toBe(160_000);
+    expect(tax.taxableBaseRub).toBe(tax.grossIncomeRub - 160_000);
+  });
+
+  it("compareDepositsVsBonds на μ: 9,85 % против 13,48 % чистыми", () => {
+    const cmp = compareDepositsVsBonds(depositsOnly(), 25_000_000, 16, mu);
+    expect(cmp.netDepositYieldPercent).toBeCloseTo(9.85, 2);
+    expect(cmp.netBondYieldPercent).toBeCloseTo(13.48, 2);
+    expect(cmp.bondAdvantageBps).toBe(363);
+  });
+});
+
+describe("TD-28: инвариант «витрина = движок» при КС ≠ 14 %", () => {
+  it("КС 21 %: weightedYieldNet = G2 и выше, чем при 14 %", () => {
+    const mu21 = buildExpectedReturns(muInputsFor({
+      horizonYears: DEFAULT_MU_INPUTS.horizonYears,
+      piRub: DEFAULT_MU_INPUTS.piRub,
+      keyRatePercent: 21,
+    }));
+    const summary21 = calcPortfolioSummary(PLAN_V2_SHARES, 25_000_000, mu21);
+    const gates21 = runGates({
+      mode: "express",
+      weights: weightsOf(PLAN_V2_SHARES),
+      profile,
+      keyRatePercent: 21,
+    });
+    const g2 = gates21.report.gates.find((gate) => gate.id === "G2");
+    expect(g2?.actualRu).toBe(`μ_net = ${summary21.weightedYieldNet.toFixed(2)} %`);
+
+    const summary14 = calcPortfolioSummary(PLAN_V2_SHARES, 25_000_000, mu);
+    expect(summary21.weightedYieldNet).toBeGreaterThan(summary14.weightedYieldNet);
+    expect(summary21.weightedYieldNet).toBeCloseTo(12.6601, 3);
   });
 });
