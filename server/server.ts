@@ -26,6 +26,7 @@ import { registerPortfolioRebalanceRoutes } from "./portfolio-rebalance";
 import { registerPortfolioEventRoutes } from "./portfolio-events";
 import { registerPortfolioNavRoutes, startPortfolioNav } from "./portfolio-nav";
 import { startMarketHistory } from "./market-history";
+import { startAutoBackups } from "./backups";
 import { getCachedKeyRate, setCachedKeyRate } from "./key-rate-state";
 
 const app = express();
@@ -201,6 +202,7 @@ app.listen(port, () => {
   loadCbrKeyRate();
   startSnapshots();
   startMarketHistory();
+  startAutoBackups(APP_ROOT);
   startPortfolioNav();
   void initSectorMonitor().catch((e) => console.error("Sector monitor init failed:", e));
   console.log(`Investment calculator running at http://localhost:${port}`);
