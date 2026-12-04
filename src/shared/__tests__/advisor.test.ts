@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ASSET_ORDER, PLAN_V2_SHARES, calcPortfolioSummary, auditAllocation } from "@shared/advisor-portfolio";
 import { evaluateStopBinding } from "@shared/advisor-stress";
 import { analyzeYieldCeiling } from "@shared/advisor-yield";
-import { calcAdvisorTax, compareDepositsVsBonds } from "@shared/advisor-tax";
+import { calcAdvisorTax, calcIisTerminalBenefit, compareDepositsVsBonds } from "@shared/advisor-tax";
 import {
   DEFAULT_MU_INPUTS,
   buildExpectedReturns,
@@ -140,6 +140,17 @@ describe("TD-30: разбивка БС vs ИИС-3", () => {
     index_equities: 0,
     bank_deposits: 100,
   };
+
+  it("терминальный вклад льготы ИИС: аннуитет и вырожденные случаи", () => {
+    // 100 тыс./год × 2 года под 10 %: 100k×1,1 + 100k = 210 000
+    expect(calcIisTerminalBenefit(100_000, 0.1, 2)).toBe(210_000);
+    expect(calcIisTerminalBenefit(100_000, 0, 3)).toBe(300_000);
+    expect(calcIisTerminalBenefit(0, 0.15, 5)).toBe(0);
+    expect(calcIisTerminalBenefit(100_000, 0.1, 0)).toBe(0);
+    // профиль владельца 04.12.2026: 355 014 ₽/год, нетто 11,69 %, 5 лет ≈ 2,24 млн
+    expect(calcIisTerminalBenefit(355_014, 0.1169, 5)).toBeGreaterThan(2_200_000);
+    expect(calcIisTerminalBenefit(355_014, 0.1169, 5)).toBeLessThan(2_260_000);
+  });
 
   it("кейс 1: регрессия 4-арг вызова — все старые числа без изменений", () => {
     const tax = calcAdvisorTax(ofzOnly, 50_000_000, 16, mu);
@@ -307,6 +318,7 @@ describe("TD-28: инвариант «витрина = движок» при К�
 
     const summary14 = calcPortfolioSummary(PLAN_V2_SHARES, 25_000_000, mu);
     expect(summary21.weightedYieldNet).toBeGreaterThan(summary14.weightedYieldNet);
-    expect(summary21.weightedYieldNet).toBeCloseTo(12.3253, 3);
+    // v2.3 (6/40/30/15/9/0, без акций): 12.3253 → 11.8851 [SSOT 04.12.2026]
+    expect(summary21.weightedYieldNet).toBeCloseTo(11.8851, 3);
   });
 });

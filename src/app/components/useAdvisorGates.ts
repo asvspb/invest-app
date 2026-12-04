@@ -43,6 +43,11 @@ function buildProfile(input: AdvisorInputs): RiskProfileInput {
     horizonYears: input.horizonYears,
     annualNetWithdrawalRub: input.annualNetWithdrawalRub,
     preserveMode: input.preserveMode,
+    // Режим "target": терминальная цель = IRR-якорь требуемой доходности.
+    // В real/nominal цель не передаём — там режим задаёт её сам (инфляция/номинал).
+    ...(input.preserveMode === "target"
+      ? { targetTerminalCapitalRub: Math.max(0, input.targetCapitalRub) }
+      : {}),
     expectedInflation: DEFAULT_MU_INPUTS.piRub,
     effectiveTaxRate: ADVISOR_TAX,
     feeDrag: ADVISOR_FEE_DRAG,

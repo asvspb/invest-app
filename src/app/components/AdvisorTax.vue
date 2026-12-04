@@ -1,14 +1,23 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { formatNumber } from "@shared/format";
 import type { AdvisorTaxResult } from "@shared/advisor-types";
 import {
   NDFL_2027_BRACKETS_RU,
   NDFL_2027_CHANGES_RU,
   NDFL_2027_SOURCE_NOTE_RU,
+  calcIisTerminalBenefit,
 } from "@shared/advisor-tax";
 
-const props = defineProps<{ tax: AdvisorTaxResult }>();
+const props = defineProps<{ tax: AdvisorTaxResult; horizonYears: number }>();
 const rub = (v: number): string => formatNumber(v) + " ₽";
+const terminalBenefit = computed(() =>
+  calcIisTerminalBenefit(
+    props.tax.taxSavedRub ?? 0,
+    props.tax.netYieldPercent / 100,
+    props.horizonYears,
+  ),
+);
 </script>
 
 <template>
@@ -29,6 +38,11 @@ const rub = (v: number): string => formatNumber(v) + " ₽";
     <p class="deposit-detail">НДФЛ, если бы весь капитал был на обычном счёте:
       {{ rub(props.tax.taxIfAllOnRegularRub ?? 0) }}</p>
     <p class="tax-highlight">Экономия ИИС-3 за год: {{ rub(props.tax.taxSavedRub ?? 0) }}</p>
+    <p class="tax-highlight">Та же экономия за {{ props.horizonYears }} лет с реинвестом
+      по нетто-доходности ({{ props.tax.netYieldPercent }} %): {{ rub(terminalBenefit) }}
+      [модель: аннуитет, экономия в конце года]</p>
+    <p class="deposit-detail">При закрытии после {{ props.horizonYears }} лет: финансовый
+      результат до 30 млн ₽ освобождается — включая дисконт ОФЗ/корпоратов к номиналу</p>
     <p class="field-hint">Аллокация считается одинаковой на обеих частях [модель]</p>
   </template>
   <hr>

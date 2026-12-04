@@ -60,7 +60,7 @@ export function useAdvisor() {
   const withdrawalRaw = ref(formatNumber(DEFAULTS.withdrawal));
   const cushionRaw = ref(formatNumber(DEFAULTS.cushion));
   const iisRaw = ref(formatNumber(DEFAULTS.iis));
-  const preserveMode = ref<"real" | "nominal">(DEFAULTS.preserveMode);
+  const preserveMode = ref<"real" | "nominal" | "target">(DEFAULTS.preserveMode);
   const autobalance = ref(true);
 
   const allocation = ref<Allocation>({ ...PLAN_V2_SHARES });

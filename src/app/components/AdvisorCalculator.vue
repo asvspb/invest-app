@@ -126,7 +126,12 @@ function onDecimal(event: Event): string {
           <select id="adv-preserve" class="form-control" v-model="preserveMode">
             <option value="real">Сохранить реальную стоимость</option>
             <option value="nominal">Сохранить номинал</option>
+            <option value="target">Максимум прибыли (по цели)</option>
           </select>
+          <small v-if="preserveMode === 'target'" class="field-hint">
+            Требуемая доходность = IRR к целевой сумме; цель выше потолка μ → «недостижимо».
+            Стоп-триггер и лимиты риска действуют без послаблений
+          </small>
         </div>
         <div class="form-row">
           <div class="form-group col-md-6">
@@ -208,7 +213,7 @@ function onDecimal(event: Event): string {
         </div>
         <div class="result" v-if="tax">
           <h3 class="tax-title">Налоги (§10)</h3>
-          <AdvisorTax :tax="tax" />
+          <AdvisorTax :tax="tax" :horizon-years="inputs.horizonYears" />
         </div>
         <div class="result" v-if="deposit">
           <h3 class="tax-title">Вклады vs ОФЗ (§12)</h3>

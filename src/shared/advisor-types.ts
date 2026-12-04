@@ -148,8 +148,9 @@ export interface AdvisorInputs {
   horizonYears: number;
   /** Годовое нетто-изъятие, номинальные ₽/год (без автоиндексации). */
   annualNetWithdrawalRub: number;
-  /** "real" — сохранить реальную стоимость (дефолт), "nominal" — номинал. */
-  preserveMode: "real" | "nominal";
+  /** "real" — сохранить реальную стоимость (дефолт), "nominal" — номинал,
+   *  "target" — максимум прибыли: требуемая доходность = IRR к целевой сумме. */
+  preserveMode: "real" | "nominal" | "target";
   /** Внешняя подушка, ₽: уменьшает Контур А, из капитала не вычитается. */
   externalCushionRub: number;
   /** Стоп-триггер, % (отрицательный, напр. −12.5). */

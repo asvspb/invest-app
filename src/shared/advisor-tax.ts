@@ -160,6 +160,24 @@ export function iis3ContributionReturn(
   return Math.round((base * marginalRatePercent) / 100);
 }
 
+/** Терминальный вклад льготы ИИС-3: годовая экономия налога, реинвестируемая
+ *  по нетто-доходности портфеля до конца горизонта (аннуитет postnumerando).
+ *  Допущение [модель]: экономия возникает в конце каждого года и капитализируется. */
+export function calcIisTerminalBenefit(
+  taxSavedPerYearRub: number,
+  netYieldFraction: number,
+  horizonYears: number,
+): number {
+  const saved = Math.max(0, Number.isFinite(taxSavedPerYearRub) ? taxSavedPerYearRub : 0);
+  const years = Math.max(0, Math.floor(Number.isFinite(horizonYears) ? horizonYears : 0));
+  const rate = Number.isFinite(netYieldFraction) ? netYieldFraction : 0;
+  if (years === 0 || saved === 0) return 0;
+  const factor = rate === 0
+    ? years
+    : (Math.pow(1 + rate, years) - 1) / rate;
+  return Math.round(saved * factor);
+}
+
 /** Сравнение вкладов с ОФЗ после налогов + лимиты АСВ + ловушки (§12). */
 export function compareDepositsVsBonds(
   allocation: Allocation,

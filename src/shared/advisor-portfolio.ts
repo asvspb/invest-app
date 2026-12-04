@@ -104,22 +104,23 @@ export const ASSET_CLASSES: Record<AssetClassId, AssetClassDef> = {
   },
 };
 
-/** Согласованный план «v2» — SSOT: docs/investment-plan-v2.md (v2.2, 29.11.2026). */
+/** Согласованный план «v2.3» — SSOT: docs/investment-plan-v2.md (04.12.2026,
+ *  решение владельца «без акций»: акции 15% → 0, корпораты 15% → 30). */
 export const PLAN_V2_SHARES: Allocation = {
   money_market: 6,
   ofz_pd_ladder: 40,
-  corporate_bonds: 15,
+  corporate_bonds: 30,
   replacement_bonds: 15,
   gold: 9,
-  index_equities: 15,
+  index_equities: 0,
   bank_deposits: 0,
 };
 
-/** Осторожный план: 10% акции / 45% ОФЗ. */
+/** Осторожный план v2.3: без акций и с меньшим кредитным риском — корп 25% / ОФЗ 45%. */
 export const PLAN_CAUTIOUS_SHARES: Allocation = {
   ...PLAN_V2_SHARES,
   ofz_pd_ladder: 45,
-  index_equities: 10,
+  corporate_bonds: 25,
 };
 
 const YIELD_MIN = 8.0;
