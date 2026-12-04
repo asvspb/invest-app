@@ -65,7 +65,18 @@ export interface ClassMuBreakdown {
 export type MuByClass = Record<AssetClassId, ClassMuBreakdown>;
 
 /**
- * Defaults. Значения — экономические, НЕ подогнаны под веса плана v2.
+ * Defaults. Срез рынка — 2026-12-03 (последнее закрытие; КС ЦБ — 04.12.2026).
+ * Источники рыночных полей (см. docs/investment-plan-v2.md §8):
+ *  spotKeyRate 14,00 % — cbr.ru/hd_base/KeyRate;
+ *  ytmOfzLadder 15,605 % — MOEX ISS TQOB, SU26242RMFS6 15,20 + SU26239RMFS2 16,01 (50/50);
+ *  ytmCorpAa 15,96 % — TQCB, медиана 6 ликвидных фикс-купонных РЖД 1,5–3,5 г.
+ *    (оборот ≥ 5 млн ₽; ЗО/линкеры/амортизационные выпуски исключены);
+ *  ytmReplacementUsd 9,02 % — TQCB, YIELDCLOSE ГазКап3P13 (USD-номинал, 2028-05-02);
+ *  depositApr1Y 13,325 % — cbr.ru/statistics/avgprocstav, топ-10 банков, все сроки,
+ *    III декада XI.2026 (1Y-разбивки на странице нет);
+ *  piRub 4,4 % — макроопрос ЦБ, медианы ИПЦ дек-к-дек 2027 5,0 / 2028 4,2 / 2029 4,0
+ *    (2030 не покрыт опросом, продлён 2029).
+ * Структурные [model]-параметры НЕ менялись вместе со срезом:
  * terminalKeyRate 8 % — нейтральная номинальная при цели 4 % и реальной 2–3 %;
  * rateHalfLifeYears 2 — цикл смягчения ЦБ 18–24 мес.; corpPdAnnual 0.5 % — средняя
  * годовая PD AAA–AA РФ без ВДО; replacementPdAnnual 1 % — эмитенты ЗО (инфраструктурный
@@ -73,21 +84,21 @@ export type MuByClass = Record<AssetClassId, ClassMuBreakdown>;
  * 0.5 % — низ диапазона §6.1; goldTer 1 % — TER+спред фонда.
  */
 export const DEFAULT_MU_INPUTS: MuModelInputs = {
-  asOfDate: "2026-11-27",
+  asOfDate: "2026-12-03",
   horizonYears: 4,
   taxRate: 0.13,
   spotKeyRate: 0.14,
   terminalKeyRate: 0.08,
   rateHalfLifeYears: 2,
-  depositApr1Y: 0.13,
-  ytmOfzLadder: 0.155,
-  ytmCorpAa: 0.168,
+  depositApr1Y: 0.13325,
+  ytmOfzLadder: 0.15605,
+  ytmCorpAa: 0.1596,
   corpPdAnnual: 0.005,
   lgd: 0.6,
-  ytmReplacementUsd: 0.085,
+  ytmReplacementUsd: 0.0902,
   replacementPdAnnual: 0.01,
   cInfra: 0.005,
-  piRub: 0.06,
+  piRub: 0.044,
   piUsd: 0.025,
   erpRu: 0.04,
   goldRealReturn: 0.005,

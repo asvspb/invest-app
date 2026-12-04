@@ -90,8 +90,8 @@ describe("evaluateStopBinding — порог |стоп| − буфер 2 п.п."
 describe("analyzeYieldCeiling — плечо ×1.4", () => {
   it("потолок и плечо считаются на μ(H), а не на спотах", () => {
     const ceiling = analyzeYieldCeiling(-12.5, 20, -14, mu);
-    expect(ceiling.honestCeilingGrossPercent).toBeCloseTo(14.03, 2);
-    expect(ceiling.leverageGrossPercent).toBeCloseTo(14.2, 1);
+    expect(ceiling.honestCeilingGrossPercent).toBeCloseTo(13.63, 2);
+    expect(ceiling.leverageGrossPercent).toBeCloseTo(13.7, 1);
     expect(ceiling.leverageWorstStressPercent).toBeCloseTo(-19.6, 1);
     expect(ceiling.isContradictingStop).toBe(true);
   });
@@ -108,19 +108,19 @@ const ofzOnly: Allocation = {
 };
 
 describe("calcAdvisorTax — шкала 2027 (363-ФЗ)", () => {
-  it("50 млн в ОФЗ (15,5%): база 7,75 млн, НДФЛ 1 197 000 (18% свыше 5 млн)", () => {
+  it("50 млн в ОФЗ (15,605%): база 7,8025 млн, НДФЛ 1 206 450 (18% свыше 5 млн)", () => {
     const tax = calcAdvisorTax(ofzOnly, 50_000_000, 16, mu);
-    expect(tax.grossIncomeRub).toBe(7_750_000);
-    expect(tax.taxableBaseRub).toBe(7_750_000);
-    expect(tax.taxAmountRub).toBe(1_197_000);
-    expect(tax.effectiveRatePercent).toBe(15.45);
-    expect(tax.netYieldPercent).toBe(13.11);
+    expect(tax.grossIncomeRub).toBe(7_802_500);
+    expect(tax.taxableBaseRub).toBe(7_802_500);
+    expect(tax.taxAmountRub).toBe(1_206_450);
+    expect(tax.effectiveRatePercent).toBe(15.46);
+    expect(tax.netYieldPercent).toBe(13.19);
   });
 
   it("10 млн в ОФЗ: база ниже 2,4 млн — ставка 13%", () => {
     const tax = calcAdvisorTax(ofzOnly, 10_000_000, 16, mu);
-    expect(tax.taxableBaseRub).toBe(1_550_000);
-    expect(tax.taxAmountRub).toBe(201_500);
+    expect(tax.taxableBaseRub).toBe(1_560_500);
+    expect(tax.taxAmountRub).toBe(202_865);
   });
 
   it("версия правил фиксирует переход на 2027", () => {
@@ -201,8 +201,8 @@ describe("TD-28: вклады и сравнение с ОФЗ на μ(H)", () =>
     return result;
   };
 
-  it("grossIncome по μ вкладов (11,23 %), а не по споту 14,1 %", () => {
-    expect(mu.bank_deposits.muGross).toBeCloseTo(0.112284, 5);
+  it("grossIncome по μ вкладов (11,31 %), а не по споту 14,1 %", () => {
+    expect(mu.bank_deposits.muGross).toBeCloseTo(0.11310, 4);
     const tax = calcAdvisorTax(depositsOnly(), 25_000_000, 16, mu);
     expect(tax.grossIncomeRub).toBe(Math.round(25_000_000 * mu.bank_deposits.muGross));
     expect(tax.grossIncomeRub).toBeLessThan(Math.round(25_000_000 * 0.141));
@@ -210,11 +210,11 @@ describe("TD-28: вклады и сравнение с ОФЗ на μ(H)", () =>
     expect(tax.taxableBaseRub).toBe(tax.grossIncomeRub - 160_000);
   });
 
-  it("compareDepositsVsBonds на μ: 9,85 % против 13,48 % чистыми", () => {
+  it("compareDepositsVsBonds на μ: 9,92 % против 13,58 % чистыми", () => {
     const cmp = compareDepositsVsBonds(depositsOnly(), 25_000_000, 16, mu);
-    expect(cmp.netDepositYieldPercent).toBeCloseTo(9.85, 2);
-    expect(cmp.netBondYieldPercent).toBeCloseTo(13.48, 2);
-    expect(cmp.bondAdvantageBps).toBe(363);
+    expect(cmp.netDepositYieldPercent).toBeCloseTo(9.92, 2);
+    expect(cmp.netBondYieldPercent).toBeCloseTo(13.58, 2);
+    expect(cmp.bondAdvantageBps).toBe(365);
   });
 });
 
@@ -237,6 +237,6 @@ describe("TD-28: инвариант «витрина = движок» при К�
 
     const summary14 = calcPortfolioSummary(PLAN_V2_SHARES, 25_000_000, mu);
     expect(summary21.weightedYieldNet).toBeGreaterThan(summary14.weightedYieldNet);
-    expect(summary21.weightedYieldNet).toBeCloseTo(12.6601, 3);
+    expect(summary21.weightedYieldNet).toBeCloseTo(12.3253, 3);
   });
 });
