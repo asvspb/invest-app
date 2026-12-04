@@ -19,14 +19,13 @@ export type AssetClassId =
 /** Маркировка источника утверждения (§2 промпта v4). */
 export type SourceTag = "факт" | "провайдер" | "модель" | "проверить";
 
-/** Описание класса активов: доходность, дюрация, гос-экспозиция. */
+/** Описание класса активов: дюрация, гос-экспозиция, инструменты. Доходности здесь НЕТ —
+ *  она приходит из μ(H) (§6.1, portfolio-mu.ts), чтобы витрина не застывала на споте. */
 export interface AssetClassDef {
   id: AssetClassId;
   nameRu: string;
   /** Категория роли в портфеле (§11). */
   roleRu: string;
-  /** Ожидаемая брутто-доходность, % годовых [модель, срез 2026-10]. */
-  yieldGrossPercent: number;
   /** Дюрация, лет (для чувствительности к ставке). */
   durationYears: number;
   /** Доля экспозиции на государство, 0..1 (§13). */
@@ -43,7 +42,10 @@ export type Allocation = Record<AssetClassId, number>;
 export interface PortfolioSummary {
   totalPercent: number;
   totalRub: number;
+  /** Средневзвешенная брутто-доходность по μ(H), % — без предварительного округления. */
   weightedYieldGross: number;
+  /** Средневзвешенная нетто-доходность по μ(H), % — без предварительного округления. */
+  weightedYieldNet: number;
   weightedDuration: number;
   stateExposurePercent: number;
   futureCapital3y: number;

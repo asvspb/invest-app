@@ -40,7 +40,6 @@ export interface AssetClassParams {
  * docs/consensus/backtest-2006-reference.md (ОФЗ 6.2, корп 4.4, замещ 18.1,
  * золото 23.1, акции 24.4); ФДМ/вклады — near-cash proxy 0.5 % (history: 1.1 %). */
 const DEFAULT_MU = buildExpectedReturns(DEFAULT_MU_INPUTS);
-// shortcut: витрина «Советника» (ASSET_CLASSES.yieldGrossPercent) остаётся на спот-доходностях → docs/tech-debt.md TD-28
 
 /** Non-return parameters are calibrated constants; μ is injected from the §6.1 model. */
 function classParams(

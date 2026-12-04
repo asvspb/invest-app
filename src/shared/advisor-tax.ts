@@ -12,7 +12,8 @@ import type {
   Allocation,
   DepositComparison,
 } from "./advisor-types";
-import { ASSET_CLASSES, ASSET_ORDER } from "./advisor-portfolio";
+import { ASSET_ORDER } from "./advisor-portfolio";
+import type { MuByClass } from "./portfolio-mu";
 
 /** Горизонт советника начинается в 2027 — доходы считаем по шкале 363-ФЗ. */
 export const TAX_RULES_VERSION_RU =
@@ -64,10 +65,9 @@ export const DIA_LONG_TERM_LIMIT_RUB = 2_800_000;
 export const DEPOSIT_EXEMPTION_BASE_RUB = 1_000_000;
 export const DEFAULT_MAX_KEY_RATE_OF_YEAR_PERCENT = 16.0;
 
-/** Ориентир топ-APR вкладов [провайдер, banki.ru 13.10.2026]. */
-const DEPOSIT_TOP_APR_PERCENT = 14.1;
-/** YTM лестницы ОФЗ [факт, MOEX 2026-10]. */
-const OFZ_YTM_PERCENT = 15.2;
+/** Ориентир топ-APR вкладов и YTM лестницы ОФЗ больше не хардкодится: оба приходят из
+ *  μ(H) (portfolio-mu.ts) вместе с остальными классами — иначе карточка «Вклады vs ОФЗ»
+ *  спорит с таблицей классов (TD-28). */
 
 const DEPOSIT_TRAPS_RU: string[] = [
   "Лестничные ставки: заявленный номинал действует первый период, эффективная APR ниже",
@@ -81,6 +81,7 @@ export function calcAdvisorTax(
   allocation: Allocation,
   capitalRub: number,
   maxKeyRateOfYearPercent: number,
+  mu: MuByClass,
 ): AdvisorTaxResult {
   let grossIncome = 0;
   let ldvEligibleClasses = 0;
@@ -89,7 +90,7 @@ export function calcAdvisorTax(
     const share = allocation[id] ?? 0;
     if (share === 0) continue;
     const assetCapital = (capitalRub * share) / 100;
-    grossIncome += (assetCapital * ASSET_CLASSES[id].yieldGrossPercent) / 100;
+    grossIncome += assetCapital * mu[id].muGross;
     if (id === "ofz_pd_ladder" || id === "corporate_bonds" || id === "index_equities") {
       ldvEligibleClasses += 1;
     }
@@ -97,7 +98,7 @@ export function calcAdvisorTax(
 
   const depositShare = allocation.bank_deposits ?? 0;
   const depositIncome =
-    (capitalRub * depositShare * ASSET_CLASSES.bank_deposits.yieldGrossPercent) / 10_000;
+    (capitalRub * depositShare / 100) * mu.bank_deposits.muGross;
   const depositExemption =
     DEPOSIT_EXEMPTION_BASE_RUB * (maxKeyRateOfYearPercent / 100);
   const taxableDepositIncome = Math.max(0, depositIncome - depositExemption);
@@ -138,6 +139,7 @@ export function compareDepositsVsBonds(
   allocation: Allocation,
   capitalRub: number,
   maxKeyRateOfYearPercent: number,
+  mu: MuByClass,
 ): DepositComparison {
   const depositCapitalRub =
     (capitalRub * (allocation.bank_deposits ?? 0)) / 100;
@@ -147,10 +149,12 @@ export function compareDepositsVsBonds(
   // Чистые доходности: вклад — с льготой не облагается часть процентов;
   // ОФЗ — 13% без ЛДВ (право на ЛДВ возникает только после 3 лет владения с даты покупки).
   // 13% — ставка удержания агентом с 2027; годовой пересчёт ФНС по прогрессии не моделируется.
+  const depositAprPercent = mu.bank_deposits.muGross * 100;
+  const ofzYtmPercent = mu.ofz_pd_ladder.muGross * 100;
   const exemption = DEPOSIT_EXEMPTION_BASE_RUB * (maxKeyRateOfYearPercent / 100);
-  const depositTaxableFactor = Math.max(0, 1 - exemption / Math.max(depositCapitalRub * DEPOSIT_TOP_APR_PERCENT / 100, 1));
-  const netDeposit = DEPOSIT_TOP_APR_PERCENT * (1 - 0.13 * depositTaxableFactor);
-  const netBond = OFZ_YTM_PERCENT * (1 - 0.13);
+  const depositTaxableFactor = Math.max(0, 1 - exemption / Math.max(depositCapitalRub * depositAprPercent / 100, 1));
+  const netDeposit = depositAprPercent * (1 - 0.13 * depositTaxableFactor);
+  const netBond = ofzYtmPercent * (1 - 0.13);
 
   const traps = [...DEPOSIT_TRAPS_RU];
   if (unprotectedRub > 0) {

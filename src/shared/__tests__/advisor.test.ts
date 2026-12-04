@@ -1,13 +1,29 @@
 import { describe, expect, it } from "vitest";
+import { ASSET_ORDER, PLAN_V2_SHARES, calcPortfolioSummary, auditAllocation } from "@shared/advisor-portfolio";
 import { evaluateStopBinding } from "@shared/advisor-stress";
 import { analyzeYieldCeiling } from "@shared/advisor-yield";
 import { calcAdvisorTax } from "@shared/advisor-tax";
+import {
+  DEFAULT_MU_INPUTS,
+  buildExpectedReturns,
+  muInputsFor,
+  muNetVector,
+} from "@shared/portfolio-mu";
+import { runGates } from "@shared/portfolio-gates-run";
+import type { RiskProfileInput, Weights } from "@shared/portfolio-types";
 import type {
   Allocation,
   AssetClassId,
   StressScenario,
   StressScenarioResult,
 } from "@shared/advisor-types";
+
+/** Профиль по умолчанию совпадает с DEFAULT_MU_INPUTS: H=4, π=6 %, КС=14 %. */
+const mu = buildExpectedReturns(muInputsFor({
+  horizonYears: DEFAULT_MU_INPUTS.horizonYears,
+  piRub: DEFAULT_MU_INPUTS.piRub,
+  keyRatePercent: DEFAULT_MU_INPUTS.spotKeyRate * 100,
+}));
 
 const impacts = (equities: number, ofz: number): Record<AssetClassId, number> => ({
   money_market: 0,
@@ -73,7 +89,7 @@ describe("evaluateStopBinding — порог |стоп| − буфер 2 п.п."
 
 describe("analyzeYieldCeiling — плечо ×1.4", () => {
   it("усиливает худшую просадку в 1.4 раза", () => {
-    const ceiling = analyzeYieldCeiling(-12.5, 20, -14);
+    const ceiling = analyzeYieldCeiling(-12.5, 20, -14, mu);
     expect(ceiling.leverageWorstStressPercent).toBeCloseTo(-19.6, 1);
   });
 });
@@ -90,7 +106,7 @@ const ofzOnly: Allocation = {
 
 describe("calcAdvisorTax — шкала 2027 (363-ФЗ)", () => {
   it("50 млн в ОФЗ (15,5%): база 7,75 млн, НДФЛ 1 197 000 (18% свыше 5 млн)", () => {
-    const tax = calcAdvisorTax(ofzOnly, 50_000_000, 16);
+    const tax = calcAdvisorTax(ofzOnly, 50_000_000, 16, mu);
     expect(tax.grossIncomeRub).toBe(7_750_000);
     expect(tax.taxableBaseRub).toBe(7_750_000);
     expect(tax.taxAmountRub).toBe(1_197_000);
@@ -99,14 +115,78 @@ describe("calcAdvisorTax — шкала 2027 (363-ФЗ)", () => {
   });
 
   it("10 млн в ОФЗ: база ниже 2,4 млн — ставка 13%", () => {
-    const tax = calcAdvisorTax(ofzOnly, 10_000_000, 16);
+    const tax = calcAdvisorTax(ofzOnly, 10_000_000, 16, mu);
     expect(tax.taxableBaseRub).toBe(1_550_000);
     expect(tax.taxAmountRub).toBe(201_500);
   });
 
   it("версия правил фиксирует переход на 2027", () => {
-    const tax = calcAdvisorTax(ofzOnly, 10_000_000, 16);
+    const tax = calcAdvisorTax(ofzOnly, 10_000_000, 16, mu);
     expect(tax.taxRulesVersionRu).toContain("2027");
     expect(tax.taxRulesVersionRu).toContain("363-ФЗ");
+  });
+});
+
+const weightsOf = (shares: Allocation): Weights => {
+  const result = {} as Weights;
+  for (const id of ASSET_ORDER) result[id] = (shares[id] ?? 0) / 100;
+  return result;
+};
+
+const only = (id: AssetClassId, value: number): Allocation => {
+  const result = {} as Allocation;
+  for (const key of ASSET_ORDER) result[key] = key === id ? value : 0;
+  return result;
+};
+
+const profile: RiskProfileInput = {
+  capitalRub: 25_000_000,
+  externalCushionRub: 0,
+  horizonYears: DEFAULT_MU_INPUTS.horizonYears,
+  annualNetWithdrawalRub: 0,
+  preserveMode: "real",
+  expectedInflation: DEFAULT_MU_INPUTS.piRub,
+  effectiveTaxRate: DEFAULT_MU_INPUTS.taxRate,
+  feeDrag: 0.003,
+  dTolerance: 0.125,
+  dBuffer: 0.02,
+  asOfDate: "2026-12-04",
+  maxDurationYears: 4,
+  maxFxShare: 0.3,
+  maxSingleFactorCvarShare: 0.45,
+  maxEquityCvarShare: 0.35,
+};
+
+describe("инвариант «витрина = движок» (TD-28)", () => {
+  it("weightedYieldNet плана равен μ_net^T w и G2 из runGates", () => {
+    const summary = calcPortfolioSummary(PLAN_V2_SHARES, 25_000_000, mu);
+    const w = weightsOf(PLAN_V2_SHARES);
+    const muVector = muNetVector(mu);
+    const expected = ASSET_ORDER.reduce(
+      (sum, id, i) => sum + (w[id] ?? 0) * (muVector[i] ?? 0),
+      0,
+    );
+    expect(Math.abs(summary.weightedYieldNet / 100 - expected)).toBeLessThan(1e-12);
+
+    const gates = runGates({ mode: "express", weights: w, profile, keyRatePercent: 14 });
+    const g2 = gates.report.gates.find((gate) => gate.id === "G2");
+    expect(g2?.actualRu).toBe(`μ_net = ${summary.weightedYieldNet.toFixed(2)} %`);
+  });
+
+  it("аудит коридора: план v2 внутри [8; 17.5] %, 100 % золота — вне", () => {
+    const plan = calcPortfolioSummary(PLAN_V2_SHARES, 25_000_000, mu);
+    expect(plan.weightedYieldGross).toBeGreaterThanOrEqual(8);
+    expect(plan.weightedYieldGross).toBeLessThanOrEqual(17.5);
+    expect(auditAllocation(plan, 25_000_000).isYieldWithinBounds).toBe(true);
+
+    const goldOnly = calcPortfolioSummary(only("gold", 100), 25_000_000, mu);
+    expect(auditAllocation(goldOnly, 25_000_000).isYieldWithinBounds).toBe(false);
+  });
+
+  it("смена ключевой ставки двигает ФДМ и акции, а не только спот-подпись", () => {
+    const high = buildExpectedReturns(muInputsFor({ horizonYears: 4, piRub: 0.06, keyRatePercent: 21 }));
+    const low = buildExpectedReturns(muInputsFor({ horizonYears: 4, piRub: 0.06, keyRatePercent: 10 }));
+    expect(high.money_market.muGross).toBeGreaterThan(low.money_market.muGross);
+    expect(high.index_equities.muGross).toBeGreaterThan(low.index_equities.muGross);
   });
 });

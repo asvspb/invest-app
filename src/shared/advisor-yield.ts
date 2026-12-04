@@ -6,30 +6,36 @@
  */
 
 import type { ReframingResult, YieldCeilingResult } from "./advisor-types";
-import { ASSET_CLASSES, ASSET_ORDER, optimizeMaxYield } from "./advisor-portfolio";
+import { ASSET_ORDER, optimizeMaxYield } from "./advisor-portfolio";
+import type { MuByClass } from "./portfolio-mu";
 import { runStressTests } from "./advisor-stress";
 
 /** Плечо по умолчанию: 1.4× портфель, 0.4× долг под ставку фондирования. */
 export const DEFAULT_LEVERAGE_RATIO = 1.4;
 export const DEFAULT_FUNDING_PERCENT = 13.5;
 
-function weightedYieldGross(allocationShare: ReturnType<typeof optimizeMaxYield>): number {
+/** Средневзвешенная брутто-доходность по μ(H), % годовых. */
+function weightedYieldGross(
+  allocationShare: ReturnType<typeof optimizeMaxYield>,
+  mu: MuByClass,
+): number {
   let sum = 0;
-  for (const id of ASSET_ORDER) sum += ((allocationShare[id] ?? 0) * ASSET_CLASSES[id].yieldGrossPercent) / 100;
+  for (const id of ASSET_ORDER) sum += (allocationShare[id] ?? 0) * mu[id].muGross;
   return Number(sum.toFixed(2));
 }
 
 /**
  * Честный потолок: доходность портфеля max-yield, проходящего стоп-связку.
- * Плечо: 1.4×15.5% − 0.4×13.5% ≈ 16.3% брутто, но просадка ×1.4 (§6 п.2).
+ * Плечо: 1.4 × потолок − 0.4 × ставка фондирования, но просадка ×1.4 (§6 п.2).
  */
 export function analyzeYieldCeiling(
   stopPercent: number,
   requestedYieldPercent: number,
   unleveredWorstStressPercent: number,
+  mu: MuByClass,
 ): YieldCeilingResult {
   const ceilingAllocation = optimizeMaxYield(stopPercent);
-  const honestCeilingGrossPercent = weightedYieldGross(ceilingAllocation);
+  const honestCeilingGrossPercent = weightedYieldGross(ceilingAllocation, mu);
 
   const leverageGrossPercent = Number(
     (

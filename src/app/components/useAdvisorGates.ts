@@ -8,6 +8,7 @@ import { onUnmounted, ref, watch, type Ref } from "vue";
 import { ASSET_ORDER } from "@shared/advisor-portfolio";
 import type { AdvisorInputs, Allocation } from "@shared/advisor-types";
 import { optimizerAllocation } from "@shared/portfolio-optimizer";
+import { DEFAULT_MU_INPUTS } from "@shared/portfolio-mu";
 import {
   runGates,
   type GatesRunRequest,
@@ -25,7 +26,6 @@ import type {
 } from "@shared/portfolio-types";
 
 const DEBOUNCE_MS = 250;
-const ADVISOR_INFLATION = 0.06;
 const ADVISOR_TAX = 0.13;
 const ADVISOR_FEE_DRAG = 0.003;
 const WORKER_TIMEOUT_MS = 20_000;
@@ -43,7 +43,7 @@ function buildProfile(input: AdvisorInputs): RiskProfileInput {
     horizonYears: input.horizonYears,
     annualNetWithdrawalRub: input.annualNetWithdrawalRub,
     preserveMode: input.preserveMode,
-    expectedInflation: ADVISOR_INFLATION,
+    expectedInflation: DEFAULT_MU_INPUTS.piRub,
     effectiveTaxRate: ADVISOR_TAX,
     feeDrag: ADVISOR_FEE_DRAG,
     dTolerance: Math.abs(input.stopPercent) / 100,

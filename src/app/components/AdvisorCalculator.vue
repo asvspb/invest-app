@@ -30,6 +30,7 @@ const {
   rateLoading,
   copyLabel,
   inputs,
+  mu,
   errorText,
   summary,
   audit,
@@ -161,7 +162,7 @@ function onDecimal(event: Event): string {
           <label class="form-check-label" for="adv-autobalance">Авто-балансировка долей к 100%</label>
         </div>
         <AdvisorAllocationTable :allocation="allocation" :capital-rub="inputs?.capitalRub ?? 0"
-          @share="onShareChange" />
+          :mu="mu" @share="onShareChange" />
       </div>
 
       <div class="calc-result adv-results">

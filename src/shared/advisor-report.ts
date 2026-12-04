@@ -55,7 +55,7 @@ export function buildAdvisorReport(
       `- ${def.nameRu}: ${share}% (${rub((inputs.capitalRub * share) / 100)}) — ${def.instrumentsRu} [${def.sourceTag}]`,
     );
   }
-  lines.push(`Ожидаемая доходность брутто: ~${summary.weightedYieldGross}% годовых.`);
+  lines.push(`Ожидаемая доходность брутто: ~${summary.weightedYieldGross.toFixed(2)}% годовых (μ(H) по §6.1).`);
   lines.push(`Гос-экспозиция портфеля: ~${summary.stateExposurePercent}% (§13).`);
   lines.push("");
 

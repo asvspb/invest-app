@@ -20,6 +20,7 @@ import { evaluateStopBinding, runStressTests } from "@shared/advisor-stress";
 import { calcAdvisorTax, compareDepositsVsBonds } from "@shared/advisor-tax";
 import { analyzeReframing, analyzeYieldCeiling, unleveredWorstStress } from "@shared/advisor-yield";
 import { buildAdvisorReport } from "@shared/advisor-report";
+import { DEFAULT_MU_INPUTS, buildExpectedReturns, muInputsFor } from "@shared/portfolio-mu";
 import type { AdvisorInputs, Allocation, AssetClassId } from "@shared/advisor-types";
 import { fetchCbrRateValue } from "../../cbr";
 import { useAdvisorGates } from "./useAdvisorGates";
@@ -91,15 +92,29 @@ export function useAdvisor() {
     };
   });
 
+  /** Единственный источник доходностей на всём экране: витрина, налоги, потолок, гейты. */
+  const mu = computed(() =>
+    buildExpectedReturns(muInputsFor({
+      horizonYears: inputs.value?.horizonYears ?? DEFAULTS.horizon,
+      piRub: DEFAULT_MU_INPUTS.piRub,
+      keyRatePercent: inputs.value?.keyRatePercent ?? DEFAULTS.keyRate,
+    })),
+  );
+
   const summary = computed(() =>
-    inputs.value ? calcPortfolioSummary(allocation.value, inputs.value.capitalRub) : null,
+    inputs.value ? calcPortfolioSummary(allocation.value, inputs.value.capitalRub, mu.value) : null,
   );
   const audit = computed(() =>
     inputs.value && summary.value ? auditAllocation(summary.value, inputs.value.capitalRub) : null,
   );
   const tax = computed(() =>
     inputs.value
-      ? calcAdvisorTax(allocation.value, inputs.value.capitalRub, inputs.value.maxKeyRateOfYearPercent)
+      ? calcAdvisorTax(
+          allocation.value,
+          inputs.value.capitalRub,
+          inputs.value.maxKeyRateOfYearPercent,
+          mu.value,
+        )
       : null,
   );
   const stress = computed(() =>
@@ -118,6 +133,7 @@ export function useAdvisor() {
           inputs.value.stopPercent,
           inputs.value.requestedYieldPercent,
           unleveredWorstStress(allocation.value, inputs.value.stopPercent),
+          mu.value,
         )
       : null,
   );
@@ -137,6 +153,7 @@ export function useAdvisor() {
           allocation.value,
           inputs.value.capitalRub,
           inputs.value.maxKeyRateOfYearPercent,
+          mu.value,
         )
       : null,
   );
@@ -242,6 +259,7 @@ export function useAdvisor() {
     rateLoading,
     copyLabel,
     inputs,
+    mu,
     errorText: computed(() => (inputs.value ? "" : INPUT_ERROR)),
     summary,
     audit,

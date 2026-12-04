@@ -1,10 +1,8 @@
 /**
  * @fileoverview Модель портфеля советника (§11, §13 методики v4).
  * Портировано из finGuard/portfolio.constants + оптимизаторы + autoBalance.
- * Исправления против finGuard:
- *  - ФДМ 18.5% → 14.0% (следует за ключевой ставкой 14%, срез 2026-10);
- *  - min-risk: вклады 10% → 5% (в пределах АСВ при капитале 25 млн);
- *  - optimizeMaxYield ищет долю акций через стресс-движок, а не магическую формулу.
+ * Доходности классов здесь НЕ хранятся: единственный источник — μ(H) по §6.1
+ * (portfolio-mu.ts). Витрина, G2, CVaR и налоговый слой получают один объект μ.
  * Pure functions — no DOM.
  */
 
@@ -15,6 +13,7 @@ import type {
   AuditResult,
   PortfolioSummary,
 } from "./advisor-types";
+import type { MuByClass } from "./portfolio-mu";
 import { runStressTests, evaluateStopBinding } from "./advisor-stress";
 
 /** Цепочка приоритетов §1 — для баннера таба. */
@@ -38,16 +37,12 @@ export const ASSET_ORDER: AssetClassId[] = [
   "bank_deposits",
 ];
 
-/**
- * Доходности — [модель, срез 2026-10]: ключевая 14.0% (cbr.ru, с 27.07.2026),
- * кривая ОФЗ 3–5 лет ~15.2%, топ-вклады APR ~14.1% (banki.ru, 13.10.2026).
- */
+/** Роли, инструменты и дюрации классов. Доходность — только из μ(H) (`portfolio-mu.ts`). */
 export const ASSET_CLASSES: Record<AssetClassId, AssetClassDef> = {
   money_market: {
     id: "money_market",
     nameRu: "Фонды денежного рынка",
     roleRu: "Резерв 3–6 мес. расходов; не ядро (нет АСВ; НДФЛ при продаже пая)",
-    yieldGrossPercent: 14.0,
     durationYears: 0.1,
     stateExposureRatio: 0.8,
     instrumentsRu: "LQDT, SBMM",
@@ -57,7 +52,6 @@ export const ASSET_CLASSES: Record<AssetClassId, AssetClassDef> = {
     id: "ofz_pd_ladder",
     nameRu: "ОФЗ-ПД, лестница 2029–2031",
     roleRu: "Ядро: фиксация доходности на горизонте",
-    yieldGrossPercent: 15.5,
     durationYears: 3.1,
     stateExposureRatio: 1.0,
     instrumentsRu: "ОФЗ 26242 (2029, без ЛДВ), 26239 (2031)",
@@ -67,7 +61,6 @@ export const ASSET_CLASSES: Record<AssetClassId, AssetClassDef> = {
     id: "corporate_bonds",
     nameRu: "Корпораты AAA–AA ≤3 лет",
     roleRu: "Премия 100–200 б.п. к ОФЗ без ВДО",
-    yieldGrossPercent: 16.8,
     durationYears: 2.2,
     stateExposureRatio: 0.65,
     instrumentsRu: "РЖД, ВЭБ.РФ, ДОМ.РФ",
@@ -77,7 +70,6 @@ export const ASSET_CLASSES: Record<AssetClassId, AssetClassDef> = {
     id: "replacement_bonds",
     nameRu: "Замещающие облигации (USD)",
     roleRu: "Валютная экспозиция в рублёвом контуре",
-    yieldGrossPercent: 8.5,
     durationYears: 3.0,
     stateExposureRatio: 0.7,
     instrumentsRu: "Газпром Капитал ЗО28 (гасится 06.02.2028); «Новатэк ЗО26» не существует",
@@ -87,7 +79,6 @@ export const ASSET_CLASSES: Record<AssetClassId, AssetClassDef> = {
     id: "gold",
     nameRu: "Золото",
     roleRu: "Диверсификатор; по GOLD01 ЛДВ не будет (погашение 31.03.2028)",
-    yieldGrossPercent: 11.0,
     durationYears: 0,
     stateExposureRatio: 0.0,
     instrumentsRu: "Селигдар GOLD01; GLDRUB_TOM (без ЛДВ)",
@@ -97,7 +88,6 @@ export const ASSET_CLASSES: Record<AssetClassId, AssetClassDef> = {
     id: "index_equities",
     nameRu: "Акции — индексные фонды",
     roleRu: "Рост + дивиденды; отдельные бумаги — нет",
-    yieldGrossPercent: 16.5,
     durationYears: 0,
     stateExposureRatio: 0.4,
     instrumentsRu: "TMOS + EQMX (оба на индекс МосБиржи)",
@@ -107,7 +97,6 @@ export const ASSET_CLASSES: Record<AssetClassId, AssetClassDef> = {
     id: "bank_deposits",
     nameRu: "Вклады (до лимита АСВ)",
     roleRu: "Резерв/тактика ≤ АСВ; ловушки — §12",
-    yieldGrossPercent: 14.1,
     durationYears: 1.0,
     stateExposureRatio: 0.5,
     instrumentsRu: "Топ-APR banki.ru",
@@ -136,13 +125,15 @@ export const PLAN_CAUTIOUS_SHARES: Allocation = {
 const YIELD_MIN = 8.0;
 const YIELD_MAX = 17.5;
 
-/** Сводка портфеля: средневзвешенные метрики + проекции (§8.2 — [модель]). */
+/** Сводка портфеля: средневзвешенные метрики по μ(H) + проекции (§8.2 — [модель]). */
 export function calcPortfolioSummary(
   allocation: Allocation,
   capitalRub: number,
+  mu: MuByClass,
 ): PortfolioSummary {
   let totalPercent = 0;
-  let yieldSum = 0;
+  let grossPercent = 0;
+  let netPercent = 0;
   let durationSum = 0;
   let stateSum = 0;
 
@@ -150,16 +141,20 @@ export function calcPortfolioSummary(
     const share = allocation[id] ?? 0;
     const def = ASSET_CLASSES[id];
     totalPercent += share;
-    yieldSum += (share * def.yieldGrossPercent) / 100;
+    // share — в процентах, μ — доля; произведение даёт % портфеля (Σ = средневзвешенная).
+    grossPercent += share * mu[id].muGross;
+    netPercent += share * mu[id].muNet;
     durationSum += (share * def.durationYears) / 100;
     stateSum += share * def.stateExposureRatio;
   }
 
-  const netRate = yieldSum / 100 * 0.87; // грубая оценка после НДФЛ 13%
+  const netRate = netPercent / 100;
   return {
     totalPercent,
     totalRub: Math.round((capitalRub * totalPercent) / 100),
-    weightedYieldGross: Number(yieldSum.toFixed(2)),
+    // Без toFixed(2): аудит и инвариант «витрина = движок» сравнивают точные значения.
+    weightedYieldGross: grossPercent,
+    weightedYieldNet: netPercent,
     weightedDuration: Number(durationSum.toFixed(2)),
     stateExposurePercent: Number(stateSum.toFixed(1)),
     futureCapital3y: Math.round(capitalRub * Math.pow(1 + netRate, 3)),

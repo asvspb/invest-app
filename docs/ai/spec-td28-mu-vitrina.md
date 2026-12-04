@@ -34,12 +34,14 @@ export interface MuContext {
   /** Спотовая ключевая ставка, % годовых (из request.keyRatePercent / профиля). */
   keyRatePercent: number;
 }
-export function muInputsFor(ctx: MuContext): MuModelInputs;   // spotKeyRate = keyRatePercent / 100
-export function muNetVector(inputs: MuModelInputs): number[]; // ASSET_ORDER-порядок, для гейтов
+export function muInputsFor(ctx: MuContext): MuModelInputs;              // spotKeyRate = keyRatePercent / 100
+export function muNetVector(mu: MuByClass): number[];                    // ASSET_ORDER-порядок, без повторного build
 ```
 
 - `muInputsFor` подменяет только `horizonYears`, `piRub`, `spotKeyRate`; остальные входы —
   `DEFAULT_MU_INPUTS` (срез 2026-11-27).
+- `piRub` берётся из `DEFAULT_MU_INPUTS.piRub` в `useAdvisor.ts` **и** `useAdvisorGates.ts`
+  (приватная `ADVISOR_INFLATION` удаляется), чтобы инфляция не разъехалась между файлами.
 - `depositApr1Y` **не** выводим из КС: это отдельный рыночный вход (топ-APR banki.ru),
   связка «КС → вклады» — предмет отдельной сверки, не этого ТЗ.
 - `portfolio-gates-run.ts`: `muNetForProfile(profile)` заменяется на
@@ -57,17 +59,24 @@ export function muNetVector(inputs: MuModelInputs): number[]; // ASSET_ORDER-п�
   дефолт маскирует расхождение, это и был TD-28):
 
 ```ts
-calcPortfolioSummary(allocation, capitalRub, mu: Record<AssetClassId, ClassMuBreakdown>): PortfolioSummary
+calcPortfolioSummary(allocation, capitalRub, mu: MuByClass): PortfolioSummary
 calcAdvisorTax(allocation, capitalRub, maxKeyRateOfYearPercent, mu): AdvisorTaxResult
+compareDepositsVsBonds(allocation, capitalRub, maxKeyRateOfYearPercent, mu): DepositComparison
 analyzeYieldCeiling(stopPercent, requestedYieldPercent, unleveredWorstStressPercent, mu): YieldCeilingResult
 ```
 
+- `compareDepositsVsBonds` в `advisor-tax.ts` держит два устаревших хардкода —
+  `DEPOSIT_TOP_APR_PERCENT = 14.1` и `OFZ_YTM_PERCENT = 15.2`. Передать `mu` и туда
+  (`mu.bank_deposits.muGross * 100`, `mu.ofz_pd_ladder.muGross * 100`), константы удалить:
+  иначе карточка «Вклады vs ОФЗ» показывает октябрьские цифры рядом с новой таблицей.
 - `PortfolioSummary`: добавить `weightedYieldNet: number` (средневзвешенный `muNet`).
-  `futureCapital3y/5y` считать по `weightedYieldNet`, а не по `yieldSum × 0,87` —
-  сейчас множитель 0,87 продублирован поверх `muGross`, после §6.1 это двойной налог.
+  `futureCapital3y/5y` считать по `weightedYieldNet`. Сейчас `netRate = yieldSum / 100 * 0.87` —
+  это **не** двойной налог (`yieldSum` уже брутто в %, множитель применяется один раз), но
+  зашитая ставка 0,87 дублирует `taxRate`; заменяем на явный `muNet`.
+- Оба взвешенных поля хранить **без** `toFixed(2)` (форматирование — в UI): аудит и
+  инвариант «витрина = движок» сравнивают точные значения.
 - `auditAllocation(summary, capitalRub)` — контракт не меняется. Коридор `YIELD_MIN = 8`,
-  `YIELD_MAX = 17,5` оставить как sanity-границу брутто; проверить тестом, что план v2
-  проходит (11,97 %), а 100 % золота (4,81 %) — нет.
+  `YIELD_MAX = 17,5` **брутто**: план v2 даёт 13,76 % и проходит, 100 % золота — 5,53 % и нет.
 
 ## Часть 3. UI (`useAdvisor.ts`, `AdvisorAllocationTable.vue`)
 
@@ -80,12 +89,13 @@ analyzeYieldCeiling(stopPercent, requestedYieldPercent, unleveredWorstStressPerc
 ## Критерии приёмки
 
 1. **Инвариант «витрина = движок»** (главный): для профиля по умолчанию
-   `calcPortfolioSummary(PLAN_V2_SHARES, 25e6, mu).weightedYieldNet` совпадает с G2 из
-   `runGates` на том же профиле (допуск 1e-9).
+   `Math.abs(calcPortfolioSummary(PLAN_V2_SHARES, 25e6, mu).weightedYieldNet / 100 - G2.expectedNetReturn) < 1e-9`.
+   Сравнение числовое и без предварительного `toFixed(2)`; дополнительно — строковое
+   совпадение `G2.actualRu` с `μ_net = ${weightedYieldNet.toFixed(2)} %`.
 2. `muInputsFor({keyRatePercent: 21})` vs `{keyRatePercent: 14}` → ФДМ и акции различаются,
    направление: ниже КС → ниже ФДМ (проверить конкретные числа в тесте).
-3. `calcPortfolioSummary` на 100 % золота: `weightedYieldGross ≈ 5,5`, `auditAllocation`
-   возвращает `isYieldWithinBounds === false`; на плане v2 — `true`.
+3. `calcPortfolioSummary` на 100 % золота: `weightedYieldGross ≈ 5,53`, `auditAllocation`
+   возвращает `isYieldWithinBounds === false`; на плане v2 (13,76 % брутто) — `true`.
 4. `calcAdvisorTax`: `grossIncomeRub` считается по `muGross` (кейс с явным числом, не
    «примерно»); вкладовый блок — по `bank_deposits.muGross`.
 5. `analyzeYieldCeiling`: потолок считается на новом μ; фиксируется конкретное число.
@@ -122,6 +132,8 @@ analyzeYieldCeiling(stopPercent, requestedYieldPercent, unleveredWorstStressPerc
   это ожидаемо, но компилятор должен поймать всё; при `satisfies`, а не `as`, ошибки
   не спрячутся.
 - `CLASS_CORRELATIONS`, `ASSET_PARAMS`, `WEIGHT_BOUNDS` не трогать: это уже §6.1/риск.
+- `useAdvisor.ts` уже 264 строки — после добавления `mu` держать < 300; если не влезает,
+  вынести сборку μ в отдельный хелпер, а не резать существующую логику.
 
 ## Оценка объёма
 

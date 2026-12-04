@@ -74,7 +74,7 @@ scripts/                      # бэктест, стресс-история, bac
   схема создаётся `CREATE TABLE IF NOT EXISTS` при старте сервера
 - ESLint, Prettier (форматирование — ручное); `tsconfig` **есть**, но только для TS-компиляции
 - Тест-раннера для **Vue-компонентов (калькуляторы и советник) и сервера**; `vitest`
-  покрывает чистые `src/shared/*` и `server/*` (319 тестов, TD-4 закрыт 02.12.2026); e2e и coverage нет
+  покрывает чистые `src/shared/*` и `server/*` (322 теста, TD-4 закрыт 02.12.2026); e2e и coverage нет
 - CI/CD (`.github/` отсутствует), Sonar, depcruise, Codegraph MCP
 - `.env`, секретов, API-ключей — **всё состояние публичное**, кроме одного исключения:
   `METACULUS_TOKEN` (решение владельца 02.12.2026, Forecast Book) живёт только в `.env`
@@ -93,7 +93,7 @@ scripts/                      # бэктест, стресс-история, bac
 | Запуск (прод) | `npm start` (=`node dist/server/server.js`) | сервер на :7777, раздаёт `dist/` + `/api/*` |
 | Бэкап БД | `npm run db:backup` | online-копия SQLite + `integrity_check`, ротация `BACKUP_KEEP` |
 | Проверка типов | `npm run typecheck` / `npm run typecheck:node` | TS strict на фронте / сервере — **главный статический шлюз** |
-| Тесты | `npm test` (=`vitest run`) | 319 тестов на `src/shared/*` и чистые `server/*`: `tax`, `asset`, `fx-channels`, `retail-tax`, `advisor`, `deposit`, `bonds`, `bonds-v2`, `bond-moex`, `bond-board`, `bond-ladder`, `bond-ladder-rung`, `bond-ladder-modes`, `retail-metrics`, `metals-channels`, `sector-rules`, `portfolio-profile`, `portfolio-stats`, `portfolio-presets`, `portfolio-mu`, `portfolio-projection`, `portfolio-stress`, `portfolio-optimizer`, `portfolio-gates`, `portfolio-gate-inputs`, `portfolio-gates-run`, `portfolio-rebalance`, `portfolio-nav` (TD-4) |
+| Тесты | `npm test` (=`vitest run`) | 322 теста на `src/shared/*` и чистые `server/*`: `tax`, `asset`, `fx-channels`, `retail-tax`, `advisor`, `deposit`, `bonds`, `bonds-v2`, `bond-moex`, `bond-board`, `bond-ladder`, `bond-ladder-rung`, `bond-ladder-modes`, `retail-metrics`, `metals-channels`, `sector-rules`, `portfolio-profile`, `portfolio-stats`, `portfolio-presets`, `portfolio-mu`, `portfolio-projection`, `portfolio-stress`, `portfolio-optimizer`, `portfolio-gates`, `portfolio-gate-inputs`, `portfolio-gates-run`, `portfolio-rebalance`, `portfolio-nav` (TD-4) |
 | Сборка образа | `docker build .` | **не используется** в текущем режиме (dev-only с 02.12.2026); только по отдельной задаче о деплое |
 | Smoke эндпоинтов | `curl -s localhost:7777/api/cbr-key-rate` и `/api/cbr-rates`, `/api/cbr-metals` | ручная проверка прокси |
 
@@ -167,7 +167,7 @@ Vue-компоненты и серверные `/api/*` тестами не по
 ## 9. Definition of Done (обязательно для исполнителя)
 
 - [ ] `npm run typecheck` **и** `npm run typecheck:node` — exit 0 (главный статический шлюз)
-- [ ] `npm test` — все тесты зелёные (319 на 04.12.2026); при правке `src/shared/*` — добавлен кейс
+- [ ] `npm test` — все тесты зелёные (322 на 04.12.2026); при правке `src/shared/*` — добавлен кейс
 - [ ] `npm run build` succeeds → `dist/` (фронт) + `dist/server/server.js` созданы
 - [ ] dev-smoke: `pnpm dev` поднимает `:5173` и `:7777`; `GET /` = 200, `/api/*` отвечают
       (`npm start` и прод-сервер в текущем режиме не запускаются)

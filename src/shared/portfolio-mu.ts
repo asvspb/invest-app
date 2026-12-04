@@ -10,6 +10,7 @@
  * Pure functions, no DOM, no value imports (only type AssetClassId) — safe from import cycles.
  */
 
+import { ASSET_ORDER } from "./advisor-portfolio";
 import type { AssetClassId } from "./advisor-types";
 
 export type ProvenanceTag = "fact" | "model";
@@ -58,6 +59,9 @@ export interface ClassMuBreakdown {
   provenance: ProvenanceTag;
   formulaRu: string; // краткая расшифровка для UI/аудита
 }
+
+/** Breakdown по всем классам — единый объект для витрины, гейтов и налогового слоя. */
+export type MuByClass = Record<AssetClassId, ClassMuBreakdown>;
 
 /**
  * Defaults. Значения — экономические, НЕ подогнаны под веса плана v2.
@@ -119,7 +123,8 @@ export function averageShortRate(inputs: MuModelInputs): number {
 }
 
 function depositGross(inputs: MuModelInputs): number {
-  const horizon = inputs.horizonYears;  if (horizon <= 1) return inputs.depositApr1Y;
+  const horizon = inputs.horizonYears;
+  if (horizon <= 1) return inputs.depositApr1Y;
   const reinvested = forwardAverage(
     inputs.spotKeyRate, inputs.terminalKeyRate, inputs.rateHalfLifeYears, 1, horizon,
   );
@@ -176,4 +181,46 @@ export function buildExpectedReturns(
     ),
     bank_deposits: build(inputs, depositGross(inputs), "model", "APR 1 г → реинвест по G-кривой"),
   };
+}
+
+/** Контекст, который приходит из профиля «Советника»: горизонт, инфляция, спот КС. */
+export interface MuContext {
+  horizonYears: number;
+  piRub: number;
+  /** Спотовая ключевая ставка, % годовых (request.keyRatePercent / UI). */
+  keyRatePercent: number;
+}
+
+/**
+ * Один вход μ на весь экран. Переопределяем только то, что задаёт профиль; остальные
+ * входы — срез DEFAULT_MU_INPUTS. depositApr1Y не выводится из КС: это отдельный
+ * рыночный вход (топ-APR), связка «КС → вклады» — предмет отдельной сверки.
+ */
+export function muInputsFor(ctx: MuContext): MuModelInputs {
+  return {
+    ...DEFAULT_MU_INPUTS,
+    horizonYears: ctx.horizonYears,
+    piRub: ctx.piRub,
+    spotKeyRate: ctx.keyRatePercent / 100,
+  };
+}
+
+/** μ_net в порядке ASSET_ORDER — для гейтов, CVaR и аудита. */
+export function muNetVector(mu: MuByClass): number[] {
+  return ASSET_ORDER.map((id) => mu[id].muNet);
+}
+
+/** Средневзвешенные брутто/нетто по аллокации в долях (Σ = 1). */
+export function weightedMu(
+  mu: MuByClass,
+  shares: Record<AssetClassId, number>,
+): { gross: number; net: number } {
+  let gross = 0;
+  let net = 0;
+  for (const id of ASSET_ORDER) {
+    const share = shares[id] ?? 0;
+    gross += share * mu[id].muGross;
+    net += share * mu[id].muNet;
+  }
+  return { gross, net };
 }
