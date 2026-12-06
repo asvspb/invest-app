@@ -3,6 +3,7 @@
  */
 
 import { onUnmounted, ref } from "vue";
+import { apiFetchRaw } from "../api-client";
 
 export interface NavPoint {
   asOfDate: string;
@@ -35,14 +36,7 @@ export interface NavResponse {
 const API_TIMEOUT_MS = 15_000;
 
 async function fetchJson(path: string, init: RequestInit = {}): Promise<{ status: number; body: unknown }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
-  try {
-    const response = await fetch(path, { ...init, signal: controller.signal });
-    return { status: response.status, body: await response.json().catch(() => null) as unknown };
-  } finally {
-    clearTimeout(timer);
-  }
+  return apiFetchRaw<unknown>(path, { ...init, timeoutMs: API_TIMEOUT_MS });
 }
 
 export function usePortfolioNav() {

@@ -5,6 +5,7 @@
 
 import { onUnmounted, ref } from "vue";
 import type { AssetClassId } from "@shared/advisor-types";
+import { apiFetchRaw } from "../api-client";
 
 export interface PlanOrder {
   lotId: number | null;
@@ -46,15 +47,7 @@ export interface PortfolioEvent {
 const API_TIMEOUT_MS = 15_000;
 
 async function fetchJson(path: string, init: RequestInit = {}): Promise<{ status: number; body: unknown }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
-  try {
-    const response = await fetch(path, { ...init, signal: controller.signal });
-    const body = await response.json().catch(() => null) as unknown;
-    return { status: response.status, body };
-  } finally {
-    clearTimeout(timer);
-  }
+  return apiFetchRaw<unknown>(path, { ...init, timeoutMs: API_TIMEOUT_MS });
 }
 
 export function usePortfolioPlan(reload: () => Promise<void>) {

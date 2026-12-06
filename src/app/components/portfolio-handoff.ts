@@ -3,6 +3,8 @@
  * Single place for the bonds/ladder tabs to share validation and error handling.
  */
 
+import { apiRequestJson } from "../api-client";
+
 const API_TIMEOUT_MS = 8_000;
 
 export interface LotPayload {
@@ -29,25 +31,17 @@ export function assetClassForSecid(secid: string): string {
 }
 
 export async function postLot(payload: LotPayload): Promise<LotResponse> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
   try {
-    const response = await fetch("/api/portfolio/lots", {
+    await apiRequestJson("/api/portfolio/lots", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-      signal: controller.signal,
+      timeoutMs: API_TIMEOUT_MS,
     });
-    if (!response.ok) {
-      const body = await response.json().catch(() => null) as { error?: string } | null;
-      return { ok: false, error: body?.error ?? `HTTP ${response.status}` };
-    }
     return { ok: true };
   } catch (error) {
     return { ok: false, error: (error as Error).name === "AbortError"
       ? "Таймаут запроса"
       : (error as Error).message };
-  } finally {
-    clearTimeout(timer);
   }
 }

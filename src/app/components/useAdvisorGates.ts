@@ -17,6 +17,7 @@ import {
   type GatesWorkerRequest,
   type GatesWorkerResponse,
 } from "@shared/portfolio-gates-run";
+import { apiRequestJson } from "../api-client";
 import { useAdvisorHistory } from "./useAdvisorHistory";
 import type {
   CanonicalStressReport,
@@ -226,37 +227,33 @@ export function useAdvisorGates(
       policyMessage.value = "Расчёт ещё не готов — дождитесь результата гейтов";
       return;
     }
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8_000);
     approving.value = true;
     try {
       const profile = buildProfile(input);
-      const response = await fetch("/api/portfolio/policies", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          versionLabel: versionLabel.trim() || "policy",
-          asOfDate: profile.asOfDate,
-          anchorKeyRate: input.keyRatePercent,
-          dStop: Math.min(thresholds.dCapacity, thresholds.dTolerance),
-          dBuffer: profile.dBuffer,
-          profile,
-          weights: weightsOf(allocation.value),
-          gates: report,
-        }),
-      });
-      const payload = await response.json().catch(() => null) as
-        { error?: string; policy?: { version_label?: string } } | null;
-      policyMessage.value = response.ok
-        ? `Политика ${payload?.policy?.version_label ?? versionLabel} утверждена`
-        : payload?.error ?? `HTTP ${response.status}`;
+      const payload = await apiRequestJson<{ policy?: { version_label?: string } } | null>(
+        "/api/portfolio/policies",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          timeoutMs: 8_000,
+          body: JSON.stringify({
+            versionLabel: versionLabel.trim() || "policy",
+            asOfDate: profile.asOfDate,
+            anchorKeyRate: input.keyRatePercent,
+            dStop: Math.min(thresholds.dCapacity, thresholds.dTolerance),
+            dBuffer: profile.dBuffer,
+            profile,
+            weights: weightsOf(allocation.value),
+            gates: report,
+          }),
+        },
+      );
+      policyMessage.value = `Политика ${payload?.policy?.version_label ?? versionLabel} утверждена`;
     } catch (error) {
       policyMessage.value = (error as Error).name === "AbortError"
         ? "Таймаут утверждения политики"
         : (error as Error).message;
     } finally {
-      clearTimeout(timeout);
       approving.value = false;
     }
   }

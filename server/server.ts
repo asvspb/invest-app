@@ -19,6 +19,7 @@ import { initSectorMonitor, registerSectorRoutes } from "./sectorRoutes";
 import { registerChartRoutes } from "./chartRoutes";
 import { registerMoexGoldRoute } from "./moex-gold";
 import { requireWriteAccess } from "./write-access";
+import { registerWriteSessionRoutes } from "./write-session";
 import { registerPortfolioHistoryRoutes } from "./history-matrix";
 import { registerPortfolioRoutes } from "./portfolio-routes";
 import { registerPortfolioValuationRoutes } from "./portfolio-valuation";
@@ -183,6 +184,9 @@ initDb();
 app.use("/api/portfolio", requireWriteAccess);
 app.use("/api/fc", requireWriteAccess);
 app.use("/api/sector", requireWriteAccess);
+
+// Session exchange (spec-write-session): /api/auth/* are open routes, before the /api 404.
+registerWriteSessionRoutes(app);
 
 registerForecastRoutes(app);
 registerSectorRoutes(app);

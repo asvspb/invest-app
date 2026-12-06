@@ -47,3 +47,44 @@ describe("write-access: DATA_TOKEN", () => {
     expect(decision.reason).not.toContain(token);
   });
 });
+
+describe("write-access: session cookie + CSRF (spec-write-session)", () => {
+  const token = "secret-token";
+
+  it("valid session with passing CSRF is allowed as session_cookie", () => {
+    const decision = write({
+      dataToken: token,
+      sessionValid: true,
+      csrfValid: true,
+      csrfReason: "csrf_ok",
+    });
+    expect(decision.allowed).toBe(true);
+    expect(decision.reason).toBe("session_cookie");
+  });
+
+  it("valid session with failing CSRF is rejected 403 with the given reason", () => {
+    const decision = write({
+      dataToken: token,
+      sessionValid: true,
+      csrfValid: false,
+      csrfReason: "csrf_origin_mismatch",
+    });
+    expect(decision.status).toBe(403);
+    expect(decision.reason).toBe("csrf_origin_mismatch");
+  });
+
+  it("valid session without csrfReason falls back to csrf_forbidden", () => {
+    const decision = write({ dataToken: token, sessionValid: true, csrfValid: false });
+    expect(decision.status).toBe(403);
+    expect(decision.reason).toBe("csrf_forbidden");
+  });
+
+  it("invalid session without bearer is rejected 401", () => {
+    const decision = write({ dataToken: token, sessionValid: false, csrfValid: true });
+    expect(decision.status).toBe(401);
+  });
+
+  it("loopback behaviour is unchanged when DATA_TOKEN is absent", () => {
+    expect(write({ remoteAddress: "127.0.0.1" }).reason).toBe("loopback");
+  });
+});

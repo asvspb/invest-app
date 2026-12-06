@@ -6,6 +6,7 @@
 import { computed, onUnmounted, ref } from "vue";
 import { ASSET_CLASSES, ASSET_ORDER } from "@shared/advisor-portfolio";
 import type { AssetClassId } from "@shared/advisor-types";
+import { apiFetchRaw } from "../api-client";
 
 export interface PolicyRow {
   id: number;
@@ -92,19 +93,12 @@ export interface ValuationResponse {
 const API_TIMEOUT_MS = 8_000;
 
 async function apiFetch(path: string, init: RequestInit = {}): Promise<unknown> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
-  try {
-    const response = await fetch(path, { ...init, signal: controller.signal });
-    const payload = await response.json().catch(() => null) as unknown;
-    if (!response.ok) {
-      const message = (payload as { error?: string } | null)?.error ?? `HTTP ${response.status}`;
-      throw new Error(message);
-    }
-    return payload;
-  } finally {
-    clearTimeout(timer);
+  const { status, ok, body } = await apiFetchRaw<unknown>(path, { ...init, timeoutMs: API_TIMEOUT_MS });
+  if (!ok) {
+    const message = (body as { error?: string } | null)?.error ?? `HTTP ${status}`;
+    throw Object.assign(new Error(message), { status });
   }
+  return body;
 }
 
 const round2 = (value: number): number => Math.round(value * 100) / 100;

@@ -5,6 +5,7 @@
 
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import type { SectorSnapshot } from "@shared/types";
+import { apiRequestJson } from "../api-client";
 
 const FETCH_TIMEOUT_MS = 8_000;
 const DISMISS_CONFIRM_MS = 5_000;
@@ -14,19 +15,7 @@ const COPY_RULE =
   + "и записать в книгу (source='advisor', metric='event', notes=мотивировка).";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const resp = await fetch(url, { ...init, signal: controller.signal });
-    const body = await resp.json().catch(() => null);
-    if (!resp.ok) {
-      const message = body && typeof body.error === "string" ? body.error : `HTTP ${resp.status}`;
-      throw new Error(message);
-    }
-    return body as T;
-  } finally {
-    clearTimeout(timer);
-  }
+  return apiRequestJson<T>(url, { ...init, timeoutMs: FETCH_TIMEOUT_MS });
 }
 
 export function useSectorTrafficLight() {

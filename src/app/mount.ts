@@ -10,6 +10,7 @@ import AdvisorCalculator from "./components/AdvisorCalculator.vue";
 import MarketDashboard from "./components/MarketDashboard.vue";
 import ForecastBook from "./components/ForecastBook.vue";
 import PortfolioView from "./components/PortfolioView.vue";
+import SessionAuthControl from "./components/SessionAuthControl.vue";
 
 /** Stage 2: bank calculator is fully Vue-owned inside its tab panel. */
 export function mountBankCalculator(): void {
@@ -119,4 +120,11 @@ export function mountChartView(): void {
     return;
   }
   button.addEventListener("click", mountChart, { once: true });
+}
+
+/** Header widget: DATA_TOKEN → HttpOnly session (spec-write-session.md part 4). */
+export function mountSessionAuth(): void {
+  const el = document.getElementById("auth-root");
+  if (!el) throw new Error("[vue] missing #auth-root");
+  createApp(SessionAuthControl).mount(el);
 }
