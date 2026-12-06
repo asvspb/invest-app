@@ -17,6 +17,7 @@ import {
   mountMarketDashboard,
   mountPortfolioView,
   mountMetalsCalculator,
+  mountRealestateCalculator,
   mountRetailCalculator,
 } from "./app/mount";
 import { initTabs } from "./ui/tabs";
@@ -29,6 +30,7 @@ function bootstrap(): void {
   mountRetailCalculator();
   mountCurrencyCalculator();
   mountMetalsCalculator();
+  mountRealestateCalculator();
   mountAdvisorCalculator();
   mountMarketDashboard();
   mountPortfolioView();

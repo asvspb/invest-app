@@ -171,7 +171,24 @@ main {
   top: 5rem;
   max-height: calc(100vh - 7rem);
   overflow-y: auto;
-  padding-right: 0.5rem;
+  /* Отступ текста от бегунка: трек 8px + зазор 8px. */
+  padding-right: 1rem;
+  /* Трек — цвет блока, бегунок — чуть темнее поверхности. */
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--color-surface), #000 18%) transparent;
+}
+
+.calc-result::-webkit-scrollbar {
+  width: 8px;
+}
+
+.calc-result::-webkit-scrollbar-track {
+  background: var(--color-surface);
+}
+
+.calc-result::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--color-surface), #000 18%);
+  border-radius: 4px;
 }
 
 @media (max-width: 860px) {

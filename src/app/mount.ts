@@ -5,6 +5,7 @@ import BondLadder from "./components/BondLadder.vue";
 import RetailCalculator from "./components/RetailCalculator.vue";
 import CurrencyCalculator from "./components/CurrencyCalculator.vue";
 import MetalsCalculator from "./components/MetalsCalculator.vue";
+import RealestateCalculator from "./components/RealestateCalculator.vue";
 import AdvisorCalculator from "./components/AdvisorCalculator.vue";
 import MarketDashboard from "./components/MarketDashboard.vue";
 import ForecastBook from "./components/ForecastBook.vue";
@@ -50,6 +51,13 @@ export function mountMetalsCalculator(): void {
   const el = document.getElementById("metals-root");
   if (!el) throw new Error("[vue] missing #metals-root");
   createApp(MetalsCalculator).mount(el);
+}
+
+/** Real-estate calculator is fully Vue-owned inside its tab panel. */
+export function mountRealestateCalculator(): void {
+  const el = document.getElementById("realestate-root");
+  if (!el) throw new Error("[vue] missing #realestate-root");
+  createApp(RealestateCalculator).mount(el);
 }
 
 /** Advisor tab is fully Vue-owned inside its tab panel. */

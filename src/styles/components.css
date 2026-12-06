@@ -283,3 +283,12 @@ form .button-group {
 .profit-negative {
   color: var(--color-danger);
 }
+
+/* Перебивает muted-цвет .spread-pct (calculators.css грузится позже). */
+.spread-pct.profit-positive {
+  color: var(--color-success);
+}
+
+.spread-pct.profit-negative {
+  color: var(--color-danger);
+}
