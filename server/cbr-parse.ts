@@ -42,9 +42,10 @@ export function parseCbrXml(xml: string, dateStr: string): { date: string; rates
 export function parseCbrMetallXml(xml: string): { date: string | null; metals: Record<string, number> } {
   const regex =
     /<Record Date="([^"]+)"\s+Code="(\d+)">\s*<Buy>([\d,]+)<\/Buy>\s*<Sell>([\d,]+)<\/Sell>/g;
-  const metals: Record<string, number> = {};
+  // Запрос идёт окном за N дней (ЦБ не публикует цены по выходным/праздникам) —
+  // для каждого металла берём самую свежую опубликованную дату.
+  const latest: Record<string, { dateKey: string; date: string; buy: number }> = {};
   let match: RegExpExecArray | null;
-  let date: string | null = null;
 
   while ((match = regex.exec(xml)) !== null) {
     const codeKey = match[2];
@@ -53,9 +54,25 @@ export function parseCbrMetallXml(xml: string): { date: string | null; metals: R
     if (codeKey === undefined || buyVal === undefined || dateVal === undefined) continue;
     const code = METAL_CODES[codeKey];
     if (!code) continue;
+    // dd.mm.yyyy → yyyy-mm-dd: лексикографическое сравнение = хронологическое
+    const [dd, mm, yyyy] = dateVal.split(".");
+    const dateKey = `${yyyy}-${mm}-${dd}`;
     const buyPrice = parseFloat(buyVal.replace(",", "."));
-    if (date === null) date = dateVal;
-    metals[code] = buyPrice;
+    const prev = latest[code];
+    if (!prev || dateKey >= prev.dateKey) {
+      latest[code] = { dateKey, date: dateVal, buy: buyPrice };
+    }
+  }
+
+  const metals: Record<string, number> = {};
+  let date: string | null = null;
+  let latestKey = "";
+  for (const [code, entry] of Object.entries(latest)) {
+    metals[code] = entry.buy;
+    if (entry.dateKey > latestKey) {
+      latestKey = entry.dateKey;
+      date = entry.date;
+    }
   }
 
   return { date, metals };

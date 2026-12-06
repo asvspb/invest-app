@@ -53,6 +53,7 @@ let ratesCache: { data: RateData | null; ts: number } = { data: null, ts: 0 };
 let metalsCache: { data: MetalData | null; ts: number } = { data: null, ts: 0 };
 const RATES_TTL_MS = 60 * 60 * 1000;
 const METALS_TTL_MS = 60 * 60 * 1000;
+const METALS_LOOKBACK_DAYS = 14;
 
 // --- Helpers: today's date as dd.mm.yyyy and dd/mm/yyyy ---
 function todayParts(): { dd: string; mm: string; yyyy: string } {
@@ -129,8 +130,19 @@ app.get("/api/cbr-rates", async (req: Request, res: Response) => {
 app.get("/api/cbr-metals", async (req: Request, res: Response) => {
   try {
     if (req.query.refresh === "true" || Date.now() - metalsCache.ts >= METALS_TTL_MS) {
-      const { dd, mm, yyyy } = todayParts();
-      const url = `https://www.cbr.ru/scripts/XML_metall.asp?date_req1=${dd}.${mm}.${yyyy}&date_req2=${dd}.${mm}.${yyyy}`;
+      const today = new Date();
+      const from = new Date(today);
+      from.setDate(from.getDate() - METALS_LOOKBACK_DAYS);
+      const fmt = (d: Date) => ({
+        dd: String(d.getDate()).padStart(2, "0"),
+        mm: String(d.getMonth() + 1).padStart(2, "0"),
+        yyyy: String(d.getFullYear()),
+      });
+      const { dd, mm, yyyy } = fmt(today);
+      const f = fmt(from);
+      // Окно за METALS_LOOKBACK_DAYS: ЦБ не публикует учётные цены по выходным/праздникам,
+      // запрос только «сегодня» возвращал пустой XML; парсер выбирает самую свежую дату.
+      const url = `https://www.cbr.ru/scripts/XML_metall.asp?date_req1=${f.dd}.${f.mm}.${f.yyyy}&date_req2=${dd}.${mm}.${yyyy}`;
 
       const cbrRes = await fetchWithTimeout(url);
       if (!cbrRes.ok) throw new Error(`HTTP ${cbrRes.status}`);
@@ -148,14 +160,16 @@ app.get("/api/cbr-metals", async (req: Request, res: Response) => {
     if (metalsCache.data) {
       res.json({ ...metalsCache.data, cached: true });
     } else {
-      res.status(502).json({ error: "CBR metals unavailable" });
+      // 503, а не 502: внешний прокси подменяет тело 502 на HTML-страницу,
+      // ломая JSON-парсинг на клиенте (синхронно с фиксами AI Studio-копии)
+      res.status(503).json({ error: "CBR metals unavailable" });
     }
   } catch (err) {
     console.error("CBR metals proxy error:", (err as Error).message);
     if (metalsCache.data) {
       res.json({ ...metalsCache.data, cached: true, stale: true });
     } else {
-      res.status(502).json({ error: "CBR metals unavailable" });
+      res.status(503).json({ error: "CBR metals unavailable" });
     }
   }
 });
