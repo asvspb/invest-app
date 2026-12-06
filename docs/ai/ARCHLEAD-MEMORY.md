@@ -8,32 +8,46 @@
 
 ## Текущее состояние (2026-12-06)
 
-- **Статус деплоя:** репозиторий `asvspb/invest-app` развёрнут в AI Studio на Node 22 (`0.0.0.0:3000`, единый процесс Express раздаёт собранный `dist/` и `/api/*`).
-- **Секреты:** `DATA_TOKEN` **задан** в секретах среды осознанно (форма не приняла пустое значение). Сервер активно проверяет `requireWriteAccess` на `/api/portfolio/*`, `/api/fc/*`, `/api/sector/*`.
-- **Активный блокер (#0):** задача **«серверная сессия для write-access»** повышена из бэклога в блокер — до её реализации любая запись (`POST`/`PATCH`/`DELETE`) из браузера возвращает `HTTP 401 {"error":"write_forbidden","reason":"missing or invalid bearer token"}`.
-- **Текущая стадия пайплайна:** **ТЗ готово → ожидание передачи кодеру** (после подтверждения владельца).
+- **Синхронизация с `origin/master`:** подтянут коммит **`881eaf9`** (`feat(server): блокер #0 — серверная HttpOnly-сессия для write-access`), смержен с адаптациями среды AI Studio (`node:sqlite`, `0.0.0.0:3000`, отложенный маунт `market`/`book`, параллельный `ensureWeekSnapshot`).
+- **Блокер #0 («серверная сессия для write-access»):** **СНЯТ** (код, тесты и HTTP-смок подтверждены; финальный клик-смок в живом iframe браузера с реальным `DATA_TOKEN` — за владельцем).
+- **Секреты:** `DATA_TOKEN` задан в секретах среды AI Studio; на живом сервере `:3000` `GET /api/auth/session` возвращает `{"required":true,"authenticated":false,"mode":"token"}`.
+- **Сборка и тесты:** `npm run build`, `npm run lint` (`typecheck` + `typecheck:node`) и `npm test` — **41 файл / 388 тестов зелёные** (+26 тестов по `write-session` и `write-access`).
 
 ---
 
-## Подготовленные артефакты (текущая итерация)
+## Результаты смока `881eaf9` в среде AI Studio
 
-1. `docs/ai/spec-write-session.md` — ТЗ на серверную HttpOnly-сессию для `write-access`:
-   - in-memory session store (`server/write-session.ts`) без новых npm-зависимостей;
-   - CSRF-защита (same-origin `Origin`/`Referer` + `X-Requested-With: fetch`) и обязательные **CSRF-негативные кейсы** в тестах;
-   - строгий запрет логирования cookie, Bearer-заголовков, `DATA_TOKEN` и `sid` (подтверждается тестом);
-   - общий клиентский хелпер `src/app/api-client.ts` с `credentials: "include"` для всех 7 модулей мутаций;
-   - учёт cross-site iframe AI Studio (`Secure; SameSite=None` при `x-forwarded-proto: https`).
-2. `docs/tech-debt.md` — открыта запись **TD-31** (shortcut: отсутствие rate-limit на `POST /api/auth/session`).
+1. **Живой сервер (`127.0.0.1:3000`, реальный `DATA_TOKEN` из секретов — значение не читалось):**
+   - `GET /` содержит `#auth-root` (`200`).
+   - `GET /api/auth/session` → `200 {"required":true,"authenticated":false,"mode":"token"}`.
+   - `POST /api/fc/forecasts` без авторизации → `401 write_forbidden`.
+   - `POST /api/auth/session` с чужим `Origin` → `403 csrf_origin_mismatch`.
+   - `POST /api/auth/session` с неверным токеном → `401 invalid_token`.
+2. **Полный E2E-цикл с эмуляцией HTTPS-прокси AI Studio (`X-Forwarded-Proto: https`, `X-Forwarded-Host`, временный инстанс `:3099` с тестовым токеном и изолированной БД):**
+   - Вход `POST /api/auth/session` → `200`, `Set-Cookie: invest_wsid=<REDACTED>; HttpOnly; Path=/api; Max-Age=43200; Secure; SameSite=None`.
+   - Проверка `GET /api/auth/session` с cookie → `200 authenticated: true`.
+   - CSRF-негатив (валидная cookie + чужой `Origin`) → `403 csrf_origin_mismatch`.
+   - Мутация `POST /api/fc/forecasts` → `201`, очистка `DELETE /api/fc/forecasts/:id` → `204`.
+   - Выход `DELETE /api/auth/session` → `200 authenticated: false` + `Set-Cookie` с `Max-Age=0; Secure; SameSite=None`.
+   - Повторная мутация со старой cookie → `401 write_forbidden`.
+   - Проверка логов сервера на утечку тестового токена → 0 совпадений.
+3. **Остаток проверки:** интерактивный клик-смок в живом браузерном iframe AI Studio (ввод реального `DATA_TOKEN` в шапке → сохранение/удаление записи → перезагрузка страницы → выход → `401`) подтверждается владельцем.
 
 ---
 
-## Факты и инварианты текущей копии среды
+## Очередь следующих задач (бэклог)
 
-- **SQLite:** вместо нативного `better-sqlite3` используется адаптер `server/sqlite-compat.ts` поверх встроенного `node:sqlite` (`DatabaseSync`), бэкапы в `scripts/backup-db.mjs` также переведены на `node:sqlite`. Файловая система контейнера эфемерна.
-- **Прогрев и загрузка фронта:** вкладки `market` и `book` монтируются отложенно при активации (`src/app/mount.ts`), `ensureWeekSnapshot()` в `server/sectorRoutes.ts` распараллелен и дедуплицирован, клиентские таймауты 20 с (`AbortError` при холодном старте снят).
-- **Тесты и сборка:** `npm test` — 40 файлов / 362 теста зелёные; `npm run build` и `npm run lint` (`typecheck` + `typecheck:node`) зелёные.
+1. **`TD-31`** (`docs/tech-debt.md`) — rate-limit на `POST /api/auth/session` (следующий приоритет после подтверждения iframe-смока владельцем).
+2. **`docs/ai/coder.md`** — актуализировать описание стека (сейчас устаревшее vanilla JS вместо Vue 3 + Vite 8 + TS 7 + Express 4 + Vitest).
+3. **Унификация 8 GET-only клиентских модулей** на `src/app/api-client.ts` (вне скоупа блокера #0, косметическая/архитектурная чистка).
+
+---
+
+## Факты и инварианты копии AI Studio
+
+- **SQLite:** вместо нативного `better-sqlite3` используется `server/sqlite-compat.ts` поверх встроенного `node:sqlite` (`DatabaseSync`), бэкапы в `scripts/backup-db.mjs` также на `node:sqlite`. Диск контейнера эфемерен.
+- **Прогрев и загрузка фронта:** `market` и `book` монтируются отложенно (`src/app/mount.ts`), `ensureWeekSnapshot()` (`server/sectorRoutes.ts`) распараллелен и дедуплицирован.
 - **Процедура обмена артефактами с `origin/master` (зафиксировано 2026-12-06):**
   - В контейнере AI Studio нет учётных данных для `git push`.
-  - Все создаваемые/изменяемые файлы репо (ТЗ, реестры, память) выдаются **полным текстом в чат** (путь + полное содержимое каждого файла).
-  - Коммит и пуш в `origin/master` выполняет локальная сторона; реализация локального кодера возвращается в эту копию через `origin`.
-- **Следующий шаг:** ревью ТЗ владельцем → передача ТЗ локальному кодеру → возврат реализации через `origin/master` → параноид-ревью (включая проверку `grep`, CSRF-негативов, отсутствия секретов в логах и ручной smoke записи из браузера).
+  - Все создаваемые/изменяемые файлы репо (ТЗ, реестры, память) выдаются **полным текстом в чат** (путь + полное содержимое).
+  - Коммит и пуш в `origin/master` выполняет локальная сторона; реализация кодера возвращается через `origin`.
