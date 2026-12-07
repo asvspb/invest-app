@@ -15,13 +15,18 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.85rem;
-  margin-bottom: 0;
-  align-items: flex-end;
+  margin-bottom: 1rem;
+  align-items: flex-start;
 }
 
 .form-row .form-group {
   margin-bottom: 0;
   min-width: 0;
+}
+
+/* Кнопка-действие в конце ряда сидит на одной линии с инпутами, а не с подсказками. */
+.form-row > .btn {
+  align-self: flex-end;
 }
 
 .col-md-2 {

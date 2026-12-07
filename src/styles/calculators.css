@@ -74,24 +74,30 @@
 .traffic-badge {
   display: inline-block;
   padding: 0.1rem 0.5rem;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   font-size: 0.8rem;
   font-weight: 600;
+  white-space: nowrap;
 }
 
+/* Рамка из *-border-токена: бейдж читается одинаково структурно в light и dark. */
 .traffic-red {
   background: var(--color-danger-light);
   color: var(--color-danger);
+  border-color: var(--color-danger-border);
 }
 
 .traffic-yellow {
   background: var(--color-warning-light);
   color: var(--color-warning);
+  border-color: var(--color-warning-border);
 }
 
 .traffic-green {
   background: var(--color-success-light);
   color: var(--color-success);
+  border-color: var(--color-success-border);
 }
 
 .traffic-reasons {

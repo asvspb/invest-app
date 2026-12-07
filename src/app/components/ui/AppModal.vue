@@ -1,3 +1,9 @@
+<script lang="ts">
+// Module-level counter shared by all instances, so ids never collide
+// (a counter inside <script setup> resets per instance — duplicate id bug).
+let modalCount = 0;
+</script>
+
 <script setup lang="ts">
 import { nextTick, onUnmounted, ref, watch } from "vue";
 
@@ -9,8 +15,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
 }>();
-
-let modalCount = 0;
 
 const closeBtn = ref<HTMLElement | null>(null);
 const titleId = `app-modal-title-${++modalCount}`;

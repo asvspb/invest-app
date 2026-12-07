@@ -58,14 +58,14 @@ onUnmounted(detachListeners);
       <div ref="root" class="session-anchor">
         <button type="button" class="session-btn" aria-haspopup="dialog" :aria-expanded="formOpen"
           @click="togglePopover">🔒 Войти для записи</button>
-        <div v-if="formOpen" class="session-popover" role="dialog" aria-label="Вход по токену">
+        <form v-if="formOpen" class="session-popover" role="dialog" aria-label="Вход по токену"
+          @submit.prevent="login">
           <label class="session-label" for="session-token">Токен записи</label>
           <input id="session-token" ref="tokenInput" v-model="token" type="password"
             class="form-control" autocomplete="off">
-          <button type="button" class="btn btn-primary session-login" :disabled="busy"
-            @click="login">Войти</button>
+          <button type="submit" class="btn btn-primary session-login" :disabled="busy">Войти</button>
           <p v-if="message" class="form-error" role="alert">{{ message }}</p>
-        </div>
+        </form>
       </div>
     </template>
   </div>

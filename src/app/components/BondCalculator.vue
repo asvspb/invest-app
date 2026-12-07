@@ -259,6 +259,11 @@ function openLadder(): void {
   font-size: 0.85rem;
 }
 
+.events-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .events-scroll table {
   width: 100%;
   border-collapse: collapse;
