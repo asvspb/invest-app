@@ -189,6 +189,7 @@ const TABS = computed(() => [
                 </button>
               </div>
               <details class="adv-report">
+                <summary>Показать текст отчёта</summary>
                 <pre>{{ report }}</pre>
               </details>
             </section>

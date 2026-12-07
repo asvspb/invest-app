@@ -8,20 +8,19 @@
 
 ## Текущее состояние (2026-12-07)
 
-- **Текущая фаза:** Модернизация UI/UX — **Этап 3A («Портфель») ЗАКРЫТ** (`90e3c60` синхронизирован, пересобран, все гейты и живой смок `:3000` зелёные; зафиксированы 2 минорных неблокирующих замечания для точечной чистки). Выпущено **ТЗ Этапа 3B (`docs/ai/spec-ui-stage3b-advisor.md`)** — ждёт коммита в `origin/master` и реализации локальным кодером.
-- **Синхронизация с `origin/master`:** сверено по **`90e3c60`** (Этап 3A: `AppDrawer.vue`, `PortfolioView.vue`, `PortfolioAddLotDrawer.vue`, `PortfolioPositionsTab.vue`, `PortfolioJournalTab.vue`, `PortfolioNavPanel.vue`, `PortfolioPlanPanel.vue`, `modal.css`, `portfolio.css`, `portfolio-workspace.css`). Адаптации среды AI Studio сохранены (`node:sqlite`, `0.0.0.0:3000`, отложенный маунт `market`/`book`/`chart`, `<meta>` в `index.html`, `isHostCoolingDown` в `server/sector-data.ts`).
+- **Текущая фаза:** Модернизация UI/UX — **Этап 3B («Советник») ЗАКРЫТ** (`628ae32`, включая `733beec` с 2 минорами 3A и `e6ed9c5` фикс недвижимости, синхронизирован, пересобран, все гейты и живой смок `:3000` зелёные; зафиксировано 1 минорное замечание). Выпущено **ТЗ Этапа 4 (`docs/ai/spec-ui-stage4-data.md` — 4A Рынок+Светофор, 4B Книга, 4C График)** — ждёт коммита в `origin/master` и реализации локальным кодером. По родмапу остались Этапы 4 и 5.
+- **Синхронизация с `origin/master`:** сверено по **`628ae32`** (Этап 3B: 11 `Advisor*.vue` + `advisor-workspace.css` + `advisor.css` + `gates.css`; а также `733beec` и `e6ed9c5` — `PortfolioAddLotDrawer.vue`, `PortfolioPositionsTab.vue`, `RealestateCalculator.vue`). Адаптации среды AI Studio сохранены (`node:sqlite`, `0.0.0.0:3000`, отложенный маунт `market`/`book`/`chart`, `<meta>` в `index.html`, `isHostCoolingDown` в `server/sector-data.ts`).
 - **Блокер #0 («серверная сессия для write-access»):** **ЗАКРЫТ ОКОНЧАТЕЛЬНО (2026-12-07)** — живой клик-смок в iframe AI Studio пройден (`SameSite=None; Secure` работает).
 - **Секреты:** `DATA_TOKEN` задан в секретах среды AI Studio; `METACULUS_TOKEN` не задан.
-- **Сборка и тесты (на `90e3c60`):** `npm run build`, `npm run lint` (`typecheck` + `typecheck:node`) и `npm test` — **41 файл / 388 тестов зелёные**; `as any`/`@ts-ignore` = 0; `innerHTML` = 0; `border-left` = 0; хардкод hex в файлах 3A = 0; все файлы `< 300` строк; живой `:3000` отдаёт `200 OK` по `/` и всем `/api/portfolio/*`, `/api/auth/session`, `/api/cbr-key-rate`, в собранном CSS подтверждены классы `pf-workspace`, `pf-kpi-grid`, `pf-tabs`, `pf-drift-track`, `drawer-panel`.
+- **Сборка и тесты (на `628ae32`):** `npm run build`, `npm run lint` (`typecheck` + `typecheck:node`) и `npm test` — **41 файл / 388 тестов зелёные**; `as any`/`@ts-ignore` = 0; `innerHTML` = 0; `border-left` = 0; хардкод hex в файлах 3B = 0; все файлы `< 300` строк; живой `:3000` отдаёт `200 OK` по `/`, `/api/auth/session`, `/api/cbr-*`, `/api/portfolio/policies`, `/api/sector/traffic-light`, `/api/fc/forecasts`, в собранном CSS подтверждены классы `adv-workspace`, `adv-kpi-grid`, `adv-tabs`, `adv-preset-active`, `adv-alloc-sum`, `gates-weights-grid`.
 
 ---
 
 ## Открытые задачи (приоритеты)
 
-1. **P0 — UI/UX Этап 3B (`docs/ai/spec-ui-stage3b-advisor.md`):** рабочее пространство «Советник» (`1380px`, шапка с segmented-пресетами и кликабельным вердиктом G1–G8, вынос левой панели в `AdvisorParamsPanel.vue` со сворачиваемыми «Потоками, ставками и целями» и полосой суммы долей 100%, 4 segmented-вкладки справа, выровненная сетка весов оптимизатора). Ждёт коммита ТЗ в `origin/master` и реализации локальным кодером. Далее по родмапу `docs/plan-ui-modernization.md`: `3B → 4 → 5`.
-2. **P1 (микро-чистка по Этапу 3A, 2 строки, не блокирует 3B):**
-   - `src/app/components/PortfolioAddLotDrawer.vue:2,4` — исправить битый относительный type-import `"../usePortfolio"` → `"./usePortfolio"` и убрать неиспользуемый `ref`.
-   - `src/app/components/PortfolioPositionsTab.vue:63–64` — для отрицательного `row.delta < 0` сдвигать `.pf-drift-fill` влево от центральной оси (`left: `${50 - width}%``), чтобы бар дрейфа был действительно двухсторонним.
+1. **P0 — UI/UX Этап 4 (`docs/ai/spec-ui-stage4-data.md`):** редизайн раздела «Данные» (`1380px`, `.data-workspace`, 4A Рынок + Светофор с `SectorActionDrawer`, 4B Книга прогнозов с 4 KPI + 2 вкладками + фильтром + `ForecastFormDrawer`, 4C График с segmented-контролами, легендой SMA-200, полной темизацией через CSS-токены по `theme:changed` и синхронизацией осей `mainChart ↔ rsChart`). Далее последний этап родмапа `docs/plan-ui-modernization.md`: **Этап 5 (калькуляторы + inline-SVG + скелетоны/тосты)**.
+2. **P1 (микро-чистка по Этапу 3B, 1 строка, не блокирует Этап 4):**
+   - `src/app/components/AdvisorCalculator.vue:191–193` — добавить `<summary>Показать текст отчёта</summary>` внутрь `<details class="adv-report">`, чтобы браузер не рендерил дефолтную подпись «Details»/«Подробнее».
 3. **P1 (параллельно) — `TD-31`** (`docs/tech-debt.md`): rate-limit на `POST /api/auth/session`.
 4. **P1 (параллельно) — `docs/ai/coder.md`:** актуализировать описание стека под Vue 3 + Vite 8 + TS 7 + Express 4 + Vitest.
 5. **P2 — Унификация 8 GET-only клиентских модулей** на `src/app/api-client.ts` (вне скоупа блокера #0, косметическая чистка).
@@ -30,10 +29,12 @@
 
 ## Журнал решений
 
+- **2026-12-07 — Этап 3B («Советник») закрыт на `628ae32`; выпущено ТЗ Этапа 4 (`docs/ai/spec-ui-stage4-data.md`).**
+  Синхронизированы `733beec` (2 минора 3A закрыты), `e6ed9c5` (Realestate) и `628ae32` (14 файлов 3B). Сборка, `typecheck ×2`, `388/388` тестов, grep-гейты и живой смок `:3000` зелёные; все 14 файлов 3B `< 245` строк. На параноид-ревью поймано 1 неблокирующее замечание (`AdvisorCalculator.vue:191–193`: `<details class="adv-report">` без `<summary>`). Выпущено единое ТЗ Этапа 4 (4A/4B/4C, допускает 1 коммит или серию `4A → 4B → 4C`) поверх общего `src/styles/data-workspace.css` и `AppDrawer`, без изменений в `use*`-композаблах, `src/shared/*`, `server/*` и `mount.ts`.
 - **2026-12-07 — Этап 3A («Портфель») закрыт на `90e3c60`; выпущено ТЗ Этапа 3B (`docs/ai/spec-ui-stage3b-advisor.md`).**
-  Синхронизированы все 10 `src/` файлов `90e3c60`, пересобрано и проверено на `:3000`: `build`, `typecheck ×2`, `388/388` тестов, grep-гейты и HTTP/CSS-смок зелёные. Параноид-ревью выявило 2 минорных неблокирующих замечания (`PortfolioAddLotDrawer.vue:2,4` неверный относительный `import type` + неиспользуемый `ref`; `PortfolioPositionsTab.vue:63–64` бар отрицательного дрейфа растёт вправо от 50% вместо влево) — вынесены в P1-чистку. Выпущено ТЗ Этапа 3B с выносом левой формы в `AdvisorParamsPanel.vue`, 4 правыми вкладками, полосой контроля `Σ = 100%`, заменой `.gates-chips` на `.gates-weights-grid` и сохранением `useAdvisor*.ts` и `src/shared/*` нетронутыми.
+  Синхронизированы все 10 `src/` файлов `90e3c60`, `build`, `typecheck ×2`, `388/388` тестов и смок `:3000` зелёные; 2 минорных замечания по 3A закрыты локально в `733beec`.
 - **2026-12-07 — Этап 2 (`App Shell`) и per-host cooldown закрыты на `8353f45`; выпущено ТЗ Этапа 3A (`docs/ai/spec-ui-stage3a-portfolio.md`).**
-  Синхронизированы `473913e`, `4e52d1a`, `b3ec1ea`, `8353f45`. Ревью `tabs.ts` (174 стр.), `sidebar.css` (158 стр.), `layout.css` (238 стр.), `index.html` (286 стр.) — без дефектов; `build`, `typecheck ×2`, `388/388` тестов, grep-гейты и живой смок `:3000` зелёные.
+  Синхронизированы `473913e`, `4e52d1a`, `b3ec1ea`, `8353f45`; `build`, `typecheck ×2`, `388/388` тестов и живой смок `:3000` зелёные.
 - **2026-12-07 — Этап 1 закрыт на `324c871`; выпущено ТЗ Этапа 2 (`docs/ai/spec-ui-stage2-app-shell.md`).**
   Синхронизированы все 6 фиксов `324c871`, 388/388 тестов и живой смок `:3000` зелёные; выпущено ТЗ Этапа 2 (`1d9a89a`).
 - **2026-12-07 — Блокер #0 закрыт окончательно; утверждён родмап UI и выпущено ТЗ Этапа 1.**
