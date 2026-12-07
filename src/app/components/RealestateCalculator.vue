@@ -168,6 +168,33 @@ const {
               вклада не учтён. Суммы номинальные, без инфляции. Нерезиденты (ставка 30%)
               не моделируются.</p>
           </template>
+          <template v-else-if="!error">
+            <!-- Предварительный нулевой каркас, как в остальных калькуляторах. -->
+            <p class="tax-info">Вложено: <span>{{ money(0) }}</span></p>
+            <hr class="result-divider">
+            <h3 class="deposit-title">Аренда (1-й год)</h3>
+            <p class="tax-info">Gross за год: <span>{{ money(0) }}</span>
+              <span class="spread-pct">{{ pct(0) }}</span></p>
+            <p class="tax-info">Net за год: <span>{{ money(0) }}</span>
+              <span class="spread-pct">{{ pct(0) }}</span></p>
+            <p class="tax-info">Аренда net за весь срок: <span>{{ money(0) }}</span></p>
+            <hr class="result-divider">
+            <h3 class="tax-title">Продажа в конце горизонта</h3>
+            <p class="tax-info">Прогнозная цена: <span>{{ money(0) }}</span></p>
+            <p class="tax-info">На руки при продаже: <span>{{ money(0) }}</span></p>
+            <hr class="result-divider">
+            <h3 class="deposit-title">ИТОГО</h3>
+            <p class="deposit-highlight final-deposit">Общий доход: <span>{{ signed(0) }}</span></p>
+            <p class="tax-info">IRR (годовых): <span>—</span></p>
+            <hr class="result-divider">
+            <h3 class="deposit-title">Альтернатива — вклад под {{ altRate || "0" }} %/год</h3>
+            <p class="tax-info">Итог вклада: <span>{{ money(0) }}</span></p>
+            <p class="tax-info">Доход вклада: <span>{{ money(0) }}</span></p>
+            <p class="tax-info">Недвижимость против вклада: <span>{{ signed(0) }}</span></p>
+            <hr class="result-divider">
+            <p class="field-hint">Заполните параметры слева и нажмите «Рассчитать» — здесь появится
+              полный расчёт по годам, налоги и сравнение с вкладом.</p>
+          </template>
         </div>
       </div>
     </div>
