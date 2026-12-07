@@ -113,9 +113,15 @@ select.form-control option {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.5rem 0;
+  padding: 0.4rem 0;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: flex-start;
+}
+
+/* Несколько пар «чекбокс+подпись» в одном ряду (Банковский): визуальный
+   отступ перед началом каждой следующей пары. */
+.form-check .form-check-label + .form-check-input {
+  margin-left: 1.25rem;
 }
 
 .form-check-input {

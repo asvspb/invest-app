@@ -21,12 +21,13 @@ const FX_FETCH_TIMEOUT_MS = 8_000;
 const SWAP_WARN_DAYS = 2;
 const SWAP_WARNING_TEXT =
   "Курс продажи выше курса покупки при периоде 1–2 дня — проверьте, не перепутаны ли поля";
+const DAYS_PER_MONTH = 30.4375; // avg, so holdYears = months / 12 exactly
 const MARKET_HINT_DEFAULT = "нажмите ↻, чтобы взять котировку с биржи";
 
 const code = ref("USD");
 const mode = ref<"trade" | "compare">("trade");
 const amount = ref("0");
-const holdPeriod = ref("1");
+const holdPeriod = ref("12"); // месяцы владения
 const hasDocs = ref(true);
 const sellRate = ref("0");
 const buyRate = ref("0");
@@ -141,7 +142,8 @@ function calculateTrade(): void {
   const amountValue = parseFormattedNumber(amount.value);
   const sellValue = parseFloat(sellRate.value);
   const buyValue = parseFloat(buyRate.value);
-  const holdValue = parseInt(holdPeriod.value, 10) || 1;
+  const holdMonths = parseInt(holdPeriod.value, 10) || 12;
+  const holdValue = Math.max(1, Math.round(holdMonths * DAYS_PER_MONTH));
 
   if (isNaN(amountValue) || amountValue <= 0) {
     error.value = "Введите корректную сумму";
@@ -210,7 +212,7 @@ function calculate(): void {
 
 function clear(): void {
   amount.value = "0";
-  holdPeriod.value = "1";
+  holdPeriod.value = "12";
   hasDocs.value = true;
   sellRate.value = "0";
   buyRate.value = "0";

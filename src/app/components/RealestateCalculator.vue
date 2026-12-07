@@ -36,9 +36,10 @@ const {
                   :value="monthlyRent" @input="monthlyRent = onDigits($event)">
               </div>
               <div class="form-group col-md-6">
-                <label for="re-vacancy">Простой (мес/год)</label>
+                <label for="re-vacancy">Простой, мес в год</label>
                 <input id="re-vacancy" type="text" class="form-control" inputmode="decimal"
                   :value="vacancy" @input="vacancy = onDecimal($event)">
+                <small class="field-hint">0–12: сколько месяцев в год квартира без аренды</small>
               </div>
             </div>
             <div class="form-group">
@@ -172,3 +173,13 @@ const {
     </div>
   </div>
 </template>
+
+<style scoped>
+/* btn-fetch по умолчанию 40×40 под «↻»; здесь подпись длиннее — даём ширину по содержимому. */
+.input-with-btn :deep(.btn-fetch) {
+  width: auto;
+  min-width: 40px;
+  padding: 0 0.65rem;
+  white-space: nowrap;
+}
+</style>

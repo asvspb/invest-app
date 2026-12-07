@@ -12,11 +12,13 @@ import {
 } from "@shared/metals-channels";
 import type { AssetRoundTripResult, CbrMetalsResponse } from "@shared/types";
 
+const DAYS_PER_MONTH = 30.4375; // avg, so holdYears = months / 12 exactly
+
 const metal = ref("Au");
 const amount = ref("0");
 const buyPrice = ref("0");
 const sellPrice = ref("0");
-const holdPeriod = ref("365");
+const holdPeriod = ref("12"); // месяцы владения
 const hasDocs = ref(true);
 
 const cbrPrice = ref<number | null>(null);
@@ -147,7 +149,10 @@ function calculate(): void {
   const amountValue = parseFormattedNumber(amount.value);
   const buyValue = parseFloat(buyPrice.value);
   const sellValue = parseFloat(sellPrice.value);
-  const holdValue = parseInt(holdPeriod.value, 10);
+  const holdMonths = parseInt(holdPeriod.value, 10);
+  const holdValue = isNaN(holdMonths) || holdMonths <= 0
+    ? NaN
+    : Math.max(1, Math.round(holdMonths * DAYS_PER_MONTH));
 
   if (isNaN(amountValue) || amountValue <= 0) {
     error.value = "Введите корректную сумму";
@@ -187,7 +192,7 @@ function clear(): void {
   omsSpread.value = String(METALS_CHANNEL_DEFAULTS.omsSpreadPercent);
   fundFee.value = String(METALS_CHANNEL_DEFAULTS.fundFeePercent);
   exchangeFee.value = String(METALS_CHANNEL_DEFAULTS.exchangeFeePercent);
-  holdPeriod.value = "365";
+  holdPeriod.value = "12";
   hasDocs.value = true;
   error.value = "";
   result.value = null;

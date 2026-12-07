@@ -96,7 +96,7 @@ const {
             </div>
 
             <div class="form-group">
-              <label for="currency-hold-period">Период владения (дней)</label>
+              <label for="currency-hold-period">Период владения (мес)</label>
               <input id="currency-hold-period" type="number" class="form-control" min="1" v-model="holdPeriod">
             </div>
 

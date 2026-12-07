@@ -124,7 +124,7 @@ const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
               Уточните у банка, включён ли налог в цену.</small>
 
             <div class="form-group">
-              <label for="metal-hold-period">Период владения (дней)</label>
+              <label for="metal-hold-period">Период владения (мес)</label>
               <input id="metal-hold-period" type="number" class="form-control" min="1" v-model="holdPeriod">
             </div>
 

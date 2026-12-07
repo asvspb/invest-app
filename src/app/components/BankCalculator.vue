@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { fetchCbrRateValue } from "../../cbr";
 import { formatDecimal, formatInputNumber, formatNumber, parseFormattedNumber } from "@shared/format";
 import { calculateDeposit, type DepositResult } from "@shared/deposit";
@@ -123,6 +123,23 @@ async function refreshRate(): Promise<void> {
     rateLoading.value = false;
   }
 }
+
+// Актуальная ставка подставляется сама при открытии: тихий GET кеша сервера
+// (без ?refresh — не бьём ЦБ на каждый заход; ↻ остаётся принудительным обновлением).
+onMounted(async () => {
+  rateLoading.value = true;
+  try {
+    const resp = await fetch("/api/cbr-key-rate");
+    if (!resp.ok) return;
+    const data = (await resp.json()) as { rate?: number | string };
+    const rate = parseFloat(String(data.rate));
+    if (!isNaN(rate)) cbrRate.value = rate.toFixed(1);
+  } catch (err) {
+    console.error("Failed to load cached CBR rate:", err);
+  } finally {
+    rateLoading.value = false;
+  }
+});
 
 const money = (value: number | undefined): string => formatNumber(value ?? 0) + " ₽";
 </script>
