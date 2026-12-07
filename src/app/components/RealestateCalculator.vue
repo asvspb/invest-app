@@ -181,6 +181,12 @@ const {
             <hr class="result-divider">
             <h3 class="tax-title">Продажа в конце горизонта</h3>
             <p class="tax-info">Прогнозная цена: <span>{{ money(0) }}</span></p>
+            <p class="tax-info">Расходы при продаже: <span>{{ money(0) }}</span></p>
+            <h4>Налог с продажи (ст. 217.1, 220 НК РФ)</h4>
+            <p class="tax-info">Льгота (ЛДВ): <span>Нет</span></p>
+            <p class="tax-info">Вычет: <span>{{ money(0) }}</span></p>
+            <p class="tax-info">Облагаемый доход: <span>{{ money(0) }}</span></p>
+            <p class="tax-info tax-highlight">Налог к уплате: <span>{{ money(0) }}</span></p>
             <p class="tax-info">На руки при продаже: <span>{{ money(0) }}</span></p>
             <hr class="result-divider">
             <h3 class="deposit-title">ИТОГО</h3>

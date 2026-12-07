@@ -114,7 +114,9 @@ async function submitObservation(replace: boolean): Promise<void> {
           placeholder="Поиск по метрике, источнику, автору…" aria-label="Фильтр прогнозов">
       </div>
       <p v-if="listError" class="form-error" role="alert">{{ listError }}</p>
-      <p v-else-if="listLoading" class="data-empty">загрузка…</p>
+      <!-- «загрузка…» только при первом заходе: при переключении «Только открытые»
+           старая таблица остаётся на месте, без мигания. -->
+      <p v-else-if="listLoading && forecasts.length === 0" class="data-empty">загрузка…</p>
       <p v-else-if="filteredForecasts.length === 0 && filterQuery" class="data-empty">
         Ничего не найдено по «{{ filterQuery }}».
         <button type="button" class="btn btn-secondary btn-sm" @click="filterQuery = ''">Сбросить фильтр</button>
@@ -147,7 +149,7 @@ async function submitObservation(replace: boolean): Promise<void> {
     <section v-else class="data-section">
       <div class="data-section-head"><h3>Скоринг</h3></div>
       <p v-if="scoreError" class="form-error" role="alert">{{ scoreError }}</p>
-      <p v-else-if="scoreLoading" class="data-empty">загрузка…</p>
+      <p v-else-if="scoreLoading && scored.length === 0" class="data-empty">загрузка…</p>
       <p v-else-if="scored.length === 0" class="data-empty">оценок пока нет</p>
       <div v-else class="table-scroll">
         <table class="data-table">
