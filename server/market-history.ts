@@ -177,7 +177,7 @@ export function refreshMarketHistory(options: { full?: boolean } = {}): Promise<
       await refreshSeries(series, options.full ?? false);
       return null;
     } catch (error) {
-      console.error(`market-history: ${series.id} refresh failed`, (error as Error).message);
+      console.warn(`market-history: ${series.id} refresh failed`, (error as Error).message);
       return series.id;
     }
   })).then((ids) => ({

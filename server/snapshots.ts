@@ -71,7 +71,7 @@ async function snapshotCbr(): Promise<void> {
     if (usd !== undefined) upsertObservation("usd_rub", date, usd, "cbr");
     if (eur !== undefined) upsertObservation("eur_rub", date, eur, "cbr");
   } catch (err) {
-    console.error("Snapshot cbr rates failed:", (err as Error).message);
+    console.warn("Snapshot cbr rates failed:", (err as Error).message);
   }
 
   try {
@@ -79,7 +79,7 @@ async function snapshotCbr(): Promise<void> {
     const rate = parseCbrKeyRateHtml(html);
     if (rate !== null) upsertObservation("key_rate", todayMsk(), rate, "cbr");
   } catch (err) {
-    console.error("Snapshot cbr key rate failed:", (err as Error).message);
+    console.warn("Snapshot cbr key rate failed:", (err as Error).message);
   }
 
   try {
@@ -91,7 +91,7 @@ async function snapshotCbr(): Promise<void> {
       upsertObservation("gold", ddmmyyyyToIso(date), au, "cbr");
     }
   } catch (err) {
-    console.error("Snapshot cbr metals failed:", (err as Error).message);
+    console.warn("Snapshot cbr metals failed:", (err as Error).message);
   }
 }
 
@@ -119,7 +119,7 @@ async function snapshotIndex(secid: string, metric: string): Promise<void> {
     const value = readIssValue(await resp.json());
     if (value !== null) upsertObservation(metric, todayMsk(), value, "moex");
   } catch (err) {
-    console.error(`Snapshot MOEX ${secid} failed:`, (err as Error).message);
+    console.warn(`Snapshot MOEX ${secid} failed:`, (err as Error).message);
   }
 }
 
@@ -137,7 +137,7 @@ async function snapshotMoex(): Promise<void> {
     const parsed = parseIssMarketData(await resp.json());
     if (parsed) upsertObservation("usd_moex", parsed.date || todayMsk(), parsed.price, "moex");
   } catch (err) {
-    console.error("Snapshot MOEX usd failed:", (err as Error).message);
+    console.warn("Snapshot MOEX usd failed:", (err as Error).message);
   }
   try {
     const resp = await fetchWithTimeout(
@@ -147,7 +147,7 @@ async function snapshotMoex(): Promise<void> {
     const parsed = parseIssMarketData(await resp.json(), true);
     if (parsed) upsertObservation("gold_rub", parsed.date || todayMsk(), parsed.price, "moex");
   } catch (err) {
-    console.error("Snapshot MOEX gold failed:", (err as Error).message);
+    console.warn("Snapshot MOEX gold failed:", (err as Error).message);
   }
 }
 
@@ -216,7 +216,7 @@ async function snapshotPolymarket(): Promise<void> {
           market.question ?? configured.marketSlug,
         );
     } catch (err) {
-      console.error(`Polymarket ${configured.marketSlug} failed:`, (err as Error).message);
+      console.warn(`Polymarket ${configured.marketSlug} failed:`, (err as Error).message);
     }
   }
 }
