@@ -1,0 +1,44 @@
+/** Общий словарь подписей Книги прогнозов (Этап 4B). */
+
+export const FORECAST_LABELS: Record<string, string> = {
+  key_rate: "Ключевая ставка, %",
+  dep_top_1y: "Топ-вклады, %",
+  usd_rub: "USD/RUB (ЦБ), ₽",
+  eur_rub: "EUR/RUB (ЦБ), ₽",
+  usd_moex: "USD/RUB биржа, ₽",
+  gold: "Золото ЦБ, ₽/г",
+  gold_rub: "Золото биржа, ₽/г",
+  imoex: "IMOEX, п.",
+  rtsi: "РТС, п.",
+  rgbi: "RGBI, п.",
+  mcftr: "MCFTR, п.",
+  rgbitr_1y: "ОФЗ 1 год, п.",
+  rgbitr_3y: "ОФЗ 3 года, п.",
+  rgbitr_5y: "ОФЗ 5 лет, п.",
+  rgbitr_5p: "ОФЗ 5+ лет, п.",
+  rgbitr_10y: "ОФЗ 10 лет, п.",
+  usd_share_reserves: "Доля USD в резервах, %",
+  us_debt: "Госдолг США, $ млрд",
+  event: "Событие, вероятность",
+};
+
+export const FORECAST_GROUPS: Array<{ title: string; ids: string[] }> = [
+  { title: "Ставки и вклады", ids: ["key_rate", "dep_top_1y"] },
+  { title: "Курсы и металлы", ids: ["usd_rub", "eur_rub", "usd_moex", "gold", "gold_rub"] },
+  {
+    title: "Индексы и ОФЗ",
+    ids: ["imoex", "rtsi", "rgbi", "mcftr", "rgbitr_1y", "rgbitr_3y", "rgbitr_5y", "rgbitr_5p", "rgbitr_10y"],
+  },
+  { title: "Внешнее", ids: ["usd_share_reserves", "us_debt"] },
+  { title: "События", ids: ["event"] },
+];
+
+export const DIRECTION_LABELS: Record<string, string> = {
+  up: "рост",
+  down: "падение",
+  flat: "без изменений",
+};
+
+export function forecastLabel(metric: string): string {
+  return FORECAST_LABELS[metric] ?? metric;
+}

@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { ref } from "vue";
 import { formatDecimal } from "@shared/format";
-import { SECTOR_WATCHLIST } from "@shared/sector-rules";
 import type { SectorSnapshot } from "@shared/types";
 import { useSectorTrafficLight } from "./useSectorTrafficLight";
+import SectorActionDrawer from "./SectorActionDrawer.vue";
 
 const {
   week, sectors, loading, error, counts,
@@ -11,6 +12,9 @@ const {
   armedSector, armDismiss,
   copyState, copyForAdvisor,
 } = useSectorTrafficLight();
+
+const drawerMode = ref<"margin" | "event" | null>(null);
+const openDrawer = (mode: "margin" | "event"): void => { drawerMode.value = mode; };
 
 const SECTOR_NAMES: Record<string, string> = {
   energy: "Электроэнергетика",
@@ -21,7 +25,11 @@ const SECTOR_NAMES: Record<string, string> = {
   finance: "Финансы",
 };
 
+const COLOR_LABELS: Record<string, string> = { red: "Красный", yellow: "Жёлтый", green: "Зелёный" };
+const MARGIN_TRENDS: Record<string, string> = { down: "падает", flat: "ровно", up: "растёт" };
+
 const sectorName = (key: string): string => SECTOR_NAMES[key] ?? key;
+const colorLabel = (color: string): string => COLOR_LABELS[color] ?? color;
 
 const rsText = (item: SectorSnapshot): string =>
   item.row.rs_6m === null
@@ -29,101 +37,84 @@ const rsText = (item: SectorSnapshot): string =>
     : (item.row.rs_6m > 0 ? "+" : "") + formatDecimal(item.row.rs_6m) + " %";
 
 const marginText = (item: SectorSnapshot): string => {
+  const trend = item.row.margin_trend;
+  if (!trend) return "—";
+  const label = MARGIN_TRENDS[trend] ?? trend;
   const streak = item.row.margin_streak ?? 0;
-  if (!item.row.margin_trend) return "—";
-  return streak > 0 ? `${item.row.margin_trend} ×${streak}` : item.row.margin_trend;
+  return streak > 0 ? `${label} ×${streak}` : label;
 };
+
+async function submitMargin(): Promise<void> {
+  await saveMargin();
+  if (!mError.value) drawerMode.value = null;
+}
+
+async function submitEvent(): Promise<void> {
+  await createEvent();
+  if (!eError.value) drawerMode.value = null;
+}
 </script>
 
 <template>
-  <section class="result book-block">
-    <h3 class="deposit-title">Светофор секторов</h3>
-    <p class="field-hint">
-      неделя {{ week || "—" }} · red {{ counts.red }} · yellow {{ counts.yellow }} ·
-      green {{ counts.green }} · предварительных {{ counts.provisional }}
-    </p>
+  <section class="data-section">
+    <div class="data-section-head">
+      <div>
+        <h3>Светофор секторов</h3>
+        <p class="data-meta">
+          неделя {{ week || "—" }} · красных {{ counts.red }} · жёлтых {{ counts.yellow }} ·
+          зелёных {{ counts.green }} · предварительных {{ counts.provisional }}
+        </p>
+      </div>
+      <div class="data-actions">
+        <button v-if="sectors.length" type="button" class="btn btn-secondary btn-sm" @click="copyForAdvisor">
+          {{ copyState === "ok" ? "Скопировано ✓"
+            : copyState === "fail" ? "Не удалось скопировать"
+            : "Скопировать для советника" }}
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" @click="openDrawer('margin')">Обновить маржу</button>
+        <button type="button" class="btn btn-primary btn-sm" @click="openDrawer('event')">+ Событие</button>
+      </div>
+    </div>
+
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-    <p v-else-if="loading" class="field-hint">загрузка…</p>
-  <div v-else class="table-scroll">
-    <table class="fx-table book-table">
-      <thead>
-        <tr>
-          <th>Сектор</th><th>Тикер</th><th>RS 6м</th><th>Маржа</th><th>Флаг</th>
-          <th>Цвет</th><th>Причина</th><th></th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="item in sectors" :key="item.sector">
-          <td>{{ sectorName(item.sector) }}
-            <span class="book-toggle">{{ item.inPortfolio ? "портфель" : "кандидат" }}</span></td>
-          <td>{{ item.ticker }}</td>
-          <td>{{ rsText(item) }}</td>
-          <td>{{ marginText(item) }}</td>
-          <td :title="item.row.regulatory_note ?? ''">{{ item.row.regulatory_flag ? "есть" : "—" }}</td>
-          <td>
-            <span class="traffic-badge" :class="`traffic-${item.signal.color}`">
-              {{ item.signal.color }}</span>
-            <span v-if="item.signal.provisional" class="book-toggle"> предварительно</span>
-          </td>
-          <td class="traffic-reasons">{{ item.signal.reasons.join("; ") }}</td>
-          <td>
-            <button v-if="item.row.event_id" type="button" class="btn btn-secondary book-del"
-              @click="armDismiss(item.sector)">
-              {{ armedSector === item.sector ? "Точно снять?" : "Снять событие" }}
-            </button>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+    <p v-else-if="loading" class="data-empty">загрузка…</p>
+    <div v-else class="table-scroll">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Сектор</th><th>Тикер</th><th class="num">RS 6м</th><th>Маржа</th><th>Флаг</th>
+            <th>Статус</th><th>Причина</th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="item in sectors" :key="item.sector">
+            <td>{{ sectorName(item.sector) }}
+              <span class="data-empty">{{ item.inPortfolio ? "· портфель" : "· кандидат" }}</span></td>
+            <td class="mono">{{ item.ticker }}</td>
+            <td class="num" :class="item.row.rs_6m === null ? '' : item.row.rs_6m > 0 ? 'num-pos' : 'num-neg'">
+              {{ rsText(item) }}</td>
+            <td>{{ marginText(item) }}</td>
+            <td :title="item.row.regulatory_note ?? ''">{{ item.row.regulatory_flag ? "есть" : "—" }}</td>
+            <td>
+              <span class="traffic-badge" :class="`traffic-${item.signal.color}`">
+                {{ colorLabel(item.signal.color) }}</span>
+              <span v-if="item.signal.provisional" class="data-empty"> предварительно</span>
+            </td>
+            <td class="wrap traffic-reasons">{{ item.signal.reasons.join("; ") }}</td>
+            <td>
+              <button v-if="item.row.event_id" type="button" class="btn btn-secondary btn-sm"
+                @click="armDismiss(item.sector)">
+                {{ armedSector === item.sector ? "Точно снять?" : "Снять событие" }}
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </div>
 
-    <button v-if="sectors.length" type="button" class="btn btn-secondary" @click="copyForAdvisor">
-      {{ copyState === "ok" ? "Скопировано ✓"
-        : copyState === "fail" ? "Не удалось скопировать"
-        : "Скопировать для советника" }}
-    </button>
-
-    <div class="form-row">
-      <div class="form-group col-md-4">
-        <label for="sector-margin-sector">Маржа: сектор</label>
-        <select id="sector-margin-sector" class="form-control form-select" v-model="mSector">
-          <option v-for="s in SECTOR_WATCHLIST" :key="s.key" :value="s.key">{{ sectorName(s.key) }}</option>
-        </select>
-      </div>
-      <div class="form-group col-md-2">
-        <label for="sector-margin-trend">Тренд</label>
-        <select id="sector-margin-trend" class="form-control form-select" v-model="mTrend">
-          <option value="down">падает</option>
-          <option value="flat">ровно</option>
-          <option value="up">растёт</option>
-        </select>
-      </div>
-      <div class="form-group col-md-2">
-        <label for="sector-margin-streak">Кварталов подряд</label>
-        <input id="sector-margin-streak" type="number" min="0" class="form-control" v-model="mStreak">
-      </div>
-      <div class="form-group col-md-4">
-        <button type="button" class="btn btn-primary" :disabled="mBusy" @click="saveMargin">Сохранить маржу</button>
-      </div>
-    </div>
-    <p class="field-hint">Поставьте 2, если падение маржи второе подряд — от этого зависит цвет.</p>
-    <p v-if="mError" class="form-error" role="alert">{{ mError }}</p>
-
-    <div class="form-row">
-      <div class="form-group col-md-3">
-        <label for="sector-event-sector">Событие: сектор</label>
-        <select id="sector-event-sector" class="form-control form-select" v-model="eSector">
-          <option v-for="s in SECTOR_WATCHLIST" :key="s.key" :value="s.key">{{ sectorName(s.key) }}</option>
-        </select>
-      </div>
-      <div class="form-group col-md-6">
-        <label for="sector-event-note">Заметка</label>
-        <input id="sector-event-note" type="text" class="form-control" v-model="eNote">
-      </div>
-      <div class="form-group col-md-3">
-        <button type="button" class="btn btn-primary" :disabled="eBusy" @click="createEvent">Добавить событие</button>
-      </div>
-    </div>
-    <p v-if="eError" class="form-error" role="alert">{{ eError }}</p>
+    <SectorActionDrawer :mode="drawerMode" :m-error="mError" :m-busy="mBusy" :e-error="eError" :e-busy="eBusy"
+      v-model:m-sector="mSector" v-model:m-trend="mTrend" v-model:m-streak="mStreak"
+      v-model:e-sector="eSector" v-model:e-note="eNote"
+      @close="drawerMode = null" @submit-margin="submitMargin" @submit-event="submitEvent" />
   </section>
 </template>

@@ -8,6 +8,7 @@ import {
   type ISeriesApi,
   type Time,
 } from "lightweight-charts";
+import { formatDecimal } from "@shared/format";
 import { relativeStrength, sma } from "@shared/indicators";
 import { useChartData } from "./useChartData";
 
@@ -26,14 +27,64 @@ let candleSeries: ISeriesApi<"Candlestick"> | null = null;
 let smaSeries: ISeriesApi<"Line"> | null = null;
 let rsSeries: ISeriesApi<"Line"> | null = null;
 let observer: ResizeObserver | null = null;
+let syncingRange = false;
 
-const chartOptions = {
-  layout: { background: { type: "solid" as const, color: "transparent" }, textColor: "#94a3b8" },
-  grid: { vertLines: { color: "rgba(148,163,184,0.15)" }, horzLines: { color: "rgba(148,163,184,0.15)" } },
-  rightPriceScale: { borderColor: "rgba(148,163,184,0.3)" },
-  timeScale: { borderColor: "rgba(148,163,184,0.3)" },
-  autoSize: false,
-};
+interface ChartTheme {
+  textColor: string;
+  gridColor: string;
+  borderColor: string;
+  upColor: string;
+  downColor: string;
+  smaColor: string;
+  rsColor: string;
+}
+
+/** Цвета графика читаются из CSS-токенов — 0 хардкода hex. */
+function readChartTheme(): ChartTheme {
+  const cs = getComputedStyle(document.documentElement);
+  const read = (name: string): string => cs.getPropertyValue(name).trim() || "transparent";
+  return {
+    textColor: read("--color-text-muted"),
+    gridColor: read("--color-divider"),
+    borderColor: read("--color-border"),
+    upColor: read("--color-success"),
+    downColor: read("--color-danger"),
+    smaColor: read("--color-primary"),
+    rsColor: read("--color-fetch"),
+  };
+}
+
+function applyTheme(): void {
+  if (!mainChart || !rsChart) return;
+  const t = readChartTheme();
+  const axes = {
+    layout: { background: { type: "solid" as const, color: "transparent" }, textColor: t.textColor },
+    grid: { vertLines: { color: t.gridColor }, horzLines: { color: t.gridColor } },
+    rightPriceScale: { borderColor: t.borderColor },
+    timeScale: { borderColor: t.borderColor },
+    autoSize: false,
+  };
+  mainChart.applyOptions({ ...axes, width: mainEl.value?.clientWidth, height: MAIN_HEIGHT });
+  candleSeries?.applyOptions({
+    upColor: t.upColor, downColor: t.downColor, wickUpColor: t.upColor, wickDownColor: t.downColor,
+    borderVisible: false,
+  });
+  smaSeries?.applyOptions({ color: t.smaColor, lineWidth: 2, priceLineVisible: false });
+  rsChart.applyOptions({ ...axes, width: rsEl.value?.clientWidth, height: RS_HEIGHT });
+  rsSeries?.applyOptions({ color: t.rsColor, lineWidth: 2, priceLineVisible: false });
+}
+
+function syncRange(source: IChartApi, target: IChartApi): void {
+  source.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+    if (!range || syncingRange || rsPoints.value.length === 0) return;
+    syncingRange = true;
+    try {
+      target.timeScale().setVisibleLogicalRange(range);
+    } finally {
+      syncingRange = false;
+    }
+  });
+}
 
 const smaPoints = computed(() => {
   const points = sma(viewSmaSource.value, SMA_PERIOD);
@@ -58,14 +109,38 @@ const rsPoints = computed(() => {
   );
 });
 
+const legend = computed(() => {
+  const candles = viewCandles.value;
+  if (candles.length === 0) return null;
+  const first = candles[0];
+  const last = candles.at(-1);
+  if (!first || !last) return null;
+  const chgPct = (last.close / first.close - 1) * 100;
+  const lastSma = smaPoints.value.at(-1);
+  const smaValue = lastSma?.value ?? null;
+  const smaOffset =
+    smaValue === null || smaValue === undefined ? null : (last.close / smaValue - 1) * 100;
+  return { last, chgPct, smaValue, smaOffset };
+});
+
+// Знак ставим сами, число берём по модулю — иначе «−-14.58 %» (двойной минус).
+const signedPct = (value: number): string =>
+  (value > 0 ? "+" : value < 0 ? "−" : "") + formatDecimal(Math.abs(value)) + " %";
+
 function createCharts(): void {
   if (!mainEl.value || !rsEl.value) return;
-  mainChart = createChart(mainEl.value, { ...chartOptions, width: mainEl.value.clientWidth, height: MAIN_HEIGHT });
-  candleSeries = mainChart.addSeries(CandlestickSeries, { upColor: "#16a34a", downColor: "#dc2626", borderVisible: false });
-  smaSeries = mainChart.addSeries(LineSeries, { color: "#2563eb", lineWidth: 2, priceLineVisible: false });
+  mainChart = createChart(mainEl.value, { width: mainEl.value.clientWidth, height: MAIN_HEIGHT });
+  candleSeries = mainChart.addSeries(CandlestickSeries, { borderVisible: false });
+  smaSeries = mainChart.addSeries(LineSeries, { lineWidth: 2, priceLineVisible: false });
 
-  rsChart = createChart(rsEl.value, { ...chartOptions, width: rsEl.value.clientWidth, height: RS_HEIGHT });
-  rsSeries = rsChart.addSeries(LineSeries, { color: "#9333ea", lineWidth: 2, priceLineVisible: false });
+  rsChart = createChart(rsEl.value, { width: rsEl.value.clientWidth, height: RS_HEIGHT });
+  rsSeries = rsChart.addSeries(LineSeries, { lineWidth: 2, priceLineVisible: false });
+
+  applyTheme();
+  if (mainChart && rsChart) {
+    syncRange(mainChart, rsChart);
+    syncRange(rsChart, mainChart);
+  }
 
   observer = new ResizeObserver(() => {
     // Панель таба скрыта при монтировании (clientWidth = 0): после появления
@@ -95,9 +170,11 @@ function applyData(): void {
 onMounted(() => {
   createCharts();
   applyData();
+  document.addEventListener("theme:changed", applyTheme);
 });
 
 onUnmounted(() => {
+  document.removeEventListener("theme:changed", applyTheme);
   observer?.disconnect();
   mainChart?.remove();
   rsChart?.remove();
@@ -109,25 +186,55 @@ watch([viewCandles, smaPoints, rsPoints], applyData);
 </script>
 
 <template>
-  <div class="calculator-container">
-    <div class="book-head">
-      <h2 class="calculator-title">График</h2>
-      <div class="chart-controls">
-        <select class="form-control form-select" v-model="ticker" aria-label="Индекс">
-          <option value="IMOEX">IMOEX</option>
-          <option value="RGBI">RGBI</option>
-        </select>
-        <select class="form-control form-select" v-model="period" aria-label="Период">
-          <option value="1y">1 год</option>
-          <option value="6m">6 месяцев</option>
-        </select>
-        <button type="button" class="btn btn-secondary" @click="refresh(true)">Обновить</button>
+  <div class="data-workspace">
+    <div class="data-header">
+      <div>
+        <h2 class="data-title">График</h2>
+        <p class="data-meta">дневные свечи MOEX · SMA-200 · относительная сила IMOEX / RGBI</p>
+      </div>
+      <div class="data-actions">
+        <div class="data-seg-group" role="group" aria-label="Выбор индекса">
+          <button type="button" class="data-seg-btn" :class="{ 'data-seg-active': ticker === 'IMOEX' }"
+            :aria-pressed="ticker === 'IMOEX'" @click="ticker = 'IMOEX'">IMOEX</button>
+          <button type="button" class="data-seg-btn" :class="{ 'data-seg-active': ticker === 'RGBI' }"
+            :aria-pressed="ticker === 'RGBI'" @click="ticker = 'RGBI'">RGBI</button>
+        </div>
+        <div class="data-seg-group" role="group" aria-label="Выбор периода">
+          <button type="button" class="data-seg-btn" :class="{ 'data-seg-active': period === '6m' }"
+            :aria-pressed="period === '6m'" @click="period = '6m'">6М</button>
+          <button type="button" class="data-seg-btn" :class="{ 'data-seg-active': period === '1y' }"
+            :aria-pressed="period === '1y'" @click="period = '1y'">1Г</button>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" :disabled="loading" @click="refresh(true)">
+          Обновить</button>
       </div>
     </div>
-    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-    <p v-else-if="loading" class="field-hint">загрузка…</p>
-    <div ref="mainEl" class="chart-main"></div>
-    <p class="field-hint">Относительная сила «акции/облигации» (IMOEX к RGBI, старт = 100)</p>
-    <div ref="rsEl" class="chart-rs"></div>
+
+    <section class="data-section">
+      <div v-if="legend" class="chart-legend">
+        <span>
+          <span class="chart-legend-strong">{{ ticker }} {{ formatDecimal(legend.last.close) }}</span>
+          <span class="chart-legend-date"> · {{ legend.last.date }}</span>
+        </span>
+        <span :class="legend.chgPct > 0 ? 'num-pos' : legend.chgPct < 0 ? 'num-neg' : ''">
+          {{ signedPct(legend.chgPct) }} за период
+        </span>
+        <span>
+          SMA-200 {{ legend.smaValue === null || legend.smaValue === undefined
+            ? "—" : formatDecimal(legend.smaValue) }}
+        </span>
+        <span v-if="legend.smaOffset !== null"
+          :class="legend.smaOffset > 0 ? 'num-pos' : 'num-neg'">
+          {{ legend.smaOffset > 0 ? "выше" : "ниже" }} SMA-200 ({{ signedPct(legend.smaOffset) }})
+        </span>
+      </div>
+      <p v-else-if="loading" class="data-empty">загрузка…</p>
+      <p v-else class="data-empty">—</p>
+
+      <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+      <div ref="mainEl" class="chart-canvas"></div>
+      <p class="data-empty">Относительная сила «акции/облигации» (IMOEX к RGBI, старт = 100)</p>
+      <div ref="rsEl" class="chart-canvas-rs"></div>
+    </section>
   </div>
 </template>
