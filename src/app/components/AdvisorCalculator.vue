@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { showToast } from "../../ui/toast";
 import AdvisorAudit from "./AdvisorAudit.vue";
 import AdvisorDeposit from "./AdvisorDeposit.vue";
 import AdvisorGatesPanel from "./AdvisorGatesPanel.vue";
@@ -50,6 +51,18 @@ function handleCut(): void {
 function handleApplyOptimizer(method: "ERC" | "HRP" | "CVAR"): void {
   activePreset.value = null;
   applyOptimizerWeights(method);
+}
+
+async function handleApprove(): Promise<void> {
+  await approveCurrentPolicy(policyLabel.value);
+  if (policyMessage.value.startsWith("Политика ")) {
+    showToast("Политика утверждена", "success");
+  }
+}
+
+function handleCopyReport(): void {
+  copyReport();
+  showToast("Отчёт скопирован в буфер", "info");
 }
 
 /** Вердикт гейтов в шапке — кликабельный, никогда «только цвет». */
@@ -148,7 +161,7 @@ const TABS = computed(() => [
                   <div class="input-with-btn">
                     <input id="adv-policy-label" type="text" class="form-control" v-model="policyLabel">
                     <button type="button" class="btn btn-primary" :disabled="gatesBusy || approving"
-                      @click="approveCurrentPolicy(policyLabel)">
+                      @click="handleApprove">
                       {{ approving ? "Сохранение…" : "Утвердить политику" }}
                     </button>
                   </div>
@@ -184,7 +197,7 @@ const TABS = computed(() => [
             <section v-if="report" class="adv-section">
               <div class="adv-section-head">
                 <h3>Канон-отчёт (§16)</h3>
-                <button type="button" class="btn btn-secondary btn-sm" @click="copyReport">
+                <button type="button" class="btn btn-secondary btn-sm" @click="handleCopyReport">
                   {{ copyLabel }}
                 </button>
               </div>

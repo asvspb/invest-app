@@ -3,7 +3,7 @@
  * Extracted from the SFC to keep both files under the 300-line rule.
  */
 
-import { computed, ref, watch } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import {
   formatDecimal,
   formatInputNumber,
@@ -138,28 +138,18 @@ async function refreshMoex(): Promise<void> {
   }
 }
 
-function calculateTrade(): void {
+/** Общая математика сделки; silent = без записи красных ошибок при вводе. */
+function computeTrade(): AssetRoundTripResult | null {
   const amountValue = parseFormattedNumber(amount.value);
   const sellValue = parseFloat(sellRate.value);
   const buyValue = parseFloat(buyRate.value);
   const holdMonths = parseInt(holdPeriod.value, 10) || 12;
   const holdValue = Math.max(1, Math.round(holdMonths * DAYS_PER_MONTH));
-
-  if (isNaN(amountValue) || amountValue <= 0) {
-    error.value = "Введите корректную сумму";
-    return;
-  }
-  if (isNaN(sellValue) || sellValue <= 0) {
-    error.value = "Введите корректный курс покупки";
-    return;
-  }
-  if (isNaN(buyValue) || buyValue <= 0) {
-    error.value = "Введите корректный курс продажи";
-    return;
-  }
-
-  warning.value = holdValue <= SWAP_WARN_DAYS && buyValue > sellValue ? SWAP_WARNING_TEXT : "";
-  result.value = calculateAssetRoundTrip({
+  const invalid = isNaN(amountValue) || amountValue <= 0
+    || isNaN(sellValue) || sellValue <= 0
+    || isNaN(buyValue) || buyValue <= 0;
+  if (invalid) return null;
+  return calculateAssetRoundTrip({
     amount: amountValue,
     buyPrice: sellValue,
     sellPrice: buyValue,
@@ -167,6 +157,23 @@ function calculateTrade(): void {
     holdPeriod: holdValue,
     hasPurchaseDocs: hasDocs.value,
   });
+}
+
+function calculateTrade(): void {
+  const next = computeTrade();
+  if (next === null) {
+    error.value = !(parseFormattedNumber(amount.value) > 0)
+      ? "Введите корректную сумму"
+      : !(parseFloat(sellRate.value) > 0)
+        ? "Введите корректный курс покупки"
+        : "Введите корректный курс продажи";
+    return;
+  }
+  const holdMonths = parseInt(holdPeriod.value, 10) || 12;
+  const holdValue = Math.max(1, Math.round(holdMonths * DAYS_PER_MONTH));
+  warning.value = holdValue <= SWAP_WARN_DAYS && parseFloat(buyRate.value) > parseFloat(sellRate.value)
+    ? SWAP_WARNING_TEXT : "";
+  result.value = next;
 }
 
 function calculateCompare(): void {
@@ -178,20 +185,13 @@ function calculateCompare(): void {
   const priceValue = parseFloat(marketPrice.value);
   const spreadValue = parseFloat(bankSpread.value);
   const feeValue = parseFloat(brokerFee.value);
-
-  if (!(amountValue > 0)) {
-    fxStatus.value = "Введите корректную сумму";
+  const valid = amountValue > 0 && priceValue > 0 && spreadValue >= 0 && feeValue >= 0;
+  if (!valid) {
+    fxStatus.value = !(amountValue > 0) ? "Введите корректную сумму"
+      : !(priceValue > 0) ? "Введите биржевую цену или нажмите ↻"
+        : "Проверьте проценты: они не могут быть отрицательными";
     return;
   }
-  if (!(priceValue > 0)) {
-    fxStatus.value = "Введите биржевую цену или нажмите ↻";
-    return;
-  }
-  if (!(spreadValue >= 0) || !(feeValue >= 0)) {
-    fxStatus.value = "Проверьте проценты: они не могут быть отрицательными";
-    return;
-  }
-
   compare.value = compareFxChannels({
     amount: amountValue,
     marketPrice: priceValue,
@@ -209,6 +209,43 @@ function calculate(): void {
   if (mode.value === "compare") calculateCompare();
   else calculateTrade();
 }
+
+const DEBOUNCE_MS = 150;
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Тихий автопересчёт при вводе: невалидные поля не мигают красными ошибками. */
+function recalculateSilent(): void {
+  if (mode.value === "compare") {
+    const amountValue = parseFormattedNumber(amount.value);
+    const priceValue = parseFloat(marketPrice.value);
+    if (!(amountValue > 0) || !(priceValue > 0)) return;
+    if (!(parseFloat(bankSpread.value) >= 0) || !(parseFloat(brokerFee.value) >= 0)) return;
+    compare.value = compareFxChannels({
+      amount: amountValue,
+      marketPrice: priceValue,
+      bankSpreadPercent: parseFloat(bankSpread.value),
+      brokerFeePercent: parseFloat(brokerFee.value),
+    });
+    return;
+  }
+  const next = computeTrade();
+  if (next === null) return;
+  result.value = next;
+  warning.value = "";
+  error.value = "";
+}
+
+watch(
+  [amount, sellRate, buyRate, holdPeriod, hasDocs, bankSpread, brokerFee, marketPrice],
+  () => {
+    if (debounceTimer !== null) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(recalculateSilent, DEBOUNCE_MS);
+  },
+);
+
+onUnmounted(() => {
+  if (debounceTimer !== null) clearTimeout(debounceTimer);
+});
 
 function clear(): void {
   amount.value = "0";
@@ -235,7 +272,7 @@ export function useCurrencyCalculator() {
     code, mode, amount, holdPeriod, hasDocs, sellRate, buyRate,
     cbrHint, cbrLoading, marketPrice, marketHint, marketLoading, bankSpread, brokerFee,
     warning, error, fxStatus, result, compare, hasExchangePair,
-    onDigits, onDecimal, refreshCbrRates, refreshMoex, calculate, clear,
+    onDigits, onDecimal, refreshCbrRates, refreshMoex, calculate, recalculateSilent, clear,
     money, pct, signedMoney, units,
   };
 }

@@ -4,6 +4,8 @@ import { formatDecimal } from "@shared/format";
 import { useForecastBook } from "./useForecastBook";
 import { DIRECTION_LABELS, forecastLabel } from "./forecast-labels";
 import ForecastFormDrawer from "./ForecastFormDrawer.vue";
+import SkeletonBlock from "./ui/SkeletonBlock.vue";
+import { showToast } from "../../ui/toast";
 
 const {
   forecasts, scored, openOnly, listLoading, listError, scoreLoading, scoreError,
@@ -48,12 +50,18 @@ const avgBrier = computed(() => {
 
 async function submitForecast(): Promise<void> {
   await createForecast();
-  if (!formError.value) drawerMode.value = null;
+  if (!formError.value) {
+    drawerMode.value = null;
+    showToast("Прогноз сохранён", "success");
+  }
 }
 
 async function submitObservation(replace: boolean): Promise<void> {
   await createObservation(replace);
-  if (!obsError.value && !obsConflict.value) drawerMode.value = null;
+  if (!obsError.value && !obsConflict.value) {
+    drawerMode.value = null;
+    showToast("Факт внесён", "success");
+  }
 }
 </script>
 
@@ -114,14 +122,21 @@ async function submitObservation(replace: boolean): Promise<void> {
           placeholder="Поиск по метрике, источнику, автору…" aria-label="Фильтр прогнозов">
       </div>
       <p v-if="listError" class="form-error" role="alert">{{ listError }}</p>
-      <!-- «загрузка…» только при первом заходе: при переключении «Только открытые»
+      <!-- Скелетон только при первом заходе: при переключении «Только открытые»
            старая таблица остаётся на месте, без мигания. -->
-      <p v-else-if="listLoading && forecasts.length === 0" class="data-empty">загрузка…</p>
+      <SkeletonBlock v-else-if="listLoading && forecasts.length === 0" variant="table" :rows="4" />
       <p v-else-if="filteredForecasts.length === 0 && filterQuery" class="data-empty">
         Ничего не найдено по «{{ filterQuery }}».
         <button type="button" class="btn btn-secondary btn-sm" @click="filterQuery = ''">Сбросить фильтр</button>
       </p>
-      <p v-else-if="filteredForecasts.length === 0" class="data-empty">прогнозов нет</p>
+      <div v-else-if="filteredForecasts.length === 0" class="empty-state">
+        <span class="empty-state-title">Прогнозов пока нет</span>
+        Добавьте первый прогноз — книга будет считать точность направления и Brier.
+        <div>
+          <button type="button" class="btn btn-primary btn-sm" @click="drawerMode = 'forecast'">
+            + Новый прогноз</button>
+        </div>
+      </div>
       <div v-else class="table-scroll">
         <table class="data-table">
           <thead>
@@ -149,8 +164,11 @@ async function submitObservation(replace: boolean): Promise<void> {
     <section v-else class="data-section">
       <div class="data-section-head"><h3>Скоринг</h3></div>
       <p v-if="scoreError" class="form-error" role="alert">{{ scoreError }}</p>
-      <p v-else-if="scoreLoading && scored.length === 0" class="data-empty">загрузка…</p>
-      <p v-else-if="scored.length === 0" class="data-empty">оценок пока нет</p>
+      <SkeletonBlock v-else-if="scoreLoading && scored.length === 0" variant="table" :rows="4" />
+      <div v-else-if="scored.length === 0" class="empty-state">
+        <span class="empty-state-title">Оценок пока нет</span>
+        Скоринг появится после внесения фактов по прогнозам.
+      </div>
       <div v-else class="table-scroll">
         <table class="data-table">
           <thead>

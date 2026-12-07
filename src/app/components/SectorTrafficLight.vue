@@ -4,6 +4,8 @@ import { formatDecimal } from "@shared/format";
 import type { SectorSnapshot } from "@shared/types";
 import { useSectorTrafficLight } from "./useSectorTrafficLight";
 import SectorActionDrawer from "./SectorActionDrawer.vue";
+import SkeletonBlock from "./ui/SkeletonBlock.vue";
+import { showToast } from "../../ui/toast";
 
 const {
   week, sectors, loading, error, counts,
@@ -46,12 +48,23 @@ const marginText = (item: SectorSnapshot): string => {
 
 async function submitMargin(): Promise<void> {
   await saveMargin();
-  if (!mError.value) drawerMode.value = null;
+  if (!mError.value) {
+    drawerMode.value = null;
+    showToast("Маржа обновлена", "success");
+  }
 }
 
 async function submitEvent(): Promise<void> {
   await createEvent();
-  if (!eError.value) drawerMode.value = null;
+  if (!eError.value) {
+    drawerMode.value = null;
+    showToast("Событие добавлено", "success");
+  }
+}
+
+async function copyForAdvisorWithToast(): Promise<void> {
+  await copyForAdvisor();
+  if (copyState.value === "ok") showToast("Светофор скопирован в буфер", "info");
 }
 </script>
 
@@ -66,7 +79,8 @@ async function submitEvent(): Promise<void> {
         </p>
       </div>
       <div class="data-actions">
-        <button v-if="sectors.length" type="button" class="btn btn-secondary btn-sm" @click="copyForAdvisor">
+        <button v-if="sectors.length" type="button" class="btn btn-secondary btn-sm"
+          @click="copyForAdvisorWithToast">
           {{ copyState === "ok" ? "Скопировано ✓"
             : copyState === "fail" ? "Не удалось скопировать"
             : "Скопировать для советника" }}
@@ -77,7 +91,7 @@ async function submitEvent(): Promise<void> {
     </div>
 
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-    <p v-else-if="loading" class="data-empty">загрузка…</p>
+    <SkeletonBlock v-else-if="loading" variant="table" :rows="6" />
     <div v-else class="table-scroll">
       <table class="data-table">
         <thead>

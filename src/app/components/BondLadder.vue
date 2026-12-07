@@ -5,6 +5,8 @@ import { useBondLadder } from "./useBondLadder";
 import BondLadderTable from "./BondLadderTable.vue";
 import BondLadderSummary from "./BondLadderSummary.vue";
 import DateInput from "./DateInput.vue";
+import SkeletonBlock from "./ui/SkeletonBlock.vue";
+import { showToast } from "../../ui/toast";
 import { assetClassForSecid, postLot } from "./portfolio-handoff";
 
 const {
@@ -69,6 +71,11 @@ async function toPortfolio(): Promise<void> {
   portfolioMessage.value = failed === 0
     ? `Добавлено лотов: ${added}`
     : `Добавлено ${added}, ошибок ${failed}`;
+  if (failed === 0 && added > 0) {
+    showToast(`Добавлено лотов в портфель: ${added}`, "success");
+  } else if (failed > 0) {
+    showToast(`Ошибок при добавлении: ${failed}`, "error");
+  }
   handoffBusy.value = false;
 }
 </script>
@@ -82,9 +89,11 @@ async function toPortfolio(): Promise<void> {
         <form @submit.prevent>
           <div class="form-row">
             <div class="form-group col-md-6">
-              <label for="ladder-capital">Капитал, ₽</label>
-              <input id="ladder-capital" type="text" class="form-control" inputmode="numeric"
-                :value="capital" @input="capital = onAmountInput($event)">
+              <label for="ladder-capital">Капитал</label>
+              <div class="input-unit" data-unit="₽">
+                <input id="ladder-capital" type="text" class="form-control" inputmode="numeric"
+                  :value="capital" @input="capital = onAmountInput($event)">
+              </div>
             </div>
             <div class="form-group col-md-6">
               <label for="ladder-start">Дата старта</label>
@@ -103,9 +112,11 @@ async function toPortfolio(): Promise<void> {
 
           <div v-if="mode === 'horizon'" class="form-row">
             <div class="form-group col-md-6">
-              <label for="ladder-horizon">Горизонт, мес.</label>
-              <input id="ladder-horizon" type="number" class="form-control" min="1" max="120"
-                step="1" v-model.number="horizonMonths">
+              <label for="ladder-horizon">Горизонт</label>
+              <div class="input-unit" data-unit="мес">
+                <input id="ladder-horizon" type="number" class="form-control" min="1" max="120"
+                  step="1" v-model.number="horizonMonths">
+              </div>
             </div>
             <div class="form-group col-md-6">
               <label for="ladder-step">Шаг, мес.</label>
@@ -119,9 +130,11 @@ async function toPortfolio(): Promise<void> {
 
           <div v-if="mode === 'budget'" class="form-row">
             <div class="form-group col-md-6">
-              <label for="ladder-budget">Бюджет ступени, ₽</label>
-              <input id="ladder-budget" type="number" class="form-control" min="1"
-                step="1000" v-model.number="budgetPerRung">
+              <label for="ladder-budget">Бюджет ступени</label>
+              <div class="input-unit" data-unit="₽">
+                <input id="ladder-budget" type="number" class="form-control" min="1"
+                  step="1000" v-model.number="budgetPerRung">
+              </div>
             </div>
             <div class="form-group col-md-6">
               <label for="ladder-step-budget">Шаг, мес.</label>
@@ -180,14 +193,19 @@ async function toPortfolio(): Promise<void> {
           </div>
 
           <div class="form-group">
-            <label for="ladder-commission">Комиссия брокера, %</label>
-            <input id="ladder-commission" type="text" class="form-control" inputmode="decimal"
-              :value="brokerCommissionPercent" @input="brokerCommissionPercent = onDecimalInput($event)">
+            <label for="ladder-commission">Комиссия брокера</label>
+            <div class="input-unit" data-unit="%">
+              <input id="ladder-commission" type="text" class="form-control" inputmode="decimal"
+                :value="brokerCommissionPercent"
+                @input="brokerCommissionPercent = onDecimalInput($event)">
+            </div>
           </div>
 
-          <div class="form-check">
-            <input id="ladder-no-tax" type="checkbox" class="form-check-input" v-model="noTax">
-            <label class="form-check-label" for="ladder-no-tax">Без налога (НДФЛ)</label>
+          <div class="calc-checks">
+            <div class="form-check">
+              <input id="ladder-no-tax" type="checkbox" class="form-check-input" v-model="noTax">
+              <label class="form-check-label" for="ladder-no-tax">Без налога (НДФЛ)</label>
+            </div>
           </div>
 
           <p v-if="manualRungs.length > 0" class="field-hint">
@@ -205,9 +223,14 @@ async function toPortfolio(): Promise<void> {
       </div>
 
       <div class="calc-result">
-        <p v-if="!result" class="field-hint">
-          Задайте капитал и параметры, затем нажмите «Подобрать лестницу».
-        </p>
+        <div v-if="isLoading" class="result">
+          <SkeletonBlock variant="table" :rows="6" />
+        </div>
+        <div v-else-if="!result" class="empty-state">
+          <span class="empty-state-title">Лестница ещё не подобрана</span>
+          Задайте бюджет и параметры слева и нажмите «Подобрать лестницу» —
+          подберём выпуск ОФЗ под каждую ступень с MOEX.
+        </div>
 
         <template v-else>
           <BondLadderTable :rungs="result.rungs" :unfilled="result.unfilled"

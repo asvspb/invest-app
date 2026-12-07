@@ -10,6 +10,7 @@ import {
 } from "lightweight-charts";
 import { formatDecimal } from "@shared/format";
 import { relativeStrength, sma } from "@shared/indicators";
+import SkeletonBlock from "./ui/SkeletonBlock.vue";
 import { useChartData } from "./useChartData";
 
 const SMA_PERIOD = 200;
@@ -228,7 +229,11 @@ watch([viewCandles, smaPoints, rsPoints], applyData);
           {{ legend.smaOffset > 0 ? "выше" : "ниже" }} SMA-200 ({{ signedPct(legend.smaOffset) }})
         </span>
       </div>
-      <p v-else-if="loading" class="data-empty">загрузка…</p>
+      <!-- Скелетон только в зоне легенды: канвасы mainEl/rsEl всегда в DOM,
+           иначе createChart упадёт на null при скрытии через v-if. -->
+      <div v-else-if="loading" class="chart-legend">
+        <SkeletonBlock variant="table" :rows="2" />
+      </div>
       <p v-else class="data-empty">—</p>
 
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>

@@ -47,7 +47,6 @@ export function useBondCalculator() {
   const sellNkd = ref<string>(DEFAULTS.sellNkd);
   const brokerCommissionPercent = ref<string>(DEFAULTS.brokerCommissionPercent);
   const noTax = ref(false);
-  const showDetails = ref(false);
 
   const errorMessage = ref("");
   const result = ref<BondResultV2 | null>(null);
@@ -55,18 +54,8 @@ export function useBondCalculator() {
 
   const autoload = useBondAutoload();
   const { upsertManualRung } = useBondLadderStore();
-  const {
-    searchQuery,
-    candidates,
-    isSearching,
-    isLoadingDetails,
-    autoloadError,
-    loadedBond,
-    isStale,
-    searchBonds,
-    selectBond,
-    clearAutoload,
-  } = autoload;
+  const { searchQuery, candidates, isSearching, isLoadingDetails, autoloadError, loadedBond,
+    isStale, searchBonds, selectBond, clearAutoload } = autoload;
 
   const warnings = computed<string[]>(() => {
     const list: string[] = [];
@@ -75,7 +64,6 @@ export function useBondCalculator() {
     if (lastCoupon !== undefined && lastCoupon < sellDate.value) {
       list.push(`График купонов заканчивается ${lastCoupon}: после этой даты выплаты неизвестны`);
     }
-
     const bond = loadedBond.value;
     if (bond?.hasAmortization) {
       list.push("Амортизация номинала не моделируется — расчёт приблизительный");
@@ -152,16 +140,14 @@ export function useBondCalculator() {
     );
   }
 
-  function fail(message: string): null {
-    errorMessage.value = message;
-    return null;
-  }
-
-  function validate(): BondParamsV2 | null {
+  /** strict = кнопка «Рассчитать» (пишет ошибку); тихий пересчёт ошибку не пишет. */
+  function validate(strict: boolean): BondParamsV2 | null {
+    const fail = (message: string): null => {
+      if (strict) errorMessage.value = message;
+      return null;
+    };
     const qty = parseInt(quantity.value, 10);
-    if (isNaN(qty) || qty < 1) {
-      return fail("Количество облигаций должно быть целым числом не меньше 1");
-    }
+    if (isNaN(qty) || qty < 1) return fail("Количество облигаций должно быть целым числом не меньше 1");
 
     const face = parseFormattedNumber(faceValue.value);
     if (isNaN(face) || face <= 0) return fail("Введите корректный номинал");
@@ -213,23 +199,32 @@ export function useBondCalculator() {
       sellNkd: sellNkdValue,
       brokerCommissionPercent: commission,
       noTax: noTax.value,
-      showDetails: showDetails.value,
+      showDetails: true, // события для модалки «Детали расчёта» считаются всегда
     };
   }
 
   function calculate(): void {
-    const params = validate();
+    const params = validate(true);
     if (params === null) return;
-
     errorMessage.value = "";
-    const next = calculateBondV2(params);
-    result.value = next;
-    isModalOpen.value = next.events.length > 0;
+    result.value = calculateBondV2(params);
+    // Модалка открывается ТОЛЬКО кнопкой «Детали расчёта» — никогда сама.
+  }
+
+  /** Тихий автопересчёт при вводе: валидно → результат, иначе без красной ошибки. */
+  function recalculateSilent(): void {
+    const params = validate(false);
+    result.value = params === null ? null : calculateBondV2(params);
+    if (params !== null) errorMessage.value = "";
+  }
+
+  function openDetails(): void {
+    isModalOpen.value = result.value !== null && result.value.events.length > 0;
   }
 
   /** Hand the current position to the ladder tab via the shared store. */
   function addToLadder(): "added" | "updated" | null {
-    const params = validate();
+    const params = validate(true);
     if (params === null) return null;
     return upsertManualRung(buildManualRungDraft(loadedBond.value, params));
   }
@@ -248,54 +243,19 @@ export function useBondCalculator() {
     sellNkd.value = DEFAULTS.sellNkd;
     brokerCommissionPercent.value = DEFAULTS.brokerCommissionPercent;
     noTax.value = false;
-    showDetails.value = false;
     errorMessage.value = "";
     result.value = null;
     isModalOpen.value = false;
     clearAutoload();
   }
 
-  function closeModal(): void {
-    isModalOpen.value = false;
-  }
-
   return {
-    quantity,
-    faceValue,
-    buyPricePercent,
-    sellPricePercent,
-    buyDate,
-    sellDate,
-    coupons,
-    couponRate,
-    couponsPerYear,
-    buyNkd,
-    sellNkd,
-    brokerCommissionPercent,
-    noTax,
-    showDetails,
-    errorMessage,
-    result,
-    isModalOpen,
-    searchQuery,
-    candidates,
-    isSearching,
-    isLoadingDetails,
-    autoloadError,
-    loadedBond,
-    warnings,
-    onAmountInput,
-    onDecimalInput,
-    searchBonds,
-    loadBond,
-    clearAutoload,
-    addCoupon,
-    updateCoupon,
-    removeCoupon,
-    generateCoupons,
-    calculate,
-    addToLadder,
-    reset,
-    closeModal,
+    quantity, faceValue, buyPricePercent, sellPricePercent, buyDate, sellDate,
+    coupons, couponRate, couponsPerYear, buyNkd, sellNkd, brokerCommissionPercent, noTax,
+    errorMessage, result, isModalOpen,
+    searchQuery, candidates, isSearching, isLoadingDetails, autoloadError, loadedBond, warnings,
+    onAmountInput, onDecimalInput, searchBonds, loadBond, clearAutoload,
+    addCoupon, updateCoupon, removeCoupon, generateCoupons,
+    calculate, recalculateSilent, openDetails, addToLadder, reset,
   };
 }

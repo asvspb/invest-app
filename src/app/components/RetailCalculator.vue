@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { formatDecimal, formatInputNumber, formatNumber, parseFormattedNumber } from "@shared/format";
 import { calculateRetailMetrics } from "@shared/retail-metrics";
 import { calculateRetailTax, type NpdClientType } from "@shared/retail-tax";
 import type { RetailMetrics, RetailTaxRegime, RetailTaxResult } from "@shared/types";
+
+const DEBOUNCE_MS = 150;
 
 interface RetailView {
   metrics: RetailMetrics;
@@ -35,6 +37,32 @@ function onDigitsBlur(event: Event): string {
   return input.value === "" ? "0" : input.value;
 }
 
+function computeRetail(): RetailView | null {
+  const revenueValue = parseFormattedNumber(revenue.value);
+  const costValue = parseFormattedNumber(cost.value);
+  const expensesValue = parseFormattedNumber(expenses.value);
+  const periodValue = parseInt(period.value, 10) || 0;
+  const invalid = revenue.value.trim() === "" || isNaN(revenueValue) || revenueValue < 0
+    || cost.value.trim() === "" || isNaN(costValue) || costValue < 0
+    || expenses.value.trim() === "" || isNaN(expensesValue) || expensesValue < 0
+    || isNaN(periodValue) || periodValue <= 0;
+  if (invalid) return null;
+  return {
+    metrics: calculateRetailMetrics(revenueValue, costValue, expensesValue, periodValue),
+    tax: calculateRetailTax(regime.value, revenueValue, costValue, expensesValue, npdType.value),
+    revenue: revenueValue,
+    cost: costValue,
+    expenses: expensesValue,
+  };
+}
+
+/** Тихий автопересчёт: невалидные поля в процессе набора не мигают красной ошибкой. */
+function recalculateSilent(): void {
+  const next = computeRetail();
+  view.value = next;
+  if (next !== null) error.value = "";
+}
+
 function calculate(): void {
   error.value = "";
   view.value = null;
@@ -62,16 +90,7 @@ function calculate(): void {
     error.value = "Введите корректный период";
     return;
   }
-
-  const metrics = calculateRetailMetrics(revenueValue, costValue, expensesValue, periodValue);
-  const tax = calculateRetailTax(
-    regime.value,
-    revenueValue,
-    costValue,
-    expensesValue,
-    npdType.value,
-  );
-  view.value = { metrics, tax, revenue: revenueValue, cost: costValue, expenses: expensesValue };
+  recalculateSilent();
 }
 
 function clear(): void {
@@ -85,9 +104,36 @@ function clear(): void {
   view.value = null;
 }
 
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+onMounted(() => {
+  watch([revenue, cost, expenses, period, regime, npdType], () => {
+    if (debounceTimer !== null) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(recalculateSilent, DEBOUNCE_MS);
+  });
+});
+onUnmounted(() => {
+  if (debounceTimer !== null) clearTimeout(debounceTimer);
+});
+
 const money = (value: number | undefined): string => formatNumber(value ?? 0) + " ₽";
 const pct = (value: number | undefined): string => formatDecimal(value ?? 0) + " %";
-const note = (): string => view.value?.tax.note ?? "—";
+const netProfit = computed(() =>
+  view.value ? view.value.metrics.profit - view.value.tax.taxAmount : 0);
+
+const detailRows = computed(() => {
+  const v = view.value;
+  if (!v) return [];
+  return [
+    { term: "Выручка", value: money(v.revenue) },
+    { term: "Себестоимость", value: money(v.cost) },
+    { term: "Расходы", value: money(v.expenses) },
+    { term: "Прибыль до налога", value: money(v.metrics.profit) },
+    { term: "Налоговая база", value: money(v.tax.taxableIncome) },
+    { term: "Эффективная ставка", value: pct(v.tax.effectiveRatePct) },
+    { term: `Налог (${v.tax.note})`, value: money(v.tax.taxAmount), strong: true },
+    { term: "ИТОГО на руках (после налога)", value: money(netProfit.value), strong: true },
+  ];
+});
 </script>
 
 <template>
@@ -98,21 +144,29 @@ const note = (): string => view.value?.tax.note ?? "—";
         <div class="invest-retail">
           <form @submit.prevent>
             <div class="form-group">
-              <label for="retail-revenue">Выручка (₽)</label>
-              <input id="retail-revenue" type="text" class="form-control" inputmode="numeric"
-                :value="revenue" @input="revenue = onDigits($event)" @blur="revenue = onDigitsBlur($event)">
+              <label for="retail-revenue">Выручка</label>
+              <div class="input-unit" data-unit="₽">
+                <input id="retail-revenue" type="text" class="form-control" inputmode="numeric"
+                  :value="revenue" @input="revenue = onDigits($event)"
+                  @blur="revenue = onDigitsBlur($event)">
+              </div>
             </div>
 
             <div class="form-group">
-              <label for="retail-cost-price">Себестоимость (₽)</label>
-              <input id="retail-cost-price" type="text" class="form-control" inputmode="numeric"
-                :value="cost" @input="cost = onDigits($event)" @blur="cost = onDigitsBlur($event)">
+              <label for="retail-cost-price">Себестоимость</label>
+              <div class="input-unit" data-unit="₽">
+                <input id="retail-cost-price" type="text" class="form-control" inputmode="numeric"
+                  :value="cost" @input="cost = onDigits($event)" @blur="cost = onDigitsBlur($event)">
+              </div>
             </div>
 
             <div class="form-group">
-              <label for="retail-expenses">Расходы (₽)</label>
-              <input id="retail-expenses" type="text" class="form-control" inputmode="numeric"
-                :value="expenses" @input="expenses = onDigits($event)" @blur="expenses = onDigitsBlur($event)">
+              <label for="retail-expenses">Расходы</label>
+              <div class="input-unit" data-unit="₽">
+                <input id="retail-expenses" type="text" class="form-control" inputmode="numeric"
+                  :value="expenses" @input="expenses = onDigits($event)"
+                  @blur="expenses = onDigitsBlur($event)">
+              </div>
               <small class="field-hint">Аренда, реклама, логистика и т.д.</small>
             </div>
 
@@ -135,8 +189,10 @@ const note = (): string => view.value?.tax.note ?? "—";
             </div>
 
             <div class="form-group">
-              <label for="retail-period">Период (месяцев)</label>
-              <input id="retail-period" type="number" class="form-control" min="1" v-model="period">
+              <label for="retail-period">Период</label>
+              <div class="input-unit" data-unit="мес">
+                <input id="retail-period" type="number" class="form-control" min="1" v-model="period">
+              </div>
             </div>
 
             <div class="button-group">
@@ -150,23 +206,45 @@ const note = (): string => view.value?.tax.note ?? "—";
       <div class="calc-result">
         <div class="result">
           <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-          <h2>Прибыль: <span>{{ money(view?.metrics.profit) }}</span></h2>
-          <p>Наценка: <span>{{ pct(view?.metrics.markup) }}</span></p>
-          <p>Маржа: <span>{{ pct(view?.metrics.margin) }}</span></p>
-          <p>Рентабельность: <span>{{ pct(view?.metrics.roi) }}</span></p>
-          <p>Годовая доходность: <span>{{ pct(view?.metrics.yearlyYield) }}</span></p>
-          <hr class="result-divider">
-          <h3 class="deposit-title">Детализация</h3>
-          <p class="deposit-detail">Выручка: <span>{{ money(view?.revenue) }}</span></p>
-          <p class="deposit-detail">Себестоимость: <span>{{ money(view?.cost) }}</span></p>
-          <p class="deposit-detail">Расходы: <span>{{ money(view?.expenses) }}</span></p>
-          <hr class="result-divider">
-          <h3 class="tax-title">Налог: <span>{{ note() }}</span></h3>
-          <p class="tax-info">Налоговая база: <span>{{ money(view?.tax.taxableIncome) }}</span></p>
-          <p class="tax-info">Эффективная ставка: <span>{{ pct(view?.tax.effectiveRatePct) }}</span></p>
-          <p class="tax-info tax-highlight">Налог к уплате: <span>{{ money(view?.tax.taxAmount) }}</span></p>
-          <p class="deposit-highlight final-deposit">ИТОГО на руках (после налога):
-            <span>{{ money((view?.metrics.profit ?? 0) - (view?.tax.taxAmount ?? 0)) }}</span></p>
+
+          <div v-if="view" class="calc-hero">
+            <span class="calc-hero-label">Чистая прибыль</span>
+            <span class="calc-hero-value"
+              :class="netProfit >= 0 ? 'profit-positive' : 'profit-negative'">
+              {{ money(netProfit) }}
+            </span>
+            <div class="calc-hero-metrics">
+              <div class="calc-hero-metric">
+                <span class="calc-hero-metric-label">Маржинальность</span>
+                <span class="calc-hero-metric-value">{{ pct(view.metrics.margin) }}</span>
+              </div>
+              <div class="calc-hero-metric">
+                <span class="calc-hero-metric-label">Рентабельность (ROI)</span>
+                <span class="calc-hero-metric-value">{{ pct(view.metrics.roi) }}</span>
+              </div>
+              <div class="calc-hero-metric">
+                <span class="calc-hero-metric-label">Налог</span>
+                <span class="calc-hero-metric-value">{{ money(view.tax.taxAmount) }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div v-else-if="!error" class="empty-state">
+            <span class="empty-state-title">Расчёт ещё не выполнен</span>
+            Заполните параметры слева, чтобы увидеть расчёт.
+          </div>
+
+          <template v-if="view">
+            <dl class="calc-kv-list">
+              <div v-for="row in detailRows" :key="row.term" class="calc-kv-row"
+                :class="{ 'calc-kv-strong': row.strong }">
+                <dt>{{ row.term }}</dt>
+                <dd :class="row.strong ? 'profit-positive' : ''">{{ row.value }}</dd>
+              </div>
+            </dl>
+            <p class="field-hint">Наценка: {{ pct(view.metrics.markup) }} ·
+              Годовая доходность: {{ pct(view.metrics.yearlyYield) }}</p>
+          </template>
         </div>
       </div>
     </div>

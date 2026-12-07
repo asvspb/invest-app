@@ -1,4 +1,5 @@
 import { createApp } from "vue";
+import ToastHost from "./components/ui/ToastHost.vue";
 import BankCalculator from "./components/BankCalculator.vue";
 import BondCalculator from "./components/BondCalculator.vue";
 import BondLadder from "./components/BondLadder.vue";
@@ -129,4 +130,16 @@ export function mountSessionAuth(): void {
   const el = document.getElementById("auth-root");
   if (!el) throw new Error("[vue] missing #auth-root");
   createApp(SessionAuthControl).mount(el);
+}
+
+/** Stage 5B: toast host; #toast-root is created programmatically (index.html untouched). */
+export function mountToastHost(): void {
+  let root = document.getElementById("toast-root");
+  if (!root) {
+    root = document.createElement("div");
+    root.id = "toast-root";
+    document.body.appendChild(root);
+  }
+  if (root.childElementCount > 0) return;
+  createApp(ToastHost).mount(root);
 }

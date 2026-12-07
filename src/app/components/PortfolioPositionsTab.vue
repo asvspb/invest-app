@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import type { DriftRow, LotRow, ValuationLot } from "./usePortfolio";
+import StackedBar, { type StackedBarSegment } from "./ui/StackedBar.vue";
 
 const props = defineProps<{
   drift: DriftRow[];
@@ -43,6 +45,18 @@ function afterClass(id: string): string {
   const after = props.afterById?.[id];
   return after === undefined ? "—" : `${props.round2(after * 100)} %`;
 }
+
+/** Визуализация фактической структуры портфеля (Stage 5B), при factTotal > 0. */
+const factSegments = computed<StackedBarSegment[]>(() =>
+  props.factTotal > 0
+    ? props.drift.map((row) => ({
+      id: row.id,
+      label: row.name,
+      value: row.fact,
+      formattedValue: `${props.round2(row.fact)} % · ${props.money((props.factTotal * row.fact) / 100)} ₽`,
+    }))
+    : [],
+);
 </script>
 
 <template>
@@ -53,6 +67,7 @@ function afterClass(id: string): string {
         Факт: {{ money(factTotal) }} ₽<template v-if="!hasPolicy"> · политика не утверждена</template>
       </p>
     </div>
+    <StackedBar v-if="factSegments.length > 0" :segments="factSegments" title="Фактическая структура портфеля" />
     <div class="table-scroll">
       <table class="pf-table">
         <thead>
@@ -85,9 +100,12 @@ function afterClass(id: string): string {
     <div class="pf-section-head">
       <h3>Открытые лоты ({{ openLots.length }})</h3>
     </div>
-    <div v-if="openLots.length === 0" class="pf-empty">
-      <p>В портфеле пока нет открытых лотов.<br>Добавьте первую позицию, чтобы отслеживать дрейф и переоценку.</p>
-      <button type="button" class="btn btn-primary" @click="emit('open-add')">+ Добавить первый лот</button>
+    <div v-if="openLots.length === 0" class="empty-state">
+      <span class="empty-state-title">В портфеле пока нет открытых лотов</span>
+      Добавьте первую позицию, чтобы отслеживать дрейф и переоценку.
+      <div>
+        <button type="button" class="btn btn-primary" @click="emit('open-add')">+ Добавить первый лот</button>
+      </div>
     </div>
     <template v-else>
       <div class="table-scroll">

@@ -1,23 +1,26 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { fetchCbrRateValue } from "../../cbr";
-import { formatDecimal, formatInputNumber, formatNumber, parseFormattedNumber } from "@shared/format";
+import { formatDecimal, formatInputNumber, parseFormattedNumber } from "@shared/format";
 import { calculateDeposit, type DepositResult } from "@shared/deposit";
 import AppModal from "./ui/AppModal.vue";
+import BankResultPanel from "./BankResultPanel.vue";
 
-const amount = ref("0");
-const period = ref("");
+const DEBOUNCE_MS = 150;
+const DEFAULT_AMOUNT = "100 000";
+const DEFAULT_PERIOD = "12";
+
+const amount = ref(DEFAULT_AMOUNT);
+const period = ref(DEFAULT_PERIOD);
 const percent = ref("10");
 const cbrRate = ref("21");
 const monthlyDeposit = ref("0");
 const reinvest = ref(false);
 const escrow = ref(false);
 const lowRate = ref(false);
-const showHow = ref(false);
 
 const error = ref("");
 const result = ref<DepositResult | null>(null);
-const details = ref<string[][]>([]);
 const modalOpen = ref(false);
 const rateLoading = ref(false);
 
@@ -54,13 +57,54 @@ function buildDetails(res: DepositResult, monthlyDepositValue: number): string[]
   });
 }
 
-function calculate(): void {
-  error.value = "";
+const details = computed<string[][]>(() => {
+  if (!r.value) return [];
+  return buildDetails(r.value, parseFormattedNumber(monthlyDeposit.value));
+});
+
+function computeDeposit(): DepositResult | null {
   const initialAmount = parseFormattedNumber(amount.value);
   const months = parseInt(period.value, 10);
   const annualPercent = parseFloat(percent.value);
   const monthlyDepositValue = parseFormattedNumber(monthlyDeposit.value);
   const cbrRateValue = parseFloat(cbrRate.value) || 21;
+  const invalid = initialAmount <= 0 || isNaN(initialAmount)
+    || isNaN(months) || months <= 0
+    || isNaN(annualPercent) || annualPercent < 0
+    || isNaN(monthlyDepositValue) || monthlyDepositValue < 0;
+  if (invalid) return null;
+  return calculateDeposit({
+    initialAmount,
+    months,
+    annualPercent,
+    monthlyDeposit: monthlyDepositValue,
+    reinvest: reinvest.value,
+    cbrRate: cbrRateValue,
+    noTax: escrow.value || lowRate.value,
+    showDetails: true,
+  });
+}
+
+function recalculateSilent(): void {
+  const res = computeDeposit();
+  if (res !== null) {
+    result.value = res;
+    error.value = "";
+  } else {
+    result.value = null;
+  }
+}
+
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Явная кнопка «Рассчитать»: полный расчёт с конкретной ошибкой валидации. */
+function calculate(): void {
+  if (debounceTimer !== null) clearTimeout(debounceTimer);
+  error.value = "";
+  const initialAmount = parseFormattedNumber(amount.value);
+  const months = parseInt(period.value, 10);
+  const annualPercent = parseFloat(percent.value);
+  const monthlyDepositValue = parseFormattedNumber(monthlyDeposit.value);
 
   if (isNaN(initialAmount) || initialAmount <= 0) {
     error.value = "Введите корректную сумму";
@@ -78,38 +122,20 @@ function calculate(): void {
     error.value = "Введите корректное пополнение";
     return;
   }
-
-  const res = calculateDeposit({
-    initialAmount,
-    months,
-    annualPercent,
-    monthlyDeposit: monthlyDepositValue,
-    reinvest: reinvest.value,
-    cbrRate: cbrRateValue,
-    noTax: escrow.value || lowRate.value,
-    showDetails: showHow.value,
-  });
-  result.value = res;
-  if (showHow.value) {
-    details.value = buildDetails(res, monthlyDepositValue);
-    modalOpen.value = true;
-  }
+  recalculateSilent();
 }
 
 function clear(): void {
-  amount.value = "0";
-  period.value = "12";
+  amount.value = DEFAULT_AMOUNT;
+  period.value = DEFAULT_PERIOD;
   percent.value = "10";
   cbrRate.value = "21";
   monthlyDeposit.value = "0";
   reinvest.value = false;
   escrow.value = false;
   lowRate.value = false;
-  showHow.value = false;
   error.value = "";
-  result.value = null;
-  details.value = [];
-  modalOpen.value = false;
+  recalculateSilent();
 }
 
 async function refreshRate(): Promise<void> {
@@ -127,13 +153,17 @@ async function refreshRate(): Promise<void> {
 // Актуальная ставка подставляется сама при открытии: тихий GET кеша сервера
 // (без ?refresh — не бьём ЦБ на каждый заход; ↻ остаётся принудительным обновлением).
 onMounted(async () => {
+  recalculateSilent(); // живой результат сразу при первом открытии вклада
   rateLoading.value = true;
   try {
     const resp = await fetch("/api/cbr-key-rate");
     if (!resp.ok) return;
     const data = (await resp.json()) as { rate?: number | string };
     const rate = parseFloat(String(data.rate));
-    if (!isNaN(rate)) cbrRate.value = rate.toFixed(1);
+    if (!isNaN(rate)) {
+      cbrRate.value = rate.toFixed(1);
+      recalculateSilent();
+    }
   } catch (err) {
     console.error("Failed to load cached CBR rate:", err);
   } finally {
@@ -141,7 +171,14 @@ onMounted(async () => {
   }
 });
 
-const money = (value: number | undefined): string => formatNumber(value ?? 0) + " ₽";
+watch([amount, period, percent, cbrRate, monthlyDeposit, reinvest, escrow, lowRate], () => {
+  if (debounceTimer !== null) clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(recalculateSilent, DEBOUNCE_MS);
+});
+
+onUnmounted(() => {
+  if (debounceTimer !== null) clearTimeout(debounceTimer);
+});
 </script>
 
 <template>
@@ -153,27 +190,35 @@ const money = (value: number | undefined): string => formatNumber(value ?? 0) + 
           <form @submit.prevent>
             <div class="form-group">
               <label for="amount">Сумма инвестирования</label>
-              <input id="amount" type="text" class="form-control" inputmode="numeric"
-                :value="amount" @input="amount = onDigits($event)" @blur="amount = onDigitsBlur($event)">
+              <div class="input-unit" data-unit="₽">
+                <input id="amount" type="text" class="form-control" inputmode="numeric"
+                  :value="amount" @input="amount = onDigits($event)" @blur="amount = onDigitsBlur($event)">
+              </div>
             </div>
 
             <div class="form-row">
               <div class="form-group col-md-6">
-                <label for="period">Период (мес)</label>
-                <input id="period" type="number" class="form-control" min="1" v-model="period">
+                <label for="period">Период</label>
+                <div class="input-unit" data-unit="мес">
+                  <input id="period" type="number" class="form-control" min="1" v-model="period">
+                </div>
               </div>
               <div class="form-group col-md-6">
-                <label for="percent">Годовой процент (%)</label>
-                <input id="percent" type="text" class="form-control" inputmode="decimal"
-                  :value="percent" @input="percent = onDecimal($event)">
+                <label for="percent">Годовой процент</label>
+                <div class="input-unit" data-unit="%">
+                  <input id="percent" type="text" class="form-control" inputmode="decimal"
+                    :value="percent" @input="percent = onDecimal($event)">
+                </div>
               </div>
             </div>
 
             <div class="form-group">
-              <label for="cbr-rate">Ключевая ставка ЦБ (%)</label>
+              <label for="cbr-rate">Ключевая ставка ЦБ</label>
               <div class="input-with-btn">
-                <input id="cbr-rate" type="text" class="form-control" inputmode="decimal"
-                  :value="cbrRate" @input="cbrRate = onDecimal($event)">
+                <div class="input-unit" data-unit="%">
+                  <input id="cbr-rate" type="text" class="form-control" inputmode="decimal"
+                    :value="cbrRate" @input="cbrRate = onDecimal($event)">
+                </div>
                 <button type="button" class="btn btn-fetch"
                   :class="{ loading: rateLoading }" @click="refreshRate">↻</button>
               </div>
@@ -181,22 +226,26 @@ const money = (value: number | undefined): string => formatNumber(value ?? 0) + 
 
             <div class="form-group">
               <label for="monthly-deposit">Пополнение вклада</label>
-              <input id="monthly-deposit" type="text" class="form-control" inputmode="numeric"
-                :value="monthlyDeposit" @input="monthlyDeposit = onDigits($event)"
-                @blur="monthlyDeposit = onDigitsBlur($event)">
+              <div class="input-unit" data-unit="₽/мес">
+                <input id="monthly-deposit" type="text" class="form-control" inputmode="numeric"
+                  :value="monthlyDeposit" @input="monthlyDeposit = onDigits($event)"
+                  @blur="monthlyDeposit = onDigitsBlur($event)">
+              </div>
             </div>
 
-            <div class="form-check">
-              <input id="reinvest" type="checkbox" class="form-check-input" v-model="reinvest">
-              <label class="form-check-label" for="reinvest">Реинвестирование</label>
-              <input id="show-how" type="checkbox" class="form-check-input" v-model="showHow">
-              <label class="form-check-label" for="show-how">Показать вычисление</label>
-            </div>
-            <div class="form-check">
-              <input id="bank-escrow" type="checkbox" class="form-check-input" v-model="escrow">
-              <label class="form-check-label" for="bank-escrow">Счёт эскроу (без НДФЛ)</label>
-              <input id="bank-low-rate" type="checkbox" class="form-check-input" v-model="lowRate">
-              <label class="form-check-label" for="bank-low-rate">Ставка ≤1% (без НДФЛ)</label>
+            <div class="calc-checks">
+              <div class="form-check">
+                <input id="reinvest" type="checkbox" class="form-check-input" v-model="reinvest">
+                <label class="form-check-label" for="reinvest">Реинвестирование</label>
+              </div>
+              <div class="form-check">
+                <input id="bank-escrow" type="checkbox" class="form-check-input" v-model="escrow">
+                <label class="form-check-label" for="bank-escrow">Счёт эскроу (без НДФЛ)</label>
+              </div>
+              <div class="form-check">
+                <input id="bank-low-rate" type="checkbox" class="form-check-input" v-model="lowRate">
+                <label class="form-check-label" for="bank-low-rate">Ставка ≤1% (без НДФЛ)</label>
+              </div>
             </div>
 
             <div class="button-group">
@@ -208,24 +257,8 @@ const money = (value: number | undefined): string => formatNumber(value ?? 0) + 
       </div>
 
       <div class="calc-result">
-        <div class="result">
-          <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-          <h2>Общая прибыль: <span>{{ money(r?.totalProfit) }}</span></h2>
-          <p>Прибыль в месяц: <span>{{ money(r?.monthlyProfit) }}</span></p>
-          <p>Прибыль за год: <span>{{ money(r?.yearlyProfit) }}</span></p>
-          <hr class="result-divider">
-          <h3 class="deposit-title">Итоговый депозит</h3>
-          <p class="deposit-highlight">Сумма депозита: <span>{{ money(r?.totalDeposit) }}</span></p>
-          <p class="deposit-detail">Начальный вклад: <span>{{ money(r?.initialAmount) }}</span></p>
-          <p class="deposit-detail">Пополнения: <span>{{ money(r?.totalDeposits) }}</span></p>
-          <p class="deposit-detail">Начисленные %%: <span>{{ money(r?.totalProfit) }}</span></p>
-          <hr class="result-divider">
-          <h3 class="tax-title">Налогообложение (ст. 214.2 НК РФ)</h3>
-          <p class="tax-info">Необлагаемый лимит: <span>{{ formatNumber(r?.tax.yearlyLimit ?? 0) }} ₽/год</span></p>
-          <p class="tax-info">Облагаемая сумма: <span>{{ money(r?.tax.taxableIncome) }}</span></p>
-          <p class="tax-info tax-highlight">Налог к уплате (НДФЛ): <span>{{ money(r?.tax.taxAmount) }}</span></p>
-          <p class="deposit-highlight final-deposit">ИТОГО на руках: <span>{{ money(r?.finalAmount) }}</span></p>
-        </div>
+        <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+        <BankResultPanel :result="r" @open-details="modalOpen = true" />
       </div>
     </div>
 

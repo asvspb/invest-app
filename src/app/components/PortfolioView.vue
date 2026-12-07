@@ -7,6 +7,8 @@ import PortfolioPositionsTab from "./PortfolioPositionsTab.vue";
 import PortfolioJournalTab from "./PortfolioJournalTab.vue";
 import PortfolioAddLotDrawer from "./PortfolioAddLotDrawer.vue";
 import AppModal from "./ui/AppModal.vue";
+import SkeletonBlock from "./ui/SkeletonBlock.vue";
+import { showToast } from "../../ui/toast";
 import { usePortfolioNav } from "./usePortfolioNav";
 import { usePortfolioPlan } from "./usePortfolioPlan";
 
@@ -69,6 +71,7 @@ function triggerClass(): string {
 async function recomputeNavAndEvents(): Promise<void> {
   await recomputeNav();
   await refreshAll();
+  if (!errorText.value) showToast("NAV пересчитан", "success");
 }
 
 function refreshAllData(): void {
@@ -80,6 +83,11 @@ function refreshAllData(): void {
 function openAddDrawer(): void {
   formMessage.value = "";
   addDrawerOpen.value = true;
+}
+
+function onLotAdded(): void {
+  formMessage.value = "Лот добавлен";
+  showToast("Лот добавлен", "success");
 }
 
 async function submitLot(payload: NewLot): Promise<boolean> {
@@ -94,6 +102,7 @@ async function confirmCloseLot(): Promise<void> {
   if (!errorText.value) {
     closingLot.value = null;
     formMessage.value = "Лот закрыт";
+    showToast("Лот закрыт", "success");
   }
 }
 </script>
@@ -119,7 +128,8 @@ async function confirmCloseLot(): Promise<void> {
 
     <p v-if="errorText && !addDrawerOpen && !closingLot" class="form-error" role="alert">{{ errorText }}</p>
     <p v-if="formMessage" class="pf-status-ok" role="status">{{ formMessage }}</p>
-    <p v-if="loading" class="pf-section-meta">Загрузка…</p>
+    <SkeletonBlock v-if="loading && openLots.length === 0 && !valuation" variant="kpi" />
+    <SkeletonBlock v-if="loading && openLots.length === 0 && !valuation" variant="table" :rows="4" />
 
     <div class="pf-kpi-grid">
       <div class="pf-kpi-card">
@@ -177,7 +187,8 @@ async function confirmCloseLot(): Promise<void> {
       <PortfolioPositionsTab :drift="drift" :has-policy="!!activePolicy" :open-lots="openLots"
         :valuation-by-lot="valuationByLot" :fact-total="factTotal" :after-by-id="afterById"
         :busy="busy" :money="money" :round2="round2" @open-add="openAddDrawer"
-        @request-close="closingLot = $event; closeReason = 'закрыт вручную'" />
+        @request-close="closingLot = $event; closeReason = 'закрыт вручную'"
+      />
     </template>
     <template v-else-if="activeTab === 'nav'">
       <PortfolioNavPanel :points="navPoints" :current="navCurrent" :trigger="navTrigger"
@@ -192,7 +203,7 @@ async function confirmCloseLot(): Promise<void> {
     </template>
 
     <PortfolioAddLotDrawer :open="addDrawerOpen" :busy="busy" :error-text="errorText"
-      :submit-lot="submitLot" @close="addDrawerOpen = false" @added="formMessage = 'Лот добавлен'" />
+      :submit-lot="submitLot" @close="addDrawerOpen = false" @added="onLotAdded" />
 
     <AppModal :open="closingLot !== null" title="Закрыть лот" @close="closingLot = null">
       <p v-if="closingLot" class="pf-section-meta">

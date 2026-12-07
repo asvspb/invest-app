@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onMounted, onUnmounted, ref, watch } from "vue";
 import { formatDecimal } from "@shared/format";
 import { activateTab } from "../../ui/tabs";
+import { showToast } from "../../ui/toast";
 import { useBondCalculator } from "./useBondCalculator";
 import BondAutoloadBar from "./BondAutoloadBar.vue";
 import BondCouponEditor from "./BondCouponEditor.vue";
@@ -10,51 +11,29 @@ import BondPortfolioHandoff from "./BondPortfolioHandoff.vue";
 import DateInput from "./DateInput.vue";
 import AppModal from "./ui/AppModal.vue";
 
+const DEBOUNCE_MS = 150;
+
 const {
-  quantity,
-  faceValue,
-  buyPricePercent,
-  sellPricePercent,
-  buyDate,
-  sellDate,
-  coupons,
-  couponRate,
-  couponsPerYear,
-  buyNkd,
-  sellNkd,
-  brokerCommissionPercent,
-  noTax,
-  showDetails,
-  errorMessage,
-  result,
-  isModalOpen,
-  searchQuery,
-  candidates,
-  isSearching,
-  isLoadingDetails,
-  autoloadError,
-  loadedBond,
-  warnings,
-  onAmountInput,
-  onDecimalInput,
-  searchBonds,
-  loadBond,
-  clearAutoload,
-  addCoupon,
-  removeCoupon,
-  generateCoupons,
-  calculate,
-  addToLadder,
-  reset,
-  closeModal,
+  quantity, faceValue, buyPricePercent, sellPricePercent, buyDate, sellDate,
+  coupons, couponRate, couponsPerYear, buyNkd, sellNkd, brokerCommissionPercent, noTax,
+  errorMessage, result, isModalOpen,
+  searchQuery, candidates, isSearching, isLoadingDetails, autoloadError, loadedBond, warnings,
+  onAmountInput, onDecimalInput, searchBonds, loadBond, clearAutoload,
+  addCoupon, removeCoupon, generateCoupons,
+  calculate, recalculateSilent, openDetails, addToLadder, reset,
 } = useBondCalculator();
 
 const ladderMessage = ref("");
 
 function onAddToLadder(): void {
   const status = addToLadder();
-  if (status === "added") ladderMessage.value = "Добавлено в лестницу";
-  else if (status === "updated") ladderMessage.value = "Позиция обновлена";
+  if (status === "added") {
+    ladderMessage.value = "Добавлено в лестницу";
+    showToast("Добавлено в лестницу", "success");
+  } else if (status === "updated") {
+    ladderMessage.value = "Позиция обновлена";
+    showToast("Позиция обновлена", "success");
+  }
 }
 
 /** A single search hit is almost always the intended bond — load it immediately. */
@@ -69,6 +48,24 @@ async function onSearch(): Promise<void> {
 function openLadder(): void {
   activateTab("ladder");
 }
+
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+onMounted(() => {
+  watch(
+    [quantity, faceValue, buyPricePercent, sellPricePercent, buyDate, sellDate, coupons,
+      couponRate, couponsPerYear, buyNkd, sellNkd, brokerCommissionPercent, noTax],
+    () => {
+      if (debounceTimer !== null) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(recalculateSilent, DEBOUNCE_MS);
+    },
+    { deep: true },
+  );
+});
+
+onUnmounted(() => {
+  if (debounceTimer !== null) clearTimeout(debounceTimer);
+});
 </script>
 
 <template>
@@ -93,27 +90,35 @@ function openLadder(): void {
         <form @submit.prevent>
           <div class="form-row">
             <div class="form-group col-md-6">
-              <label for="bond-quantity">Количество, шт.</label>
-              <input id="bond-quantity" type="number" class="form-control" min="1" step="1"
-                v-model="quantity">
+              <label for="bond-quantity">Количество</label>
+              <div class="input-unit" data-unit="шт.">
+                <input id="bond-quantity" type="number" class="form-control" min="1" step="1"
+                  v-model="quantity">
+              </div>
             </div>
             <div class="form-group col-md-6">
-              <label for="bond-face">Номинал, ₽</label>
-              <input id="bond-face" type="text" class="form-control" inputmode="numeric"
-                :value="faceValue" @input="faceValue = onAmountInput($event)">
+              <label for="bond-face">Номинал</label>
+              <div class="input-unit" data-unit="₽">
+                <input id="bond-face" type="text" class="form-control" inputmode="numeric"
+                  :value="faceValue" @input="faceValue = onAmountInput($event)">
+              </div>
             </div>
           </div>
 
           <div class="form-row">
             <div class="form-group col-md-6">
-              <label for="bond-buy-price">Цена покупки, %</label>
-              <input id="bond-buy-price" type="text" class="form-control" inputmode="decimal"
-                :value="buyPricePercent" @input="buyPricePercent = onDecimalInput($event)">
+              <label for="bond-buy-price">Цена покупки</label>
+              <div class="input-unit" data-unit="% ном.">
+                <input id="bond-buy-price" type="text" class="form-control" inputmode="decimal"
+                  :value="buyPricePercent" @input="buyPricePercent = onDecimalInput($event)">
+              </div>
             </div>
             <div class="form-group col-md-6">
-              <label for="bond-sell-price">Цена продажи, %</label>
-              <input id="bond-sell-price" type="text" class="form-control" inputmode="decimal"
-                :value="sellPricePercent" @input="sellPricePercent = onDecimalInput($event)">
+              <label for="bond-sell-price">Цена продажи</label>
+              <div class="input-unit" data-unit="% ном.">
+                <input id="bond-sell-price" type="text" class="form-control" inputmode="decimal"
+                  :value="sellPricePercent" @input="sellPricePercent = onDecimalInput($event)">
+              </div>
             </div>
           </div>
 
@@ -130,9 +135,11 @@ function openLadder(): void {
 
           <div class="form-row">
             <div class="form-group col-md-6">
-              <label for="bond-coupon">Ставка купона, %</label>
-              <input id="bond-coupon" type="text" class="form-control" inputmode="decimal"
-                :value="couponRate" @input="couponRate = onDecimalInput($event)">
+              <label for="bond-coupon">Ставка купона</label>
+              <div class="input-unit" data-unit="%">
+                <input id="bond-coupon" type="text" class="form-control" inputmode="decimal"
+                  :value="couponRate" @input="couponRate = onDecimalInput($event)">
+              </div>
             </div>
             <div class="form-group col-md-6">
               <label for="bond-frequency">Выплат в год</label>
@@ -158,28 +165,35 @@ function openLadder(): void {
 
           <div class="form-row">
             <div class="form-group col-md-6">
-              <label for="bond-buy-nkd">НКД при покупке, ₽</label>
-              <input id="bond-buy-nkd" type="text" class="form-control" inputmode="decimal"
-                :value="buyNkd" @input="buyNkd = onDecimalInput($event)">
+              <label for="bond-buy-nkd">НКД при покупке</label>
+              <div class="input-unit" data-unit="₽">
+                <input id="bond-buy-nkd" type="text" class="form-control" inputmode="decimal"
+                  :value="buyNkd" @input="buyNkd = onDecimalInput($event)">
+              </div>
             </div>
             <div class="form-group col-md-6">
-              <label for="bond-sell-nkd">НКД при продаже, ₽</label>
-              <input id="bond-sell-nkd" type="text" class="form-control" inputmode="decimal"
-                :value="sellNkd" @input="sellNkd = onDecimalInput($event)">
+              <label for="bond-sell-nkd">НКД при продаже</label>
+              <div class="input-unit" data-unit="₽">
+                <input id="bond-sell-nkd" type="text" class="form-control" inputmode="decimal"
+                  :value="sellNkd" @input="sellNkd = onDecimalInput($event)">
+              </div>
             </div>
           </div>
 
           <div class="form-group">
-            <label for="bond-commission">Комиссия брокера, %</label>
-            <input id="bond-commission" type="text" class="form-control" inputmode="decimal"
-              :value="brokerCommissionPercent" @input="brokerCommissionPercent = onDecimalInput($event)">
+            <label for="bond-commission">Комиссия брокера</label>
+            <div class="input-unit" data-unit="%">
+              <input id="bond-commission" type="text" class="form-control" inputmode="decimal"
+                :value="brokerCommissionPercent"
+                @input="brokerCommissionPercent = onDecimalInput($event)">
+            </div>
           </div>
 
-          <div class="form-check">
-            <input id="bond-no-tax" type="checkbox" class="form-check-input" v-model="noTax">
-            <label class="form-check-label" for="bond-no-tax">Без налога (НДФЛ)</label>
-            <input id="bond-show-details" type="checkbox" class="form-check-input" v-model="showDetails">
-            <label class="form-check-label" for="bond-show-details">Показать вычисление</label>
+          <div class="calc-checks">
+            <div class="form-check">
+              <input id="bond-no-tax" type="checkbox" class="form-check-input" v-model="noTax">
+              <label class="form-check-label" for="bond-no-tax">Без налога (НДФЛ)</label>
+            </div>
           </div>
 
           <ul v-if="warnings.length > 0" class="bond-warnings">
@@ -203,7 +217,7 @@ function openLadder(): void {
       </div>
 
       <div class="calc-result">
-        <BondResultPanel :result="result" />
+        <BondResultPanel :result="result" @open-details="openDetails" />
         <BondPortfolioHandoff v-if="loadedBond && result" :bond="loadedBond"
           :quantity="Number(quantity)" :price-percent="Number(buyPricePercent)"
           :buy-date="buyDate" />
@@ -211,7 +225,7 @@ function openLadder(): void {
     </div>
 
     <AppModal :open="isModalOpen && Boolean(result?.events.length)"
-      title="Детали вычислений" @close="closeModal">
+      title="Детали вычислений" @close="isModalOpen = false">
       <div class="events-scroll">
         <table>
           <thead>
@@ -239,49 +253,11 @@ function openLadder(): void {
 </template>
 
 <style scoped>
-.link-btn {
-  border: none;
-  background: none;
-  color: var(--color-primary);
-  cursor: pointer;
-  text-decoration: underline;
-  padding: 0;
-}
-
-.generate-btn {
-  margin-top: 0.25rem;
-}
-
-.bond-warnings {
-  margin: 0.75rem 0;
-  padding-left: 1.1rem;
-  color: var(--color-warning);
-  font-size: 0.85rem;
-}
-
-.events-scroll {
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-}
-
-.events-scroll table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.9rem;
-}
-
-.events-scroll th,
-.events-scroll td {
-  padding: 0.4rem 0.5rem;
-  text-align: right;
-  border-bottom: 1px solid var(--color-divider);
-  white-space: nowrap;
-}
-
-.events-scroll th:first-child,
-.events-scroll td:first-child,
-.events-scroll th:nth-child(2),
-.events-scroll td:nth-child(2) {
-  text-align: left;
-}
+.link-btn { border: none; background: none; color: var(--color-primary); cursor: pointer; text-decoration: underline; padding: 0; }
+.generate-btn { margin-top: 0.25rem; }
+.bond-warnings { margin: 0.75rem 0; padding-left: 1.1rem; color: var(--color-warning); font-size: 0.85rem; }
+.events-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.events-scroll table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.events-scroll th, .events-scroll td { padding: 0.4rem 0.5rem; text-align: right; border-bottom: 1px solid var(--color-divider); white-space: nowrap; }
+.events-scroll th:first-child, .events-scroll td:first-child, .events-scroll th:nth-child(2), .events-scroll td:nth-child(2) { text-align: left; }
 </style>

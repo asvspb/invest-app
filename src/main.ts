@@ -9,6 +9,7 @@ import "./styles/modal.css";
 import "./styles/advisor.css";
 import "./styles/gates.css";
 import "./styles/portfolio.css";
+import "./styles/ui-polish.css";
 
 import {
   mountAdvisorCalculator,
@@ -24,11 +25,13 @@ import {
   mountRealestateCalculator,
   mountRetailCalculator,
   mountSessionAuth,
+  mountToastHost,
 } from "./app/mount";
 import { initTabs } from "./ui/tabs";
 import { initTheme } from "./ui/theme";
 
 function bootstrap(): void {
+  mountToastHost();
   mountBankCalculator();
   mountBondsCalculator();
   mountBondLadder();

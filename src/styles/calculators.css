@@ -129,3 +129,124 @@
   width: 100%;
   height: 120px;
 }
+
+/* ===== Stage 5A: unified calculator anatomy ===== */
+
+/* Input with a unit suffix inside the field (₽, %, мес, ₽/ед. …) */
+.input-unit {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+}
+
+.input-unit > .form-control {
+  padding-right: 44px;
+  width: 100%;
+}
+
+.input-unit-wide > .form-control {
+  padding-right: 56px;
+}
+
+.input-unit::after {
+  content: attr(data-unit);
+  position: absolute;
+  right: 10px;
+  pointer-events: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs, 0.8rem);
+  white-space: nowrap;
+}
+
+/* Refresh button (↻) keeps its fixed width next to a .input-unit */
+.input-with-btn .input-unit {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Checkbox group aligned to the left edge, no jumping rows */
+.calc-checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 0.5rem);
+  margin: var(--space-3, 1rem) 0;
+}
+
+/* Hero result card */
+.calc-hero {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-4, 1.25rem);
+  margin-bottom: var(--space-4, 1.25rem);
+}
+
+.calc-hero-label {
+  display: block;
+  font-size: var(--text-xs, 0.8rem);
+  color: var(--color-text-muted);
+  margin-bottom: 0.25rem;
+}
+
+.calc-hero-value {
+  display: block;
+  font-size: clamp(22px, 2.4vw, 28px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.calc-hero-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: var(--space-3, 1rem);
+  margin-top: var(--space-3, 1rem);
+  padding-top: var(--space-3, 1rem);
+  border-top: 1px solid var(--color-divider);
+}
+
+.calc-hero-metric { min-width: 0; }
+.calc-hero-metric-label { display: block; font-size: var(--text-xs, 0.8rem); color: var(--color-text-muted); }
+.calc-hero-metric-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Key-value breakdown list (replaces flat <p> + dashed <hr>) */
+.calc-kv-list {
+  margin: 0;
+}
+.calc-kv-list .calc-kv-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.calc-kv-list dt {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.calc-kv-list dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.calc-kv-list .calc-kv-strong dd {
+  font-weight: 600;
+}
+
+.calc-section-title {
+  margin: var(--space-4, 1.25rem) 0 var(--space-2, 0.5rem);
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.calc-actions-bar {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: var(--space-3, 1rem);
+}

@@ -4,6 +4,7 @@ import { formatNumber } from "@shared/format";
 import { ASSET_CLASSES } from "@shared/advisor-portfolio";
 import type { MuByClass } from "@shared/portfolio-mu";
 import type { Allocation, AssetClassId } from "@shared/advisor-types";
+import StackedBar, { type StackedBarSegment } from "./ui/StackedBar.vue";
 
 const props = defineProps<{ allocation: Allocation; capitalRub: number; mu: MuByClass }>();
 const emit = defineEmits<{ share: [id: AssetClassId, value: number] }>();
@@ -16,6 +17,16 @@ const onChange = (id: AssetClassId, event: Event): void => {
   const value = Number((event.target as HTMLInputElement).value);
   emit("share", id, Number.isNaN(value) ? 0 : value);
 };
+
+/** Визуализация целевых долей по 7 классам активов (Stage 5B). */
+const segments = computed<StackedBarSegment[]>(() =>
+  ids.map((id) => ({
+    id,
+    label: ASSET_CLASSES[id].nameRu,
+    value: props.allocation[id] ?? 0,
+    formattedValue: `${pct(props.allocation[id] ?? 0)} % · ${rub((props.capitalRub * (props.allocation[id] ?? 0)) / 100)}`,
+  })),
+);
 
 /** Полоса целостности суммы долей: Σ≠100% видна сразу, не только внизу аудита §17. */
 const totalPercent = computed(() =>
@@ -45,6 +56,7 @@ const deltaText = computed(() =>
       <div class="adv-sum-fill" :style="{ width: fillWidth }"></div>
     </div>
   </div>
+  <StackedBar :segments="segments" title="Распределение по классам активов" />
   <div class="table-scroll">
     <table class="adv-table">
       <thead>

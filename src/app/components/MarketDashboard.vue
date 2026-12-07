@@ -2,6 +2,7 @@
 import { formatDecimal, formatRate } from "@shared/format";
 import { useMarketSnapshot } from "./useMarketSnapshot";
 import SectorTrafficLight from "./SectorTrafficLight.vue";
+import SkeletonBlock from "./ui/SkeletonBlock.vue";
 
 const { MOEX_CODES, keyRate, cbrRates, metals, moex, moexMeta, lastUpdated, refreshing, refreshAll } =
   useMarketSnapshot();
@@ -20,7 +21,7 @@ const deviationPct = (code: (typeof MOEX_CODES)[number]): number | null => {
 const deviationText = (code: (typeof MOEX_CODES)[number]): string => {
   const pct = deviationPct(code);
   if (pct === null) return "—";
-  return (pct > 0 ? "+" : pct < 0 ? "−" : "") + formatDecimal(pct) + " %";
+  return (pct > 0 ? "+" : pct < 0 ? "−" : "") + formatDecimal(Math.abs(pct)) + " %";
 };
 
 const deviationClass = (code: (typeof MOEX_CODES)[number]): string => {
@@ -61,7 +62,9 @@ const metalPrice = (code: string): string =>
         <div class="data-section-head"><h3>Ключевая ставка ЦБ</h3></div>
         <p v-if="keyRate.error" class="data-empty" :title="keyRate.detail">нет данных</p>
         <p v-else-if="keyRate.data !== null" class="market-rate-big">{{ rateOne(keyRate.data) }} %</p>
-        <p v-else class="data-empty">загрузка…</p>
+        <div v-else class="skeleton-slot">
+          <SkeletonBlock variant="table" :rows="1" />
+        </div>
         <p class="data-section-sub">ЦБ РФ · обновляется по рабочим дням</p>
       </section>
 
@@ -71,6 +74,9 @@ const metalPrice = (code: string): string =>
           <span v-if="cbrRates.date" class="data-section-sub">ЦБ · на {{ cbrRates.date }}</span>
         </div>
         <p v-if="cbrRates.error" class="data-empty" :title="cbrRates.detail">нет данных</p>
+        <div v-else-if="cbrRates.data === null" class="table-scroll">
+          <SkeletonBlock variant="table" :rows="5" />
+        </div>
         <div v-else class="table-scroll">
           <table class="data-table">
             <thead>
@@ -96,6 +102,9 @@ const metalPrice = (code: string): string =>
           <span v-if="metals.date" class="data-section-sub">ЦБ · на {{ metals.date }}</span>
         </div>
         <p v-if="metals.error" class="data-empty" :title="metals.detail">нет данных</p>
+        <div v-else-if="metals.data === null" class="table-scroll">
+          <SkeletonBlock variant="table" :rows="4" />
+        </div>
         <div v-else class="table-scroll">
           <table class="data-table">
             <thead>

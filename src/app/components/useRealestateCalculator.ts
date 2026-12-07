@@ -3,7 +3,7 @@
  * Extracted from the SFC to keep both files under the 300-line rule.
  */
 
-import { ref } from "vue";
+import { onUnmounted, ref, watch } from "vue";
 import {
   formatDecimal,
   formatInputNumber,
@@ -77,6 +77,32 @@ async function refreshKeyRate(): Promise<void> {
   }
 }
 
+function computeRealestate(): RealestateResult | null {
+  const priceValue = parseFormattedNumber(purchasePrice.value);
+  const rentValue = parseFormattedNumber(monthlyRent.value);
+  const vacancyValue = parseFloat(vacancy.value);
+  const horizonValue = parseInt(horizon.value, 10);
+  const invalid = !(priceValue > 0) || isNaN(rentValue) || rentValue < 0
+    || isNaN(horizonValue) || horizonValue < 1
+    || isNaN(vacancyValue) || vacancyValue < 0 || vacancyValue > VACANCY_MAX_MONTHS;
+  if (invalid) return null;
+  return calculateRealestateInvestment({
+    purchasePrice: priceValue,
+    buyCosts: parseFormattedNumber(buyCosts.value),
+    monthlyRent: rentValue,
+    vacancyMonthsPerYear: vacancyValue,
+    annualCosts: parseFormattedNumber(annualCosts.value),
+    appreciationPercent: parseFloat(appreciation.value),
+    rentGrowthPercent: parseFloat(rentGrowth.value),
+    sellCostsPercent: parseFloat(sellCosts.value),
+    horizonYears: horizonValue,
+    rentRegime: rentRegime.value,
+    holdingCategory: holdingCategory.value,
+    hasPurchaseDocs: hasDocs.value,
+    altRatePercent: parseFloat(altRate.value),
+  });
+}
+
 function calculate(): void {
   error.value = "";
   result.value = null;
@@ -101,23 +127,29 @@ function calculate(): void {
     error.value = "Простой: от 0 до 12 месяцев";
     return;
   }
-
-  result.value = calculateRealestateInvestment({
-    purchasePrice: priceValue,
-    buyCosts: parseFormattedNumber(buyCosts.value),
-    monthlyRent: rentValue,
-    vacancyMonthsPerYear: vacancyValue,
-    annualCosts: parseFormattedNumber(annualCosts.value),
-    appreciationPercent: parseFloat(appreciation.value),
-    rentGrowthPercent: parseFloat(rentGrowth.value),
-    sellCostsPercent: parseFloat(sellCosts.value),
-    horizonYears: horizonValue,
-    rentRegime: rentRegime.value,
-    holdingCategory: holdingCategory.value,
-    hasPurchaseDocs: hasDocs.value,
-    altRatePercent: parseFloat(altRate.value),
-  });
+  result.value = computeRealestate();
 }
+
+const DEBOUNCE_MS = 150;
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Тихий автопересчёт при вводе: невалидные поля не мигают красной ошибкой. */
+function recalculateSilent(): void {
+  const next = computeRealestate();
+  if (next === null) return;
+  result.value = next;
+  error.value = "";
+}
+
+watch([purchasePrice, buyCosts, monthlyRent, annualCosts, vacancy, rentGrowth,
+  appreciation, sellCosts, altRate, horizon, rentRegime, holdingCategory, hasDocs], () => {
+  if (debounceTimer !== null) clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(recalculateSilent, DEBOUNCE_MS);
+});
+
+onUnmounted(() => {
+  if (debounceTimer !== null) clearTimeout(debounceTimer);
+});
 
 function clear(): void {
   purchasePrice.value = "0";
@@ -166,7 +198,7 @@ export function useRealestateCalculator() {
     rentGrowth, appreciation, sellCosts, altRate, horizon,
     rentRegime, holdingCategory, hasDocs,
     error, result, keyRateHint, keyRateLoading,
-    onDigits, onDecimal, refreshKeyRate, calculate, clear,
+    onDigits, onDecimal, refreshKeyRate, calculate, recalculateSilent, clear,
     money, pct, signed, irrOrDash, irrDeltaText, irrDeltaSign,
   };
 }

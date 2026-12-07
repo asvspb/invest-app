@@ -60,6 +60,15 @@
   --sidebar-width: 240px;
   --sidebar-collapsed-width: 64px;
   --topbar-height: 56px;
+
+  /* Series palette (Stage 5B): StackedBar / CompareBars / NAV markers */
+  --color-series-1: #2563eb;
+  --color-series-2: #0d9488;
+  --color-series-3: #d97706;
+  --color-series-4: #7c3aed;
+  --color-series-5: #dc2626;
+  --color-series-6: #0284c7;
+  --color-series-7: #64748b;
 }
 
 [data-theme="dark"] {
@@ -110,4 +119,13 @@
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.45);
   --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.55);
+
+  /* Series palette (Stage 5B): StackedBar / CompareBars / NAV markers */
+  --color-series-1: #60a5fa;
+  --color-series-2: #2dd4bf;
+  --color-series-3: #fbbf24;
+  --color-series-4: #a78bfa;
+  --color-series-5: #f87171;
+  --color-series-6: #38bdf8;
+  --color-series-7: #94a3b8;
 }

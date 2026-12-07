@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { formatDecimal, formatNumber, formatRate } from "@shared/format";
 import type { MetalsChannelId } from "@shared/metals-channels";
 import { useMetalsCalculator } from "./useMetalsCalculator";
+import CompareBars, { type CompareBarItem } from "./ui/CompareBars.vue";
 
 const {
   metal, amount, buyPrice, sellPrice, holdPeriod, hasDocs,
@@ -12,17 +14,52 @@ const {
   money, pct, units, signed, dec,
 } = useMetalsCalculator();
 
-const channelLabel = (id: MetalsChannelId): string =>
-  id === "exchange" && baseSource.value !== "exchange"
-    ? `${CHANNEL_NAMES[id]} · модель от базы`
-    : CHANNEL_NAMES[id];
-
 const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
   bars: "Слитки (банк)",
   oms: "ОМС",
   fund: "БПИФ",
   exchange: "Биржа (GLDRUB_TOM)",
 };
+
+const channelLabel = (id: MetalsChannelId): string =>
+  id === "exchange" && baseSource.value !== "exchange"
+    ? `${CHANNEL_NAMES[id]} · модель от базы`
+    : CHANNEL_NAMES[id];
+
+const channelBars = computed<CompareBarItem[]>(() => {
+  const data = channels.value;
+  if (!data) return [];
+  const better = data.better;
+  return data.channels.map((c) => ({
+    id: c.channel,
+    label: CHANNEL_NAMES[c.channel],
+    value: c.proceeds,
+    formattedValue: `${formatNumber(c.proceeds)} ₽`,
+    highlight: c.channel === better,
+    badge: c.channel === better ? "выгоднее" : undefined,
+  }));
+});
+
+const dealRows = computed(() => {
+  const r = result.value;
+  if (!r) return [];
+  const isExempt = r.tax.isExempt;
+  return [
+    { term: "Куплено грамм", value: units(r.units) },
+    { term: "Получено ₽ при продаже", value: money(r.rubAfterSell) },
+    { term: "Доходность за период", value: pct(r.periodYield) },
+    { term: "Годовая доходность", value: pct(r.yearlyYield) },
+    { term: "Покупка выше учётной цены", value: `${dec(r.spreadBuy)} (${pct(r.marginBuy)})` },
+    { term: "Продажа ниже учётной цены", value: `${dec(r.spreadSell)} (${pct(r.marginSell)})` },
+    { term: "Суммарное отклонение", value: `${dec(r.totalSpread)} (${pct(r.marginTotal)})` },
+    { term: "Период владения", value: `${r.tax.holdingYears.toFixed(1)} лет` },
+    { term: "Льгота (≥3 лет)", value: isExempt ? "Да (≥3 лет)" : "Нет" },
+    { term: "Вычет", value: money(r.tax.deductionApplied) },
+    { term: "Облагаемый доход", value: money(r.tax.taxableIncome) },
+    { term: "Налог к уплате", value: isExempt ? "0 ₽ (освобождено)" : money(r.tax.taxAmount), strong: true },
+    { term: "ИТОГО на руках", value: money(r.finalAmount), strong: true },
+  ];
+});
 </script>
 
 <template>
@@ -48,29 +85,36 @@ const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
             </div>
 
             <div class="form-group">
-              <label for="metal-amount">Сумма в рублях (₽)</label>
-              <input id="metal-amount" type="text" class="form-control" inputmode="numeric"
-                :value="amount" @input="amount = onDigits($event)">
+              <label for="metal-amount">Сумма в рублях</label>
+              <div class="input-unit" data-unit="₽">
+                <input id="metal-amount" type="text" class="form-control" inputmode="numeric"
+                  :value="amount" @input="amount = onDigits($event)">
+              </div>
             </div>
 
             <div class="form-group">
               <label>Режим расчёта</label>
-              <div class="form-check">
-                <input id="metals-mode-deal" type="radio" name="metals-mode" value="deal" v-model="mode">
-                <label for="metals-mode-deal">По ценам сделки</label>
-              </div>
-              <div class="form-check">
-                <input id="metals-mode-channels" type="radio" name="metals-mode" value="channels" v-model="mode">
-                <label for="metals-mode-channels">Сравнить каналы</label>
+              <div class="calc-checks">
+                <div class="form-check">
+                  <input id="metals-mode-deal" type="radio" name="metals-mode" value="deal" v-model="mode">
+                  <label for="metals-mode-deal">По ценам сделки</label>
+                </div>
+                <div class="form-check">
+                  <input id="metals-mode-channels" type="radio" name="metals-mode" value="channels"
+                    v-model="mode">
+                  <label for="metals-mode-channels">Сравнить каналы</label>
+                </div>
               </div>
             </div>
 
             <div v-if="mode === 'channels'">
               <div class="form-group">
-                <label for="metals-base-price">Базовая цена (₽/г)</label>
+                <label for="metals-base-price">Базовая цена</label>
                 <div class="input-with-btn">
-                  <input id="metals-base-price" type="text" class="form-control" inputmode="decimal"
-                    :value="basePrice" @input="basePrice = onDecimal($event); baseSource = ''">
+                  <div class="input-unit" data-unit="₽/г">
+                    <input id="metals-base-price" type="text" class="form-control" inputmode="decimal"
+                      :value="basePrice" @input="basePrice = onDecimal($event); baseSource = ''">
+                  </div>
                   <button v-if="metal === 'Au'" type="button" class="btn btn-fetch"
                     :class="{ loading: exchangeLoading }" @click="refreshGoldRate">↻ Биржа</button>
                 </div>
@@ -80,26 +124,34 @@ const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
               </div>
               <div class="form-row">
                 <div class="form-group col-md-6">
-                  <label for="metals-bars-spread">Слитки: спред, %</label>
-                  <input id="metals-bars-spread" type="text" class="form-control" inputmode="decimal"
-                    :value="barsSpread" @input="barsSpread = onDecimal($event)">
+                  <label for="metals-bars-spread">Слитки: спред</label>
+                  <div class="input-unit" data-unit="%">
+                    <input id="metals-bars-spread" type="text" class="form-control" inputmode="decimal"
+                      :value="barsSpread" @input="barsSpread = onDecimal($event)">
+                  </div>
                 </div>
                 <div class="form-group col-md-6">
-                  <label for="metals-oms-spread">ОМС: спред, %</label>
-                  <input id="metals-oms-spread" type="text" class="form-control" inputmode="decimal"
-                    :value="omsSpread" @input="omsSpread = onDecimal($event)">
+                  <label for="metals-oms-spread">ОМС: спред</label>
+                  <div class="input-unit" data-unit="%">
+                    <input id="metals-oms-spread" type="text" class="form-control" inputmode="decimal"
+                      :value="omsSpread" @input="omsSpread = onDecimal($event)">
+                  </div>
                 </div>
               </div>
               <div class="form-row">
                 <div class="form-group col-md-6">
-                  <label for="metals-fund-fee">БПИФ: комиссия, %</label>
-                  <input id="metals-fund-fee" type="text" class="form-control" inputmode="decimal"
-                    :value="fundFee" @input="fundFee = onDecimal($event)">
+                  <label for="metals-fund-fee">БПИФ: комиссия</label>
+                  <div class="input-unit" data-unit="%">
+                    <input id="metals-fund-fee" type="text" class="form-control" inputmode="decimal"
+                      :value="fundFee" @input="fundFee = onDecimal($event)">
+                  </div>
                 </div>
                 <div class="form-group col-md-6">
-                  <label for="metals-exchange-fee">Биржа: комиссия, %</label>
-                  <input id="metals-exchange-fee" type="text" class="form-control" inputmode="decimal"
-                    :value="exchangeFee" @input="exchangeFee = onDecimal($event)">
+                  <label for="metals-exchange-fee">Биржа: комиссия</label>
+                  <div class="input-unit" data-unit="%">
+                    <input id="metals-exchange-fee" type="text" class="form-control" inputmode="decimal"
+                      :value="exchangeFee" @input="exchangeFee = onDecimal($event)">
+                  </div>
                 </div>
               </div>
               <small class="field-hint">Спреды и комиссии — допущения, проверяйте тарифы банка и
@@ -109,14 +161,18 @@ const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
 
             <div class="form-row" v-if="mode === 'deal'">
               <div class="form-group col-md-6">
-                <label for="metal-buy-price">Цена покупки (₽/г)</label>
-                <input id="metal-buy-price" type="text" class="form-control" inputmode="decimal"
-                  :value="buyPrice" @input="buyPrice = onDecimal($event)">
+                <label for="metal-buy-price">Цена покупки</label>
+                <div class="input-unit" data-unit="₽/г">
+                  <input id="metal-buy-price" type="text" class="form-control" inputmode="decimal"
+                    :value="buyPrice" @input="buyPrice = onDecimal($event)">
+                </div>
               </div>
               <div class="form-group col-md-6">
-                <label for="metal-sell-price">Цена продажи (₽/г)</label>
-                <input id="metal-sell-price" type="text" class="form-control" inputmode="decimal"
-                  :value="sellPrice" @input="sellPrice = onDecimal($event)">
+                <label for="metal-sell-price">Цена продажи</label>
+                <div class="input-unit" data-unit="₽/г">
+                  <input id="metal-sell-price" type="text" class="form-control" inputmode="decimal"
+                    :value="sellPrice" @input="sellPrice = onDecimal($event)">
+                </div>
               </div>
             </div>
             <small class="field-hint" v-if="mode === 'deal'">НДС: только серебро в слитках
@@ -124,13 +180,18 @@ const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
               Уточните у банка, включён ли налог в цену.</small>
 
             <div class="form-group">
-              <label for="metal-hold-period">Период владения (мес)</label>
-              <input id="metal-hold-period" type="number" class="form-control" min="1" v-model="holdPeriod">
+              <label for="metal-hold-period">Период владения</label>
+              <div class="input-unit" data-unit="мес">
+                <input id="metal-hold-period" type="number" class="form-control" min="1"
+                  v-model="holdPeriod">
+              </div>
             </div>
 
-            <div class="form-check">
-              <input id="metal-has-docs" type="checkbox" v-model="hasDocs">
-              <label for="metal-has-docs">Есть документы на покупку (иначе — вычет 250 000 ₽)</label>
+            <div class="calc-checks">
+              <div class="form-check">
+                <input id="metal-has-docs" type="checkbox" v-model="hasDocs">
+                <label for="metal-has-docs">Есть документы на покупку (иначе — вычет 250 000 ₽)</label>
+              </div>
             </div>
 
             <div class="button-group">
@@ -143,10 +204,24 @@ const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
 
       <div class="calc-result">
         <div class="result" v-if="mode === 'channels'">
-          <h2>Сравнение каналов</h2>
-          <p v-if="!channels" class="field-hint">Укажите сумму и базовую цену (цена ЦБ — по «↻»).</p>
-          <template v-else>
-          <div class="table-scroll">
+          <div v-if="channels" class="calc-hero">
+            <span class="calc-hero-label">Выгоднее</span>
+            <span class="calc-hero-value profit-positive">{{ channelLabel(channels.better) }}</span>
+            <div class="calc-hero-metrics">
+              <div class="calc-hero-metric">
+                <span class="calc-hero-metric-label">Экономия ≈</span>
+                <span class="calc-hero-metric-value">{{ formatNumber(channels.savingsRub) }} ₽</span>
+              </div>
+            </div>
+          </div>
+          <p v-else class="empty-state">
+            <span class="empty-state-title">Сравнение ещё не выполнено</span>
+            Укажите сумму и базовую цену (цена ЦБ — по «↻»).
+          </p>
+
+          <CompareBars v-if="channels" :items="channelBars" title="На руках при продаже по базовой цене" />
+
+          <div v-if="channels" class="table-scroll">
             <table class="fx-table">
               <thead>
                 <tr><th>Канал</th><th>Покупка</th><th>Продажа</th><th>Издержки</th><th>Безубыток</th><th>На руках</th></tr>
@@ -164,41 +239,48 @@ const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
                 </tr>
               </tbody>
             </table>
-    </div>
-            <p>Выгоднее: <span>{{ channelLabel(channels.better) }},
-              экономия ≈ {{ formatNumber(channels.savingsRub) }} ₽</span></p>
-            <p class="field-hint">Экономия — разница между лучшим и худшим каналом при продаже
-              по базовой цене. Спреды и комиссии — допущения.</p>
-          </template>
+          </div>
+          <p v-if="channels" class="field-hint">Экономия — разница между лучшим и худшим каналом
+            при продаже по базовой цене. Спреды и комиссии — допущения.</p>
         </div>
         <div class="result" v-else>
           <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-          <h2>Результат:
-            <span :class="(result?.profit ?? 0) >= 0 ? 'profit-positive' : 'profit-negative'">
-              {{ result ? signed(result.profit) : "0 ₽" }}
+
+          <div v-if="result" class="calc-hero">
+            <span class="calc-hero-label">Чистая прибыль</span>
+            <span class="calc-hero-value"
+              :class="result.profit >= 0 ? 'profit-positive' : 'profit-negative'">
+              {{ signed(result.profit) }}
             </span>
-          </h2>
-          <p>Куплено грамм: <span>{{ units(result?.units) }}</span></p>
-          <p>Получено ₽ при продаже: <span>{{ money(result?.rubAfterSell) }}</span></p>
-          <p>Доходность за период: <span>{{ pct(result?.periodYield) }}</span></p>
-          <p>Годовая доходность: <span>{{ pct(result?.yearlyYield) }}</span></p>
-          <hr class="result-divider">
-          <h3 class="deposit-title">Отклонение от учётной цены ЦБ</h3>
-          <p>Покупка выше учётной цены: <span>{{ dec(result?.spreadBuy) }}</span>
-            <span class="spread-pct">{{ pct(result?.marginBuy) }}</span></p>
-          <p>Продажа ниже учётной цены: <span>{{ dec(result?.spreadSell) }}</span>
-            <span class="spread-pct">{{ pct(result?.marginSell) }}</span></p>
-          <p>Суммарное отклонение: <span>{{ dec(result?.totalSpread) }}</span>
-            <span class="spread-pct">{{ pct(result?.marginTotal) }}</span></p>
-          <hr class="result-divider">
-          <h3 class="tax-title">Налог с продажи металла (ст. 217, 220 НК РФ)</h3>
-          <p class="tax-info">Период владения: <span>{{ (result?.tax.holdingYears ?? 0).toFixed(1) }}</span> лет</p>
-          <p class="tax-info">Льгота (≥3 лет): <span>{{ result?.tax.isExempt ? "Да (≥3 лет)" : "Нет" }}</span></p>
-          <p class="tax-info">Вычет: <span>{{ money(result?.tax.deductionApplied) }}</span></p>
-          <p class="tax-info">Облагаемый доход: <span>{{ money(result?.tax.taxableIncome) }}</span></p>
-          <p class="tax-info tax-highlight">Налог к уплате:
-            <span>{{ result?.tax.isExempt ? "0 ₽ (освобождено)" : money(result?.tax.taxAmount) }}</span></p>
-          <p class="deposit-highlight final-deposit">ИТОГО на руках: <span>{{ money(result?.finalAmount) }}</span></p>
+            <div class="calc-hero-metrics">
+              <div class="calc-hero-metric">
+                <span class="calc-hero-metric-label">Итого на руках</span>
+                <span class="calc-hero-metric-value">{{ money(result.finalAmount) }}</span>
+              </div>
+              <div class="calc-hero-metric">
+                <span class="calc-hero-metric-label">Доходность годовых</span>
+                <span class="calc-hero-metric-value">{{ pct(result.yearlyYield) }}</span>
+              </div>
+              <div class="calc-hero-metric">
+                <span class="calc-hero-metric-label">НДФЛ</span>
+                <span class="calc-hero-metric-value">
+                  {{ result.tax.isExempt ? "0 ₽ (освобождено)" : money(result.tax.taxAmount) }}</span>
+              </div>
+            </div>
+          </div>
+
+          <p v-else-if="!error" class="empty-state">
+            <span class="empty-state-title">Расчёт ещё не выполнен</span>
+            Заполните параметры слева, чтобы увидеть расчёт.
+          </p>
+
+          <dl v-if="result" class="calc-kv-list">
+            <div v-for="row in dealRows" :key="row.term" class="calc-kv-row"
+              :class="{ 'calc-kv-strong': row.strong }">
+              <dt>{{ row.term }}</dt>
+              <dd :class="row.strong ? 'profit-positive' : ''">{{ row.value }}</dd>
+            </div>
+          </dl>
         </div>
       </div>
     </div>

@@ -3,7 +3,7 @@
  * Extracted from the SFC to keep both files under the 300-line rule.
  */
 
-import { computed, ref, watch } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import { formatDecimal, formatInputNumber, formatNumber, formatRate, parseFormattedNumber } from "@shared/format";
 import { calculateAssetRoundTrip } from "@shared/asset";
 import {
@@ -143,6 +143,30 @@ async function refreshGoldRate(): Promise<void> {
   }
 }
 
+/** Математика сделки; silent-вариант используется тихим автопересчётом. */
+function computeDeal(): AssetRoundTripResult | null {
+  const amountValue = parseFormattedNumber(amount.value);
+  const buyValue = parseFloat(buyPrice.value);
+  const sellValue = parseFloat(sellPrice.value);
+  const holdMonths = parseInt(holdPeriod.value, 10);
+  const holdValue = isNaN(holdMonths) || holdMonths <= 0
+    ? NaN
+    : Math.max(1, Math.round(holdMonths * DAYS_PER_MONTH));
+  const invalid = isNaN(amountValue) || amountValue <= 0
+    || isNaN(buyValue) || buyValue <= 0
+    || isNaN(sellValue) || sellValue <= 0
+    || isNaN(holdValue) || holdValue <= 0;
+  if (invalid) return null;
+  return calculateAssetRoundTrip({
+    amount: amountValue,
+    buyPrice: buyValue,
+    sellPrice: sellValue,
+    refPrice: cbrPrice.value ?? 0,
+    holdPeriod: holdValue,
+    hasPurchaseDocs: hasDocs.value,
+  });
+}
+
 function calculate(): void {
   error.value = "";
   result.value = null;
@@ -170,16 +194,29 @@ function calculate(): void {
     error.value = "Введите корректный период владения";
     return;
   }
-
-  result.value = calculateAssetRoundTrip({
-    amount: amountValue,
-    buyPrice: buyValue,
-    sellPrice: sellValue,
-    refPrice: cbrPrice.value ?? 0,
-    holdPeriod: holdValue,
-    hasPurchaseDocs: hasDocs.value,
-  });
+  result.value = computeDeal();
 }
+
+const DEBOUNCE_MS = 150;
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Тихий автопересчёт режима «Сделка»; режим «Каналы» уже реактивный (computed). */
+function recalculateSilent(): void {
+  if (mode.value !== "deal") return;
+  const next = computeDeal();
+  if (next === null) return;
+  result.value = next;
+  error.value = "";
+}
+
+watch([amount, buyPrice, sellPrice, holdPeriod, hasDocs], () => {
+  if (debounceTimer !== null) clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(recalculateSilent, DEBOUNCE_MS);
+});
+
+onUnmounted(() => {
+  if (debounceTimer !== null) clearTimeout(debounceTimer);
+});
 
 function clear(): void {
   amount.value = "0";
@@ -210,7 +247,7 @@ export function useMetalsCalculator() {
     cbrHint, cbrLoading, error, result,
     mode, basePrice, barsSpread, omsSpread, fundFee, exchangeFee, channels,
     baseSource, baseHint, exchangeLoading,
-    onDigits, onDecimal, refreshCbrMetals, refreshGoldRate, calculate, clear,
+    onDigits, onDecimal, refreshCbrMetals, refreshGoldRate, calculate, recalculateSilent, clear,
     money, pct, units, signed, dec,
   };
 }
