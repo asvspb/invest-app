@@ -23,7 +23,9 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: 'http://localhost:7777',
-        changeOrigin: true
+        // changeOrigin: false — Host остаётся localhost:5173 (origin страницы),
+        // иначе CSRF-проверка сессий (isSameOriginRequest) отбрасывает вход.
+        changeOrigin: false
       }
     }
   }
