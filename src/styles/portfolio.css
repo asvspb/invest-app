@@ -1,4 +1,5 @@
 /* Портфель: дрейф, очередь событий, график NAV (выделено из advisor.css). */
+@import "./portfolio-workspace.css";
 
 /* Подсветка дрейфа за коридором max(3 п.п., 0.25·w*) */
 .portfolio-drift-warn td {
@@ -85,4 +86,81 @@
 
 .nav-badge-active {
   font-weight: 700;
+}
+/* Empty-state */
+.pf-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1.75rem 1rem;
+  text-align: center;
+  color: var(--color-text-muted);
+  font-size: 0.88rem;
+}
+
+.pf-empty p {
+  margin: 0;
+}
+
+/* Журнал */
+.pf-journal-toolbar {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.pf-search {
+  width: 260px;
+  max-width: 60vw;
+}
+
+.pf-kind-filter {
+  width: 160px;
+}
+
+/* NAV-метрики и легенда */
+.pf-nav-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.75rem;
+}
+
+@media (max-width: 599px) {
+  .pf-nav-metrics {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.pf-nav-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.nav-chart {
+  height: 220px;
+}
+
+.nav-legend {
+  margin: 0;
+}
+
+/* События: метка важности + дата справа */
+.portfolio-events li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.portfolio-event-severity {
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: none;
+}
+
+.portfolio-event-date {
+  margin-left: auto;
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
 }

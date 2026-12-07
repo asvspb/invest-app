@@ -12,7 +12,7 @@ const props = defineProps<{
 const emit = defineEmits<{ recompute: [] }>();
 
 const WIDTH = 600;
-const HEIGHT = 160;
+const HEIGHT = 220;
 const PAD = 8;
 
 const series = computed(() => props.points);
@@ -53,9 +53,15 @@ const badgeClass = computed(() => {
 </script>
 
 <template>
-  <div class="result">
-    <h3 class="tax-title">Динамика портфеля</h3>
-    <p v-if="series.length === 0" class="field-hint">
+  <section class="pf-section">
+    <div class="pf-section-head">
+      <h3>Динамика портфеля (NAV)</h3>
+      <button type="button" class="btn btn-secondary btn-sm" :disabled="recomputing"
+        @click="emit('recompute')">
+        {{ recomputing ? "Пересчёт…" : "Пересчитать сегодня" }}
+      </button>
+    </div>
+    <p v-if="series.length === 0" class="pf-section-meta">
       История NAV появится после первого расчёта (торговый день, после 19:30 МСК).
     </p>
     <template v-else>
@@ -68,23 +74,36 @@ const badgeClass = computed(() => {
         <circle v-for="(dot, index) in staleDots" :key="index" :cx="dot.cx" :cy="dot.cy" r="2.5"
           class="nav-stale-dot" />
       </svg>
-      <p class="field-hint">
-        TR: {{ current ? current.totalReturnIndex.toFixed(4) : "—" }};
-        HWM: {{ current ? current.hwmPeak.toFixed(4) : "—" }};
-        просадка: {{ current ? (current.drawdown * 100).toFixed(2) : "0.00" }} %
+      <p class="nav-legend pf-section-meta">
+        — TR (индекс доходности) · -- HWM (пик)<template v-if="staleDots.length > 0"> · точки = stale-переоценка</template>
       </p>
-      <p v-if="current?.valuationStale" class="field-hint">Последний день помечен как stale.</p>
+      <div class="pf-nav-metrics">
+        <div class="pf-nav-metric">
+          <span class="pf-kpi-label">TR</span>
+          <span class="tabular-nums">{{ current ? current.totalReturnIndex.toFixed(4) : "—" }}</span>
+        </div>
+        <div class="pf-nav-metric">
+          <span class="pf-kpi-label">HWM</span>
+          <span class="tabular-nums">{{ current ? current.hwmPeak.toFixed(4) : "—" }}</span>
+        </div>
+        <div class="pf-nav-metric">
+          <span class="pf-kpi-label">Просадка</span>
+          <span class="tabular-nums">{{ current ? `${(current.drawdown * 100).toFixed(2)} %` : "—" }}</span>
+        </div>
+        <div class="pf-nav-metric">
+          <span class="pf-kpi-label">Статус</span>
+          <span>{{ trigger?.reasonRu ?? "Просадка в норме" }}</span>
+        </div>
+      </div>
+      <p v-if="current?.valuationStale" class="pf-section-meta">Последний день помечен как stale.</p>
     </template>
-    <p :class="badgeClass">{{ trigger?.reasonRu ?? "Просадка в норме" }}</p>
-    <p v-if="trigger?.active && trigger.level === 'L1'" class="field-hint">
+    <p v-if="trigger?.active" :class="badgeClass">{{ trigger.reasonRu }}</p>
+    <p v-if="trigger?.active && trigger.level === 'L1'" class="pf-section-meta">
       Заморозить докупку риска и разобрать декомпозицию просадки по классам.
     </p>
-    <p v-if="trigger?.active && trigger.level === 'L2'" class="field-hint">
+    <p v-if="trigger?.active && trigger.level === 'L2'" class="pf-section-meta">
       Диагностика: кредитный слом vs системная переоценка; план возврата 3 траншами.
     </p>
-    <button type="button" class="btn btn-secondary" :disabled="recomputing" @click="emit('recompute')">
-      Пересчитать сегодня
-    </button>
-    <span v-if="message" class="field-hint"> {{ message }}</span>
-  </div>
+    <p v-if="message" class="pf-section-meta">{{ message }}</p>
+  </section>
 </template>

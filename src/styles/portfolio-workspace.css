@@ -1,0 +1,271 @@
+
+/* ===== Этап 3A: рабочее пространство «Портфель» ===== */
+
+.pf-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+}
+
+.pf-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.pf-title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.pf-meta {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.pf-actions {
+  display: flex;
+  gap: 0.625rem;
+  flex-shrink: 0;
+}
+
+.pf-status-ok {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.85rem;
+  color: var(--color-success);
+  background: var(--color-success-light);
+  border: 1px solid var(--color-success-border);
+  border-radius: var(--radius-sm);
+}
+
+/* KPI-полоса: 4 → 2 → 1 */
+.pf-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.875rem;
+}
+
+@media (max-width: 1023px) {
+  .pf-kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 599px) {
+  .pf-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pf-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.875rem 1rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  min-width: 0;
+}
+
+.pf-kpi-label {
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+}
+
+.pf-kpi-value {
+  font-size: 1.35rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.pf-kpi-sub {
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pf-kpi-warn {
+  color: var(--color-warning);
+}
+
+/* Segmented-вкладки */
+.pf-tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--color-divider);
+  overflow-x: auto;
+}
+
+.pf-tab {
+  padding: 0.5rem 0.9rem;
+  font-size: 0.88rem;
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--transition), border-color var(--transition);
+}
+
+.pf-tab:hover {
+  color: var(--color-text-primary);
+}
+
+.pf-tab-active {
+  color: var(--color-primary);
+  border-bottom-color: var(--color-primary);
+  font-weight: 600;
+}
+
+/* Секции (Level-1 поверхности) */
+.pf-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding: 1rem 1.25rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.pf-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.pf-section-head h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.pf-section-meta {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+.pf-plan-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.pf-plan-actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.pf-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.625rem;
+  margin-top: 0.875rem;
+}
+
+/* Таблицы */
+.pf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.pf-table th,
+.pf-table td {
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--color-divider);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.pf-table th {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.pf-table .pf-col-left {
+  text-align: left;
+}
+
+.pf-table tfoot td {
+  font-weight: 600;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-primary);
+}
+
+.pf-secid {
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin-right: 0.4rem;
+}
+
+.pf-lot-title {
+  color: var(--color-text-secondary);
+}
+
+.pf-drift-warn td {
+  color: var(--color-danger);
+}
+
+/* Бар дрейфа: двухсторонняя шкала 88px от центральной оси */
+.pf-drift-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pf-drift-track {
+  position: relative;
+  width: 88px;
+  height: 6px;
+  flex-shrink: 0;
+  background: var(--color-surface-hover);
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.pf-drift-track::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--color-text-muted);
+}
+
+.pf-drift-fill {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  background: var(--color-primary);
+}
+
+.pf-drift-fill.pf-drift-out {
+  background: var(--color-danger);
+}
+
+.pf-drift-flag {
+  font-size: 0.72rem;
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
