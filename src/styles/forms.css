@@ -116,6 +116,10 @@ select.form-control option {
   padding: 0.4rem 0;
   flex-wrap: wrap;
   justify-content: flex-start;
+  /* Компактный интерлиньяж: бокс подписи ≈ высоте чекбокса, чтобы центр
+     текста совпадал с центром чекбокса (align-items: center делает своё
+     дело только если бокс не раздут межстрочным интервалом). */
+  line-height: 1.25;
 }
 
 /* Несколько пар «чекбокс+подпись» в одном ряду (Банковский): визуальный
@@ -124,7 +128,12 @@ select.form-control option {
   margin-left: 1.25rem;
 }
 
-.form-check-input {
+/* Чекбоксы/радио в парах — со старым классом .form-check-input (Банк)
+   и без него (Валюта/Драгметаллы/Советник маркапят голый input). Без
+   обнуления UA-маржи радио текст уезжает на 4px от центра чекбокса. */
+.form-check-input,
+.form-check > input[type="checkbox"],
+.form-check > input[type="radio"] {
   width: 1.125rem;
   height: 1.125rem;
   margin: 0;
@@ -132,9 +141,15 @@ select.form-control option {
   accent-color: var(--color-primary);
 }
 
-.form-check-label {
+.form-check-label,
+.form-check > label {
   color: var(--color-text-secondary);
   font-size: 0.95rem;
+  /* Гасим глобальный label { margin-bottom: 0.5rem }: маржа снизу при
+     align-items:center сдвигает текст на 4px выше центра чекбокса.
+     Двойной селектор — маркиап части калькуляторов кладёт голый <label>
+     без класса .form-check-label (Валюта, Драгметаллы, Советник). */
+  margin-bottom: 0;
   cursor: pointer;
   user-select: none;
 }
