@@ -34,7 +34,7 @@ export const DEFAULTS = {
   targetYield: 20,
   targetCapital: 50_000_000,
   withdrawal: 0,
-  cushion: 6_000_000,
+  cushion: 7_000_000, // 7 млн на рынках ликвидности и вкладах (решение владельца 08.12.2026, было 6 млн)
   iis: 20_000_000,
   preserveMode: "real" as const,
 };
