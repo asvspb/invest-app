@@ -143,13 +143,6 @@ const TABS = computed(() => [
             :class="{ 'adv-tab-active': activeTab === tab.id }"
             @click="activeTab = tab.id">{{ tab.label }}</button>
         </div>
-        <div class="adv-tabs" role="tablist" aria-label="Разделы аналитики советника">
-          <button v-for="tab in TABS" :key="tab.id" type="button" role="tab"
-            :id="'adv-tab-' + tab.id" :aria-selected="activeTab === tab.id"
-            :aria-controls="'adv-panel-' + tab.id" class="adv-tab"
-            :class="{ 'adv-tab-active': activeTab === tab.id }"
-            @click="activeTab = tab.id">{{ tab.label }}</button>
-        </div>
         <div role="tabpanel" :id="'adv-panel-' + activeTab"
           :aria-labelledby="'adv-tab-' + activeTab" class="adv-tab-body">
 
