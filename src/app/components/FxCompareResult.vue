@@ -18,6 +18,7 @@ const betterText = (r: FxChannelsResult): string => {
 <template>
   <div class="result">
     <h2>Сравнение каналов</h2>
+  <div class="table-scroll">
     <table class="fx-table">
       <thead>
         <tr>
@@ -47,6 +48,7 @@ const betterText = (r: FxChannelsResult): string => {
         </tr>
       </tbody>
     </table>
+    </div>
     <p>Выгоднее: <span>{{ betterText(props.result) }}</span></p>
     <p>Требуемый рост курса:
       <span>{{ growth(props.result.bank.breakEvenGrowthPercent) }} до

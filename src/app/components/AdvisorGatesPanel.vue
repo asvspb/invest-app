@@ -53,6 +53,7 @@ const thresholdLine = (t: Thresholds): string => {
         <button type="button" class="btn btn-secondary gates-full-btn"
           :disabled="props.busy" @click="emit('runFull')">Полный прогон (10 000)</button>
       </p>
+    <div class="table-scroll">
       <table class="gates-table">
         <thead>
           <tr>
@@ -73,6 +74,7 @@ const thresholdLine = (t: Thresholds): string => {
           </tr>
         </tbody>
       </table>
+    </div>
       <p class="gates-note">{{ props.report.disclaimerRu }}</p>
 
       <h4 class="gates-subtitle">Кандидаты оптимизатора</h4>

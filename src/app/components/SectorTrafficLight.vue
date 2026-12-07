@@ -42,9 +42,10 @@ const marginText = (item: SectorSnapshot): string => {
       неделя {{ week || "—" }} · red {{ counts.red }} · yellow {{ counts.yellow }} ·
       green {{ counts.green }} · предварительных {{ counts.provisional }}
     </p>
-    <p v-if="error" class="field-hint">{{ error }}</p>
+    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <p v-else-if="loading" class="field-hint">загрузка…</p>
-    <table v-else class="fx-table book-table">
+  <div v-else class="table-scroll">
+    <table class="fx-table book-table">
       <thead>
         <tr>
           <th>Сектор</th><th>Тикер</th><th>RS 6м</th><th>Маржа</th><th>Флаг</th>
@@ -74,6 +75,7 @@ const marginText = (item: SectorSnapshot): string => {
         </tr>
       </tbody>
     </table>
+    </div>
 
     <button v-if="sectors.length" type="button" class="btn btn-secondary" @click="copyForAdvisor">
       {{ copyState === "ok" ? "Скопировано ✓"
@@ -105,7 +107,7 @@ const marginText = (item: SectorSnapshot): string => {
       </div>
     </div>
     <p class="field-hint">Поставьте 2, если падение маржи второе подряд — от этого зависит цвет.</p>
-    <p v-if="mError" class="field-hint">{{ mError }}</p>
+    <p v-if="mError" class="form-error" role="alert">{{ mError }}</p>
 
     <div class="form-row">
       <div class="form-group col-md-3">
@@ -122,6 +124,6 @@ const marginText = (item: SectorSnapshot): string => {
         <button type="button" class="btn btn-primary" :disabled="eBusy" @click="createEvent">Добавить событие</button>
       </div>
     </div>
-    <p v-if="eError" class="field-hint">{{ eError }}</p>
+    <p v-if="eError" class="form-error" role="alert">{{ eError }}</p>
   </section>
 </template>

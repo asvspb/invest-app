@@ -8,6 +8,7 @@ import BondCouponEditor from "./BondCouponEditor.vue";
 import BondResultPanel from "./BondResultPanel.vue";
 import BondPortfolioHandoff from "./BondPortfolioHandoff.vue";
 import DateInput from "./DateInput.vue";
+import AppModal from "./ui/AppModal.vue";
 
 const {
   quantity,
@@ -185,7 +186,7 @@ function openLadder(): void {
             <li v-for="warning in warnings" :key="warning">{{ warning }}</li>
           </ul>
 
-          <p v-if="errorMessage" class="field-hint">{{ errorMessage }}</p>
+          <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>
 
           <div class="button-group">
             <button type="button" class="btn btn-primary" @click="calculate">Рассчитать</button>
@@ -209,35 +210,31 @@ function openLadder(): void {
       </div>
     </div>
 
-    <div v-if="isModalOpen && result && result.events.length" class="modal"
-      style="display: block" @click.self="closeModal">
-      <div class="modal-content">
-        <span class="close" @click="closeModal">&times;</span>
-        <h2>Детали вычислений</h2>
-        <div class="events-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>№</th>
-                <th>Событие</th>
-                <th>Дата</th>
-                <th>Сумма, ₽</th>
-                <th>Накоплено, ₽</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="event in result.events" :key="event.index">
-                <td>{{ event.index }}</td>
-                <td>{{ event.label }}</td>
-                <td>{{ event.date }}</td>
-                <td>{{ formatDecimal(event.amount) }}</td>
-                <td>{{ formatDecimal(event.cumulativeCashflow) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+    <AppModal :open="isModalOpen && Boolean(result?.events.length)"
+      title="Детали вычислений" @close="closeModal">
+      <div class="events-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>№</th>
+              <th>Событие</th>
+              <th>Дата</th>
+              <th>Сумма, ₽</th>
+              <th>Накоплено, ₽</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="event in result?.events" :key="event.index">
+              <td>{{ event.index }}</td>
+              <td>{{ event.label }}</td>
+              <td>{{ event.date }}</td>
+              <td>{{ formatDecimal(event.amount) }}</td>
+              <td>{{ formatDecimal(event.cumulativeCashflow) }}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
-    </div>
+    </AppModal>
   </div>
 </template>
 
@@ -245,7 +242,7 @@ function openLadder(): void {
 .link-btn {
   border: none;
   background: none;
-  color: var(--color-accent);
+  color: var(--color-primary);
   cursor: pointer;
   text-decoration: underline;
   padding: 0;
@@ -258,14 +255,8 @@ function openLadder(): void {
 .bond-warnings {
   margin: 0.75rem 0;
   padding-left: 1.1rem;
-  color: var(--color-warning, #b45309);
+  color: var(--color-warning);
   font-size: 0.85rem;
-}
-
-.events-scroll {
-  overflow: auto;
-  min-height: 0;
-  padding-right: 0.5rem;
 }
 
 .events-scroll table {

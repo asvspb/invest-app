@@ -1,0 +1,245 @@
+/* Form controls, grid, buttons, hints/errors — single source for all calculators. */
+:root {
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+.form-group {
+  margin-bottom: 1.25rem;
+}
+
+.form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  margin-bottom: 0;
+  align-items: flex-end;
+}
+
+.form-row .form-group {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.col-md-2 {
+  flex: 2 1 110px;
+}
+
+.col-md-3 {
+  flex: 3 1 140px;
+}
+
+.col-md-4 {
+  flex: 4 1 170px;
+}
+
+.col-md-6 {
+  flex: 6 1 210px;
+}
+
+@media (max-width: 640px) {
+  .col-md-2,
+  .col-md-3,
+  .col-md-4,
+  .col-md-6 {
+    flex: 1 1 100%;
+  }
+}
+
+label {
+  display: block;
+  margin-bottom: 0.5rem;
+  color: var(--color-text-secondary);
+  font-weight: 500;
+  font-size: 0.95rem;
+}
+
+/* Unified control look: text / number / date / password / search / select / textarea. */
+input[type="text"],
+input[type="number"],
+input[type="date"],
+input[type="password"],
+input[type="search"],
+select.form-control,
+select.form-select,
+textarea.form-control {
+  width: 100%;
+  min-height: 40px;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+input[type="text"]:hover,
+input[type="number"]:hover,
+input[type="date"]:hover,
+input[type="password"]:hover,
+input[type="search"]:hover,
+select.form-control:hover,
+select.form-select:hover,
+textarea.form-control:hover {
+  border-color: var(--color-border-hover);
+}
+
+select.form-control,
+select.form-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2394a3b8' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  padding-right: 2.25rem;
+  cursor: pointer;
+}
+
+select.form-control option {
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+}
+
+.form-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.form-check-input {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--color-primary);
+}
+
+.form-check-label {
+  color: var(--color-text-secondary);
+  font-size: 0.95rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.button-group {
+  display: flex;
+  gap: 0.75rem;
+}
+
+form .button-group {
+  margin-top: 1.5rem;
+}
+
+.calculator-container > .button-group {
+  margin-top: 2rem;
+}
+
+/* Buttons stretch ONLY inside .button-group (defect D5). */
+.button-group > .btn {
+  flex: 1;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 40px;
+  padding: 0.5rem 1rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  font-weight: 600;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  cursor: pointer;
+  color: var(--color-text-primary);
+  transition: background var(--transition), border-color var(--transition),
+    color var(--transition), transform var(--transition);
+}
+
+.btn-primary {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.btn-primary:hover {
+  background: var(--color-primary-hover);
+}
+
+.btn-secondary {
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  border-color: var(--color-border);
+}
+
+.btn-secondary:hover {
+  background: var(--color-surface-hover);
+  border-color: var(--color-border-hover);
+}
+
+.btn-fetch {
+  flex-shrink: 0;
+  min-width: 40px;
+  width: 40px;
+  padding: 0;
+  background: var(--color-surface-subtle);
+  color: var(--color-primary);
+  border-color: var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: 1.1rem;
+}
+
+.btn-fetch:hover {
+  background: var(--color-surface-hover);
+  border-color: var(--color-border-hover);
+}
+
+.btn-fetch.loading {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.btn-sm {
+  min-height: 32px;
+  padding: 0.25rem 0.65rem;
+  font-size: 0.8rem;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.input-with-btn {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.input-with-btn input[type="text"],
+.input-with-btn input[type="number"],
+.input-with-btn select.form-select {
+  flex: 1;
+}
+
+.field-hint {
+  display: block;
+  margin-top: 0.35rem;
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+}
+
+.form-error {
+  color: var(--color-danger);
+  font-size: 0.85rem;
+  margin: 0.45rem 0;
+  font-weight: 500;
+}

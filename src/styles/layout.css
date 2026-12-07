@@ -12,6 +12,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 0.75rem;
   padding: 1rem 2rem;
   background: var(--color-surface);
   box-shadow: var(--shadow-sm);
@@ -121,6 +122,7 @@
 .theme-toggle {
   width: 40px;
   height: 40px;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -175,7 +177,7 @@ main {
   padding-right: 1rem;
   /* Трек — цвет блока, бегунок — чуть темнее поверхности. */
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--color-surface), #000 18%) transparent;
+  scrollbar-color: var(--color-border-hover) transparent;
 }
 
 .calc-result::-webkit-scrollbar {
@@ -187,7 +189,7 @@ main {
 }
 
 .calc-result::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--color-surface), #000 18%);
+  background: var(--color-border-hover);
   border-radius: 4px;
 }
 

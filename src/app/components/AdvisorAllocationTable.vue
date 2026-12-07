@@ -18,6 +18,7 @@ const onChange = (id: AssetClassId, event: Event): void => {
 </script>
 
 <template>
+<div class="table-scroll">
   <table class="adv-table">
     <thead>
       <tr>
@@ -43,4 +44,5 @@ const onChange = (id: AssetClassId, event: Event): void => {
       </tr>
     </tbody>
   </table>
+    </div>
 </template>

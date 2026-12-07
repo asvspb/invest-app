@@ -42,6 +42,7 @@ const warnings = (order: PlanOrder): string => order.warnings.join(", ") || "—
       <p v-if="props.plan.violations.length" class="adv-error">
         {{ props.plan.violations.join("; ") }}
       </p>
+    <div class="table-scroll">
       <table class="gates-table">
         <thead>
           <tr><th>Сторона</th><th>Класс</th><th>Кол-во</th><th>Сумма, ₽</th><th>Налог, ₽</th><th>Флаги</th></tr>
@@ -57,6 +58,7 @@ const warnings = (order: PlanOrder): string => order.warnings.join(", ") || "—
           </tr>
         </tbody>
       </table>
+    </div>
       <button type="button" class="btn btn-primary"
         :disabled="props.busy || !props.plan.feasible || props.plan.orders.length === 0"
         @click="emit('confirm')">Подтвердить план</button>

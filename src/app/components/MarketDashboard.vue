@@ -49,7 +49,8 @@ const moexTitle = (code: (typeof MOEX_CODES)[number]): string => {
       <section class="result">
         <h3 class="deposit-title">Курсы валют</h3>
         <p v-if="cbrRates.error" class="field-hint" :title="cbrRates.detail">нет данных</p>
-        <table v-else class="fx-table market-table">
+      <div v-else class="table-scroll">
+        <table class="fx-table market-table">
           <thead>
             <tr>
               <th>Валюта</th>
@@ -67,6 +68,7 @@ const moexTitle = (code: (typeof MOEX_CODES)[number]): string => {
             </tr>
           </tbody>
         </table>
+    </div>
         <p class="field-hint" v-if="cbrRates.date">ЦБ · на {{ cbrRates.date }}</p>
       </section>
 

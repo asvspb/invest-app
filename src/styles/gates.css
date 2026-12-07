@@ -1,0 +1,200 @@
+/* Гейты G1–G8 и кандидаты оптимизатора (выделено из advisor.css). */
+
+/* Канонические гейты G1–G8 и кандидаты оптимизатора (§7, §9) */
+.gates-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.gates-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  font-size: 0.9rem;
+}
+
+.gates-busy {
+  margin-left: auto;
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.gates-status {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.gates-status-pass {
+  color: var(--color-success);
+  background: var(--color-success-light);
+}
+
+.gates-status-fail {
+  color: var(--color-danger);
+  background: var(--color-danger-light);
+}
+
+.gates-status-unverified {
+  color: var(--color-fetch);
+  background: var(--color-primary-light);
+}
+
+.gates-banner.gates-status-pass {
+  border-color: var(--color-success);
+}
+
+.gates-banner.gates-status-fail {
+  border-color: var(--color-danger);
+}
+
+.gates-banner.gates-status-unverified {
+  border-color: var(--color-fetch);
+}
+
+.gates-thresholds {
+  margin: 0;
+  font-size: 0.74rem;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.gates-disclaimer {
+  margin: 0;
+  padding: 0.45rem 0.7rem;
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-hover);
+}
+
+.gates-express {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.76rem;
+  color: var(--color-text-muted);
+}
+
+.gates-full-btn {
+  padding: 0.2rem 0.6rem;
+  font-size: 0.74rem;
+}
+
+.gates-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.76rem;
+}
+
+.gates-table th {
+  text-align: left;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+  padding: 0.3rem 0.4rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.gates-table td {
+  padding: 0.32rem 0.4rem;
+  border-bottom: 1px solid var(--color-divider);
+  vertical-align: top;
+}
+
+.gates-table .gates-id,
+.gates-table .gates-fact,
+.gates-table .gates-threshold {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.gates-table .gates-detail {
+  color: var(--color-text-secondary);
+}
+
+.gates-note {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--color-text-muted);
+}
+
+.gates-subtitle {
+  margin: 0.4rem 0 0;
+  font-size: 0.85rem;
+}
+
+.gates-candidates {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.gates-candidate {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 0.6rem 0.7rem;
+  background: var(--color-surface-hover);
+}
+
+.gates-candidate-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.8rem;
+}
+
+.gates-metric {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.gates-apply {
+  margin-left: auto;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.74rem;
+}
+
+.gates-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+
+.gates-chip {
+  padding: 0.12rem 0.45rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  font-size: 0.72rem;
+  color: var(--color-text-secondary);
+}
+
+.gates-chip b {
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.gates-band {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.gates-violations {
+  margin: 0.4rem 0 0;
+  font-size: 0.74rem;
+  color: var(--color-danger);
+}

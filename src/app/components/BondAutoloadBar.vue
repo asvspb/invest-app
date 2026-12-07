@@ -32,7 +32,7 @@ function onQuery(event: Event): void {
         {{ isSearching ? "Поиск..." : "Найти" }}
       </button>
     </div>
-    <p v-if="autoloadError" class="field-hint">{{ autoloadError }}</p>
+    <p v-if="autoloadError" class="form-error" role="alert">{{ autoloadError }}</p>
     <ul v-if="candidates.length > 0" class="candidate-list">
       <li v-for="candidate in candidates" :key="candidate.secid">
         <button type="button" class="candidate" :disabled="isLoadingDetails"
@@ -90,7 +90,7 @@ function onQuery(event: Event): void {
 }
 
 .candidate-cta {
-  color: var(--color-accent);
+  color: var(--color-primary);
   white-space: nowrap;
 }
 
@@ -103,7 +103,7 @@ function onQuery(event: Event): void {
 .link-btn {
   border: none;
   background: none;
-  color: var(--color-accent);
+  color: var(--color-primary);
   cursor: pointer;
   text-decoration: underline;
   padding: 0;

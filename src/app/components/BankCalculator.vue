@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { fetchCbrRateValue } from "../../cbr";
 import { formatDecimal, formatInputNumber, formatNumber, parseFormattedNumber } from "@shared/format";
 import { calculateDeposit, type DepositResult } from "@shared/deposit";
+import AppModal from "./ui/AppModal.vue";
 
 const amount = ref("0");
 const period = ref("");
@@ -191,7 +192,7 @@ const money = (value: number | undefined): string => formatNumber(value ?? 0) + 
 
       <div class="calc-result">
         <div class="result">
-          <p v-if="error" class="field-hint">{{ error }}</p>
+          <p v-if="error" class="form-error" role="alert">{{ error }}</p>
           <h2>Общая прибыль: <span>{{ money(r?.totalProfit) }}</span></h2>
           <p>Прибыль в месяц: <span>{{ money(r?.monthlyProfit) }}</span></p>
           <p>Прибыль за год: <span>{{ money(r?.yearlyProfit) }}</span></p>
@@ -211,27 +212,20 @@ const money = (value: number | undefined): string => formatNumber(value ?? 0) + 
       </div>
     </div>
 
-    <div v-if="modalOpen" class="modal" style="display: block" @click.self="modalOpen = false">
-      <div class="modal-content">
-        <span class="close" @click="modalOpen = false">&times;</span>
-        <h2>Детали вычислений</h2>
-        <div class="details-list">
-          <p v-for="(lines, i) in details" :key="i">
-            <template v-for="(line, j) in lines" :key="j">
-              <br v-if="j > 0">{{ line }}
-            </template>
-          </p>
-        </div>
+    <AppModal :open="modalOpen" title="Детали вычислений" @close="modalOpen = false">
+      <div class="details-list">
+        <p v-for="(lines, i) in details" :key="i">
+          <template v-for="(line, j) in lines" :key="j">
+            <br v-if="j > 0">{{ line }}
+          </template>
+        </p>
       </div>
-    </div>
+    </AppModal>
   </div>
 </template>
 
 <style scoped>
-/* `.modal-content` is a flex column with overflow: hidden, so the list needs its own scroll. */
 .details-list {
-  overflow-y: auto;
-  min-height: 0;
-  padding-right: 0.5rem;
+  padding-right: 0.25rem;
 }
 </style>

@@ -149,7 +149,7 @@ const note = (): string => view.value?.tax.note ?? "—";
 
       <div class="calc-result">
         <div class="result">
-          <p v-if="error" class="field-hint">{{ error }}</p>
+          <p v-if="error" class="form-error" role="alert">{{ error }}</p>
           <h2>Прибыль: <span>{{ money(view?.metrics.profit) }}</span></h2>
           <p>Наценка: <span>{{ pct(view?.metrics.markup) }}</span></p>
           <p>Маржа: <span>{{ pct(view?.metrics.margin) }}</span></p>

@@ -115,7 +115,7 @@ const {
 
       <div class="calc-result">
         <div class="result" v-if="mode === 'trade'">
-          <p v-if="error" class="field-hint">{{ error }}</p>
+          <p v-if="error" class="form-error" role="alert">{{ error }}</p>
           <h2>Результат:
             <span :class="(result?.profit ?? 0) >= 0 ? 'profit-positive' : 'profit-negative'">
               {{ result ? signedMoney(result.profit) : "0 ₽" }}

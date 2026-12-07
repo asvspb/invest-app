@@ -56,7 +56,7 @@ const money = (value: number): string => formatDecimal(value) + " ₽";
         </button>
         <button type="button" class="btn btn-secondary" @click="replacingIndex = null">Отмена</button>
       </div>
-      <p v-if="autoloadError" class="field-hint">{{ autoloadError }}</p>
+      <p v-if="autoloadError" class="form-error" role="alert">{{ autoloadError }}</p>
       <ul v-if="candidates.length > 0" class="candidates">
         <li v-for="candidate in candidates" :key="candidate.secid">
           <button type="button" class="candidate" @click="choose(candidate.secid)">
@@ -131,10 +131,6 @@ const money = (value: number): string => formatDecimal(value) + " ₽";
 </template>
 
 <style scoped>
-.table-scroll {
-  overflow-x: auto;
-}
-
 .ladder-table {
   width: 100%;
   border-collapse: collapse;
@@ -187,7 +183,7 @@ const money = (value: number): string => formatDecimal(value) + " ₽";
 .link-btn {
   border: none;
   background: none;
-  color: var(--color-accent);
+  color: var(--color-primary);
   cursor: pointer;
   text-decoration: underline;
   padding: 0;
@@ -204,15 +200,15 @@ const money = (value: number): string => formatDecimal(value) + " ₽";
 }
 
 .badge.manual {
-  background: var(--color-accent);
-  color: #ffffff;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
 }
 
 .unfilled,
 .rung-warnings {
   margin: 0.75rem 0;
   font-size: 0.85rem;
-  color: var(--color-warning, #b45309);
+  color: var(--color-warning);
 }
 
 .unfilled ul,

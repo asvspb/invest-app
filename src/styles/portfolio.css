@@ -1,0 +1,88 @@
+/* Портфель: дрейф, очередь событий, график NAV (выделено из advisor.css). */
+
+/* Подсветка дрейфа за коридором max(3 п.п., 0.25·w*) */
+.portfolio-drift-warn td {
+  color: var(--color-danger);
+}
+
+/* Очередь событий (информирование, без исполнения) */
+.portfolio-events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.portfolio-events li {
+  padding: 0.3rem 0.5rem;
+  font-size: 0.78rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-hover);
+}
+
+.portfolio-event-critical {
+  border-color: var(--color-danger-border);
+  color: var(--color-danger);
+}
+
+.portfolio-event-warning {
+  border-color: var(--color-warning-border);
+}
+
+.portfolio-event-info {
+  border-color: var(--color-primary-border);
+}
+
+/* График NAV и статус просадки */
+.nav-chart {
+  width: 100%;
+  height: 160px;
+  display: block;
+  background: var(--color-surface-hover);
+  border-radius: var(--radius-md);
+}
+
+.nav-tr {
+  stroke: var(--color-primary);
+  stroke-width: 2;
+}
+
+.nav-hwm {
+  stroke: var(--color-text-muted);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+
+.nav-tr-dot {
+  fill: var(--color-primary);
+}
+
+.nav-stale-dot {
+  fill: var(--color-text-muted);
+  opacity: 0.7;
+}
+
+.nav-badge {
+  margin: 0;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.8rem;
+  border: 1px solid var(--color-success-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-hover);
+}
+
+.nav-badge-l1 {
+  border-color: var(--color-warning-border);
+}
+
+.nav-badge-l2 {
+  border-color: var(--color-danger-border);
+  color: var(--color-danger);
+}
+
+.nav-badge-active {
+  font-weight: 700;
+}

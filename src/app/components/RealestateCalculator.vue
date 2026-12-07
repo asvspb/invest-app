@@ -111,7 +111,7 @@ const {
 
       <div class="calc-result">
         <div class="result">
-          <p v-if="error" class="field-hint">{{ error }}</p>
+          <p v-if="error" class="form-error" role="alert">{{ error }}</p>
           <template v-if="result">
             <p class="tax-info">Вложено: <span>{{ money(result.invested) }}</span></p>
             <p v-if="result.rentRegimeUsed === 'ndfl' && rentRegime === 'npd'"
@@ -123,6 +123,7 @@ const {
               <span class="spread-pct">{{ pct(result.grossYieldPercent) }}</span></p>
             <p class="tax-info">Net за год: <span>{{ money(result.rentNetPerYear1) }}</span>
               <span class="spread-pct">{{ pct(result.netYieldPercent) }}</span></p>
+          <div class="table-scroll">
             <table class="fx-table">
               <thead>
                 <tr><th>Год</th><th>Аренда gross</th><th>Налог</th><th>Net</th></tr>
@@ -136,6 +137,7 @@ const {
                 </tr>
               </tbody>
             </table>
+    </div>
             <p class="tax-info">Аренда net за весь срок: <span>{{ money(result.rentNetTotal) }}</span></p>
             <hr class="result-divider">
             <h3 class="tax-title">Продажа через {{ result.saleTax.holdingYears }} лет</h3>

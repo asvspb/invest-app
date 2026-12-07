@@ -127,7 +127,7 @@ const avgBrier = computed(() => {
           <input id="book-notes" type="text" class="form-control" v-model="fNotes">
         </div>
       </div>
-      <p v-if="formError" class="field-hint">{{ formError }}</p>
+      <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
       <button type="button" class="btn btn-primary" :disabled="formBusy" @click="createForecast">Сохранить прогноз</button>
     </section>
 
@@ -138,10 +138,11 @@ const avgBrier = computed(() => {
           <input type="checkbox" v-model="openOnly" @change="loadForecasts"> Только открытые
         </label>
       </div>
-      <p v-if="listError" class="field-hint">{{ listError }}</p>
+      <p v-if="listError" class="form-error" role="alert">{{ listError }}</p>
       <p v-else-if="listLoading" class="field-hint">загрузка…</p>
       <p v-else-if="forecasts.length === 0" class="field-hint">прогнозов нет</p>
-      <table v-else class="fx-table book-table">
+    <div v-else class="table-scroll">
+      <table class="fx-table book-table">
         <thead>
           <tr><th>Цель</th><th>Метрика</th><th>Прогноз</th><th>Напр./вер.</th><th>Источник</th><th>Сделано</th><th></th></tr>
         </thead>
@@ -158,6 +159,7 @@ const avgBrier = computed(() => {
           </tr>
         </tbody>
       </table>
+    </div>
     </section>
 
     <section class="result book-block">
@@ -188,7 +190,7 @@ const avgBrier = computed(() => {
           </select>
         </div>
       </div>
-      <p v-if="obsError" class="field-hint">{{ obsError }}</p>
+      <p v-if="obsError" class="form-error" role="alert">{{ obsError }}</p>
       <button type="button" class="btn btn-primary" :disabled="obsBusy" @click="createObservation(false)">Сохранить факт</button>
       <button v-if="obsConflict" type="button" class="btn btn-secondary" :disabled="obsBusy"
         @click="createObservation(true)">Перезаписать</button>
@@ -201,10 +203,11 @@ const avgBrier = computed(() => {
         направление верно: {{ directionShare === null ? "—" : formatDecimal(directionShare) + " %" }} ·
         средний Brier: {{ avgBrier === null ? "—" : formatDecimal(avgBrier) }}
       </p>
-      <p v-if="scoreError" class="field-hint">{{ scoreError }}</p>
+      <p v-if="scoreError" class="form-error" role="alert">{{ scoreError }}</p>
       <p v-else-if="scoreLoading" class="field-hint">загрузка…</p>
       <p v-else-if="scored.length === 0" class="field-hint">оценок пока нет</p>
-      <table v-else class="fx-table book-table">
+    <div v-else class="table-scroll">
+      <table class="fx-table book-table">
         <thead>
           <tr><th>Метрика</th><th>Цель</th><th>Прогноз</th><th>Факт</th><th>abs</th><th>%</th><th>Напр.</th><th>Brier</th></tr>
         </thead>
@@ -221,6 +224,7 @@ const avgBrier = computed(() => {
           </tr>
         </tbody>
       </table>
+    </div>
     </section>
   </div>
 </template>

@@ -193,7 +193,7 @@ async function toPortfolio(): Promise<void> {
           <p v-if="manualRungs.length > 0" class="field-hint">
             Ручных ступеней: {{ manualRungs.length }} — сохранятся при пересборке.
           </p>
-          <p v-if="errorMessage" class="field-hint">{{ errorMessage }}</p>
+          <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>
 
           <div class="button-group">
             <button type="button" class="btn btn-primary" :disabled="isLoading" @click="buildLadder">

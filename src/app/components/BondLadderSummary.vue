@@ -53,15 +53,17 @@ function rungWord(count: number): string {
 .ladder-warnings {
   margin: 0.75rem 0;
   padding-left: 1.1rem;
-  color: var(--color-warning, #b45309);
+  color: var(--color-warning);
   font-size: 0.85rem;
 }
 
 .over-budget {
   margin: 0.5rem 0;
   padding: 0.5rem 0.75rem;
-  border-left: 3px solid var(--color-warning, #b45309);
-  color: var(--color-warning, #b45309);
+  border: 1px solid var(--color-warning-border);
+  background: var(--color-warning-light);
+  border-radius: var(--radius-sm);
+  color: var(--color-warning);
   font-weight: 600;
 }
 </style>

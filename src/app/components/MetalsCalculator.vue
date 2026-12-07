@@ -146,6 +146,7 @@ const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
           <h2>Сравнение каналов</h2>
           <p v-if="!channels" class="field-hint">Укажите сумму и базовую цену (цена ЦБ — по «↻»).</p>
           <template v-else>
+          <div class="table-scroll">
             <table class="fx-table">
               <thead>
                 <tr><th>Канал</th><th>Покупка</th><th>Продажа</th><th>Издержки</th><th>Безубыток</th><th>На руках</th></tr>
@@ -163,6 +164,7 @@ const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
                 </tr>
               </tbody>
             </table>
+    </div>
             <p>Выгоднее: <span>{{ channelLabel(channels.better) }},
               экономия ≈ {{ formatNumber(channels.savingsRub) }} ₽</span></p>
             <p class="field-hint">Экономия — разница между лучшим и худшим каналом при продаже
@@ -170,7 +172,7 @@ const CHANNEL_NAMES: Record<MetalsChannelId, string> = {
           </template>
         </div>
         <div class="result" v-else>
-          <p v-if="error" class="field-hint">{{ error }}</p>
+          <p v-if="error" class="form-error" role="alert">{{ error }}</p>
           <h2>Результат:
             <span :class="(result?.profit ?? 0) >= 0 ? 'profit-positive' : 'profit-negative'">
               {{ result ? signed(result.profit) : "0 ₽" }}

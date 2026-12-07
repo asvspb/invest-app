@@ -196,6 +196,7 @@ async function close(lotId: number): Promise<void> {
         <div class="result">
           <h3 class="tax-title">Факт vs Политика</h3>
           <p class="field-hint">Факт: {{ money(factTotal) }} ₽</p>
+        <div class="table-scroll">
           <table class="gates-table">
             <thead>
               <tr><th>Класс</th><th>Цель</th><th>Факт</th><th>Δ</th><th>После</th></tr>
@@ -214,6 +215,7 @@ async function close(lotId: number): Promise<void> {
               </tr>
             </tbody>
           </table>
+    </div>
         </div>
 
         <div class="result">
@@ -222,6 +224,7 @@ async function close(lotId: number): Promise<void> {
             <label for="pf-close-reason">Причина закрытия</label>
             <input id="pf-close-reason" class="form-control" type="text" v-model="closeReason">
           </div>
+        <div class="table-scroll">
           <table class="gates-table">
             <thead>
               <tr><th>Счёт</th><th>Инструмент</th><th>Кол-во</th><th>Цена</th><th>Оценка</th><th></th></tr>
@@ -243,6 +246,7 @@ async function close(lotId: number): Promise<void> {
               </tr>
             </tbody>
           </table>
+    </div>
           <p v-if="openLots.length === 0" class="field-hint">Открытых лотов нет.</p>
           <p v-else class="field-hint">* — цена устарела или котировка недоступна, взята цена покупки.</p>
         </div>
@@ -255,6 +259,7 @@ async function close(lotId: number): Promise<void> {
 
         <div class="result">
           <h3 class="tax-title">Журнал операций</h3>
+        <div class="table-scroll">
           <table class="gates-table">
             <thead>
               <tr><th>Дата</th><th>Тип</th><th>Инструмент</th><th>Сумма</th><th>Причина</th></tr>
@@ -269,6 +274,7 @@ async function close(lotId: number): Promise<void> {
               </tr>
             </tbody>
           </table>
+    </div>
           <p v-if="transactions.length === 0" class="field-hint">Операций нет.</p>
         </div>
       </div>

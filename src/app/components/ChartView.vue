@@ -124,7 +124,7 @@ watch([viewCandles, smaPoints, rsPoints], applyData);
         <button type="button" class="btn btn-secondary" @click="refresh(true)">Обновить</button>
       </div>
     </div>
-    <p v-if="error" class="field-hint">{{ error }}</p>
+    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <p v-else-if="loading" class="field-hint">загрузка…</p>
     <div ref="mainEl" class="chart-main"></div>
     <p class="field-hint">Относительная сила «акции/облигации» (IMOEX к RGBI, старт = 100)</p>
