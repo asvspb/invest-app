@@ -9,89 +9,271 @@
 </head>
 
 <body>
-    <div class="app">
-        <header class="app-header">
-            <div class="app-brand" title="Инвестиционный советник">
-                <svg class="brand-mark" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                    <rect width="16" height="16" rx="3" fill="#2563eb"></rect>
-                    <path d="M4 11V7m4 4V4m4 7V8" stroke="white" stroke-width="2" stroke-linecap="round"></path>
-                </svg>
-                <h1 class="app-title">iCalc</h1>
-                <span class="sr-only">Инвестиционный советник</span>
+    <div class="app-shell">
+        <div class="sidebar-backdrop" data-shell="backdrop" hidden></div>
+
+        <aside class="sidebar" id="app-sidebar" aria-label="Боковая навигация">
+            <div class="sidebar-header">
+                <div class="app-brand" title="Инвестиционный калькулятор">
+                    <svg class="brand-mark" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                        <rect width="16" height="16" rx="3" fill="#2563eb"></rect>
+                        <path d="M4 11V7m4 4V4m4 7V8" stroke="white" stroke-width="2" stroke-linecap="round"></path>
+                    </svg>
+                    <span class="app-title">iCalc</span>
+                </div>
+                <button type="button" class="icon-btn sidebar-collapse-btn" data-shell="collapse"
+                    aria-label="Свернуть боковую панель" aria-expanded="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4 4h6v16H4z"></path>
+                        <path d="M14 9l3 3-3 3"></path>
+                    </svg>
+                </button>
+                <button type="button" class="icon-btn sidebar-close-btn" data-shell="drawer-close"
+                    aria-label="Закрыть меню">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+                        <path d="M6 6l12 12M18 6L6 18"></path>
+                    </svg>
+                </button>
             </div>
-            <nav class="tab-nav" aria-label="Разделы">
-                <button class="group-btn active" data-group="calc">Калькуляторы</button>
-                <button class="group-btn" data-group="manage">Управление</button>
-                <button class="group-btn" data-group="data">Данные</button>
+
+            <nav class="sidebar-nav" role="tablist" aria-label="Разделы приложения" aria-orientation="vertical">
+                <div class="nav-section-label">Управление</div>
+
+                <button type="button" class="nav-item" role="tab" id="tab-portfolio" data-tab="portfolio"
+                    data-group="manage" data-group-label="Управление" data-title="Портфель" title="Портфель"
+                    aria-selected="false" aria-controls="panel-portfolio">
+                    <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"
+                        aria-hidden="true">
+                        <circle cx="12" cy="12" r="9"></circle>
+                        <path d="M12 3v9l6 4"></path>
+                    </svg>
+                    <span class="nav-label">Портфель</span>
+                </button>
+
+                <button type="button" class="nav-item" role="tab" id="tab-advisor" data-tab="advisor"
+                    data-group="manage" data-group-label="Управление" data-title="Советник" title="Советник"
+                    aria-selected="false" aria-controls="panel-advisor">
+                    <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"
+                        aria-hidden="true">
+                        <path d="M12 3a6 6 0 0 0-4 10.5V16h8v-2.5A6 6 0 0 0 12 3z"></path>
+                        <path d="M10 20h4"></path>
+                    </svg>
+                    <span class="nav-label">Советник</span>
+                </button>
+
+                <button type="button" class="nav-item" role="tab" id="tab-bonds" data-tab="bonds"
+                    data-group="manage" data-group-label="Управление" data-title="Облигации" title="Облигации"
+                    aria-selected="false" aria-controls="panel-bonds">
+                    <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"
+                        aria-hidden="true">
+                        <rect x="3" y="7" width="18" height="10" rx="2"></rect>
+                        <path d="M3 12h18"></path>
+                    </svg>
+                    <span class="nav-label">Облигации</span>
+                </button>
+
+                <button type="button" class="nav-item" role="tab" id="tab-ladder" data-tab="ladder"
+                    data-group="manage" data-group-label="Управление" data-title="Лестница" title="Лестница"
+                    aria-selected="false" aria-controls="panel-ladder">
+                    <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"
+                        aria-hidden="true">
+                        <path d="M7 4v16M17 4v16M7 8h10M7 13h10"></path>
+                    </svg>
+                    <span class="nav-label">Лестница</span>
+                </button>
+
+                <div class="nav-section-label">Данные</div>
+
+                <button type="button" class="nav-item" role="tab" id="tab-market" data-tab="market"
+                    data-group="data" data-group-label="Данные" data-title="Рынок" title="Рынок"
+                    aria-selected="false" aria-controls="panel-market">
+                    <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"
+                        aria-hidden="true">
+                        <path d="M4 19h16"></path>
+                        <path d="M6 16l4-5 3 3 5-7"></path>
+                    </svg>
+                    <span class="nav-label">Рынок</span>
+                </button>
+
+                <button type="button" class="nav-item" role="tab" id="tab-chart" data-tab="chart"
+                    data-group="data" data-group-label="Данные" data-title="График" title="График"
+                    aria-selected="false" aria-controls="panel-chart">
+                    <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"
+                        aria-hidden="true">
+                        <path d="M4 19h16"></path>
+                        <path d="M7 15V9M12 15V5M17 15v-4"></path>
+                    </svg>
+                    <span class="nav-label">График</span>
+                </button>
+
+                <button type="button" class="nav-item" role="tab" id="tab-book" data-tab="book"
+                    data-group="data" data-group-label="Данные" data-title="Книга прогнозов" title="Книга прогнозов"
+                    aria-selected="false" aria-controls="panel-book">
+                    <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"
+                        aria-hidden="true">
+                        <path d="M6 3h12v18l-6-3-6 3z"></path>
+                    </svg>
+                    <span class="nav-label">Книга прогнозов</span>
+                </button>
+
+                <div class="nav-section-label">Калькуляторы</div>
+
+                <button type="button" class="nav-item active" role="tab" id="tab-bank" data-tab="bank"
+                    data-group="calc" data-group-label="Калькуляторы" data-title="Банковский" title="Банковский"
+                    aria-selected="true" aria-controls="panel-bank">
+                    <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"
+                        aria-hidden="true">
+                        <path d="M4 10l8-5 8 5"></path>
+                        <path d="M6 10v7M10 10v7M14 10v7M18 10v7"></path>
+                        <path d="M4 20h16"></path>
+                    </svg>
+                    <span class="nav-label">Банковский</span>
+                </button>
+
+                <button type="button" class="nav-item" role="tab" id="tab-retail" data-tab="retail"
+                    data-group="calc" data-group-label="Калькуляторы" data-title="Ретейл" title="Ретейл"
+                    aria-selected="false" aria-controls="panel-retail">
+                    <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"
+                        aria-hidden="true">
+                        <path d="M6 8h12l-1 12H7z"></path>
+                        <path d="M9 8V6a3 3 0 0 1 6 0v2"></path>
+                    </svg>
+                    <span class="nav-label">Ретейл</span>
+                </button>
+
+                <button type="button" class="nav-item" role="tab" id="tab-currency" data-tab="currency"
+                    data-group="calc" data-group-label="Калькуляторы" data-title="Валюта" title="Валюта"
+                    aria-selected="false" aria-controls="panel-currency">
+                    <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"
+                        aria-hidden="true">
+                        <path d="M12 3v18"></path>
+                        <path d="M16 7a4 4 0 0 0-4-2c-2 0-4 1-4 3s2 3 4 3 4 1 4 3-2 3-4 3a4 4 0 0 1-4-2"></path>
+                    </svg>
+                    <span class="nav-label">Валюта</span>
+                </button>
+
+                <button type="button" class="nav-item" role="tab" id="tab-metals" data-tab="metals"
+                    data-group="calc" data-group-label="Калькуляторы" data-title="Драгметаллы" title="Драгметаллы"
+                    aria-selected="false" aria-controls="panel-metals">
+                    <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"
+                        aria-hidden="true">
+                        <circle cx="12" cy="12" r="8"></circle>
+                        <path d="M9 10h6M9 14h6"></path>
+                    </svg>
+                    <span class="nav-label">Драгметаллы</span>
+                </button>
+
+                <button type="button" class="nav-item" role="tab" id="tab-realestate" data-tab="realestate"
+                    data-group="calc" data-group-label="Калькуляторы" data-title="Недвижимость" title="Недвижимость"
+                    aria-selected="false" aria-controls="panel-realestate">
+                    <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"
+                        aria-hidden="true">
+                        <path d="M4 11l8-7 8 7"></path>
+                        <path d="M6 10v10h12V10"></path>
+                    </svg>
+                    <span class="nav-label">Недвижимость</span>
+                </button>
             </nav>
-            <div id="auth-root"></div>
-            <button class="theme-toggle" id="themeToggle" aria-label="Переключить тему">🌙</button>
-        </header>
+        </aside>
 
-        <nav class="tab-subnav" aria-label="Вкладки раздела">
-            <button class="tab-btn active" data-tab="bank" data-group="calc">Банковский</button>
-            <button class="tab-btn" data-tab="retail" data-group="calc">Ретейл</button>
-            <button class="tab-btn" data-tab="currency" data-group="calc">Валюта</button>
-            <button class="tab-btn" data-tab="metals" data-group="calc">Драгметаллы</button>
-            <button class="tab-btn" data-tab="realestate" data-group="calc">Недвижимость</button>
-            <button class="tab-btn" data-tab="advisor" data-group="manage">Советник</button>
-            <button class="tab-btn" data-tab="bonds" data-group="manage">Облигации</button>
-            <button class="tab-btn" data-tab="ladder" data-group="manage">Лестница</button>
-            <button class="tab-btn" data-tab="portfolio" data-group="manage">Портфель</button>
-            <button class="tab-btn" data-tab="market" data-group="data">Рынок</button>
-            <button class="tab-btn" data-tab="book" data-group="data">Книга</button>
-            <button class="tab-btn" data-tab="chart" data-group="data">График</button>
-        </nav>
+        <div class="app-workspace">
+            <header class="topbar">
+                <div class="topbar-left">
+                    <button type="button" class="icon-btn sidebar-open-btn" data-shell="drawer-open"
+                        aria-label="Открыть меню" aria-expanded="false" aria-controls="app-sidebar">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+                            <path d="M4 7h16M4 12h16M4 17h16"></path>
+                        </svg>
+                    </button>
+                    <div class="topbar-breadcrumb">
+                        <span class="breadcrumb-group" data-shell="breadcrumb-group">Калькуляторы</span>
+                        <span class="breadcrumb-sep" aria-hidden="true">/</span>
+                        <h1 class="breadcrumb-title" data-shell="breadcrumb-title">Банковский</h1>
+                    </div>
+                </div>
+                <div class="topbar-actions">
+                    <div id="auth-root"></div>
+                    <button type="button" class="theme-toggle" id="themeToggle" aria-label="Переключить тему"></button>
+                </div>
+            </header>
 
-        <main>
-            <section class="tab-panel active" data-tab="bank">
-                <div id="bank-root"></div>
-            </section>
+            <main class="app-main">
+                <section class="tab-panel active" id="panel-bank" role="tabpanel" aria-labelledby="tab-bank"
+                    data-tab="bank" data-layout="calc">
+                    <div id="bank-root"></div>
+                </section>
 
-            <section class="tab-panel" data-tab="bonds">
-                <div id="bonds-root"></div>
-            </section>
+                <section class="tab-panel" id="panel-bonds" role="tabpanel" aria-labelledby="tab-bonds"
+                    data-tab="bonds" data-layout="calc" hidden>
+                    <div id="bonds-root"></div>
+                </section>
 
-            <section class="tab-panel" data-tab="ladder">
-                <div id="ladder-root"></div>
-            </section>
+                <section class="tab-panel" id="panel-ladder" role="tabpanel" aria-labelledby="tab-ladder"
+                    data-tab="ladder" data-layout="calc" hidden>
+                    <div id="ladder-root"></div>
+                </section>
 
-            <section class="tab-panel" data-tab="retail">
-                <div id="retail-root"></div>
-            </section>
+                <section class="tab-panel" id="panel-retail" role="tabpanel" aria-labelledby="tab-retail"
+                    data-tab="retail" data-layout="calc" hidden>
+                    <div id="retail-root"></div>
+                </section>
 
-            <section class="tab-panel" data-tab="currency">
-                <div id="currency-root"></div>
-            </section>
+                <section class="tab-panel" id="panel-currency" role="tabpanel" aria-labelledby="tab-currency"
+                    data-tab="currency" data-layout="calc" hidden>
+                    <div id="currency-root"></div>
+                </section>
 
-            <section class="tab-panel" data-tab="metals">
-                <div id="metals-root"></div>
-            </section>
+                <section class="tab-panel" id="panel-metals" role="tabpanel" aria-labelledby="tab-metals"
+                    data-tab="metals" data-layout="calc" hidden>
+                    <div id="metals-root"></div>
+                </section>
 
-            <section class="tab-panel" data-tab="realestate">
-                <div id="realestate-root"></div>
-            </section>
+                <section class="tab-panel" id="panel-realestate" role="tabpanel" aria-labelledby="tab-realestate"
+                    data-tab="realestate" data-layout="calc" hidden>
+                    <div id="realestate-root"></div>
+                </section>
 
-            <section class="tab-panel" data-tab="advisor">
-                <div id="advisor-root"></div>
-            </section>
+                <section class="tab-panel" id="panel-advisor" role="tabpanel" aria-labelledby="tab-advisor"
+                    data-tab="advisor" data-layout="wide" hidden>
+                    <div id="advisor-root"></div>
+                </section>
 
-            <section class="tab-panel" data-tab="portfolio">
-                <div id="portfolio-root"></div>
-            </section>
+                <section class="tab-panel" id="panel-portfolio" role="tabpanel" aria-labelledby="tab-portfolio"
+                    data-tab="portfolio" data-layout="wide" hidden>
+                    <div id="portfolio-root"></div>
+                </section>
 
-            <section class="tab-panel" data-tab="market">
-                <div id="market-root"></div>
-            </section>
+                <section class="tab-panel" id="panel-market" role="tabpanel" aria-labelledby="tab-market"
+                    data-tab="market" data-layout="wide" hidden>
+                    <div id="market-root"></div>
+                </section>
 
-            <section class="tab-panel" data-tab="book">
-                <div id="book-root"></div>
-            </section>
+                <section class="tab-panel" id="panel-book" role="tabpanel" aria-labelledby="tab-book"
+                    data-tab="book" data-layout="wide" hidden>
+                    <div id="book-root"></div>
+                </section>
 
-            <section class="tab-panel" data-tab="chart">
-                <div id="chart-root"></div>
-            </section>
-        </main>
+                <section class="tab-panel" id="panel-chart" role="tabpanel" aria-labelledby="tab-chart"
+                    data-tab="chart" data-layout="wide" hidden>
+                    <div id="chart-root"></div>
+                </section>
+            </main>
+        </div>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

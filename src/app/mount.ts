@@ -114,12 +114,14 @@ export function mountChartView(): void {
     mountChart();
     return;
   }
-  const button = document.querySelector<HTMLButtonElement>('.tab-btn[data-tab="chart"]');
-  if (!button) {
-    console.error("[vue] missing chart tab button");
-    return;
-  }
-  button.addEventListener("click", mountChart, { once: true });
+  const onTabChanged = (event: Event): void => {
+    const detail = (event as CustomEvent<{ tab?: string }>).detail;
+    if (detail?.tab === "chart") {
+      document.removeEventListener("tab:changed", onTabChanged);
+      mountChart();
+    }
+  };
+  document.addEventListener("tab:changed", onTabChanged);
 }
 
 /** Header widget: DATA_TOKEN → HttpOnly session (spec-write-session.md part 4). */

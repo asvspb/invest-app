@@ -1,6 +1,7 @@
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/layout.css";
+import "./styles/sidebar.css";
 import "./styles/forms.css";
 import "./styles/components.css";
 import "./styles/calculators.css";

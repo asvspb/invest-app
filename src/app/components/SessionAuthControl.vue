@@ -83,6 +83,7 @@ onUnmounted(detachListeners);
   white-space: nowrap;
 }
 .session-btn {
+  white-space: nowrap;
   cursor: pointer;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);

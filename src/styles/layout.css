@@ -1,24 +1,104 @@
-.app {
-  max-width: 100%;
+/* App shell (Stage 2): sidebar lives in sidebar.css; this file owns the workspace. */
+
+.app-shell {
   min-height: 100vh;
+  display: flex;
+  background: var(--color-bg);
+}
+
+.app-workspace {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
 }
 
-.app-header {
+/* ---------- Top bar ---------- */
+
+.topbar {
   position: sticky;
   top: 0;
   z-index: 100;
+  height: var(--topbar-height);
+  padding: 0 1.5rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  padding: 1rem 2rem;
   background: var(--color-surface);
-  box-shadow: var(--shadow-sm);
   border-bottom: 1px solid var(--color-divider);
-  transition: background var(--transition), box-shadow var(--transition);
 }
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+.topbar-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  font-size: 0.925rem;
+}
+
+.breadcrumb-group,
+.breadcrumb-sep {
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.breadcrumb-title {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.sidebar-open-btn {
+  display: none;
+}
+
+/* ---------- Icon buttons / theme toggle ---------- */
+
+.icon-btn,
+.theme-toggle {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  padding: 0;
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+}
+
+.icon-btn:hover,
+.theme-toggle:hover {
+  border-color: var(--color-primary);
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+}
+
+/* ---------- Brand (inside the sidebar header) ---------- */
 
 .app-brand {
   display: flex;
@@ -26,17 +106,18 @@
   gap: 0.5rem;
   white-space: nowrap;
   cursor: default;
+  min-width: 0;
 }
 
 .brand-mark {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   border-radius: var(--radius-sm, 6px);
   flex-shrink: 0;
 }
 
 .app-title {
-  font-size: 1.25rem;
+  font-size: 1.125rem;
   font-weight: 700;
   color: var(--color-text-primary);
   white-space: nowrap;
@@ -55,103 +136,26 @@
   border: 0;
 }
 
-.tab-nav {
-  display: flex;
-  gap: 0.25rem;
-}
+/* ---------- Main workspace ---------- */
 
-.tab-btn {
-  padding: 0.6rem 1.25rem;
-  background: transparent;
-  color: var(--color-text-secondary);
-  border: none;
-  border-radius: var(--radius-md);
-  font-size: 0.95rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background var(--transition), color var(--transition);
-  display: none;
-}
-
-.tab-btn.shown {
-  display: block;
-}
-
-.tab-btn:hover {
-  background: var(--color-surface-hover);
-  color: var(--color-text-primary);
-}
-
-.tab-btn.active {
-  background: var(--color-primary-light);
-  color: var(--color-primary);
-}
-
-.group-btn {
-  padding: 0.6rem 1.25rem;
-  background: transparent;
-  color: var(--color-text-secondary);
-  border: none;
-  border-bottom: 2px solid transparent;
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
-  font-size: 1rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all var(--transition);
-}
-
-.group-btn:hover {
-  color: var(--color-text-primary);
-}
-
-.group-btn.active {
-  color: var(--color-primary);
-  border-bottom-color: var(--color-primary);
-}
-
-.tab-subnav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  padding: 0.35rem 2rem 0;
-  max-width: 1060px;
-  margin: 0 auto;
-  width: 100%;
-}
-
-.theme-toggle {
-  width: 40px;
-  height: 40px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: 2px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-size: 1.25rem;
-  cursor: pointer;
-  color: var(--color-text-secondary);
-  transition: all var(--transition);
-  padding: 0;
-}
-
-.theme-toggle:hover {
-  border-color: var(--color-primary);
-  background: var(--color-primary-light);
-}
-
-main {
+.app-main {
   flex: 1;
-  display: flex;
-  justify-content: center;
-  padding: 2rem 1rem;
+  padding: 1.5rem 2rem 2.5rem;
+  min-width: 0;
 }
 
 .tab-panel {
   display: none;
   width: 100%;
-  max-width: 1060px;
+  margin: 0 auto;
+}
+
+.tab-panel[data-layout="calc"] {
+  max-width: 1120px;
+}
+
+.tab-panel[data-layout="wide"] {
+  max-width: 1380px;
 }
 
 /* Instant swap: no animation, stable height — the frame never moves. */
@@ -163,18 +167,18 @@ main {
 
 .calc-layout {
   display: grid;
-  grid-template-columns: minmax(420px, 500px) 1fr;
-  gap: 2rem;
+  grid-template-columns: minmax(360px, 460px) minmax(0, 1fr);
+  gap: 1.5rem;
   align-items: start;
 }
 
 .calc-result {
   position: sticky;
-  top: 5rem;
-  max-height: calc(100vh - 7rem);
+  top: calc(var(--topbar-height) + 1.25rem);
+  max-height: calc(100vh - var(--topbar-height) - 2.5rem);
   overflow-y: auto;
-  /* Отступ текста от бегунка: трек 8px + зазор 8px. */
-  padding-right: 1rem;
+  /* Отступ текста от бегунка: трек 8px + зазор 4px. */
+  padding-right: 0.75rem;
   /* Трек — цвет блока, бегунок — чуть темнее поверхности. */
   scrollbar-width: thin;
   scrollbar-color: var(--color-border-hover) transparent;
@@ -193,7 +197,7 @@ main {
   border-radius: 4px;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 1100px) {
   .calc-layout {
     grid-template-columns: 1fr;
   }
@@ -201,5 +205,33 @@ main {
     position: static;
     max-height: none;
     overflow-y: visible;
+    padding-right: 0;
+  }
+}
+
+@media (max-width: 1023px) {
+  .sidebar-open-btn {
+    display: inline-flex;
+  }
+  .icon-btn,
+  .theme-toggle {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+@media (max-width: 768px) {
+  .app-main {
+    padding: 1rem 0.75rem 2rem;
+  }
+  .topbar {
+    padding: 0 0.75rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .breadcrumb-group,
+  .breadcrumb-sep {
+    display: none;
   }
 }
