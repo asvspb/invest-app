@@ -12,6 +12,7 @@
 - **Блокер #0 («серверная сессия для write-access»):** **СНЯТ** (код, тесты и HTTP-смок подтверждены; финальный клик-смок в живом iframe браузера с реальным `DATA_TOKEN` — за владельцем).
 - **Секреты:** `DATA_TOKEN` задан в секретах среды AI Studio; на живом сервере `:3000` `GET /api/auth/session` возвращает `{"required":true,"authenticated":false,"mode":"token"}`.
 - **Сборка и тесты:** `npm run build`, `npm run lint` (`typecheck` + `typecheck:node`) и `npm test` — **41 файл / 388 тестов зелёные** (+26 тестов по `write-session` и `write-access`).
+- **UI/UX родмап:** проведён аудит интерфейса и составлен полный 5-этапный план модернизации `docs/plan-ui-modernization.md` (ожидает выбора этапа владельцем для выпуска ТЗ кодеру).
 
 ---
 
@@ -37,9 +38,10 @@
 
 ## Очередь следующих задач (бэклог)
 
-1. **`TD-31`** (`docs/tech-debt.md`) — rate-limit на `POST /api/auth/session` (следующий приоритет после подтверждения iframe-смока владельцем).
-2. **`docs/ai/coder.md`** — актуализировать описание стека (сейчас устаревшее vanilla JS вместо Vue 3 + Vite 8 + TS 7 + Express 4 + Vitest).
-3. **Унификация 8 GET-only клиентских модулей** на `src/app/api-client.ts` (вне скоупа блокера #0, косметическая/архитектурная чистка).
+1. **UI/UX модернизация (`docs/plan-ui-modernization.md`)** — 5 этапов (Этап 1 P0: дизайн-система/фикс 10 CSS-багов/распил `advisor.css`/`AppModal` → Этап 2 P0: Sidebar + Fluid Workspace → Этап 3 P1: Портфель + Советник → Этап 4 P1: Рынок/Светофор/Книга/График → Этап 5 P2: 7 калькуляторов + SVG-визуализации + скелетоны/тосты). Следующий шаг — ТЗ на Этап 1 (`docs/ai/spec-ui-stage1-design-system.md`).
+2. **`TD-31`** (`docs/tech-debt.md`) — rate-limit на `POST /api/auth/session` (можно параллельно с UI-этапами).
+3. **`docs/ai/coder.md`** — актуализировать описание стека (сейчас устаревшее vanilla JS вместо Vue 3 + Vite 8 + TS 7 + Express 4 + Vitest).
+4. **Унификация 8 GET-only клиентских модулей** на `src/app/api-client.ts` (вне скоупа блокера #0, косметическая/архитектурная чистка).
 
 ---
 
