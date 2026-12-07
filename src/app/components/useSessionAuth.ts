@@ -4,7 +4,11 @@
  */
 
 import { onMounted, onUnmounted, ref } from "vue";
-import { AUTH_REQUIRED_EVENT, apiFetchRaw, apiRequestJson } from "../api-client";
+import { AUTH_CHANGED_EVENT, AUTH_REQUIRED_EVENT, apiFetchRaw, apiRequestJson } from "../api-client";
+
+function notifyAuthChanged(authenticated: boolean): void {
+  document.dispatchEvent(new CustomEvent(AUTH_CHANGED_EVENT, { detail: { authenticated } }));
+}
 
 interface SessionStatus {
   required: boolean;
@@ -57,6 +61,7 @@ export function useSessionAuth() {
       required.value = true;
       formOpen.value = false;
       message.value = "";
+      notifyAuthChanged(true);
       return;
     }
     if (status === 401) {
@@ -79,6 +84,7 @@ export function useSessionAuth() {
     authenticated.value = false;
     formOpen.value = false;
     message.value = "";
+    notifyAuthChanged(false);
   }
 
   onMounted(() => {

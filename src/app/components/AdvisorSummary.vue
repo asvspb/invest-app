@@ -7,6 +7,8 @@ const props = defineProps<{
   tax: AdvisorTaxResult;
   /** TD-30 (часть B): внешний резерв вне советника — только отображение. */
   externalCushionRub?: number;
+  /** Приватный профиль: опциональная подпись состава резерва (из env PROFILE_CUSHION_NOTE). */
+  externalCushionNote?: string;
 }>();
 const rub = (v: number): string => formatNumber(v) + " ₽";
 const pct = (v: number): string => v.toFixed(2);
@@ -35,8 +37,10 @@ const pct = (v: number): string => v.toFixed(2);
       <span class="adv-kpi-sub">гос-риск §13 ≈ {{ props.summary.stateExposurePercent }} %</span>
     </div>
   </div>
-  <p v-if="props.externalCushionRub !== undefined" class="adv-note-row">
-    Внешний резерв (вне советника): {{ rub(props.externalCushionRub) }} —
-    ФДМ 1,2 млн + лестница вкладов 4 × 1,2 млн [факт]
+  <p
+    v-if="(props.externalCushionRub ?? 0) > 0 || props.externalCushionNote"
+    class="adv-note-row"
+  >
+    Внешний резерв (вне советника): {{ rub(props.externalCushionRub ?? 0) }}<template v-if="props.externalCushionNote"> — {{ props.externalCushionNote }}</template>
   </p>
 </template>

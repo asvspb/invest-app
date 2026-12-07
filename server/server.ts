@@ -20,6 +20,7 @@ import { registerChartRoutes } from "./chartRoutes";
 import { registerMoexGoldRoute } from "./moex-gold";
 import { requireWriteAccess } from "./write-access";
 import { registerWriteSessionRoutes } from "./write-session";
+import { registerProfileRoutes } from "./profile-routes";
 import { registerPortfolioHistoryRoutes } from "./history-matrix";
 import { registerPortfolioRoutes } from "./portfolio-routes";
 import { registerPortfolioValuationRoutes } from "./portfolio-valuation";
@@ -187,6 +188,10 @@ app.use("/api/sector", requireWriteAccess);
 
 // Session exchange (spec-write-session): /api/auth/* are open routes, before the /api 404.
 registerWriteSessionRoutes(app);
+
+// Private owner profile (spec-privacy-profile-env): open route with its own access gate,
+// before the /api 404 and outside requireWriteAccess.
+registerProfileRoutes(app);
 
 registerForecastRoutes(app);
 registerSectorRoutes(app);

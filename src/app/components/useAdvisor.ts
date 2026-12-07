@@ -24,23 +24,12 @@ import { DEFAULT_MU_INPUTS, buildExpectedReturns, muInputsFor } from "@shared/po
 import type { AdvisorInputs, Allocation, AssetClassId } from "@shared/advisor-types";
 import { fetchCbrRateValue } from "../../cbr";
 import { useAdvisorGates } from "./useAdvisorGates";
+import { FALLBACK_DEFAULTS, useAdvisorProfile } from "./useAdvisorProfile";
 
-export const DEFAULTS = {
-  capital: 20_000_000,
-  horizon: 4,
-  stop: 15,
-  keyRate: 14,
-  maxKeyRate: 16,
-  targetYield: 20,
-  targetCapital: 50_000_000,
-  withdrawal: 0,
-  cushion: 7_000_000, // 7 млн на рынках ликвидности и вкладах (решение владельца 08.12.2026, было 6 млн)
-  iis: 20_000_000,
-  preserveMode: "real" as const,
-};
+/** Neutral public defaults; the owner's real profile comes from server env via GET /api/profile. */
+export const DEFAULTS = FALLBACK_DEFAULTS;
 
-export const INPUT_ERROR =
-  "Проверьте поля: капитал > 0, горизонт 1–20 лет, стоп и ключевая ставка > 0";
+export const INPUT_ERROR = "Проверьте поля: капитал > 0, горизонт 1–20 лет, стоп и ключевая ставка > 0";
 const COPY_OK = "Скопировано ✓";
 const COPY_FAIL = "Не удалось скопировать";
 const COPY_LABEL = "Копировать отчёт";
@@ -61,6 +50,7 @@ export function useAdvisor() {
   const cushionRaw = ref(formatNumber(DEFAULTS.cushion));
   const iisRaw = ref(formatNumber(DEFAULTS.iis));
   const preserveMode = ref<"real" | "nominal" | "target">(DEFAULTS.preserveMode);
+  const cushionNote = ref<string>(DEFAULTS.cushionNote);
   const autobalance = ref(true);
 
   const allocation = ref<Allocation>({ ...PLAN_V2_SHARES });
@@ -245,6 +235,8 @@ export function useAdvisor() {
 
   const gateState = useAdvisorGates(inputs, allocation);
 
+  useAdvisorProfile({ capitalRaw, horizonRaw, stopRaw, targetCapitalRaw, withdrawalRaw, cushionRaw, iisRaw, preserveMode, cushionNote });
+
   return {
     ASSET_CLASSES,
     PRIORITY_CHAIN_RU,
@@ -261,6 +253,7 @@ export function useAdvisor() {
     cushionRaw,
     iisRaw,
     preserveMode,
+    cushionNote,
     rateLoading,
     copyLabel,
     inputs,

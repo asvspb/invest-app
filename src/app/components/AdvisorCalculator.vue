@@ -16,7 +16,7 @@ import { useAdvisor } from "./useAdvisor";
 const {
   PRIORITY_CHAIN_RU, allocation, autobalance, capitalRaw, horizonRaw, stopRaw,
   keyRateRaw, maxKeyRateRaw, targetYieldRaw, targetCapitalRaw, withdrawalRaw,
-  cushionRaw, iisRaw, preserveMode, rateLoading, copyLabel, inputs, mu, errorText,
+  cushionRaw, iisRaw, preserveMode, cushionNote, rateLoading, copyLabel, inputs, mu, errorText,
   summary, audit, tax, stress, binding, ceiling, reframing, deposit, report,
   planLabel, onShareChange, applyPreset, applyCut, refreshRate, copyReport,
   canonicalReport, optimizerOptions, gatesBusy, bootstrapLabel, riskThresholds,
@@ -158,7 +158,8 @@ const TABS = computed(() => [
             <section v-if="summary && tax" class="adv-section">
               <div class="adv-section-head"><h3>Итоги портфеля</h3></div>
               <AdvisorSummary :summary="summary" :tax="tax"
-                :external-cushion-rub="inputs?.externalCushionRub" />
+                :external-cushion-rub="inputs?.externalCushionRub"
+                :external-cushion-note="cushionNote || undefined" />
             </section>
             <section v-if="binding" class="adv-section">
               <div class="adv-section-head"><h3>Стоп-связка (§7)</h3></div>

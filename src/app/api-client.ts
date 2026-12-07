@@ -5,6 +5,7 @@
  */
 
 export const AUTH_REQUIRED_EVENT = "auth:required";
+export const AUTH_CHANGED_EVENT = "auth:changed";
 const DEFAULT_TIMEOUT_MS = 20_000;
 const MUTATING_METHODS = new Set(["POST", "PATCH", "PUT", "DELETE"]);
 const WRITE_FORBIDDEN_ERROR = "write_forbidden";

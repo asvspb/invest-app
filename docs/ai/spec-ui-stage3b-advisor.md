@@ -179,7 +179,7 @@
      2. *Доход в месяц (нетто)* — `{{ rub(props.tax.netIncomeRub / 12) }}` / подпись `после НДФЛ`
      3. *Капитал через 3 года* — `{{ rub(props.summary.futureCapital3y) }}` / подпись `через 5 лет: {{ rub(props.summary.futureCapital5y) }}`
      4. *Дюрация* — `{{ props.summary.weightedDuration }} лет` / подпись `гос-риск §13 ≈ {{ props.summary.stateExposurePercent }} %`
-   - При `externalCushionRub !== undefined` — тихая строка `.adv-note-row` под KPI-сеткой с полным текстом внешнего резерва (`ФДМ 1,2 млн + лестница вкладов 4 × 1,2 млн [факт]`).
+   - При `externalCushionRub !== undefined` — тихая строка `.adv-note-row` под KPI-сеткой с полным текстом внешнего резерва (подпись состава резерва из env `PROFILE_CUSHION_NOTE`; историческая захардкоженная раскладка «ФДМ 1,2 млн + лестница вкладов 4 × 1,2 млн [факт]» удалена из кода).
 
 3. **`AdvisorStopBinding.vue`:**
    - Пропсы/emits без изменений (`binding`, `@cut`).
