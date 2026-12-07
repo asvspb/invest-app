@@ -126,8 +126,11 @@ function calculate(): void {
 }
 
 function clear(): void {
-  amount.value = DEFAULT_AMOUNT;
-  period.value = DEFAULT_PERIOD;
+  // Полная очистка (решение владельца): нули/пусто + нулевой каркас,
+  // а не возврат к дефолтам с живым расчётом.
+  if (debounceTimer !== null) clearTimeout(debounceTimer);
+  amount.value = "0";
+  period.value = "";
   percent.value = "10";
   cbrRate.value = "21";
   monthlyDeposit.value = "0";
@@ -135,7 +138,7 @@ function clear(): void {
   escrow.value = false;
   lowRate.value = false;
   error.value = "";
-  recalculateSilent();
+  result.value = null;
 }
 
 async function refreshRate(): Promise<void> {
