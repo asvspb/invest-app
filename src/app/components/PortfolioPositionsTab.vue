@@ -33,6 +33,12 @@ function fillWidth(row: DriftRow): number {
   return Math.min(50, Math.round(ratio * 50));
 }
 
+// Двухсторонняя шкала: отрицательный дрейф (недолив) растёт влево от оси.
+function fillLeft(row: DriftRow): number {
+  const width = fillWidth(row);
+  return row.delta < 0 ? 50 - width : 50;
+}
+
 function afterClass(id: string): string {
   const after = props.afterById?.[id];
   return after === undefined ? "—" : `${props.round2(after * 100)} %`;
@@ -61,7 +67,7 @@ function afterClass(id: string): string {
               <span v-if="hasPolicy" class="pf-drift-cell">
                 <span class="pf-drift-track" :class="{ 'pf-drift-out': outOfCorridor(row) }">
                   <span class="pf-drift-fill" :class="{ 'pf-drift-out': outOfCorridor(row) }"
-                    :style="{ width: `${fillWidth(row)}%` }" />
+                    :style="{ width: `${fillWidth(row)}%`, left: `${fillLeft(row)}%` }" />
                 </span>
                 <span class="tabular-nums">{{ row.delta > 0 ? "+" : "" }}{{ round2(row.delta) }} п.п.</span>
                 <span v-if="outOfCorridor(row)" class="pf-drift-flag">вне коридора</span>

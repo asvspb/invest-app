@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from "vue";
+import { reactive, watch } from "vue";
 import { ASSET_CLASSES, ASSET_ORDER } from "@shared/advisor-portfolio";
-import type { NewLot } from "../usePortfolio";
+import type { NewLot } from "./usePortfolio";
 import AppDrawer from "./ui/AppDrawer.vue";
 
 const props = defineProps<{
