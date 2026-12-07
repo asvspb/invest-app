@@ -32,6 +32,14 @@ import { startAutoBackups } from "./backups";
 import { registerWalkforwardRoutes } from "./walkforward-routes";
 import { getCachedKeyRate, setCachedKeyRate } from "./key-rate-state";
 
+// Load .env from the project root (Node 22 built-in, no dotenv dependency).
+// Missing file is fine — everything falls back to defaults.
+try {
+  process.loadEnvFile();
+} catch {
+  // no .env — running on shell env / platform secrets only
+}
+
 const app = express();
 app.use(express.json());
 const DEFAULT_PORT = 7777;
