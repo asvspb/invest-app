@@ -94,14 +94,17 @@ const thresholdLine = (t: Thresholds): string => {
               :disabled="!option.feasible || props.busy"
               @click="emit('apply', option.method)">Подставить веса</button>
           </div>
-          <div v-if="option.feasible" class="gates-chips">
-            <span v-for="id in classes" v-show="(option.weights[id] ?? 0) >= 0.005"
-              :key="id" class="gates-chip">
-              {{ ASSET_CLASSES[id].nameRu }} <b>{{ pct1(option.weights[id] ?? 0) }}</b>
-              <template v-if="option.method !== 'CVAR'">
-                <span class="gates-band">[{{ pct1(option.bandLow[id] ?? 0) }}–{{ pct1(option.bandHigh[id] ?? 0) }}]</span>
-              </template>
-            </span>
+          <div v-if="option.feasible" class="gates-weights-grid">
+            <div v-for="id in classes" v-show="(option.weights[id] ?? 0) >= 0.005"
+              :key="id" class="gates-weight-row">
+              <span class="gates-weight-name">{{ ASSET_CLASSES[id].nameRu }}</span>
+              <span class="gates-weight-val">
+                <strong>{{ pct1(option.weights[id] ?? 0) }}</strong>
+                <template v-if="option.method !== 'CVAR'">
+                  <span class="gates-band">[{{ pct1(option.bandLow[id] ?? 0) }}–{{ pct1(option.bandHigh[id] ?? 0) }}]</span>
+                </template>
+              </span>
+            </div>
           </div>
           <p v-if="option.violations.length" class="gates-violations">
             {{ option.violations.join("; ") }}

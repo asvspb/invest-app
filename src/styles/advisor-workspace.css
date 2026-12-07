@@ -1,0 +1,243 @@
+/* ===== Этап 3B: рабочее пространство «Советник» ===== */
+
+.adv-workspace { display: flex; flex-direction: column; gap: 1rem; width: 100%; }
+
+/* Шапка: заголовок + тихая строка приоритетов §1 (zero-pill) + вердикт гейтов */
+.adv-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.adv-title { margin: 0; font-size: 1.5rem; font-weight: 600; color: var(--color-text-primary); }
+
+/* zero-pill: без рамки и заливки */
+.adv-priority { margin: 0.25rem 0 0; font-size: 0.82rem; color: var(--color-text-muted); }
+
+.adv-header-actions { display: flex; flex-shrink: 0; }
+
+.adv-verdict-btn {
+  padding: 0.4rem 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.adv-verdict-btn:disabled { cursor: default; }
+.adv-verdict-btn.adv-verdict-empty { color: var(--color-text-muted); background: var(--color-surface-hover); }
+/* Тулбар: segmented-пресеты + сводка плана */
+.adv-toolbar { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+
+.adv-presets {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.adv-preset {
+  padding: 0.35rem 0.8rem;
+  font-size: 0.82rem;
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.adv-preset:hover { color: var(--color-text-primary); }
+.adv-preset-active { background: var(--color-primary); color: var(--color-on-primary); font-weight: 600; }
+
+.adv-plan-meta { font-size: 0.8rem; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+/* 2-колоночная сетка: 460px параметры + гибкая аналитика */
+.adv-grid { display: grid; grid-template-columns: 460px minmax(0, 1fr); gap: 1rem; align-items: start; }
+.adv-form-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 0.75rem; }
+
+@media (max-width: 1080px) {
+  .adv-grid,
+  .adv-form-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Левая панель: единая Level-1 поверхность, hairline-секции */
+.adv-params-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.adv-params-sec { padding: 0.9rem 1.1rem; }
+
+.adv-params-sec + .adv-params-sec { border-top: 1px solid var(--color-divider); }
+
+/* Сворачиваемая секция «Потоки, ставки и цели» */
+.adv-collapse-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.35rem 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+}
+.adv-collapse-summary { margin-left: 0.35rem; font-weight: 400; font-size: 0.74rem; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.adv-chevron { flex-shrink: 0; color: var(--color-text-muted); transition: transform var(--transition); }
+
+.adv-chevron.open { transform: rotate(180deg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .adv-chevron { transition: none; }
+}
+
+.adv-flows-body { margin-top: 0.6rem; }
+
+/* Заголовок секции 3 + чекбокс авто-балансировки */
+.adv-alloc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.25rem;
+}
+
+.adv-alloc-head h3 { margin: 0; font-size: 0.95rem; font-weight: 600; color: var(--color-text-primary); }
+
+/* Полоса Σ долей */
+.adv-alloc-sum { margin: 0.4rem 0 0.2rem; }
+
+.adv-sum-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.adv-sum-delta { margin-left: 0.35rem; color: var(--color-danger); font-weight: 600; }
+.adv-sum-rub { color: var(--color-text-muted); }
+.adv-sum-track { height: 4px; margin-top: 0.3rem; background: var(--color-surface-hover); border-radius: 2px; overflow: hidden; }
+
+.adv-sum-fill { height: 100%; background: var(--color-danger); }
+
+.adv-alloc-sum.balanced .adv-sum-fill { background: var(--color-success); }
+/* Правая аналитика: segmented-вкладки (визуальный брат .pf-tabs) */
+.adv-analytics { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.adv-tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--color-divider); overflow-x: auto; }
+
+.adv-tab {
+  padding: 0.5rem 0.9rem;
+  font-size: 0.88rem;
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--transition), border-color var(--transition);
+}
+
+.adv-tab:hover { color: var(--color-text-primary); }
+.adv-tab-active { color: var(--color-primary); border-bottom-color: var(--color-primary); font-weight: 600; }
+.adv-tab-body { display: flex; flex-direction: column; gap: 1rem; }
+
+/* Level-1 секции правой панели */
+.adv-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding: 1rem 1.25rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+.adv-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+
+.adv-section-head h3 { margin: 0; font-size: 1.05rem; font-weight: 600; color: var(--color-text-primary); }
+.adv-policy-block { border-top: 1px solid var(--color-divider); padding-top: 0.75rem; }
+
+.adv-footnote { margin: 0; font-size: 0.74rem; color: var(--color-text-muted); }
+/* KPI-сетка итогов: 4 → 2 → 1 */
+.adv-kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.75rem; }
+
+@media (max-width: 1200px) {
+  .adv-kpi-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (max-width: 599px) {
+  .adv-kpi-grid { grid-template-columns: 1fr; }
+}
+
+.adv-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.7rem 0.85rem;
+  background: var(--color-surface-hover);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+
+.adv-kpi-label { font-size: 0.74rem; color: var(--color-text-muted); }
+.adv-kpi-value { font-size: 1.2rem; font-weight: 600; color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+.adv-kpi-sub { font-size: 0.74rem; color: var(--color-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.adv-note-row { margin: 0.5rem 0 0; font-size: 0.76rem; color: var(--color-text-muted); }
+
+/* Ключ-значение списки */
+.adv-kv-head { margin: 0; font-size: 0.88rem; font-weight: 600; color: var(--color-text-primary); }
+.adv-kv-list { margin: 0; display: flex; flex-direction: column; }
+.adv-kv-row { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.3rem 0; border-bottom: 1px solid var(--color-divider); font-size: 0.8rem; }
+
+.adv-kv-row:last-child { border-bottom: none; }
+.adv-kv-row dt { color: var(--color-text-secondary); }
+.adv-kv-row dd { margin: 0; text-align: right; color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+
+.adv-kv-row dd.adv-kv-ok { color: var(--color-success); white-space: normal; }
+.adv-kv-row dd.adv-kv-danger { color: var(--color-danger); font-weight: 600; white-space: normal; }
+.adv-kv-row.adv-kv-accent dt,
+.adv-kv-row.adv-kv-accent dd { color: var(--color-text-primary); font-weight: 600; }
+
+@media (max-width: 640px) {
+  .adv-kv-row { flex-direction: column; gap: 0.15rem; }
+  .adv-kv-row dd { text-align: left; }
+}
+
+/* Статусы: утверждение политики, АСВ */
+.adv-status-ok {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.85rem;
+  color: var(--color-success);
+  background: var(--color-success-light);
+  border: 1px solid var(--color-success-border);
+  border-radius: var(--radius-sm);
+}
+.adv-asv { margin: 0; padding: 0.5rem 0.75rem; font-size: 0.82rem; border-radius: var(--radius-sm); }
+.adv-asv.adv-asv-ok { color: var(--color-success); background: var(--color-success-light); border: 1px solid var(--color-success-border); }
+.adv-asv.adv-asv-bad { color: var(--color-danger); background: var(--color-danger-light); border: 1px solid var(--color-danger-border); }
+.adv-asv.adv-asv-neutral { color: var(--color-text-secondary); background: var(--color-surface-hover); border: 1px solid var(--color-border); }
+/* Сворачиваемая справка 363-ФЗ */
+.adv-subdetails summary { margin-top: 0.5rem; cursor: pointer; font-weight: 600; font-size: 0.85rem; }
+
+.adv-subdetails[open] summary { margin-bottom: 0.5rem; }

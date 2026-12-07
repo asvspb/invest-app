@@ -7,9 +7,10 @@ defineEmits<{ cut: [] }>();
 
 <template>
   <div class="adv-binding" :class="props.binding.passes ? 'binding-pass' : 'binding-fail'">
-    <p class="tax-highlight">{{ props.binding.passes ? "✓" : "⚠" }}: {{ props.binding.verdictRu }}</p>
+    <span class="adv-binding-status">
+      {{ props.binding.passes ? "✓" : "⚠" }} {{ props.binding.verdictRu }}
+    </span>
+    <button v-if="!props.binding.passes" type="button" class="btn btn-primary btn-sm"
+      @click="$emit('cut')">Резать акции до нормы</button>
   </div>
-  <button v-if="!props.binding.passes" type="button" class="btn btn-primary" @click="$emit('cut')">
-    Резать акции до нормы
-  </button>
 </template>

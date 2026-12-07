@@ -11,22 +11,40 @@ const rub = (v: number): string => formatNumber(v) + " ₽";
 </script>
 
 <template>
-  <p class="deposit-highlight">Честный потолок внутри стопа:
-    {{ props.ceiling.honestCeilingGrossPercent }} % брутто</p>
-  <p :class="props.ceiling.isContradictingStop ? 'tax-highlight' : 'tax-info'">
-    Запрошено {{ props.ceiling.requestedYieldPercent }}% —
-    {{ props.ceiling.isContradictingStop
-      ? `ПРОТИВОРЕЧИТ стопу ${props.inputs.stopPercent}% (§6)`
-      : "совместимо со стопом" }}
-  </p>
-  <p class="tax-info">Плечо 1.4× (фондирование {{ props.ceiling.leverageFundingPercent }}%):
-    {{ props.ceiling.leverageGrossPercent }} % брутто, но стресс
-    {{ props.ceiling.leverageWorstStressPercent }}% — пробой стопа</p>
-  <hr>
-  <p class="deposit-title">Цель {{ rub(props.reframing.targetCapitalRub) }} за
-    {{ props.inputs.horizonYears }} лет:</p>
-  <p class="tax-info">Даёт только доходность: {{ rub(props.reframing.yieldOnlyCapitalRub) }}</p>
-  <p class="tax-info">Дефицит: {{ rub(props.reframing.deficitRub) }}</p>
-  <p class="deposit-highlight">Нужно пополнять:
-    {{ rub(props.reframing.requiredAnnualContributionRub) }}/год — без роста риска</p>
+  <h4 class="adv-kv-head">Потолок доходности (§6)</h4>
+  <dl class="adv-kv-list">
+    <div class="adv-kv-row">
+      <dt>Честный потолок внутри стопа</dt>
+      <dd>{{ props.ceiling.honestCeilingGrossPercent }} % брутто</dd>
+    </div>
+    <div class="adv-kv-row">
+      <dt>Запрос доходности</dt>
+      <dd :class="props.ceiling.isContradictingStop ? 'adv-kv-danger' : 'adv-kv-ok'">
+        {{ props.ceiling.isContradictingStop ? "⚠ ПРОТИВОРЕЧИТ" : "✓ совместимо" }} —
+        запрошено {{ props.ceiling.requestedYieldPercent }}% против стопа
+        {{ props.inputs.stopPercent }}%
+      </dd>
+    </div>
+    <div class="adv-kv-row">
+      <dt>Плечо 1.4× (фондирование {{ props.ceiling.leverageFundingPercent }}%)</dt>
+      <dd>{{ props.ceiling.leverageGrossPercent }} % брутто, стресс
+        {{ props.ceiling.leverageWorstStressPercent }}% — пробой стопа</dd>
+    </div>
+  </dl>
+  <h4 class="adv-kv-head">Цель {{ rub(props.reframing.targetCapitalRub) }} за
+    {{ props.inputs.horizonYears }} лет</h4>
+  <dl class="adv-kv-list">
+    <div class="adv-kv-row">
+      <dt>Даёт только доходность</dt>
+      <dd>{{ rub(props.reframing.yieldOnlyCapitalRub) }}</dd>
+    </div>
+    <div class="adv-kv-row">
+      <dt>Дефицит</dt>
+      <dd>{{ rub(props.reframing.deficitRub) }}</dd>
+    </div>
+    <div class="adv-kv-row adv-kv-accent">
+      <dt>Нужно пополнять</dt>
+      <dd>{{ rub(props.reframing.requiredAnnualContributionRub) }}/год — без роста риска</dd>
+    </div>
+  </dl>
 </template>

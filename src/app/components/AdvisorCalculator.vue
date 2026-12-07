@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { ref } from "vue";
-import { formatNumber, parseFormattedNumber } from "@shared/format";
-import AdvisorAllocationTable from "./AdvisorAllocationTable.vue";
+import { computed, ref } from "vue";
 import AdvisorAudit from "./AdvisorAudit.vue";
 import AdvisorDeposit from "./AdvisorDeposit.vue";
 import AdvisorGatesPanel from "./AdvisorGatesPanel.vue";
+import AdvisorParamsPanel from "./AdvisorParamsPanel.vue";
 import AdvisorStopBinding from "./AdvisorStopBinding.vue";
 import AdvisorStressGrid from "./AdvisorStressGrid.vue";
 import AdvisorSummary from "./AdvisorSummary.vue";
@@ -13,221 +12,190 @@ import AdvisorYield from "./AdvisorYield.vue";
 import { useAdvisor } from "./useAdvisor";
 
 const {
-  ASSET_CLASSES,
-  PRIORITY_CHAIN_RU,
-  allocation,
-  autobalance,
-  capitalRaw,
-  horizonRaw,
-  stopRaw,
-  keyRateRaw,
-  maxKeyRateRaw,
-  targetYieldRaw,
-  targetCapitalRaw,
-  withdrawalRaw,
-  cushionRaw,
-  iisRaw,
-  preserveMode,
-  rateLoading,
-  copyLabel,
-  inputs,
-  mu,
-  errorText,
-  summary,
-  audit,
-  tax,
-  stress,
-  binding,
-  ceiling,
-  reframing,
-  deposit,
-  report,
-  planLabel,
-  onShareChange,
-  applyPreset,
-  applyCut,
-  refreshRate,
-  copyReport,
-  canonicalReport,
-  optimizerOptions,
-  gatesBusy,
-  bootstrapLabel,
-  riskThresholds,
-  historyLabel,
-  policyMessage,
-  approving,
-  applyOptimizerWeights,
-  runFullGates,
+  PRIORITY_CHAIN_RU, allocation, autobalance, capitalRaw, horizonRaw, stopRaw,
+  keyRateRaw, maxKeyRateRaw, targetYieldRaw, targetCapitalRaw, withdrawalRaw,
+  cushionRaw, iisRaw, preserveMode, rateLoading, copyLabel, inputs, mu, errorText,
+  summary, audit, tax, stress, binding, ceiling, reframing, deposit, report,
+  planLabel, onShareChange, applyPreset, applyCut, refreshRate, copyReport,
+  canonicalReport, optimizerOptions, gatesBusy, bootstrapLabel, riskThresholds,
+  historyLabel, policyMessage, approving, applyOptimizerWeights, runFullGates,
   approveCurrentPolicy,
 } = useAdvisor();
 
 const policyLabel = ref("v2.2");
+const activeTab = ref<"overview" | "gates" | "stress" | "tax">("overview");
 
-void ASSET_CLASSES;
+/** Локальный UI-стейт активного пресета; сбрасывается при ручных правках долей. */
+const activePreset = ref<"v2" | "cautious" | "maxyield" | "minrisk" | null>("v2");
+const PRESETS = [
+  { id: "v2", label: "План v2" },
+  { id: "cautious", label: "Осторожный" },
+  { id: "maxyield", label: "Макс. доходность" },
+  { id: "minrisk", label: "Мин. риск" },
+] as const;
+type PresetId = (typeof PRESETS)[number]["id"];
 
-function onMoney(event: Event): string {
-  const input = event.target as HTMLInputElement;
-  input.value = formatNumber(parseFormattedNumber(input.value));
-  return input.value;
+function pickPreset(kind: PresetId): void {
+  activePreset.value = kind;
+  applyPreset(kind);
+}
+function handleShare(id: Parameters<typeof onShareChange>[0], value: number): void {
+  activePreset.value = null;
+  onShareChange(id, value);
+}
+function handleCut(): void {
+  activePreset.value = null;
+  applyCut();
+}
+function handleApplyOptimizer(method: "ERC" | "HRP" | "CVAR"): void {
+  activePreset.value = null;
+  applyOptimizerWeights(method);
 }
 
-function onDecimal(event: Event): string {
-  const input = event.target as HTMLInputElement;
-  input.value = input.value.replace(",", ".").replace(/[^\d.]/g, "");
-  return input.value;
-}
+/** Вердикт гейтов в шапке — кликабельный, никогда «только цвет». */
+const verdictClass = computed(() => {
+  if (gatesBusy.value) return "";
+  if (!canonicalReport.value) return "adv-verdict-empty";
+  return `gates-status gates-status-${canonicalReport.value.overallStatus.toLowerCase()}`;
+});
+const verdictText = computed(() => {
+  if (gatesBusy.value) return "Гейты G1–G8: пересчёт…";
+  if (canonicalReport.value) return `Гейты G1–G8: ${canonicalReport.value.overallStatus}`;
+  return "Гейты G1–G8: нет данных";
+});
+const TABS = computed(() => [
+  { id: "overview" as const, label: "Обзор" },
+  { id: "gates" as const, label: canonicalReport.value
+    ? `Гейты G1–G8 · ${canonicalReport.value.overallStatus}` : "Гейты G1–G8" },
+  { id: "stress" as const, label: "Стресс и потолок" },
+  { id: "tax" as const, label: "Налоги, вклады и отчёт" },
+]);
 </script>
 
 <template>
-  <div class="calculator-container">
-    <h2 class="calculator-title">Советник — Wealth Advisor v4.0</h2>
-    <p class="adv-priority">Приоритеты §1: {{ PRIORITY_CHAIN_RU }}</p>
-    <div class="calc-layout">
-      <div class="calc-form">
-        <div class="form-group">
-          <label for="adv-capital">Капитал (₽)</label>
-          <input id="adv-capital" type="text" class="form-control" inputmode="numeric"
-            :value="capitalRaw" @change="capitalRaw = onMoney($event)">
-        </div>
-        <div class="form-row">
-          <div class="form-group col-md-6">
-            <label for="adv-horizon">Горизонт (лет)</label>
-            <input id="adv-horizon" type="number" class="form-control" min="1" max="20"
-              :value="horizonRaw" @change="horizonRaw = ($event.target as HTMLInputElement).value">
-          </div>
-          <div class="form-group col-md-6">
-            <label for="adv-stop">Стоп-триггер (%)</label>
-            <input id="adv-stop" type="text" class="form-control" inputmode="decimal"
-              :value="stopRaw" @change="stopRaw = onDecimal($event)">
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="form-group col-md-6">
-            <label for="adv-withdrawal">Годовое изъятие (₽/год, номинал)</label>
-            <input id="adv-withdrawal" type="text" class="form-control" inputmode="numeric"
-              :value="withdrawalRaw" @change="withdrawalRaw = onMoney($event)">
-            <small class="field-hint">Не индексируется; в режиме real инфляция учтена в требуемой доходности</small>
-          </div>
-          <div class="form-group col-md-6">
-            <label for="adv-cushion">Внешняя подушка (₽)</label>
-            <input id="adv-cushion" type="text" class="form-control" inputmode="numeric"
-              :value="cushionRaw" @change="cushionRaw = onMoney($event)">
-            <small class="field-hint">Уменьшает Контур А, из капитала не вычитается</small>
-          </div>
-        </div>
-        <div class="form-group">
-          <label for="adv-iis">На ИИС-3 (₽)</label>
-          <input id="adv-iis" type="text" class="form-control" inputmode="numeric"
-            :value="iisRaw" @change="iisRaw = onMoney($event)">
-          <small class="field-hint">НДФЛ внутри ИИС-3 не удерживается; аллокация одна [модель]</small>
-        </div>
-        <div class="form-group">
-          <label for="adv-preserve">Режим сохранения</label>
-          <select id="adv-preserve" class="form-control" v-model="preserveMode">
-            <option value="real">Сохранить реальную стоимость</option>
-            <option value="nominal">Сохранить номинал</option>
-            <option value="target">Максимум прибыли (по цели)</option>
-          </select>
-          <small v-if="preserveMode === 'target'" class="field-hint">
-            Требуемая доходность = IRR к целевой сумме; цель выше потолка μ → «недостижимо».
-            Стоп-триггер и лимиты риска действуют без послаблений
-          </small>
-        </div>
-        <div class="form-row">
-          <div class="form-group col-md-6">
-            <label for="adv-keyrate">Ключевая ставка (%)</label>
-            <div class="input-with-btn">
-              <input id="adv-keyrate" type="text" class="form-control" inputmode="decimal"
-                :value="keyRateRaw" @change="keyRateRaw = onDecimal($event)">
-              <button type="button" class="btn btn-fetch" :class="{ loading: rateLoading }"
-                @click="refreshRate">↻</button>
-            </div>
-          </div>
-          <div class="form-group col-md-6">
-            <label for="adv-maxkeyrate">Макс. ставка года (%)</label>
-            <input id="adv-maxkeyrate" type="text" class="form-control" inputmode="decimal"
-              :value="maxKeyRateRaw" @change="maxKeyRateRaw = onDecimal($event)">
-            <small class="field-hint">Максимальная ключевая ставка года — льгота по вкладам (§10)</small>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="form-group col-md-6">
-            <label for="adv-target-yield">Цель по доходности (%)</label>
-            <input id="adv-target-yield" type="text" class="form-control" inputmode="decimal"
-              :value="targetYieldRaw" @change="targetYieldRaw = onDecimal($event)">
-          </div>
-          <div class="form-group col-md-6">
-            <label for="adv-target-capital">Целевая сумма (₽)</label>
-            <input id="adv-target-capital" type="text" class="form-control" inputmode="numeric"
-              :value="targetCapitalRaw" @change="targetCapitalRaw = onMoney($event)">
-          </div>
-        </div>
-        <p class="adv-error">{{ errorText }}</p>
-        <div class="adv-presets">
-          <button type="button" class="btn btn-primary" @click="applyPreset('v2')">План v2</button>
-          <button type="button" class="btn btn-secondary" @click="applyPreset('cautious')">Осторожный</button>
-          <button type="button" class="btn btn-secondary" @click="applyPreset('maxyield')">Макс. доходность</button>
-          <button type="button" class="btn btn-secondary" @click="applyPreset('minrisk')">Мин. риск</button>
-        </div>
-        <div class="form-check">
-          <input id="adv-autobalance" type="checkbox" class="form-check-input" v-model="autobalance">
-          <label class="form-check-label" for="adv-autobalance">Авто-балансировка долей к 100%</label>
-        </div>
-        <AdvisorAllocationTable :allocation="allocation" :capital-rub="inputs?.capitalRub ?? 0"
-          :mu="mu" @share="onShareChange" />
+  <div class="adv-workspace">
+    <div class="adv-header">
+      <div>
+        <h2 class="adv-title">Советник</h2>
+        <p class="adv-priority">Приоритеты §1: {{ PRIORITY_CHAIN_RU }}</p>
+      </div>
+      <div class="adv-header-actions">
+        <button type="button" class="adv-verdict-btn" :class="verdictClass"
+          :disabled="!canonicalReport && !gatesBusy" @click="activeTab = 'gates'">
+          {{ verdictText }}
+        </button>
+      </div>
+    </div>
+
+    <div class="adv-toolbar">
+      <div class="adv-presets" role="group" aria-label="Пресеты распределения">
+        <button v-for="preset in PRESETS" :key="preset.id" type="button" class="adv-preset"
+          :class="{ 'adv-preset-active': activePreset === preset.id }"
+          :aria-pressed="activePreset === preset.id"
+          @click="pickPreset(preset.id)">{{ preset.label }}</button>
+      </div>
+      <span class="adv-plan-meta">{{ planLabel }}</span>
+    </div>
+
+    <div class="adv-grid">
+      <div class="adv-params-card">
+        <AdvisorParamsPanel v-model:capital-raw="capitalRaw" v-model:horizon-raw="horizonRaw"
+          v-model:stop-raw="stopRaw" v-model:withdrawal-raw="withdrawalRaw"
+          v-model:cushion-raw="cushionRaw" v-model:iis-raw="iisRaw"
+          v-model:key-rate-raw="keyRateRaw" v-model:max-key-rate-raw="maxKeyRateRaw"
+          v-model:target-yield-raw="targetYieldRaw" v-model:target-capital-raw="targetCapitalRaw"
+          v-model:preserve-mode="preserveMode" v-model:autobalance="autobalance"
+          :allocation="allocation" :capital-rub="inputs?.capitalRub ?? 0" :mu="mu"
+          :rate-loading="rateLoading" :error-text="errorText"
+          @refresh-rate="refreshRate" @share="handleShare" />
       </div>
 
-      <div class="calc-result adv-results">
-        <div class="result" v-if="summary && tax">
-          <h3 class="deposit-title">{{ planLabel }}</h3>
-          <AdvisorSummary :summary="summary" :tax="tax"
-            :external-cushion-rub="inputs?.externalCushionRub" />
+      <div class="adv-analytics">
+        <div class="adv-tabs" role="tablist" aria-label="Разделы аналитики советника">
+          <button v-for="tab in TABS" :key="tab.id" type="button" role="tab"
+            :id="'adv-tab-' + tab.id" :aria-selected="activeTab === tab.id"
+            :aria-controls="'adv-panel-' + tab.id" class="adv-tab"
+            :class="{ 'adv-tab-active': activeTab === tab.id }"
+            @click="activeTab = tab.id">{{ tab.label }}</button>
         </div>
-        <div class="result" v-if="binding">
-          <h3 class="tax-title">Стоп-связка (§7)</h3>
-          <AdvisorStopBinding :binding="binding" @cut="applyCut" />
+        <div role="tabpanel" :id="'adv-panel-' + activeTab"
+          :aria-labelledby="'adv-tab-' + activeTab" class="adv-tab-body">
+
+          <template v-if="activeTab === 'overview'">
+            <p v-if="!inputs" class="form-error" role="alert">{{ errorText }}</p>
+            <section v-if="summary && tax" class="adv-section">
+              <div class="adv-section-head"><h3>Итоги портфеля</h3></div>
+              <AdvisorSummary :summary="summary" :tax="tax"
+                :external-cushion-rub="inputs?.externalCushionRub" />
+            </section>
+            <section v-if="binding" class="adv-section">
+              <div class="adv-section-head"><h3>Стоп-связка (§7)</h3></div>
+              <AdvisorStopBinding :binding="binding" @cut="handleCut" />
+            </section>
+            <AdvisorAudit v-if="audit" :audit="audit" />
+          </template>
+
+          <template v-else-if="activeTab === 'gates'">
+            <section class="adv-section">
+              <div class="adv-section-head"><h3>Канонические гейты (G1–G8) и оптимизатор</h3></div>
+              <AdvisorGatesPanel :report="canonicalReport" :options="optimizerOptions"
+                :bootstrap-label="bootstrapLabel" :busy="gatesBusy" :thresholds="riskThresholds"
+                :history-label="historyLabel"
+                @apply="handleApplyOptimizer" @run-full="runFullGates" />
+              <div class="adv-policy-block">
+                <div class="form-group">
+                  <label for="adv-policy-label">Метка версии политики</label>
+                  <div class="input-with-btn">
+                    <input id="adv-policy-label" type="text" class="form-control" v-model="policyLabel">
+                    <button type="button" class="btn btn-primary" :disabled="gatesBusy || approving"
+                      @click="approveCurrentPolicy(policyLabel)">
+                      {{ approving ? "Сохранение…" : "Утвердить политику" }}
+                    </button>
+                  </div>
+                </div>
+                <p v-if="policyMessage.startsWith('Политика ')" class="adv-status-ok" role="status">
+                  {{ policyMessage }}
+                </p>
+                <p v-else-if="policyMessage" class="form-error" role="alert">{{ policyMessage }}</p>
+              </div>
+            </section>
+          </template>
+
+          <template v-else-if="activeTab === 'stress'">
+            <section v-if="stress" class="adv-section">
+              <div class="adv-section-head"><h3>Стресс-сценарии (§9)</h3></div>
+              <AdvisorStressGrid :stress="stress" />
+            </section>
+            <section v-if="ceiling && reframing && inputs" class="adv-section">
+              <div class="adv-section-head"><h3>Потолок доходности и цель (§6)</h3></div>
+              <AdvisorYield :ceiling="ceiling" :reframing="reframing" :inputs="inputs" />
+            </section>
+          </template>
+
+          <template v-else>
+            <section v-if="tax && inputs" class="adv-section">
+              <div class="adv-section-head"><h3>Налоги (§10)</h3></div>
+              <AdvisorTax :tax="tax" :horizon-years="inputs.horizonYears" />
+            </section>
+            <section v-if="deposit" class="adv-section">
+              <div class="adv-section-head"><h3>Вклады vs ОФЗ (§12)</h3></div>
+              <AdvisorDeposit :deposit="deposit" />
+            </section>
+            <section v-if="report" class="adv-section">
+              <div class="adv-section-head">
+                <h3>Канон-отчёт (§16)</h3>
+                <button type="button" class="btn btn-secondary btn-sm" @click="copyReport">
+                  {{ copyLabel }}
+                </button>
+              </div>
+              <details class="adv-report">
+                <pre>{{ report }}</pre>
+              </details>
+            </section>
+          </template>
+
+          <p class="adv-footnote">Методика: docs/prompts/wealth-advisor-v4.md</p>
         </div>
-        <div class="result">
-          <h3 class="tax-title">Канонические гейты (G1–G8)</h3>
-          <AdvisorGatesPanel :report="canonicalReport" :options="optimizerOptions"
-            :bootstrap-label="bootstrapLabel" :busy="gatesBusy" :thresholds="riskThresholds"
-            :history-label="historyLabel"
-            @apply="applyOptimizerWeights" @run-full="runFullGates" />
-          <div class="form-group">
-            <label for="adv-policy-label">Метка версии политики</label>
-            <div class="input-with-btn">
-              <input id="adv-policy-label" type="text" class="form-control" v-model="policyLabel">
-              <button type="button" class="btn btn-secondary" :disabled="gatesBusy || approving"
-                @click="approveCurrentPolicy(policyLabel)">Утвердить политику</button>
-            </div>
-            <small v-if="policyMessage" class="field-hint">{{ policyMessage }}</small>
-          </div>
-        </div>
-        <div class="result" v-if="stress">
-          <h3 class="tax-title">Стресс-сценарии (§9)</h3>
-          <AdvisorStressGrid :stress="stress" />
-        </div>
-        <div class="result" v-if="ceiling && reframing && inputs">
-          <h3 class="tax-title">Потолок доходности (§6)</h3>
-          <AdvisorYield :ceiling="ceiling" :reframing="reframing" :inputs="inputs" />
-        </div>
-        <div class="result" v-if="tax">
-          <h3 class="tax-title">Налоги (§10)</h3>
-          <AdvisorTax :tax="tax" :horizon-years="inputs.horizonYears" />
-        </div>
-        <div class="result" v-if="deposit">
-          <h3 class="tax-title">Вклады vs ОФЗ (§12)</h3>
-          <AdvisorDeposit :deposit="deposit" />
-        </div>
-        <div class="result" v-if="report">
-          <details class="adv-report">
-            <summary>Канон-отчёт (§16)</summary>
-            <button type="button" class="btn btn-secondary" @click="copyReport">{{ copyLabel }}</button>
-            <pre>{{ report }}</pre>
-          </details>
-        </div>
-        <AdvisorAudit v-if="audit" :audit="audit" />
-        <p class="field-hint">Методика: docs/prompts/wealth-advisor-v4.md · перенос лучшего из finGuard</p>
       </div>
     </div>
   </div>
