@@ -1,9 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { formatNumber, parseFormattedNumber } from "@shared/format";
-import type { MuByClass } from "@shared/portfolio-mu";
-import type { Allocation, AssetClassId } from "@shared/advisor-types";
-import AdvisorAllocationTable from "./AdvisorAllocationTable.vue";
 
 const capitalRaw = defineModel<string>("capitalRaw", { required: true });
 const horizonRaw = defineModel<string>("horizonRaw", { required: true });
@@ -18,16 +15,12 @@ const targetCapitalRaw = defineModel<string>("targetCapitalRaw", { required: tru
 const preserveMode = defineModel<"real" | "nominal" | "target">("preserveMode", { required: true });
 const autobalance = defineModel<boolean>("autobalance", { required: true });
 
-const props = defineProps<{
-  allocation: Allocation;
-  capitalRub: number;
-  mu: MuByClass;
+defineProps<{
   rateLoading: boolean;
   errorText: string;
 }>();
 const emit = defineEmits<{
   refreshRate: [];
-  share: [id: AssetClassId, value: number];
 }>();
 
 /** Сворачиваемый блок «Потоки, ставки и цели» — по умолчанию свёрнут. */
@@ -156,18 +149,6 @@ function onDecimal(event: Event): string {
       </div>
     </div>
   </div>
-
-  <!-- Секция 3: распределение по классам (всегда открыта) -->
-  <div class="adv-params-sec">
-    <div class="adv-alloc-head">
-      <h3>Распределение по классам</h3>
-      <div class="form-check">
-        <input id="adv-autobalance" type="checkbox" class="form-check-input"
-          v-model="autobalance" title="Авто-балансировка долей к 100%">
-        <label class="form-check-label" for="adv-autobalance">Авто-балансировка к 100%</label>
-      </div>
-    </div>
-    <AdvisorAllocationTable :allocation="props.allocation" :capital-rub="props.capitalRub"
-      :mu="props.mu" @share="(id, value) => emit('share', id, value)" />
-  </div>
+  <!-- Секция 3 («Распределение по классам») перенесена в правую колонку
+       AdvisorCalculator.vue — donut с долями вместо тесной таблицы. -->
 </template>

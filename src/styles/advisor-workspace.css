@@ -241,3 +241,26 @@
 .adv-subdetails summary { margin-top: 0.5rem; cursor: pointer; font-weight: 600; font-size: 0.85rem; }
 
 .adv-subdetails[open] summary { margin-bottom: 0.5rem; }
+
+/* Секция «Распределение по классам активов» — перенесена в правую колонку (donut + компактные строки). */
+.adv-alloc-sec { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 1rem 1.25rem; margin-bottom: 1rem; }
+.adv-alloc-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.5rem; }
+.adv-alloc-head h3 { margin: 0; font-size: 0.95rem; font-weight: 600; color: var(--color-text-primary); }
+.adv-alloc-flex { display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; }
+.adv-donut { width: 168px; height: 168px; flex-shrink: 0; }
+.adv-donut-total { font-size: 1.5rem; font-weight: 700; fill: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+.adv-donut-total.balanced { fill: var(--color-success); }
+.adv-donut-sub { font-size: 0.62rem; fill: var(--color-text-muted); }
+.adv-share-list { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 0.35rem; }
+.adv-share-row { display: grid; grid-template-columns: 12px minmax(0, 1fr) 64px auto; align-items: center; gap: 0.6rem; padding: 0.2rem 0; }
+.adv-share-row.adv-share-zero { opacity: 0.55; }
+.adv-share-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--color-series-1); }
+.adv-share-row:nth-child(7n+2) .adv-share-dot { background: var(--color-series-2); }
+.adv-share-row:nth-child(7n+3) .adv-share-dot { background: var(--color-series-3); }
+.adv-share-row:nth-child(7n+4) .adv-share-dot { background: var(--color-series-4); }
+.adv-share-row:nth-child(7n+5) .adv-share-dot { background: var(--color-series-5); }
+.adv-share-row:nth-child(7n+6) .adv-share-dot { background: var(--color-series-6); }
+.adv-share-row:nth-child(7n+7) .adv-share-dot { background: var(--color-series-7); }
+.adv-share-name { font-size: 0.875rem; color: var(--color-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adv-share-mu { display: block; font-size: 0.72rem; color: var(--color-text-muted); }
+.adv-share-rub { font-size: 0.85rem; color: var(--color-text-secondary); white-space: nowrap; }

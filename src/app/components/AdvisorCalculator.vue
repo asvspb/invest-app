@@ -5,6 +5,7 @@ import AdvisorAudit from "./AdvisorAudit.vue";
 import AdvisorDeposit from "./AdvisorDeposit.vue";
 import AdvisorGatesPanel from "./AdvisorGatesPanel.vue";
 import AdvisorParamsPanel from "./AdvisorParamsPanel.vue";
+import AdvisorAllocationTable from "./AdvisorAllocationTable.vue";
 import AdvisorStopBinding from "./AdvisorStopBinding.vue";
 import AdvisorStressGrid from "./AdvisorStressGrid.vue";
 import AdvisorSummary from "./AdvisorSummary.vue";
@@ -118,12 +119,30 @@ const TABS = computed(() => [
           v-model:key-rate-raw="keyRateRaw" v-model:max-key-rate-raw="maxKeyRateRaw"
           v-model:target-yield-raw="targetYieldRaw" v-model:target-capital-raw="targetCapitalRaw"
           v-model:preserve-mode="preserveMode" v-model:autobalance="autobalance"
-          :allocation="allocation" :capital-rub="inputs?.capitalRub ?? 0" :mu="mu"
           :rate-loading="rateLoading" :error-text="errorText"
-          @refresh-rate="refreshRate" @share="handleShare" />
+          @refresh-rate="refreshRate" />
       </div>
 
       <div class="adv-analytics">
+        <section class="adv-alloc-sec" aria-label="Распределение по классам активов">
+          <div class="adv-alloc-head">
+            <h3>Распределение по классам активов</h3>
+            <div class="form-check">
+              <input id="adv-autobalance" type="checkbox" class="form-check-input"
+                v-model="autobalance" title="Авто-балансировка долей к 100%">
+              <label class="form-check-label" for="adv-autobalance">Авто-балансировка к 100%</label>
+            </div>
+          </div>
+          <AdvisorAllocationTable :allocation="allocation" :capital-rub="inputs?.capitalRub ?? 0"
+            :mu="mu" @share="handleShare" />
+        </section>
+        <div class="adv-tabs" role="tablist" aria-label="Разделы аналитики советника">
+          <button v-for="tab in TABS" :key="tab.id" type="button" role="tab"
+            :id="'adv-tab-' + tab.id" :aria-selected="activeTab === tab.id"
+            :aria-controls="'adv-panel-' + tab.id" class="adv-tab"
+            :class="{ 'adv-tab-active': activeTab === tab.id }"
+            @click="activeTab = tab.id">{{ tab.label }}</button>
+        </div>
         <div class="adv-tabs" role="tablist" aria-label="Разделы аналитики советника">
           <button v-for="tab in TABS" :key="tab.id" type="button" role="tab"
             :id="'adv-tab-' + tab.id" :aria-selected="activeTab === tab.id"
