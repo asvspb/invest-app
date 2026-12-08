@@ -24,7 +24,7 @@ interface PolicyRow {
 const props = defineProps<{
   policies: PolicyRow[];
   activePolicy: PolicyRow | null;
-  onActivated: () => Promise<void>;
+  afterActivate: () => Promise<void>;
 }>();
 
 const emit = defineEmits<{
@@ -33,7 +33,7 @@ const emit = defineEmits<{
 
 const { activatingId, policyError, clearError, activatePolicy } = usePolicyHistory(
   async () => {
-    await props.onActivated();
+    await props.afterActivate();
   },
 );
 

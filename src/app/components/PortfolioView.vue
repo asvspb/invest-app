@@ -216,7 +216,7 @@ async function confirmCloseLot(): Promise<void> {
     </template>
     <template v-else-if="activeTab === 'policies'">
       <PortfolioPolicyHistory :policies="policies" :active-policy="activePolicy"
-        :on-activated="onPolicyActivated" @activated="onPolicySwitched" />
+        :after-activate="onPolicyActivated" @activated="onPolicySwitched" />
     </template>
     <template v-else>
       <PortfolioJournalTab :transactions="transactions" :money="money" />
