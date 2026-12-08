@@ -7,11 +7,11 @@ import AppModal from "./ui/AppModal.vue";
 import BankResultPanel from "./BankResultPanel.vue";
 
 const DEBOUNCE_MS = 150;
-const DEFAULT_AMOUNT = "100 000";
-const DEFAULT_PERIOD = "12";
 
-const amount = ref(DEFAULT_AMOUNT);
-const period = ref(DEFAULT_PERIOD);
+// Стартуем с нулей и пустой панели (решение владельца: «Очистить» и первое
+// открытие ведут себя одинаково — расчёт только по кнопке «Рассчитать»).
+const amount = ref("0");
+const period = ref("");
 const percent = ref("10");
 const cbrRate = ref("21");
 const monthlyDeposit = ref("0");
@@ -156,7 +156,6 @@ async function refreshRate(): Promise<void> {
 // Актуальная ставка подставляется сама при открытии: тихий GET кеша сервера
 // (без ?refresh — не бьём ЦБ на каждый заход; ↻ остаётся принудительным обновлением).
 onMounted(async () => {
-  recalculateSilent(); // живой результат сразу при первом открытии вклада
   rateLoading.value = true;
   try {
     const resp = await fetch("/api/cbr-key-rate");
