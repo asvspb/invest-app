@@ -18,6 +18,7 @@ const TABS = [
   { id: "nav", label: "Динамика NAV" },
   { id: "rebalance", label: "Ребалансировка" },
   { id: "journal", label: "Журнал операций" },
+  { id: "policies", label: "Политики" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -37,7 +38,6 @@ const {
 
 const activeTab = ref<TabId>("positions");
 const addDrawerOpen = ref(false);
-const historyOpen = ref(false);
 const closingLot = ref<LotRow | null>(null);
 const closeReason = ref("закрыт вручную");
 const formMessage = ref("");
@@ -134,8 +134,6 @@ async function confirmCloseLot(): Promise<void> {
         <p class="pf-meta" v-else>Политика не утверждена — целевые доли и план ребалансировки недоступны</p>
       </div>
       <div class="pf-actions">
-        <button type="button" class="btn btn-secondary" :aria-expanded="historyOpen"
-          @click="historyOpen = !historyOpen">Политики ({{ policies.length }})</button>
         <button type="button" class="btn btn-secondary" :disabled="loading" @click="refreshAllData">
           {{ loading ? "Обновление…" : "Обновить" }}
         </button>
@@ -143,8 +141,6 @@ async function confirmCloseLot(): Promise<void> {
       </div>
     </div>
 
-    <PortfolioPolicyHistory v-if="historyOpen" :policies="policies" :active-policy="activePolicy"
-      :on-activated="onPolicyActivated" @close="historyOpen = false" @activated="onPolicySwitched" />
 
     <p v-if="errorText && !addDrawerOpen && !closingLot" class="form-error" role="alert">{{ errorText }}</p>
     <p v-if="formMessage" class="pf-status-ok" role="status">{{ formMessage }}</p>
@@ -217,6 +213,10 @@ async function confirmCloseLot(): Promise<void> {
     <template v-else-if="activeTab === 'rebalance'">
       <PortfolioPlanPanel :plan="plan" :events="events" :busy="planBusy"
         :message="planMessage" :error-text="planError" @confirm="confirmPlan" />
+    </template>
+    <template v-else-if="activeTab === 'policies'">
+      <PortfolioPolicyHistory :policies="policies" :active-policy="activePolicy"
+        :on-activated="onPolicyActivated" @activated="onPolicySwitched" />
     </template>
     <template v-else>
       <PortfolioJournalTab :transactions="transactions" :money="money" />

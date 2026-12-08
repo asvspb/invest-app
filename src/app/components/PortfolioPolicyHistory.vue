@@ -28,7 +28,6 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  close: [];
   activated: [payload: { versionLabel: string; changed: boolean }];
 }>();
 
@@ -71,8 +70,7 @@ async function confirmActivate(): Promise<void> {
 <template>
   <section class="pf-policy-history" aria-label="История политик">
     <div class="pf-policy-head">
-      <h3>История политик ({{ props.policies.length }})</h3>
-      <button type="button" class="btn btn-secondary btn-sm" @click="emit('close')">Свернуть</button>
+      <h3>История политик</h3>
     </div>
     <p v-if="props.policies.length === 0" class="empty-state">
       Сохранённых политик пока нет. Утвердите первую политику на вкладке
