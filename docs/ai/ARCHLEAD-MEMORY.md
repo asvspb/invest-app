@@ -9,28 +9,28 @@
 ## Текущее состояние (2026-12-07)
 
 - **Текущая фаза:**
-  - **Приватность публичного репо (P0):** выпущено **ТЗ `docs/ai/spec-privacy-profile-env.md`** («Приватный профиль владельца — env вместо git»): серверный `GET /api/profile` (9 env-переменных `PROFILE_*` + defense-in-depth по `DATA_TOKEN`/сессии/loopback + `Cache-Control: no-store`), клиентский `useAdvisorProfile.ts` + очистка хардкода в `useAdvisor.ts` и скрытой утечки в `AdvisorSummary.vue:40`, санитизация `docs/` (с обязательным Шагом 0 — `grep`-аудитом локального `HEAD` поверх `bffaf8d`), расширение `AGENTS.md §7` и `.env.example`. Ждёт коммита в `origin/master` и реализации локальным кодером.
-  - **Модернизация UI/UX:** **Этап 4 («Данные»: 4A Рынок+Светофор, 4B Книга, 4C График) ЗАКРЫТ** (`5fe7a00` + фиксы смока владельца `9501120`). Выпущено финальное **ТЗ Этапа 5 (`docs/ai/spec-ui-stage5-calculators-polish.md`)** — ждёт коммита/реализации локальным кодером.
-- **Синхронизация с `origin/master`:** копия AI Studio сверена по **`9501120`**. На локальном `master` есть более свежий коммит **`bffaf8d`** (правки `docs/investment-plan-v2.md`), ещё не подтянутый в контейнер AI Studio. Адаптации среды AI Studio сохранены (`node:sqlite`, `0.0.0.0:3000`, отложенный маунт `market`/`book`/`chart`, `<meta>` в `index.html`, `isHostCoolingDown` в `server/sector-data.ts`).
+  - **Родмап UI/UX (`docs/plan-ui-modernization.md`):** **ЗАКРЫТ ПОЛНОСТЬЮ** на локальном `origin/master` (Этап 5 `c537d37`, плюс продуктовые доработки: донат аллокации `a3ce6be`, кнопка «Очистить» `9df4e81`).
+  - **Приватный профиль владельца в `env` (`docs/ai/spec-privacy-profile-env.md`):** **ЗАКРЫТ** на `origin/master` (`1c63039`).
+  - **Новая продуктовая задача (P0):** выпущено **ТЗ `docs/ai/spec-policy-history.md`** («История политик и быстрое переключение»): серверный `PATCH /api/portfolio/policies/:id/activate` (транзакция, 404, идемпотентность, `requireWriteAccess`) + сворачиваемая секция «История политик» под шапкой Портфеля с защищённой модалкой подтверждения (`AppModal`), diff «Текущая → Новая», дисклеймером о старом срезе, inline `401` и полным обновлением Портфеля (`load(false)`, `refreshAll()`, `loadNav()`, `showToast`). Ждёт коммита в `origin/master` и реализации локальным кодером.
+- **Синхронизация с `origin/master`:**
+  - Контейнер AI Studio по-прежнему находится на срезе **`9501120`** (сильно позади локального `origin/master HEAD`, куда уже вошли `bffaf8d`, `c537d37`, `1c63039`, `a3ce6be`, `9df4e81`).
+  - Из-за отставания среза все новые ТЗ включают обязательный **Шаг 0 кодера** (сверка `git log -10`, `wc -l` и актуальных импортов на локальном `HEAD`).
+  - Адаптации среды AI Studio сохранены (`node:sqlite`, `0.0.0.0:3000`, отложенный маунт `market`/`book`/`chart`, `<meta>` в `index.html`, `isHostCoolingDown` в `server/sector-data.ts`).
 - **Блокер #0 («серверная сессия для write-access»):** **ЗАКРЫТ ОКОНЧАТЕЛЬНО (2026-12-07)** — живой клик-смок в iframe AI Studio пройден (`SameSite=None; Secure` работает).
-- **Секреты:** `DATA_TOKEN` задан в секретах среды AI Studio; `METACULUS_TOKEN` не задан; после реализации `spec-privacy-profile-env.md` владелец задаст `PROFILE_*` в секретах AI Studio / локальном `.env`.
-- **Сборка и тесты (на `9501120`):** `npm run build`, `npm run lint` (`typecheck` + `typecheck:node`) и `npm test` — **41 файл / 388 тестов зелёные**; `as any`/`@ts-ignore` = 0; живой `:3000` отдаёт `200 OK` по `/`, `/api/auth/session`, `/api/cbr-*`, `/api/sector/traffic-light`, `/api/fc/forecasts`, `/api/fc/score`.
+- **Секреты:** `DATA_TOKEN` задан в секретах среды AI Studio; `METACULUS_TOKEN` не задан; рабочие параметры профиля владельца (`PROFILE_*`) вынесены в серверные env (`1c63039`).
+- **Сборка и тесты (последний прогон в контейнере на `9501120`):** `npm run build`, `npm run lint` (`typecheck` + `typecheck:node`) и `npm test` — **41 файл / 388 тестов зелёные**; `as any`/`@ts-ignore` = 0.
 
 ---
 
 ## Открытые задачи (приоритеты)
 
-1. **P0 — Приватный профиль владельца в `env` (`docs/ai/spec-privacy-profile-env.md`):**
-   - Сервер `server/profile-routes.ts` (`GET /api/profile`, 9 `PROFILE_*`, проверка сессии/`Bearer` при `DATA_TOKEN` или loopback, `Cache-Control: no-store`, без значений в логах).
-   - Фронт `useAdvisorProfile.ts`, очистка `useAdvisor.ts` (лимит `< 280` строк) и `AdvisorSummary.vue:40`, `auth:changed` из `useSessionAuth.ts`.
-   - Санитизация `docs/` (начиная с Шага 0 — `grep`-аудита локального `HEAD` с учётом `bffaf8d`), расширение `AGENTS.md §7` (и §4/§9) и `.env.example`.
-   - Жёсткий Anti-Scope: `src/shared/*`, тесты (`*.test.ts`), `package.json`, git-история — 0 правок.
-2. **P0 — UI/UX Этап 5 (`docs/ai/spec-ui-stage5-calculators-polish.md`, финал родмапа `docs/plan-ui-modernization.md`):**
-   - **5A:** унификация 7 калькуляторов (`.input-unit`, `.calc-checks`, `.calc-hero`, `.calc-kv-list`, кнопка «Детали расчёта», debounced 150 мс автопересчёт, дефолты Вклада, сжатие `useBondCalculator.ts` `< 290` строк).
-   - **5B:** `StackedBar.vue`, `CompareBars.vue`, hover-crosshair в `PortfolioNavPanel.vue`, `SkeletonBlock.vue`, `ToastHost.vue`, `.empty-state`, `--color-series-1..7` и фикс двойного минуса в `MarketDashboard.vue:23`.
-3. **P1 (параллельно) — `TD-31`** (`docs/tech-debt.md`): rate-limit на `POST /api/auth/session`.
-4. **P1 (параллельно) — `docs/ai/coder.md`:** актуализировать описание стека под Vue 3 + Vite 8 + TS 7 + Express 4 + Vitest.
-5. **P2 — Унификация 8 GET-only клиентских модулей** на `src/app/api-client.ts`.
+1. **P0 — История политик и быстрое переключение (`docs/ai/spec-policy-history.md`):**
+   - Сервер: `activatePolicy(db, policyId)` в `server/portfolio-store.ts` + `PATCH /api/portfolio/policies/:id/activate` в `server/portfolio-routes.ts` (под существующим `requireWriteAccess`, без обязательного JSON-тела, 400/404/200 `{ policy, changed }`).
+   - Фронт: `usePolicyHistory.ts` (`< 140` стр.) + `PortfolioPolicyHistory.vue` (`< 230` стр.) + кнопка «Политики (N)» в `.pf-actions` `PortfolioView.vue` (без переполнения `usePortfolio.ts` `< 300` стр.).
+   - Жёсткий Anti-Scope: `src/shared/*`, тесты (`*.test.ts`), `package.json`, `GET`/`POST /api/portfolio/policies`, удаление/архивирование политик, сброс HWM — 0 правок.
+2. **P1 (параллельно) — `TD-31`** (`docs/tech-debt.md`): rate-limit на `POST /api/auth/session`.
+3. **P1 (параллельно) — `docs/ai/coder.md`:** актуализировать описание стека под Vue 3 + Vite 8 + TS 7 + Express 4 + Vitest.
+4. **P2 — Унификация 8 GET-only клиентских модулей** на `src/app/api-client.ts`.
 
 ### Открытые вопросы владельцу
 
@@ -40,10 +40,12 @@
 
 ## Журнал решений
 
-- **2026-12-07 — Решение владельца о приватном профиле в `env`; выпущено ТЗ `docs/ai/spec-privacy-profile-env.md`.**
-  Причина: репозиторий публичный, в `docs/investment-plan-v2.md` (в т.ч. `bffaf8d`), `docs/consensus/*`, `docs/prompts/*` и `useAdvisor.ts` (`DEFAULTS`) раскрыты точные личные финансовые цифры владельца; на аудите также найдена скрытая утечка раскладки внешнего резерва в `AdvisorSummary.vue:40`. Решение: перевести рабочие дефолты «Советника» в серверные `PROFILE_*` env (9 переменных) через `GET /api/profile` с границей доступа по `DATA_TOKEN`/HttpOnly-сессии (или loopback в dev) и `Cache-Control: no-store`; вынести загрузку в `useAdvisorProfile.ts` (чтобы `useAdvisor.ts` остался `< 280` строк); санитизировать `docs/` до диапазонов/долей; обновить `AGENTS.md §7` и `.env.example`. `src/shared/*`, тесты (`388/388`) и новые npm-пакеты — 0 правок. Вопрос о history-rewrite оставлен открытым за владельцем.
-- **2026-12-07 — Этап 4 («Данные») закрыт на `9501120`; выпущено финальное ТЗ Этапа 5 (`docs/ai/spec-ui-stage5-calculators-polish.md`).**
-  Синхронизированы `81d33a7`, `5fe7a00` (4A/4B/4C) и `9501120` (3 фикса смока владельца). Сборка, `typecheck ×2`, `388/388` тестов, grep-гейты и живой смок `:3000` зелёные. Пойман 1 неблокирующий баг `MarketDashboard.vue:23` (двойной минус) — включён в ТЗ Этапа 5.
+- **2026-12-07 — Выпущено ТЗ `docs/ai/spec-policy-history.md` («История политик и быстрое переключение»); зафиксировано закрытие `c537d37`, `1c63039`, `a3ce6be`, `9df4e81` на `origin/master`.**
+  Причина: в БД уже копятся утверждённые политики (v2.2 / v2.3 / v2.4), но UI показывает только активную и не даёт вернуться к прошлой версии. Архитектурные решения: (а) размещение — сворачиваемая секция «История политик» прямо под шапкой Портфеля (кнопка «Политики (N)» в `.pf-actions`), т.к. переключение влияет на все 4 подвкладки Портфеля, а Советник остаётся песочницей утверждения новых версий; (б) активация старой версии разрешена «как есть», но через защищённую модалку `AppModal` с клиентским diff «Текущая → Новая», явным дисклеймером при более раннем или > 30 дней срезе и сохранением HWM; (в) только переключение, без удаления/архивирования (неизменяемый аудит-лог для `portfolio_transactions` и `rebalance_confirmations`). Чтобы не пробить лимит 300 строк в `usePortfolio.ts` (~281 стр.), активация и diff вынесены в `usePolicyHistory.ts`. `src/shared/*`, тесты и `package.json` — 0 правок.
+- **2026-12-07 — Решение владельца о приватном профиле в `env`; выпущено ТЗ `docs/ai/spec-privacy-profile-env.md` (реализовано в `1c63039`).**
+  Причина: репозиторий публичный, в `docs/` и `useAdvisor.ts` (`DEFAULTS`) раскрыты точные личные цифры владельца; найдена также скрытая утечка в `AdvisorSummary.vue:40`. Переведено в серверные `PROFILE_*` env через `GET /api/profile` (`Cache-Control: no-store`, защита по `DATA_TOKEN`/сессии/loopback) + санитизация `docs/` и обновление `AGENTS.md §7` / `.env.example`. Вопрос о history-rewrite оставлен открытым за владельцем.
+- **2026-12-07 — Этап 4 («Данные») закрыт на `9501120`; выпущено финальное ТЗ Этапа 5 (`docs/ai/spec-ui-stage5-calculators-polish.md`, реализовано в `c537d37`).**
+  Синхронизированы `81d33a7`, `5fe7a00` (4A/4B/4C) и `9501120` (3 фикса смока владельца). Сборка, `typecheck ×2`, `388/388` тестов, grep-гейты и живой смок `:3000` зелёные.
 - **2026-12-07 — Этап 3B («Советник») закрыт на `628ae32`; выпущено ТЗ Этапа 4 (`docs/ai/spec-ui-stage4-data.md`).**
   Синхронизированы `733beec`, `e6ed9c5` и `628ae32` (14 файлов 3B); все гейты и смок `:3000` зелёные.
 - **2026-12-07 — Этап 3A («Портфель») закрыт на `90e3c60`; выпущено ТЗ Этапа 3B (`docs/ai/spec-ui-stage3b-advisor.md`).**
