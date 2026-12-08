@@ -161,7 +161,14 @@ export function usePolicyHistory(onActivated: () => Promise<void>) {
         return { ok: false, changed: false };
       }
       const changed = res.body?.changed === true;
-      await onActivated();
+      // PATCH уже прошёл: сбой обновления данных Портфеля (например, 409 на
+      // ребаланс-план) не превращает успешную активацию в ошибку — состояние
+      // Портфеля обновит собственный errorText при следующем load().
+      try {
+        await onActivated();
+      } catch {
+        /* нефатально: активация зафиксирована */
+      }
       return { ok: true, changed };
     } catch {
       policyError.value = UI_TEXT.networkError;

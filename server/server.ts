@@ -6,7 +6,7 @@
  * only TS types added. Verified in prior architecture reviews (tasks №1–№4).
  */
 
-import express, { type Request, type Response } from "express";
+import express, { type NextFunction, type Request, type Response } from "express";
 import path from "node:path";
 import { fetchWithTimeout } from "./http";
 import { parseCbrKeyRateHtml, parseCbrMetallXml, parseCbrXml } from "./cbr-parse";
@@ -42,6 +42,12 @@ try {
 
 const app = express();
 app.use(express.json());
+// API отдаёт только динамические данные — запрет эвристического кеширования
+// браузером (иначе GET /api/portfolio/* после мутаций отдаёт устаревший снимок).
+app.use("/api", (_req: Request, res: Response, next: NextFunction): void => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+});
 const DEFAULT_PORT = 7777;
 const port = Number(process.env.PORT) || DEFAULT_PORT;
 
