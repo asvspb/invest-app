@@ -8,6 +8,7 @@ import { getDb } from "./db";
 import { isRecord } from "./http";
 import {
   StoreError,
+  activatePolicy,
   approvePolicy,
   closeLot,
   createLot,
@@ -99,6 +100,15 @@ function lotIdOf(req: Request): number {
   return id;
 }
 
+/** Strict numeric path-id validation: digits only, no signs, no fractions. */
+function parsePositiveId(req: Request, label: string): number {
+  const raw = String(req.params.id ?? "");
+  if (!/^\d+$/.test(raw)) throw new StoreError(400, `invalid ${label} id`);
+  const id = Number(raw);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new StoreError(400, `invalid ${label} id`);
+  return id;
+}
+
 export function registerPortfolioRoutes(app: Express): void {
   app.get("/api/portfolio/policies", (_req: Request, res: Response) => {
     try {
@@ -111,6 +121,15 @@ export function registerPortfolioRoutes(app: Express): void {
   app.post("/api/portfolio/policies", (req: Request, res: Response) => {
     try {
       res.status(201).json({ policy: approvePolicy(getDb(), policyInput(bodyOf(req))) });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+
+  // PATCH .../activate has no body: bodyOf(req) is intentionally not called here.
+  app.patch("/api/portfolio/policies/:id/activate", (req: Request, res: Response) => {
+    try {
+      res.json(activatePolicy(getDb(), parsePositiveId(req, "policy")));
     } catch (error) {
       sendError(res, error);
     }

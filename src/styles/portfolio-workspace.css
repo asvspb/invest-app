@@ -269,3 +269,25 @@
   font-weight: 600;
 }
 
+
+/* История политик: сворачиваемая секция под шапкой Портфеля. */
+.pf-policy-history { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 1rem 1.25rem; margin-bottom: 1rem; }
+.pf-policy-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.6rem; }
+.pf-policy-head h3 { margin: 0; font-size: 0.95rem; font-weight: 600; color: var(--color-text-primary); }
+.pf-policy-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.pf-policy-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding: 0.45rem 0.6rem; border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.pf-policy-row.pf-policy-active { border-color: var(--color-success-border); background: var(--color-success-light); }
+.pf-policy-label { font-weight: 600; color: var(--color-text-primary); margin-right: 0.5rem; }
+.pf-badge-active { padding: 0.1rem 0.5rem; border-radius: var(--radius-sm); font-size: 0.72rem; font-weight: 600; color: var(--color-success); background: var(--color-success-light); border: 1px solid var(--color-success-border); }
+.pf-gate-badge { padding: 0.1rem 0.5rem; border-radius: var(--radius-sm); font-size: 0.72rem; font-weight: 600; }
+.pf-gate-pass { color: var(--color-success); background: var(--color-success-light); }
+.pf-gate-fail { color: var(--color-danger); background: var(--color-danger-light); }
+.pf-gate-warn { color: var(--color-warning); background: var(--color-warning-light); }
+.pf-policy-meta { display: block; font-size: 0.78rem; color: var(--color-text-muted); }
+.pf-policy-weights { display: block; font-size: 0.8rem; color: var(--color-text-secondary); }
+.pf-policy-current { font-size: 0.8rem; color: var(--color-text-muted); }
+.pf-policy-warn { margin: 0.6rem 0; padding: 0.6rem 0.8rem; border: 1px solid var(--color-warning-border); background: var(--color-warning-light); border-radius: var(--radius-md); color: var(--color-warning); font-size: 0.85rem; }
+.pf-diff-title { font-weight: 600; margin: 0.4rem 0 0.2rem; }
+.pf-diff-list { list-style: none; margin: 0.2rem 0; padding: 0; font-size: 0.85rem; color: var(--color-text-secondary); }
+.pf-diff-list li { padding: 0.15rem 0; border-bottom: 1px solid var(--color-divider); }
+.pf-modal-actions { display: flex; justify-content: flex-end; gap: 0.625rem; margin-top: 1rem; }

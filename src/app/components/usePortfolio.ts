@@ -13,6 +13,8 @@ export interface PolicyRow {
   version_label: string;
   approved_at: string;
   as_of_date: string;
+  anchor_key_rate?: number;
+  notes?: string | null;
   d_stop: number;
   d_buffer: number;
   weights_json: string;

@@ -168,6 +168,33 @@ export function approvePolicy(db: Database.Database, input: PolicyInput): Policy
   return write();
 }
 
+export interface ActivatePolicyResult {
+  policy: PolicyRow;
+  changed: boolean;
+}
+
+/**
+ * Switches the active policy version in a single transaction. Idempotent:
+ * activating the already-active policy is a no-op returning changed = false.
+ */
+export function activatePolicy(db: Database.Database, policyId: number): ActivatePolicyResult {
+  if (!Number.isInteger(policyId) || policyId <= 0) {
+    throw new StoreError(400, "invalid policy id");
+  }
+  const write = db.transaction((): ActivatePolicyResult => {
+    const target = db.prepare("SELECT * FROM policy_versions WHERE id = ?")
+      .get(policyId) as PolicyRow | undefined;
+    if (!target) throw new StoreError(404, "policy not found");
+    if (target.is_active === 1) return { policy: target, changed: false };
+    db.prepare("UPDATE policy_versions SET is_active = 0 WHERE is_active = 1").run();
+    db.prepare("UPDATE policy_versions SET is_active = 1 WHERE id = ?").run(policyId);
+    const updated = db.prepare("SELECT * FROM policy_versions WHERE id = ?")
+      .get(policyId) as PolicyRow;
+    return { policy: updated, changed: true };
+  });
+  return write();
+}
+
 export function listLots(db: Database.Database, status?: string): LotRow[] {
   if (status) {
     return db.prepare("SELECT * FROM portfolio_lots WHERE status = ? ORDER BY id DESC")

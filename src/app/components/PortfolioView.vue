@@ -6,6 +6,7 @@ import PortfolioNavPanel from "./PortfolioNavPanel.vue";
 import PortfolioPositionsTab from "./PortfolioPositionsTab.vue";
 import PortfolioJournalTab from "./PortfolioJournalTab.vue";
 import PortfolioAddLotDrawer from "./PortfolioAddLotDrawer.vue";
+import PortfolioPolicyHistory from "./PortfolioPolicyHistory.vue";
 import AppModal from "./ui/AppModal.vue";
 import SkeletonBlock from "./ui/SkeletonBlock.vue";
 import { showToast } from "../../ui/toast";
@@ -21,7 +22,7 @@ const TABS = [
 type TabId = (typeof TABS)[number]["id"];
 
 const {
-  openLots, transactions, activePolicy, gatesStatus, drift, factTotal, valuation,
+  openLots, transactions, policies, activePolicy, gatesStatus, drift, factTotal, valuation,
   valuationByLot, g8, marketPnl, loading, busy, errorText, addLot, closeLot, load,
   money, round2,
 } = usePortfolio();
@@ -36,9 +37,23 @@ const {
 
 const activeTab = ref<TabId>("positions");
 const addDrawerOpen = ref(false);
+const historyOpen = ref(false);
 const closingLot = ref<LotRow | null>(null);
 const closeReason = ref("закрыт вручную");
 const formMessage = ref("");
+
+async function onPolicyActivated(): Promise<void> {
+  await load(false);
+  await refreshAll();
+  await loadNav();
+}
+
+function onPolicySwitched(payload: { versionLabel: string; changed: boolean }): void {
+  showToast(
+    payload.changed ? `Активна политика ${payload.versionLabel}` : `Политика ${payload.versionLabel} уже активна`,
+    "success",
+  );
+}
 
 const afterById = computed(() => plan.value?.after ?? null);
 const pnlPct = computed(() => {
@@ -119,12 +134,17 @@ async function confirmCloseLot(): Promise<void> {
         <p class="pf-meta" v-else>Политика не утверждена — целевые доли и план ребалансировки недоступны</p>
       </div>
       <div class="pf-actions">
+        <button type="button" class="btn btn-secondary" :aria-expanded="historyOpen"
+          @click="historyOpen = !historyOpen">Политики ({{ policies.length }})</button>
         <button type="button" class="btn btn-secondary" :disabled="loading" @click="refreshAllData">
           {{ loading ? "Обновление…" : "Обновить" }}
         </button>
         <button type="button" class="btn btn-primary" @click="openAddDrawer">+ Добавить лот</button>
       </div>
     </div>
+
+    <PortfolioPolicyHistory v-if="historyOpen" :policies="policies" :active-policy="activePolicy"
+      :on-activated="onPolicyActivated" @close="historyOpen = false" @activated="onPolicySwitched" />
 
     <p v-if="errorText && !addDrawerOpen && !closingLot" class="form-error" role="alert">{{ errorText }}</p>
     <p v-if="formMessage" class="pf-status-ok" role="status">{{ formMessage }}</p>
