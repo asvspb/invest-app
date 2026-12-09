@@ -42,9 +42,15 @@ export function useBondLadder() {
     noTax,
     sortBy,
     errorMessage,
+    reinvestMode,
+    reinvestRatePercent,
+    yieldShiftPp,
+    reinvestError,
     onAmountInput,
     onDecimalInput,
     validate,
+    validateLadderReinvest,
+    setYieldShiftPreset,
     addCustomDate,
     updateCustomDate,
     removeCustomDate,
@@ -121,6 +127,7 @@ export function useBondLadder() {
       rungs: [...manual, ...auto],
       unfilled,
       autoBudgetPerRung: plan?.autoBudgetPerRung,
+      reinvest: validateLadderReinvest() ?? { mode: "none", reinvestRatePercent: 0, yieldShiftPp: 0 },
     });
     if (plan?.warning) next.warnings.unshift(plan.warning);
     if (boardStale.value) {
@@ -221,6 +228,9 @@ export function useBondLadder() {
     if (result.value !== null || manualRungs.value.length > 0) rebuild();
   }, { deep: true });
 
+  // Scenario switches re-run the pure calc; no MOEX requests.
+  watch([reinvestMode, reinvestRatePercent, yieldShiftPp], () => rebuild());
+
   if (manualRungs.value.length > 0) rebuild();
 
   return {
@@ -241,9 +251,14 @@ export function useBondLadder() {
     isLoading,
     result,
     manualRungs,
+    reinvestMode,
+    reinvestRatePercent,
+    yieldShiftPp,
+    reinvestError,
     onAmountInput,
     onDecimalInput,
     buildLadder,
+    setYieldShiftPreset,
     replaceRung,
     removeManualRung,
     addCustomDate,

@@ -6,6 +6,7 @@ import BondLadderTable from "./BondLadderTable.vue";
 import BondLadderSummary from "./BondLadderSummary.vue";
 import DateInput from "./DateInput.vue";
 import SkeletonBlock from "./ui/SkeletonBlock.vue";
+import BondReinvestPanel from "./BondReinvestPanel.vue";
 import { showToast } from "../../ui/toast";
 import { assetClassForSecid, postLot } from "./portfolio-handoff";
 
@@ -27,9 +28,14 @@ const {
   isLoading,
   result,
   manualRungs,
+  reinvestMode,
+  reinvestRatePercent,
+  yieldShiftPp,
+  reinvestError,
   onAmountInput,
   onDecimalInput,
   buildLadder,
+  setYieldShiftPreset,
   replaceRung,
   removeManualRung,
   addCustomDate,
@@ -208,6 +214,11 @@ async function toPortfolio(): Promise<void> {
             </div>
           </div>
 
+          <BondReinvestPanel v-model:mode="reinvestMode" v-model:rate-percent="reinvestRatePercent"
+            v-model:yield-shift-pp="yieldShiftPp" variant="ladder" :no-tax="noTax"
+            @preset-shift="setYieldShiftPreset" />
+          <p v-if="reinvestError" class="form-error" role="alert">{{ reinvestError }}</p>
+
           <p v-if="manualRungs.length > 0" class="field-hint">
             Ручных ступеней: {{ manualRungs.length }} — сохранятся при пересборке.
           </p>
@@ -259,25 +270,8 @@ async function toPortfolio(): Promise<void> {
 </template>
 
 <style scoped>
-.dates-block {
-  margin-bottom: 1rem;
-}
-
-.date-row {
-  display: flex;
-  gap: 0.5rem;
-  margin-bottom: 0.4rem;
-}
-
-.date-row .form-control {
-  flex: 1;
-}
-
-.date-remove {
-  padding: 0.4rem 0.7rem;
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  cursor: pointer;
-}
+.dates-block { margin-bottom: 1rem; }
+.date-row { display: flex; gap: 0.5rem; margin-bottom: 0.4rem; }
+.date-row .form-control { flex: 1; }
+.date-remove { padding: 0.4rem 0.7rem; border: 1px solid var(--color-divider); border-radius: var(--radius-md); background: var(--color-surface); cursor: pointer; }
 </style>

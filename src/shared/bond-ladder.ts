@@ -7,6 +7,11 @@ import { applyProgressiveTax } from "./tax";
 import type { BondIssDetails } from "./bond-moex";
 import type { BondYearTax } from "./bonds-v2";
 import { buildLadderRung, type RungCalcResult } from "./bond-ladder-rung";
+import { calculateXirr } from "./bond-xirr";
+import {
+  buildBaseCashflows, ladderHorizon, simulateLadderReinvest,
+  type LadderReinvestConfig, type LadderReinvestResult,
+} from "./bond-ladder-reinvest";
 
 const PERCENT_DIVISOR = 100;
 
@@ -35,6 +40,8 @@ export interface LadderCalcParams {
   unfilled: Array<{ targetDate: string; reason: string }>;
   /** Budget mode: fixed rouble budget per auto rung. */
   autoBudgetPerRung?: number;
+  /** Optional coupon-reinvestment scenario; absent/"none" keeps legacy behaviour. */
+  reinvest?: LadderReinvestConfig;
 }
 
 export interface LadderRung {
@@ -68,7 +75,11 @@ export interface LadderResult {
   taxAmount: number;
   netProfit: number;
   averageYieldPercent: number;
+  /** Annualised money-weighted return on base ladder cashflows; null when undefined. */
+  xirrPercent: number | null;
   warnings: string[];
+  /** Filled only when params.reinvest.mode is "buffer" or "nearest_rung". */
+  reinvest?: LadderReinvestResult;
 }
 
 function positiveOrZero(value: number): number {
@@ -208,8 +219,12 @@ export function calculateLadder(params: LadderCalcParams): LadderResult {
   const weightedYield = rungs.reduce((sum, rung) => sum + rung.cost * rung.ytmPercent, 0);
   const averageYieldPercent = totalInvested > 0 ? weightedYield / totalInvested : 0;
 
+  const horizonDate = ladderHorizon(rungs);
+  const xirrPercent = horizonDate === null
+    ? null
+    : calculateXirr(buildBaseCashflows(rungs, yearTaxes, horizonDate));
+
   // shortcut: TD-19 — no issuer concentration limit (emitent id absent from TQCB)
-  // shortcut: TD-20 — coupons are not reinvested into new rungs
   const warnings: string[] = [];
   for (const rung of rungs) {
     const label = rung.isManual ? "Ручная ступень" : `Ступень ${rung.index}`;
@@ -224,7 +239,7 @@ export function calculateLadder(params: LadderCalcParams): LadderResult {
   if (leftoverCash > 0) warnings.push(`Остаток cash: ${leftoverCash.toFixed(2)} ₽`);
   if (rungs.length === 0) warnings.push("Ни одна ступень не заполнена");
 
-  return {
+  const result: LadderResult = {
     rungs,
     unfilled,
     totalInvested,
@@ -237,6 +252,9 @@ export function calculateLadder(params: LadderCalcParams): LadderResult {
     taxAmount,
     netProfit: profitBeforeTax - taxAmount,
     averageYieldPercent,
+    xirrPercent,
     warnings,
   };
+  const reinvest = simulateLadderReinvest(params, result);
+  return reinvest === null ? result : { ...result, reinvest };
 }

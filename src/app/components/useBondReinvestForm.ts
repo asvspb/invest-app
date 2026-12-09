@@ -6,6 +6,7 @@
 import { onMounted, ref } from "vue";
 import { parseDecimalInput } from "@shared/bond-dates";
 import type { BondReinvestConfig, BondReinvestMode } from "@shared/bond-reinvest";
+import type { LadderReinvestConfig } from "@shared/bond-ladder-reinvest";
 import { fetchCbrRateValue } from "../../cbr";
 
 export type ReinvestFormMode = BondReinvestMode | "nearest_rung";
@@ -39,26 +40,54 @@ export function useBondReinvestForm(variant: "bond" | "ladder") {
     return null;
   }
 
+  function parseShift(): number | null {
+    const shift = parseDecimalInput(yieldShiftPp.value);
+    if (Number.isNaN(shift) || shift < MIN_SHIFT_PP || shift > MAX_SHIFT_PP) {
+      return fail(`Сдвиг доходности должен быть от ${MIN_SHIFT_PP} до ${MAX_SHIFT_PP} п.п.`);
+    }
+    return shift;
+  }
+
+  function parseBufferRate(): number | null {
+    const rate = parseDecimalInput(reinvestRatePercent.value);
+    if (Number.isNaN(rate) || rate < 0 || rate > MAX_BUFFER_RATE) {
+      return fail(`Ставка буфера должна быть от 0% до ${MAX_BUFFER_RATE}%`);
+    }
+    return rate;
+  }
+
+  /** Bond calculator config (stage 1 modes). */
   function validateReinvest(): BondReinvestConfig | null {
     reinvestError.value = "";
     if (reinvestMode.value === "none") {
       return { mode: "none", reinvestRatePercent: 0, yieldShiftPp: 0 };
     }
     if (reinvestMode.value === "nearest_rung") {
-      return fail("Режим лестницы подключается на втором этапе");
+      return fail("Режим ближайшей ступени доступен только в лестнице");
     }
     if (reinvestMode.value === "buffer") {
-      const rate = parseDecimalInput(reinvestRatePercent.value);
-      if (Number.isNaN(rate) || rate < 0 || rate > MAX_BUFFER_RATE) {
-        return fail(`Ставка буфера должна быть от 0% до ${MAX_BUFFER_RATE}%`);
-      }
-      return { mode: "buffer", reinvestRatePercent: rate, yieldShiftPp: 0 };
+      const rate = parseBufferRate();
+      return rate === null ? null : { mode: "buffer", reinvestRatePercent: rate, yieldShiftPp: 0 };
     }
-    const shift = parseDecimalInput(yieldShiftPp.value);
-    if (Number.isNaN(shift) || shift < MIN_SHIFT_PP || shift > MAX_SHIFT_PP) {
-      return fail(`Сдвиг доходности должен быть от ${MIN_SHIFT_PP} до ${MAX_SHIFT_PP} п.п.`);
+    const shift = parseShift();
+    return shift === null ? null : { mode: "same_bond", reinvestRatePercent: 0, yieldShiftPp: shift };
+  }
+
+  /** Ladder config (stage 2 modes: "buffer" and "nearest_rung"). */
+  function validateLadderReinvest(): LadderReinvestConfig | null {
+    reinvestError.value = "";
+    if (reinvestMode.value === "none") {
+      return { mode: "none", reinvestRatePercent: 0, yieldShiftPp: 0 };
     }
-    return { mode: "same_bond", reinvestRatePercent: 0, yieldShiftPp: shift };
+    if (reinvestMode.value === "buffer") {
+      const rate = parseBufferRate();
+      return rate === null ? null : { mode: "buffer", reinvestRatePercent: rate, yieldShiftPp: 0 };
+    }
+    if (reinvestMode.value !== "nearest_rung") {
+      return fail("Режим докупки этой же ОФЗ доступен только в калькуляторе облигаций");
+    }
+    const shift = parseShift();
+    return shift === null ? null : { mode: "nearest_rung", reinvestRatePercent: 0, yieldShiftPp: shift };
   }
 
   function setYieldShiftPreset(shift: number): void {
@@ -79,6 +108,7 @@ export function useBondReinvestForm(variant: "bond" | "ladder") {
     yieldShiftPp,
     reinvestError,
     validateReinvest,
+    validateLadderReinvest,
     setYieldShiftPreset,
     resetReinvest,
   };

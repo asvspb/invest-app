@@ -8,6 +8,7 @@ import type { LadderSortBy } from "@shared/bond-board";
 import type { LadderMode } from "@shared/bond-ladder-modes";
 import { addYearsIso, isIsoDate, parseDecimalInput } from "@shared/bond-dates";
 import { formatInputNumber, parseFormattedNumber } from "@shared/format";
+import { useBondReinvestForm } from "./useBondReinvestForm";
 
 const MAX_COMMISSION_PERCENT = 100;
 
@@ -48,6 +49,16 @@ export function useBondLadderForm() {
   const noTax = ref(false);
   const sortBy = ref<LadderSortBy>("date");
   const errorMessage = ref("");
+
+  const {
+    reinvestMode,
+    reinvestRatePercent,
+    yieldShiftPp,
+    reinvestError,
+    validateLadderReinvest,
+    setYieldShiftPreset,
+    resetReinvest,
+  } = useBondReinvestForm("ladder");
 
   function onAmountInput(event: Event): string {
     const input = event.target as HTMLInputElement;
@@ -104,6 +115,10 @@ export function useBondLadderForm() {
       errorMessage.value = "Комиссия брокера должна быть от 0% до 99,99%";
       return false;
     }
+    if (validateLadderReinvest() === null) {
+      errorMessage.value = reinvestError.value || "Проверьте параметры реинвестирования";
+      return false;
+    }
     return true;
   }
 
@@ -134,6 +149,7 @@ export function useBondLadderForm() {
     noTax.value = false;
     sortBy.value = "date";
     errorMessage.value = "";
+    resetReinvest();
   }
 
   return {
@@ -151,9 +167,15 @@ export function useBondLadderForm() {
     noTax,
     sortBy,
     errorMessage,
+    reinvestMode,
+    reinvestRatePercent,
+    yieldShiftPp,
+    reinvestError,
     onAmountInput,
     onDecimalInput,
     validate,
+    validateLadderReinvest,
+    setYieldShiftPreset,
     addCustomDate,
     updateCustomDate,
     removeCustomDate,

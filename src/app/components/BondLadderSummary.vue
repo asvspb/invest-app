@@ -30,6 +30,10 @@ function rungWord(count: number): string {
     <p class="deposit-highlight final-deposit">
       Средневзвешенная YTM: <span>{{ percent(result.averageYieldPercent) }}</span>
     </p>
+    <p class="deposit-highlight">
+      XIRR портфеля:
+      <span>{{ result.xirrPercent === null ? "—" : percent(result.xirrPercent) }}</span>
+    </p>
 
     <ul v-if="result.warnings.length > 0" class="ladder-warnings">
       <li v-for="warning in result.warnings" :key="warning">{{ warning }}</li>
@@ -38,6 +42,41 @@ function rungWord(count: number): string {
     <p v-if="result.overBudget > 0" class="over-budget">
       Ручные ступени превышают капитал на {{ money(result.overBudget) }}
     </p>
+
+    <template v-if="result.reinvest">
+      <hr class="result-divider">
+      <h3 class="deposit-title">С реинвестированием купонов</h3>
+      <p>
+        Эффект:
+        <span>{{ money(result.reinvest.effectRub) }}</span>
+        <template v-if="result.reinvest.effectXirrPp !== null">
+          ({{ result.reinvest.effectXirrPp >= 0 ? "+" : "" }}{{ result.reinvest.effectXirrPp.toFixed(2) }} п.п. к XIRR)
+        </template>
+      </p>
+      <p v-if="result.reinvest.xirrPercent !== null">
+        XIRR с реинвестом: <span>{{ percent(result.reinvest.xirrPercent) }}</span>
+      </p>
+      <p v-if="result.reinvest.mode === 'buffer'">
+        Проценты буфера: <span>{{ money(result.reinvest.bufferInterestGross) }}</span>
+      </p>
+      <p>Остаток кэша: <span>{{ money(result.reinvest.endingCashBuffer) }}</span></p>
+      <p>ИТОГО к {{ result.reinvest.horizonDate }}: <span>{{ money(result.reinvest.finalAmount) }}</span></p>
+      <ul v-if="result.reinvest.purchasesByRung.length > 0" class="ladder-warnings">
+        <li v-for="purchase in result.reinvest.purchasesByRung" :key="purchase.secid">
+          {{ purchase.shortName }}: +{{ purchase.extraLots }} лот(ов) на
+          {{ money(purchase.spentRub) }}
+        </li>
+      </ul>
+      <p class="field-hint">
+        Тело погашенных ступеней не роллируется в будущие выпуски.
+        <template v-if="result.reinvest.mode === 'nearest_rung'">
+          НКД докупки оценён линейно по соседним датам купонов.
+        </template>
+        <template v-else>
+          Эффект — только на купонах: начальный остаток cash не реинвестируется.
+        </template>
+      </p>
+    </template>
 
     <hr class="result-divider">
     <h3 class="deposit-title">НДФЛ по годам</h3>
