@@ -11,6 +11,7 @@ import type { BondCouponItem, BondIssDetails } from "@shared/types";
 import { couponsPerYearFromPeriod } from "@shared/bond-moex";
 import { formatInputNumber, formatNumber, parseFormattedNumber } from "@shared/format";
 import { useBondAutoload } from "./useBondAutoload";
+import { useBondReinvestForm } from "./useBondReinvestForm";
 import { useBondLadderStore } from "../bond-ladder-store";
 import { buildManualRungDraft } from "./bond-manual-draft";
 
@@ -54,6 +55,10 @@ export function useBondCalculator() {
 
   const autoload = useBondAutoload();
   const { upsertManualRung } = useBondLadderStore();
+  const {
+    reinvestMode, reinvestRatePercent, yieldShiftPp, reinvestError,
+    validateReinvest, setYieldShiftPreset, resetReinvest,
+  } = useBondReinvestForm("bond");
   const { searchQuery, candidates, isSearching, isLoadingDetails, autoloadError, loadedBond,
     isStale, searchBonds, selectBond, clearAutoload } = autoload;
 
@@ -187,6 +192,11 @@ export function useBondCalculator() {
       return fail("Комиссия брокера должна быть от 0% до 99,99%");
     }
 
+    const reinvest = validateReinvest();
+    if (reinvest === null) {
+      return fail(reinvestError.value || "Проверьте параметры реинвестирования");
+    }
+
     return {
       quantity: qty,
       faceValue: face,
@@ -200,6 +210,7 @@ export function useBondCalculator() {
       brokerCommissionPercent: commission,
       noTax: noTax.value,
       showDetails: true, // события для модалки «Детали расчёта» считаются всегда
+      reinvest,
     };
   }
 
@@ -243,6 +254,7 @@ export function useBondCalculator() {
     sellNkd.value = DEFAULTS.sellNkd;
     brokerCommissionPercent.value = DEFAULTS.brokerCommissionPercent;
     noTax.value = false;
+    resetReinvest();
     errorMessage.value = "";
     result.value = null;
     isModalOpen.value = false;
@@ -253,6 +265,7 @@ export function useBondCalculator() {
     quantity, faceValue, buyPricePercent, sellPricePercent, buyDate, sellDate,
     coupons, couponRate, couponsPerYear, buyNkd, sellNkd, brokerCommissionPercent, noTax,
     errorMessage, result, isModalOpen,
+    reinvestMode, reinvestRatePercent, yieldShiftPp, reinvestError, setYieldShiftPreset,
     searchQuery, candidates, isSearching, isLoadingDetails, autoloadError, loadedBond, warnings,
     onAmountInput, onDecimalInput, searchBonds, loadBond, clearAutoload,
     addCoupon, updateCoupon, removeCoupon, generateCoupons,

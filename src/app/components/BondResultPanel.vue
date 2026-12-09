@@ -40,7 +40,21 @@ const rows = computed(() => {
     { term: "Итого НДФЛ", value: money(r.taxAmount), strong: true },
     { term: "Доходность за период", value: percent(r.periodYieldPercent) },
     { term: "Простая годовая", value: percent(r.annualYieldPercent) },
+    { term: "Эффективная годовая (XIRR)", value: r.xirrPercent === null ? "—" : percent(r.xirrPercent) },
     { term: "ИТОГО на руках", value: money(r.finalAmount), strong: true },
+  ];
+});
+
+const reinvestRows = computed(() => {
+  const rv = props.result?.reinvest;
+  if (!rv) return [];
+  return [
+    { term: "Применённая ставка", value: percent(rv.appliedRatePercent) },
+    { term: rv.mode === "buffer" ? "Доход буфера (до налога)" : "Докуплено бумаг", value: rv.mode === "buffer" ? money(rv.bufferInterestGross) : `${rv.extraQuantity} шт.` },
+    { term: "Доп. НДФЛ / комиссии", value: money(rv.extraTaxAmount) + " / " + money(rv.extraCommissions) },
+    { term: "Остаток кэша", value: money(rv.endingCashBuffer) }, { term: "Эффективная годовая (CAGR)", value: percent(rv.effectiveAnnualYieldPercent) },
+    { term: "Эффект (+₽ / +п.п.)", value: money(rv.effectRub) + " / " + percent(rv.effectYieldPp), strong: true },
+    { term: "ИТОГО с реинвестированием", value: money(rv.finalAmount), strong: true },
   ];
 });
 </script>
@@ -84,6 +98,15 @@ const rows = computed(() => {
           <dd :class="row.strong ? 'profit-positive' : ''">{{ row.value }}</dd>
         </div>
       </dl>
+
+      <template v-if="result.reinvest">
+        <h3 class="calc-section-title">С реинвестированием</h3>
+        <dl class="calc-kv-list">
+          <div v-for="row in reinvestRows" :key="row.term" class="calc-kv-row" :class="{ 'calc-kv-strong': row.strong }">
+            <dt>{{ row.term }}</dt><dd :class="row.strong ? 'profit-positive' : ''">{{ row.value }}</dd>
+          </div>
+        </dl>
+      </template>
 
       <h3 class="calc-section-title">НДФЛ по годам</h3>
       <BondYearTaxTable :rows="result.yearTaxes" />

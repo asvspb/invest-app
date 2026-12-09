@@ -6,6 +6,8 @@
 
 import { applyProgressiveTax } from "./tax";
 import { parseIsoDate } from "./bond-dates";
+import { calculateXirr, type CashflowPoint } from "./bond-xirr";
+import { simulateBondReinvest, type BondReinvestConfig, type BondReinvestResult } from "./bond-reinvest";
 import type { BondCouponItem } from "./types";
 
 const PERCENT_DIVISOR = 100;
@@ -27,6 +29,8 @@ export interface BondParamsV2 {
   brokerCommissionPercent: number;
   noTax: boolean;
   showDetails: boolean;
+  /** Optional coupon-reinvestment scenario; absent/"none" keeps legacy behaviour. */
+  reinvest?: BondReinvestConfig;
 }
 
 export interface BondYearTax {
@@ -41,7 +45,7 @@ export interface BondYearTax {
 
 export interface BondEventV2 {
   index: number;
-  type: "coupon" | "sell" | "tax";
+  type: "coupon" | "sell" | "tax" | "reinvest";
   label: string;
   /** YYYY-MM-DD. */
   date: string;
@@ -65,9 +69,13 @@ export interface BondResultV2 {
   finalAmount: number;
   periodYieldPercent: number;
   annualYieldPercent: number;
+  /** Annualised money-weighted return on base cashflows; null when undefined. */
+  xirrPercent: number | null;
   yearTaxes: BondYearTax[];
   scheduleComplete: boolean;
   events: BondEventV2[];
+  /** Filled only when params.reinvest.mode is "buffer" or "same_bond". */
+  reinvest?: BondReinvestResult;
 }
 
 function positiveOrZero(value: number): number {
@@ -156,6 +164,24 @@ export function calculateBondV2(params: BondParamsV2): BondResultV2 {
   const annualYieldPercent =
     holdingDays > 0 ? (periodYieldPercent * DAYS_PER_YEAR) / holdingDays : 0;
 
+  const cashflows: CashflowPoint[] = datesValid
+    ? [
+        { date: params.buyDate, amount: -totalInvested },
+        ...activeCoupons.map((coupon) => ({
+          date: coupon.date,
+          amount: quantity * coupon.valueRub,
+        })),
+        { date: params.sellDate, amount: sellAmount - sellCommission },
+        ...yearTaxes
+          .filter((row) => row.taxAmount > 0)
+          .map((row) => ({
+            date: row.year === sellYear ? params.sellDate : `${row.year}-12-31`,
+            amount: -row.taxAmount,
+          })),
+      ]
+    : [];
+  const xirrPercent = datesValid ? calculateXirr(cashflows) : null;
+
   const lastCouponDate = validCoupons.length > 0
     ? validCoupons[validCoupons.length - 1]?.date ?? null
     : null;
@@ -214,7 +240,7 @@ export function calculateBondV2(params: BondParamsV2): BondResultV2 {
     }
   }
 
-  return {
+  const result: BondResultV2 = {
     holdingDays,
     totalInvested,
     totalCoupons,
@@ -230,8 +256,11 @@ export function calculateBondV2(params: BondParamsV2): BondResultV2 {
     finalAmount,
     periodYieldPercent,
     annualYieldPercent,
+    xirrPercent,
     yearTaxes,
     scheduleComplete,
     events,
   };
+  const reinvest = simulateBondReinvest(params, result);
+  return reinvest === null ? result : { ...result, reinvest };
 }

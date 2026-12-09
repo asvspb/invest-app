@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { formatDecimal } from "@shared/format";
 import { activateTab } from "../../ui/tabs";
 import { showToast } from "../../ui/toast";
 import { useBondCalculator } from "./useBondCalculator";
 import BondAutoloadBar from "./BondAutoloadBar.vue";
 import BondCouponEditor from "./BondCouponEditor.vue";
+import BondReinvestPanel from "./BondReinvestPanel.vue";
 import BondResultPanel from "./BondResultPanel.vue";
 import BondPortfolioHandoff from "./BondPortfolioHandoff.vue";
 import DateInput from "./DateInput.vue";
@@ -17,6 +18,7 @@ const {
   quantity, faceValue, buyPricePercent, sellPricePercent, buyDate, sellDate,
   coupons, couponRate, couponsPerYear, buyNkd, sellNkd, brokerCommissionPercent, noTax,
   errorMessage, result, isModalOpen,
+  reinvestMode, reinvestRatePercent, yieldShiftPp, reinvestError, setYieldShiftPreset,
   searchQuery, candidates, isSearching, isLoadingDetails, autoloadError, loadedBond, warnings,
   onAmountInput, onDecimalInput, searchBonds, loadBond, clearAutoload,
   addCoupon, removeCoupon, generateCoupons,
@@ -24,6 +26,12 @@ const {
 } = useBondCalculator();
 
 const ladderMessage = ref("");
+
+const detailEvents = computed(() => {
+  const value = result.value;
+  if (!value) return [];
+  return value.reinvest && value.reinvest.events.length > 0 ? value.reinvest.events : value.events;
+});
 
 function onAddToLadder(): void {
   const status = addToLadder();
@@ -54,7 +62,8 @@ let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 onMounted(() => {
   watch(
     [quantity, faceValue, buyPricePercent, sellPricePercent, buyDate, sellDate, coupons,
-      couponRate, couponsPerYear, buyNkd, sellNkd, brokerCommissionPercent, noTax],
+      couponRate, couponsPerYear, buyNkd, sellNkd, brokerCommissionPercent, noTax,
+      reinvestMode, reinvestRatePercent, yieldShiftPp],
     () => {
       if (debounceTimer !== null) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(recalculateSilent, DEBOUNCE_MS);
@@ -196,10 +205,23 @@ onUnmounted(() => {
             </div>
           </div>
 
+          <BondReinvestPanel
+            variant="bond"
+            :mode="reinvestMode"
+            :rate-percent="reinvestRatePercent"
+            :yield-shift-pp="yieldShiftPp"
+            :no-tax="noTax"
+            @update:mode="reinvestMode = $event"
+            @update:rate-percent="reinvestRatePercent = $event"
+            @update:yield-shift-pp="yieldShiftPp = $event"
+            @preset-shift="setYieldShiftPreset"
+          />
+
           <ul v-if="warnings.length > 0" class="bond-warnings">
             <li v-for="warning in warnings" :key="warning">{{ warning }}</li>
           </ul>
 
+          <p v-if="reinvestError" class="form-error" role="alert">{{ reinvestError }}</p>
           <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>
 
           <div class="button-group">
@@ -224,7 +246,7 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <AppModal :open="isModalOpen && Boolean(result?.events.length)"
+    <AppModal :open="isModalOpen && detailEvents.length > 0"
       title="Детали вычислений" @close="isModalOpen = false">
       <div class="events-scroll">
         <table>
@@ -238,7 +260,7 @@ onUnmounted(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="event in result?.events" :key="event.index">
+            <tr v-for="event in detailEvents" :key="event.index">
               <td>{{ event.index }}</td>
               <td>{{ event.label }}</td>
               <td>{{ event.date }}</td>
