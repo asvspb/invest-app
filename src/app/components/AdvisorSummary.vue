@@ -19,7 +19,7 @@ const pct = (v: number): string => v.toFixed(2);
     <div class="adv-kpi-card">
       <span class="adv-kpi-label">Доходность нетто</span>
       <span class="adv-kpi-value">{{ props.tax.netYieldPercent }} %</span>
-      <span class="adv-kpi-sub">
+      <span class="adv-kpi-sub adv-kpi-sub--wrap">
         реальная {{ props.tax.realNetYieldPercent }} %
         (π = {{ props.tax.inflationAssumptionPercent }} % [модель])</span>
       <span class="adv-kpi-sub">брутто {{ pct(props.summary.weightedYieldGross) }} %</span>
