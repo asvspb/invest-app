@@ -62,6 +62,7 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
                               # docs/investment-plan-v2.md — SSOT утверждённого портфеля (план v2.1)
                               # docs/portfolio-construction-methodology.md — методика сборки портфеля
                               # docs/tech-debt.md — реестр долга (правило §6.8)
+                              # docs/incident-log.md — журнал происшествий (разборы сбоев)
 scripts/                      # бэктест, стресс-история, backup-db.mjs (SQLite backup + integrity_check)
 ```
 

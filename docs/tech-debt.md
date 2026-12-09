@@ -7,6 +7,40 @@
 
 ## Открытые
 
+### TD-32. `onUnmounted` вне `setup()` в трёх модульных композаблах — cleanup не регистрируется
+
+- **Где:** `src/app/components/useCurrencyCalculator.ts:246`,
+  `src/app/components/useMetalsCalculator.ts:217`,
+  `src/app/components/useRealestateCalculator.ts:150`.
+- **Что:** состояние композаблов вынесено на уровень модуля, а `onUnmounted()` остался
+  на верхнем уровне файла. Модуль импортируется при загрузке страницы → хук выполняется
+  вне `setup()` → Vue предупреждает (3×) и **cleanup не привязывается ни к одному
+  инстансу**: `clearTimeout(debounceTimer)` при размонтировании не выполняется никогда.
+  Модульные `watch(...)` также не disposed.
+- **Почему так:** регрессия при выносе состояния из SFC в композаблы (этапы 4–5
+  Vue-миграции). Корректный образец в проекте — `src/app/components/BankCalculator.vue:176–183`.
+- **Риск:** отложенный автосчёт срабатывает после ухода с экрана; предупреждения в консоли
+  маскируют реальные проблемы.
+- **Решение:** (A) убрать `onUnmounted` из модуля, экспортировать `dispose()` и вызвать
+  из `onUnmounted` SFC; либо (B) перенести состояние + `watch` + cleanup внутрь `useX()`.
+- **Расследование:** `docs/incident-log.md` → INC-001 (09.12.2026), следствие INC-001-A.
+
+### TD-33. `apiFetchRaw` не перехватывает сетевые ошибки → необработанный rejection
+
+- **Где:** `src/app/api-client.ts:61` (`apiFetchRaw`), `src/app/components/usePortfolioNav.ts:49–55`
+  (`load()` — `try/finally` без `catch`).
+- **Что:** `fetch` бросает исключение при отказе соединения, но `apiFetchRaw` его не ловит;
+  у `usePortfolioNav.load()` нет `catch` → исключение выходит наружу как
+  `Uncaught (in promise) TypeError: Failed to fetch`.
+- **Почему так:** нарушение §7 AGENTS.md («тихие `.catch(() => {})` — всегда контекст или
+  пользовательское сообщение»). `usePortfolio` и `usePortfolioPlan` сделаны правильно.
+- **Риск:** любой обрыв связи даёт шум из необработанных промисов вместо сообщения
+  пользователю; остальные 24 места вызовов `apiFetchRaw`/`apiRequestJson` не проверены.
+- **Решение:** обернуть `fetch` в `try/catch` → типизированная сетевая ошибка
+  (`status 0` + текст); добавить `catch` с пользовательским сообщением в `usePortfolioNav`;
+  проаудировать остальные места вызовов.
+- **Расследование:** `docs/incident-log.md` → INC-001 (09.12.2026), следствие INC-001-B.
+
 ### TD-31. Отсутствует rate-limit на `POST /api/auth/session`
 
 - **Где:** `server/write-session.ts` (маркер `shortcut: TD-31`), ТЗ
