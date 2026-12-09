@@ -102,22 +102,22 @@
 
 .adv-collapse-btn:hover { background: var(--color-surface-hover); }
 
-/* Развёрнут — плашка светлеет, чтобы состояние читалось без жирной обводки. */
+/* Развёрнут — плашка сохраняет тон и смыкается с телом (подсветка остаётся). */
 .adv-collapse-btn[aria-expanded="true"] {
-  background: var(--color-surface);
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
+  border-bottom-color: transparent;
 }
 .adv-collapse-summary { margin-left: 0.35rem; font-weight: 400; font-size: 0.74rem; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 .adv-chevron { flex-shrink: 0; color: var(--color-text-muted); transition: transform var(--transition); }
 
-/* Тело свёрнутой секции продолжает плашку заголовка. */
+/* Тело свёрнутой секции продолжает плашку заголовка — тот же тон подсветки. */
 .adv-flows-body {
   padding: 0.7rem;
   border: 1px solid var(--color-divider);
   border-top: none;
   border-radius: 0 0 var(--radius-md) var(--radius-md);
-  background: var(--color-surface);
+  background: var(--color-surface-subtle);
 }
 
 .adv-chevron.open { transform: rotate(180deg); }
