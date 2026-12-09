@@ -13,7 +13,7 @@ import type {
   DepositComparison,
 } from "./advisor-types";
 import { ASSET_ORDER } from "./advisor-portfolio";
-import type { MuByClass } from "./portfolio-mu";
+import { DEFAULT_MU_INPUTS, type MuByClass } from "./portfolio-mu";
 
 /** Горизонт советника начинается в 2027 — доходы считаем по шкале 363-ФЗ. */
 export const TAX_RULES_VERSION_RU =
@@ -76,15 +76,29 @@ const DEPOSIT_TRAPS_RU: string[] = [
   "Реинвестирование: при смягчении ДКП новая ставка будет ниже",
 ];
 
+/**
+ * Реальная доходность по Фишеру: (1 + номинал) / (1 + инфляция) − 1, %.
+ * Отрицательное значение НЕ клэмпится — реальный убыток это тоже ответ.
+ */
+export function calcRealYieldPercent(nominalPercent: number, inflationFraction: number): number {
+  if (!Number.isFinite(nominalPercent) || !Number.isFinite(inflationFraction) || inflationFraction <= -1) {
+    return 0;
+  }
+  const realFraction = (1 + nominalPercent / 100) / (1 + inflationFraction) - 1;
+  return Number((realFraction * 100).toFixed(2));
+}
+
 /** Единый налоговый расчёт портфеля: льгота вкладов агрегатная + прогрессивный НДФЛ.
  *  TD-30: опциональный iisRub — часть капитала на ИИС-3 (НДФЛ 0, льгота вкладов —
- *  только от БС-части); параллельно считается гипотеза «весь капитал на БС». */
+ *  только от БС-части); параллельно считается гипотеза «весь капитал на БС».
+ *  piRub — инфляция модели для реальной доходности (дефолт — DEFAULT_MU_INPUTS). */
 export function calcAdvisorTax(
   allocation: Allocation,
   capitalRub: number,
   maxKeyRateOfYearPercent: number,
   mu: MuByClass,
   iisRub = 0,
+  piRub = DEFAULT_MU_INPUTS.piRub,
 ): AdvisorTaxResult {
   // TD-30: клампинг вместо throw — инпут-ошибки не роняют экран.
   const iisRubClamped = Math.min(Math.max(iisRub, 0), Math.max(capitalRub, 0));
@@ -139,6 +153,11 @@ export function calcAdvisorTax(
     netIncomeRub: Math.round(netIncome),
     netYieldPercent:
       capitalRub > 0 ? Number(((netIncome / capitalRub) * 100).toFixed(2)) : 0,
+    realNetYieldPercent: calcRealYieldPercent(
+      capitalRub > 0 ? (netIncome / capitalRub) * 100 : 0,
+      piRub,
+    ),
+    inflationAssumptionPercent: Number((piRub * 100).toFixed(2)),
     ldvEligibleClasses,
     iis3DeadlineRu: IIS3_DEADLINE_RU,
     iisRub: Math.round(iisRubClamped),

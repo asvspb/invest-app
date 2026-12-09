@@ -244,7 +244,10 @@ export interface ShockScenario {
   titleRu: string;
   /** Rate shock in basis points; bond losses are analytic via duration/convexity. */
   rateShockBp: number;
-  /** Additional fixed fractional losses per class. */
+  /**
+   * Additional fixed per-class loss, fractional. Positive = loss, **negative = hedge
+   * profit** in the scenario (e.g. FX-linked classes during devaluation).
+   */
   fixedLoss: Partial<Record<AssetClassId, number>>;
 }
 
@@ -255,7 +258,9 @@ export const SHOCK_SCENARIOS: ShockScenario[] = [
   { id: "credit_spread_400", titleRu: "Кредитный спред +400 б.п.", rateShockBp: 0, fixedLoss: { corporate_bonds: 0.07 } },
   { id: "infra_sanctions", titleRu: "Инфраструктурный шок", rateShockBp: 0, fixedLoss: { replacement_bonds: 0.3, index_equities: 0.25 } },
   { id: "correlation_crisis", titleRu: "Корреляционный кризис", rateShockBp: 0, fixedLoss: { index_equities: 0.35, ofz_pd_ladder: 0.1, corporate_bonds: 0.08, replacement_bonds: 0.25, gold: 0.05 } },
-  { id: "inflation_devaluation", titleRu: "Инфляционно-девальвационный", rateShockBp: 0, fixedLoss: { money_market: 0.06, bank_deposits: 0.06, ofz_pd_ladder: 0.06, corporate_bonds: 0.05, replacement_bonds: 0.03 } },
+  // Девальвация задана в единой РЕАЛЬНОЙ базе: рублёвые классы теряют покупательную
+  // способность (+6/+5 %), валютный хедж (ЗО, золото) даёт реальную прибыль −10 %.
+  { id: "inflation_devaluation", titleRu: "Инфляционно-девальвационный", rateShockBp: 0, fixedLoss: { money_market: 0.06, bank_deposits: 0.06, ofz_pd_ladder: 0.06, corporate_bonds: 0.05, replacement_bonds: -0.1, gold: -0.1 } },
   { id: "reinvestment_minus_400", titleRu: "Риск реинвестирования −400 б.п.", rateShockBp: 0, fixedLoss: { money_market: 0.04, bank_deposits: 0.04, ofz_pd_ladder: 0.02 } },
 ];
 

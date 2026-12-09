@@ -190,7 +190,9 @@ export function runCalibratedStress(
     let loss = 0;
     for (const id of ASSET_ORDER) {
       const fixed = scenario.fixedLoss[id] ?? 0;
-      const total = Math.max(0, fixed + classRateLoss(params[id], rateShock));
+      // Знак сохраняем: отрицательная потеря = прибыль хеджа (валютные классы
+      // в девальвационном сценарии). Кламп — только на уровне портфеля ниже.
+      const total = fixed + classRateLoss(params[id], rateShock);
       loss += (weights[id] ?? 0) * total;
     }
     return { id: scenario.id, titleRu: scenario.titleRu, loss };

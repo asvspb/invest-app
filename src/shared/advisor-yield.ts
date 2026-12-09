@@ -34,7 +34,7 @@ export function analyzeYieldCeiling(
   unleveredWorstStressPercent: number,
   mu: MuByClass,
 ): YieldCeilingResult {
-  const ceilingAllocation = optimizeMaxYield(stopPercent);
+  const ceilingAllocation = optimizeMaxYield(stopPercent, mu);
   const honestCeilingGrossPercent = weightedYieldGross(ceilingAllocation, mu);
 
   const leverageGrossPercent = Number(

@@ -149,6 +149,38 @@ describe("portfolio-stress: contour 3 (synthetic shocks)", () => {
   });
 });
 
+describe("portfolio-stress: девальвационный хедж в реальной базе (§2.1)", () => {
+  const lossOf = (weights: Weights, id: string): number =>
+    runCalibratedStress(weights).scenarios.find((s) => s.id === id)?.loss ?? Number.NaN;
+
+  it("PLAN_V2 теряет при девальвации 1.86 % вместо 4.71 %", () => {
+    expect(lossOf(plan, "inflation_devaluation")).toBeCloseTo(0.0186, 4);
+    expect(runCalibratedStress(plan).worstLoss).toBeGreaterThan(0.105);
+  });
+
+  it("100 % ОФЗ теряет 6.00 %, хедж PLAN_V2 гасит 4.14 п.п.", () => {
+    const allOfz = ZERO_WEIGHTS();
+    allOfz.ofz_pd_ladder = 1;
+    const ofzLoss = lossOf(allOfz, "inflation_devaluation");
+    expect(ofzLoss).toBeCloseTo(0.06, 4);
+    expect(ofzLoss - lossOf(plan, "inflation_devaluation")).toBeCloseTo(0.0414, 4);
+  });
+
+  it("100 % ЗО даёт прибыль хеджа −10 %, портфельный worstLoss не отрицателен", () => {
+    const allReplacement = ZERO_WEIGHTS();
+    allReplacement.replacement_bonds = 1;
+    const result = runCalibratedStress(allReplacement);
+    expect(lossOf(allReplacement, "inflation_devaluation")).toBeCloseTo(-0.1, 6);
+    expect(result.worstLoss).toBeGreaterThanOrEqual(0);
+  });
+
+  it("сценарий реинвестирования не затронут снятием per-class клампа", () => {
+    const result = runCalibratedStress(plan);
+    const reinv = result.scenarios.find((s) => s.id === "reinvestment_minus_400");
+    expect(reinv?.loss).toBeCloseTo(0.06 * 0.04 + 0.4 * 0.02, 6);
+  });
+});
+
 describe("portfolio-stress: contour 4 (reverse stress)", () => {
   const dStop = 0.125;
   const reverse = computeReverseStress(plan, muVector, sigma, dStop);

@@ -91,8 +91,9 @@ describe("evaluateStopBinding — порог |стоп| − буфер 2 п.п."
 describe("analyzeYieldCeiling — плечо ×1.4", () => {
   it("потолок и плечо считаются на μ(H), а не на спотах", () => {
     const ceiling = analyzeYieldCeiling(-15, 20, -14, mu);
-    expect(ceiling.honestCeilingGrossPercent).toBeCloseTo(13.60, 2);
-    expect(ceiling.leverageGrossPercent).toBeCloseTo(13.6, 1);
+    // §2.3: оптимизатор переведён на μ и 0 % акций — потолок 13.60 → 13.71 % брутто.
+    expect(ceiling.honestCeilingGrossPercent).toBeCloseTo(13.71, 2);
+    expect(ceiling.leverageGrossPercent).toBeCloseTo(13.8, 1);
     expect(ceiling.leverageWorstStressPercent).toBeCloseTo(-19.6, 1);
     expect(ceiling.isContradictingStop).toBe(true);
   });

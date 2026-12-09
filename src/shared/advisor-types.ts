@@ -84,6 +84,8 @@ export interface StopBinding {
   excessPercent: number;
   /** До скольки % резать акции (если не проходит). */
   recommendedEquityShare: number;
+  /** Есть что резать: акций больше, чем допускает связка (иначе кнопка скрыта). */
+  canCutEquities: boolean;
   verdictRu: string;
 }
 
@@ -97,6 +99,10 @@ export interface AdvisorTaxResult {
   effectiveRatePercent: number;
   netIncomeRub: number;
   netYieldPercent: number;
+  /** Реальная постналоговая доходность по Фишеру (§12), %. */
+  realNetYieldPercent: number;
+  /** Использованная инфляция, % (π модели, напр. 4.4) — чтобы UI не хардкодил. */
+  inflationAssumptionPercent: number;
   ldvEligibleClasses: number;
   iis3DeadlineRu: string;
   /** TD-30 (опционально): сумма на ИИС-3, ₽. Отсутствует в старых вызовах. */

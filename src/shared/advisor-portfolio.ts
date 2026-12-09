@@ -116,11 +116,19 @@ export const PLAN_V2_SHARES: Allocation = {
   bank_deposits: 0,
 };
 
-/** Осторожный план v2.3: без акций и с меньшим кредитным риском — корп 25% / ОФЗ 45%. */
+/**
+ * Осторожный пресет v2.4: без акций, больше подушки, меньше корпоратов.
+ * Монотонно между «Мин. риском» и «Планом v2»: дюрация 1.99 г., девальвационный
+ * хедж 25 % (ЗО 15 + золото 10), корпораты 20 %.
+ */
 export const PLAN_CAUTIOUS_SHARES: Allocation = {
-  ...PLAN_V2_SHARES,
-  ofz_pd_ladder: 45,
-  corporate_bonds: 25,
+  money_market: 20,
+  bank_deposits: 0,
+  ofz_pd_ladder: 35,
+  corporate_bonds: 20,
+  replacement_bonds: 15,
+  gold: 10,
+  index_equities: 0,
 };
 
 const YIELD_MIN = 8.0;
@@ -218,7 +226,7 @@ export function normalizeAllocation(
   return result;
 }
 
-/** Минимальный риск: без акций, максимум ликвидности, вклады в пределах АСВ (5% ≈ 1.25 млн при 25 млн). */
+/** Мин. риск: без акций, максимум ликвидности, вклады в пределах АСВ (5% ≈ 1.25 млн при 25 млн). */
 export function optimizeMinRisk(): Allocation {
   return {
     money_market: 50,
@@ -231,31 +239,61 @@ export function optimizeMinRisk(): Allocation {
   };
 }
 
-/** Максимум доходности СТРОГО внутри стоп-связки (поиск доли акций стресс-движком, шаг 1%). */
-export function optimizeMaxYield(stopPercent: number): Allocation {
-  const base: Allocation = {
-    money_market: 5,
-    ofz_pd_ladder: 0,
-    corporate_bonds: 20,
-    replacement_bonds: 15,
-    gold: 7,
-    index_equities: 0,
-    bank_deposits: 0,
-  };
+// Границы max-yield: полы по ЗО/золоту, лимиты ФДМ и корпоратов.
+const MAX_YIELD_MM_MIN = 5, MAX_YIELD_REPL_FLOOR = 15, MAX_YIELD_GOLD_FLOOR = 7;
+const MAX_YIELD_CORP_CAP = 30, MAX_YIELD_OFZ_CAP = 60, MAX_YIELD_STEP = 5;
+const MAX_YIELD_BUDGET = 100 - MAX_YIELD_MM_MIN - MAX_YIELD_REPL_FLOOR - MAX_YIELD_GOLD_FLOOR;
+const roundToStep = (value: number, step: number): number => Math.round(value / step) * step;
 
-  let bestEquities = 0;
-  for (let equities = 0; equities <= 30; equities++) {
-    const candidate: Allocation = { ...base, index_equities: equities };
-    candidate.ofz_pd_ladder = 100 - 5 - 20 - 15 - 7 - equities;
-    const results = runStressTests(candidate, 1, stopPercent);
-    if (evaluateStopBinding(results, candidate, stopPercent).passes) {
-      bestEquities = equities;
+/** Брутто-доходность портфеля по μ, % годовых (доли — в процентах, μ — доля). */
+function weightedGross(allocation: Allocation, mu: MuByClass): number {
+  let sum = 0;
+  for (const id of ASSET_ORDER) sum += (allocation[id] ?? 0) * mu[id].muGross;
+  return sum;
+}
+
+/**
+ * Максимум доходности СТРОГО внутри стоп-связки. Акции по умолчанию запрещены
+ * (`maxEquityShare = 0`): при КС 14 % они давали меньшую доходность и худший стресс.
+ */
+export function optimizeMaxYield(
+  stopPercent: number,
+  mu?: MuByClass,
+  maxEquityShare = 0,
+): Allocation {
+  const maxEq = Math.min(30, Math.max(0, roundToStep(maxEquityShare, MAX_YIELD_STEP)));
+  let best: { allocation: Allocation; score: number; drawdown: number } | null = null;
+
+  for (let eq = 0; eq <= maxEq; eq += MAX_YIELD_STEP) {
+    for (let mmExtra = 0; mmExtra <= MAX_YIELD_BUDGET - eq; mmExtra += MAX_YIELD_STEP) {
+      const bondPool = MAX_YIELD_BUDGET - eq - mmExtra;
+      for (let corp = 0; corp <= Math.min(MAX_YIELD_CORP_CAP, bondPool); corp += MAX_YIELD_STEP) {
+        const ofz = bondPool - corp;
+        if (ofz > MAX_YIELD_OFZ_CAP) continue;
+        const candidate: Allocation = {
+          money_market: MAX_YIELD_MM_MIN + mmExtra,
+          bank_deposits: 0,
+          ofz_pd_ladder: ofz,
+          corporate_bonds: corp,
+          replacement_bonds: MAX_YIELD_REPL_FLOOR,
+          gold: MAX_YIELD_GOLD_FLOOR,
+          index_equities: eq,
+        };
+        const binding = evaluateStopBinding(
+          runStressTests(candidate, 1, stopPercent), candidate, stopPercent,
+        );
+        if (!binding.passes) continue;
+        const score = mu
+          ? weightedGross(candidate, mu)
+          : corp * 1.01 + ofz * 1.0 + eq * 1.02;
+        const better = best === null
+          || score > best.score + 1e-9
+          || (Math.abs(score - best.score) <= 1e-9
+            && binding.worstDrawdownPercent > best.drawdown);
+        if (better) best = { allocation: candidate, score, drawdown: binding.worstDrawdownPercent };
+      }
     }
   }
 
-  return {
-    ...base,
-    index_equities: bestEquities,
-    ofz_pd_ladder: 100 - 5 - 20 - 15 - 7 - bestEquities,
-  };
+  return best === null ? optimizeMinRisk() : best.allocation;
 }

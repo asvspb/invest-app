@@ -109,6 +109,21 @@ export const STRESS_SCENARIOS: StressScenario[] = [
       bank_deposits: -25.0,
     },
   },
+  {
+    id: "rub_devaluation",
+    titleRu: "Девальвация рубля + инфляция",
+    descRu: "USD/RUB +20% и всплеск ИПЦ +6 п.п. (в реальном выражении): рублёвый долг теряет "
+      + "покупательную способность, ЗО и золото хеджируют [модель]",
+    impacts: {
+      money_market: -6.0,
+      ofz_pd_ladder: -6.0,
+      corporate_bonds: -5.0,
+      replacement_bonds: 10.0,
+      gold: 10.0,
+      index_equities: 0.0,
+      bank_deposits: -6.0,
+    },
+  },
 ];
 
 const ASSET_IDS: AssetClassId[] = [
@@ -171,13 +186,19 @@ export function evaluateStopBinding(
   const equityNow = allocation.index_equities;
   const cutPoints = excess > 0 ? Math.ceil(excess / perPoint) : 0;
   const recommendedEquityShare = Math.max(0, equityNow - cutPoints);
+  // Резать имеет смысл только если акций больше, чем допускает связка.
+  const canCutEquities = excess > 0 && equityNow > recommendedEquityShare;
 
   const verdictRu = excess === 0
     ? `Стресс-связка ВЫПОЛНЯЕТСЯ: худшая просадка ${worst.drawdownPercent}% `
       + `≤ порога ${effectiveThresholdPercent}% (стоп ${stopPercent}% − буфер 2 п.п.)`
-    : `Стресс-связка НЕ ВЫПОЛНЯЕТСЯ: ${worst.drawdownPercent}% > ${effectiveThresholdPercent}%. `
-      + `Резать акции: ${equityNow}% → ${recommendedEquityShare}% `
-      + `(сценарий «${worst.scenario.titleRu}», ${perPoint.toFixed(2)} п.п./%)`;
+    : canCutEquities
+      ? `Стресс-связка НЕ ВЫПОЛНЯЕТСЯ: ${worst.drawdownPercent}% > ${effectiveThresholdPercent}%. `
+        + `Резать акции: ${equityNow}% → ${recommendedEquityShare}% `
+        + `(сценарий «${worst.scenario.titleRu}», ${perPoint.toFixed(2)} п.п./%)`
+      : `Стресс-связка НЕ ВЫПОЛНЯЕТСЯ: ${worst.drawdownPercent}% > ${effectiveThresholdPercent}%. `
+        + `Акций уже ${equityNow}% (сценарий «${worst.scenario.titleRu}») — `
+        + "сократите дюрацию ОФЗ/корпоратов или долю ЗО в пользу ФДМ";
 
   return {
     worstDrawdownPercent: worst.drawdownPercent,
@@ -186,6 +207,7 @@ export function evaluateStopBinding(
     passes: excess === 0,
     excessPercent: excess,
     recommendedEquityShare,
+    canCutEquities,
     verdictRu,
   };
 }
