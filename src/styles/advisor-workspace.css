@@ -81,24 +81,44 @@
 
 .adv-params-sec + .adv-params-sec { border-top: 1px solid var(--color-divider); }
 
-/* Сворачиваемая секция «Потоки, ставки и цели» */
+/* Сворачиваемая секция «Потоки, ставки и цели» — заголовок как тихая плашка. */
 .adv-collapse-btn {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 0.5rem;
   width: 100%;
-  padding: 0.35rem 0;
+  padding: 0.5rem 0.7rem;
   font-size: 0.88rem;
   font-weight: 600;
   color: var(--color-text-primary);
-  background: transparent;
-  border: none;
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md);
   cursor: pointer;
   text-align: left;
+  transition: background var(--transition), border-color var(--transition);
+}
+
+.adv-collapse-btn:hover { background: var(--color-surface-hover); }
+
+/* Развёрнут — плашка светлеет, чтобы состояние читалось без жирной обводки. */
+.adv-collapse-btn[aria-expanded="true"] {
+  background: var(--color-surface);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
 }
 .adv-collapse-summary { margin-left: 0.35rem; font-weight: 400; font-size: 0.74rem; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 .adv-chevron { flex-shrink: 0; color: var(--color-text-muted); transition: transform var(--transition); }
+
+/* Тело свёрнутой секции продолжает плашку заголовка. */
+.adv-flows-body {
+  padding: 0.7rem;
+  border: 1px solid var(--color-divider);
+  border-top: none;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  background: var(--color-surface);
+}
 
 .adv-chevron.open { transform: rotate(180deg); }
 
