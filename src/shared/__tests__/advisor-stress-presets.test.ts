@@ -8,9 +8,11 @@ import {
   optimizeMinRisk,
 } from "@shared/advisor-portfolio";
 import { evaluateStopBinding, runStressTests } from "@shared/advisor-stress";
+import { analyzeYieldCeiling } from "@shared/advisor-yield";
 import { calcAdvisorTax, calcRealYieldPercent } from "@shared/advisor-tax";
+import { buildAdvisorReport } from "@shared/advisor-report";
 import { DEFAULT_MU_INPUTS, buildExpectedReturns, muInputsFor } from "@shared/portfolio-mu";
-import type { Allocation } from "@shared/advisor-types";
+import type { AdvisorInputs, Allocation } from "@shared/advisor-types";
 
 /** Профиль по умолчанию: H=4, π=4.4 %, КС=14 % (как DEFAULT_MU_INPUTS). */
 const mu = buildExpectedReturns(muInputsFor({
@@ -162,5 +164,45 @@ describe("§2.4: пресет «Осторожный» монотонен", () =
     // Хедж ЗО + золото: 25 % против 24 % у Плана v2 → девальвация мягче.
     expect(PLAN_CAUTIOUS_SHARES.replacement_bonds + PLAN_CAUTIOUS_SHARES.gold)
       .toBeGreaterThan(PLAN_V2_SHARES.replacement_bonds + PLAN_V2_SHARES.gold);
+  });
+});
+
+describe("§2.2/§2.3: отчёт", () => {
+  const inputs: AdvisorInputs = {
+    capitalRub: 10_000_000,
+    horizonYears: 4,
+    annualNetWithdrawalRub: 0,
+    preserveMode: "real",
+    externalCushionRub: 0,
+    stopPercent: -5,
+    keyRatePercent: 14,
+    maxKeyRateOfYearPercent: 16,
+    requestedYieldPercent: 20,
+    targetCapitalRub: 40_000_000,
+  };
+  const summary = calcPortfolioSummary(PLAN_V2_SHARES, inputs.capitalRub, mu);
+  const tax = calcAdvisorTax(PLAN_V2_SHARES, inputs.capitalRub, 16, mu, 0);
+  const binding = evaluateStopBinding(
+    runStressTests(PLAN_V2_SHARES, inputs.capitalRub, inputs.stopPercent),
+    PLAN_V2_SHARES,
+    inputs.stopPercent,
+  );
+  const ceiling = analyzeYieldCeiling(
+    inputs.stopPercent, inputs.requestedYieldPercent, -14, mu,
+  );
+
+  it("содержит реальную доходность с ИПЦ модели", () => {
+    const report = buildAdvisorReport(inputs, PLAN_V2_SHARES, summary, binding, tax, ceiling);
+    expect(report).toContain("Реальная чистая доходность:");
+    expect(report).toContain(`${tax.realNetYieldPercent}%`);
+    expect(report).toContain(`ИПЦ ${tax.inflationAssumptionPercent}%`);
+  });
+
+  it("при 0 % акций не советует «резать акции»", () => {
+    expect(binding.passes).toBe(false);
+    expect(binding.canCutEquities).toBe(false);
+    const report = buildAdvisorReport(inputs, PLAN_V2_SHARES, summary, binding, tax, ceiling);
+    expect(report).not.toContain("резать акции");
+    expect(report).toContain("сократите дюрацию");
   });
 });

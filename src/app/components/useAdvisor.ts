@@ -181,12 +181,13 @@ export function useAdvisor() {
     const stopPercent = inputs.value?.stopPercent ?? -DEFAULTS.stop;
     if (kind === "v2") allocation.value = { ...PLAN_V2_SHARES };
     else if (kind === "cautious") allocation.value = { ...PLAN_CAUTIOUS_SHARES };
-    else if (kind === "maxyield") allocation.value = optimizeMaxYield(stopPercent);
+    else if (kind === "maxyield") allocation.value = optimizeMaxYield(stopPercent, mu.value);
     else allocation.value = optimizeMinRisk();
   }
 
   function applyCut(): void {
-    if (!inputs.value || !binding.value) return;
+    // Резать можно только когда есть что резать: при 0 % акций связка просит резать дюрацию.
+    if (!inputs.value || !binding.value?.canCutEquities) return;
     const cut = binding.value.recommendedEquityShare;
     const movedTo = allocation.value.index_equities - cut;
     allocation.value = {

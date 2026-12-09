@@ -63,6 +63,10 @@ export function buildAdvisorReport(
   lines.push(`Версия правил: ${tax.taxRulesVersionRu}`);
   lines.push(`- Доход ${rub(tax.grossIncomeRub)}, база ${rub(tax.taxableBaseRub)}, НДФЛ ${rub(tax.taxAmountRub)}`);
   lines.push(`- Чистая доходность: ${tax.netYieldPercent}% годовых`);
+  lines.push(
+    `- Реальная чистая доходность: ${tax.realNetYieldPercent}% годовых`
+    + ` (при ИПЦ ${tax.inflationAssumptionPercent}% [модель]).`,
+  );
   lines.push(`- ЛДВ: классов-кандидатов ${tax.ldvEligibleClasses} (3 млн ₽/год владения; право после 3 лет с даты покупки — порог, до отметки 0 ₽)`);
   lines.push(`- ИИС-3: открытие до ${IIS3_DEADLINE_RU} на ${5} лет, освобождение до 30 млн ₽`);
   if (tax.iisRub !== undefined && tax.taxSavedRub !== undefined) {
@@ -80,7 +84,11 @@ export function buildAdvisorReport(
   lines.push("5. СТРЕСС-ТЕСТИРОВАНИЕ И СТОП-СВЯЗКА (§7, §9):");
   lines.push(`- Худший сценарий: «${binding.worstScenarioTitleRu}», просадка ${binding.worstDrawdownPercent}%`);
   lines.push(`- Стоп-триггер: ${inputs.stopPercent}% (порог с буфером ${binding.effectiveThresholdPercent}%)`);
-  lines.push(`- Результат: ${binding.passes ? "стресс-связка ВЫПОЛНЯЕТСЯ" : "НЕ ВЫПОЛНЯЕТСЯ — резать акции"}`);
+  lines.push(
+    `- Результат: ${binding.passes
+      ? "стресс-связка ВЫПОЛНЯЕТСЯ"
+      : `НЕ ВЫПОЛНЯЕТСЯ — ${binding.verdictRu}`}`,
+  );
   lines.push("");
 
   lines.push("6. ПОТОЛОК ДОХОДНОСТИ (§6):");
