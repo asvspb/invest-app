@@ -1,12 +1,38 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { formatDecimal } from "@shared/format";
 import type { LadderResult } from "@shared/bond-ladder";
 import BondYearTaxTable from "./BondYearTaxTable.vue";
 
-defineProps<{ result: LadderResult }>();
+const props = defineProps<{ result: LadderResult }>();
 
 const money = (value: number): string => formatDecimal(value) + " ₽";
 const percent = (value: number): string => formatDecimal(value) + " %";
+const signed = (value: number): string => (value >= 0 ? "+" : "") + money(value);
+
+/** Headline follows the selected scenario; the base stays visible as a note. */
+const hero = computed(() => {
+  const r = props.result;
+  const rv = r.reinvest;
+  if (!rv) {
+    return {
+      title: "Чистая прибыль",
+      profit: signed(r.netProfit),
+      profitNote: null as string | null,
+      xirrLabel: "XIRR портфеля",
+      xirr: r.xirrPercent === null ? "—" : percent(r.xirrPercent),
+      xirrNote: null as string | null,
+    };
+  }
+  return {
+    title: "Чистая прибыль с реинвестированием",
+    profit: signed(rv.netProfit),
+    profitNote: `без реинвестирования: ${signed(r.netProfit)} · эффект ${signed(rv.effectRub)}`,
+    xirrLabel: "XIRR с реинвестированием",
+    xirr: rv.xirrPercent === null ? "—" : percent(rv.xirrPercent),
+    xirrNote: r.xirrPercent === null ? null : `без реинвестирования: ${percent(r.xirrPercent)}`,
+  };
+});
 
 function rungWord(count: number): string {
   const mod10 = count % 10;
@@ -26,14 +52,16 @@ function rungWord(count: number): string {
     <p>Погашение: <span>{{ money(result.totalRedemption) }}</span></p>
     <p>Прибыль до налога: <span>{{ money(result.profitBeforeTax) }}</span></p>
     <p class="tax-info tax-highlight">НДФЛ: <span>{{ money(result.taxAmount) }}</span></p>
-    <p class="deposit-highlight">Чистая прибыль: <span>{{ money(result.netProfit) }}</span></p>
+    <p class="deposit-highlight">{{ hero.title }}: <span>{{ hero.profit }}</span></p>
+    <p v-if="hero.profitNote" class="field-hint">{{ hero.profitNote }}</p>
     <p class="deposit-highlight final-deposit">
       Средневзвешенная YTM: <span>{{ percent(result.averageYieldPercent) }}</span>
     </p>
     <p class="deposit-highlight">
-      XIRR портфеля:
-      <span>{{ result.xirrPercent === null ? "—" : percent(result.xirrPercent) }}</span>
+      {{ hero.xirrLabel }}:
+      <span>{{ hero.xirr }}</span>
     </p>
+    <p v-if="hero.xirrNote" class="field-hint">{{ hero.xirrNote }}</p>
 
     <ul v-if="result.warnings.length > 0" class="ladder-warnings">
       <li v-for="warning in result.warnings" :key="warning">{{ warning }}</li>
