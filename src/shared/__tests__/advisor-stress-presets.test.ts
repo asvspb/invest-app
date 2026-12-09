@@ -8,7 +8,7 @@ import {
   optimizeMinRisk,
 } from "@shared/advisor-portfolio";
 import { evaluateStopBinding, runStressTests } from "@shared/advisor-stress";
-import { analyzeYieldCeiling } from "@shared/advisor-yield";
+import { analyzeYieldCeiling, unleveredWorstStress } from "@shared/advisor-yield";
 import { calcAdvisorTax, calcRealYieldPercent } from "@shared/advisor-tax";
 import { buildAdvisorReport } from "@shared/advisor-report";
 import { DEFAULT_MU_INPUTS, buildExpectedReturns, muInputsFor } from "@shared/portfolio-mu";
@@ -164,6 +164,21 @@ describe("§2.4: пресет «Осторожный» монотонен", () =
     // Хедж ЗО + золото: 25 % против 24 % у Плана v2 → девальвация мягче.
     expect(PLAN_CAUTIOUS_SHARES.replacement_bonds + PLAN_CAUTIOUS_SHARES.gold)
       .toBeGreaterThan(PLAN_V2_SHARES.replacement_bonds + PLAN_V2_SHARES.gold);
+  });
+});
+
+describe("§6: плечо — «пробой стопа» только когда он реально есть", () => {
+  const worst = (stop: number): number => unleveredWorstStress(PLAN_V2_SHARES, stop);
+
+  it("стоп −15 % (порог −13): плечо −8.1 % остаётся в стопе", () => {
+    const ceiling = analyzeYieldCeiling(-15, 15, worst(-15), mu);
+    expect(ceiling.leverageWorstStressPercent).toBeCloseTo(-8.1, 1);
+    expect(ceiling.leverageBreachesStop).toBe(false);
+  });
+
+  it("стоп −5 % (порог −3): то же плечо пробивает стоп", () => {
+    const ceiling = analyzeYieldCeiling(-5, 15, worst(-5), mu);
+    expect(ceiling.leverageBreachesStop).toBe(true);
   });
 });
 

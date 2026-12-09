@@ -8,7 +8,7 @@
 import type { ReframingResult, YieldCeilingResult } from "./advisor-types";
 import { ASSET_ORDER, optimizeMaxYield } from "./advisor-portfolio";
 import type { MuByClass } from "./portfolio-mu";
-import { runStressTests } from "./advisor-stress";
+import { STOP_BUFFER_PERCENT, runStressTests } from "./advisor-stress";
 
 /** Плечо по умолчанию: 1.4× портфель, 0.4× долг под ставку фондирования. */
 export const DEFAULT_LEVERAGE_RATIO = 1.4;
@@ -46,6 +46,9 @@ export function analyzeYieldCeiling(
   const leverageWorstStressPercent = Number(
     (unleveredWorstStressPercent * DEFAULT_LEVERAGE_RATIO).toFixed(1),
   );
+  // Плечо пробивает стоп только если его худшая просадка ниже порога |стоп| − буфер.
+  const thresholdPercent = -(Math.max(0, Math.abs(stopPercent) - STOP_BUFFER_PERCENT));
+  const leverageBreachesStop = leverageWorstStressPercent < thresholdPercent;
 
   return {
     honestCeilingGrossPercent,
@@ -54,6 +57,7 @@ export function analyzeYieldCeiling(
     leverageGrossPercent,
     leverageFundingPercent: DEFAULT_FUNDING_PERCENT,
     leverageWorstStressPercent,
+    leverageBreachesStop,
   };
 }
 

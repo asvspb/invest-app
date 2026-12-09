@@ -138,6 +138,8 @@ export interface YieldCeilingResult {
   leverageGrossPercent: number;
   leverageFundingPercent: number;
   leverageWorstStressPercent: number;
+  /** Плечо пробивает порог стопа (|стоп| − буфер), а не просто «плечо есть». */
+  leverageBreachesStop: boolean;
 }
 
 /** Рефрейминг «от ставки к сумме» (§6 п.4). */

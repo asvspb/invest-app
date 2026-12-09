@@ -27,8 +27,10 @@ const rub = (v: number): string => formatNumber(v) + " ₽";
     </div>
     <div class="adv-kv-row">
       <dt>Плечо 1.4× (фондирование {{ props.ceiling.leverageFundingPercent }}%)</dt>
-      <dd>{{ props.ceiling.leverageGrossPercent }} % брутто, стресс
-        {{ props.ceiling.leverageWorstStressPercent }}% — пробой стопа</dd>
+      <dd :class="props.ceiling.leverageBreachesStop ? 'adv-kv-danger' : 'adv-kv-ok'">
+        {{ props.ceiling.leverageGrossPercent }} % брутто, стресс
+        {{ props.ceiling.leverageWorstStressPercent }}% —
+        {{ props.ceiling.leverageBreachesStop ? "пробой стопа" : "в пределах стопа" }}</dd>
     </div>
   </dl>
   <h4 class="adv-kv-head">Цель {{ rub(props.reframing.targetCapitalRub) }} за
