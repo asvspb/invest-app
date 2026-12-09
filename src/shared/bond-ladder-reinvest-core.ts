@@ -15,8 +15,6 @@ export const PERCENT_DIVISOR = 100, DAY_MS = 86_400_000, DAYS_PER_YEAR = 365;
 export const MIN_TARGET_RUNG_DAYS = 30, MIN_REINVEST_PRICE_RUB = 1;
 const DEFAULT_COUPON_PERIOD_DAYS = 182;
 const LAST_DAY_OF_YEAR = "-12-31";
-// shortcut: TD-34 — buffer income taxed at an effective 13% factor, same as stage 1
-export const BUFFER_NET_FACTOR = 0.87;
 
 export function positive(value: number): number {
   return Number.isFinite(value) && value > 0 ? value : 0;

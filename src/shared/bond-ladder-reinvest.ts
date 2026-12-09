@@ -5,8 +5,9 @@
  */
 
 import { calculateXirr } from "./bond-xirr";
+import { BUFFER_NET_FACTOR } from "./bond-reinvest";
 import {
-  PERCENT_DIVISOR, DAYS_PER_YEAR, BUFFER_NET_FACTOR, positive, daysBetween,
+  PERCENT_DIVISOR, DAYS_PER_YEAR, positive, daysBetween,
   buildBaseCashflows, collectCouponEvents, ladderHorizon, marginalTax, effectPp,
 } from "./bond-ladder-reinvest-core";
 import { simulateNearestRung } from "./bond-ladder-reinvest-nearest";

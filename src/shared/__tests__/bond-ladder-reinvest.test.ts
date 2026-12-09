@@ -168,4 +168,17 @@ describe("обратная совместимость и вспомогател�
     // после последнего купона будущих выплат нет → НКД 0
     expect(estimateAccruedInt(coupons, "2026-08-01")).toBeCloseTo(0, 9);
   });
+
+  it("кейс 9: порог 30 дней — 31 день докупает ближнюю, 29 дней уходит на следующую", () => {
+    const near31 = mkBond("N31", "2026-08-01", ["2026-07-01"]);
+    const near29 = mkBond("N29", "2026-07-30", ["2026-07-01"]);
+    const far = mkBond("FAR", "2028-01-01", ["2026-07-01", "2027-01-01", "2028-01-01"]);
+
+    const at31 = calculateLadder(params([rung(1, near31), rung(2, far)], { reinvest: NEAREST })).reinvest;
+    expect(at31?.purchasesByRung.some((p) => p.secid === "N31")).toBe(true);
+
+    const at29 = calculateLadder(params([rung(1, near29), rung(2, far)], { reinvest: NEAREST })).reinvest;
+    expect(at29?.purchasesByRung.some((p) => p.secid === "N29")).toBe(false);
+    expect(at29?.purchasesByRung.some((p) => p.secid === "FAR")).toBe(true);
+  });
 });

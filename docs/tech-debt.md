@@ -9,9 +9,9 @@
 
 ### TD-34. Купоны: налог на доход денежного буфера — эффективные 13%, без прогрессии
 
-- **Где:** `src/shared/bond-reinvest.ts` (`BUFFER_NET_FACTOR = 0.87`, ветка `simulateBuffer`),
-  `src/shared/bond-ladder-reinvest-core.ts` (та же константа) и ветка `buffer` в
-  `src/shared/bond-ladder-reinvest.ts`.
+- **Где:** `src/shared/bond-reinvest.ts` — единственный источник константы
+  `BUFFER_NET_FACTOR = 0.87` (ветка `simulateBuffer`); её же импортирует ветка `buffer`
+  лестницы в `src/shared/bond-ladder-reinvest.ts`.
 - **Что:** при `noTax: false` доход денежного буфера (ФДМ / короткие ОФЗ) облагается по
   нетто-ставке капитализации `r × 0.87`, то есть эффективным 13% за весь срок, а не по
   прогрессивной шкале 13/15% по календарным годам (как это делается для купонов).

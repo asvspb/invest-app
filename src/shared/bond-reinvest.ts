@@ -13,7 +13,7 @@ const PERCENT_DIVISOR = 100, DAY_MS = 86_400_000, DAYS_PER_YEAR = 365;
 const MIN_REINVEST_PRICE_RUB = 1;
 // shortcut: TD-34 — buffer income tax on a brokerage account is approximated by an
 // effective 13% factor (r * 0.87) instead of per-year progressive brackets → docs/tech-debt.md
-const BUFFER_NET_FACTOR = 0.87;
+export const BUFFER_NET_FACTOR = 0.87;
 
 export type BondReinvestMode = "none" | "buffer" | "same_bond";
 

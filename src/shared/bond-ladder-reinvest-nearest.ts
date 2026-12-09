@@ -4,7 +4,7 @@
  */
 
 import { applyProgressiveTax } from "./tax";
-import { priceBondByYield, calculateXirr, type CashflowPoint } from "./bond-xirr";
+import { priceBondByYield, calculateXirr, solveImpliedYtm, type CashflowPoint } from "./bond-xirr";
 import {
   PERCENT_DIVISOR, MIN_TARGET_RUNG_DAYS, MIN_REINVEST_PRICE_RUB,
   positive, daysBetween, buildBaseCashflows, collectCouponEvents, estimateAccruedInt,
@@ -19,6 +19,20 @@ interface YearExtra { coupon: number; price: number; nkd: number; comm: number; 
 interface RungState {
   rung: LadderRung; extraQty: number; extraLots: number; spentRub: number;
   buyClean: number; buyNkd: number; buyComm: number;
+}
+
+/**
+ * Market YTM drives future purchases even for a manual rung (coupons buy at market,
+ * not at the historical entry price). A manual draft may arrive without an ISS quote,
+ * so fall back to the YTM implied by its own entry price.
+ */
+function rungYtm(rung: LadderRung): number {
+  if (rung.ytmPercent > 0) return rung.ytmPercent;
+  const matDate = rung.bond.matDate;
+  if (matDate === null || rung.quantity <= 0) return 0;
+  // cost includes commission, so the implied YTM is a hair conservative.
+  const dirty = rung.cost / rung.quantity;
+  return solveImpliedYtm(rung.bond.coupons, rung.bond.faceValue, rung.buyDate, dirty, matDate) ?? 0;
 }
 
 /** Nearest open rung: smallest maturity still at least MIN_TARGET_RUNG_DAYS ahead. */
@@ -43,7 +57,7 @@ function buyOnDate(
   const target = pickTarget(states, date);
   const matDate = target?.rung.bond.matDate ?? null;
   if (target === null || matDate === null) return cashBuffer;
-  const ytm = Math.max(0, target.rung.ytmPercent + config.yieldShiftPp);
+  const ytm = Math.max(0, rungYtm(target.rung) + config.yieldShiftPp);
   const dirtyPrice = Math.max(MIN_REINVEST_PRICE_RUB, priceBondByYield(
     target.rung.bond.coupons, target.rung.bond.faceValue, date, ytm, matDate,
   ));
