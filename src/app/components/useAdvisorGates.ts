@@ -6,7 +6,11 @@
 
 import { onUnmounted, ref, watch, type Ref } from "vue";
 import { ASSET_ORDER } from "@shared/advisor-portfolio";
-import type { AdvisorInputs, Allocation } from "@shared/advisor-types";
+import type {
+  AdvisorInputs,
+  AdvisorReinvestConfig,
+  Allocation,
+} from "@shared/advisor-types";
 import { optimizerAllocation } from "@shared/portfolio-optimizer";
 import { DEFAULT_MU_INPUTS } from "@shared/portfolio-mu";
 import {
@@ -79,6 +83,7 @@ export interface AdvisorGateState {
 export function useAdvisorGates(
   inputs: Ref<AdvisorInputs | null>,
   allocation: Ref<Allocation>,
+  reinvest?: Ref<AdvisorReinvestConfig>,
 ): AdvisorGateState {
   const canonicalReport = ref<CanonicalStressReport | null>(null);
   const optimizerOptions = ref<OptimizerResult[]>([]);
@@ -175,6 +180,7 @@ export function useAdvisorGates(
       profile: buildProfile(input),
       keyRatePercent: input.keyRatePercent,
       history: history.value,
+      ...(reinvest ? { reinvest: reinvest.value } : {}),
     };
     pending = request;
     gatesBusy.value = true;
@@ -201,7 +207,11 @@ export function useAdvisorGates(
     timer = setTimeout(() => compute("express"), DEBOUNCE_MS);
   }
 
-  watch([inputs, allocation], schedule, { deep: true, immediate: true });
+  watch(
+    reinvest ? [inputs, allocation, reinvest] : [inputs, allocation],
+    schedule,
+    { deep: true, immediate: true },
+  );
   onUnmounted(() => {
     if (timer) clearTimeout(timer);
     if (workerTimer) clearTimeout(workerTimer);

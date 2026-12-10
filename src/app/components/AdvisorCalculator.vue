@@ -16,7 +16,8 @@ import { useAdvisor } from "./useAdvisor";
 const {
   PRIORITY_CHAIN_RU, allocation, autobalance, capitalRaw, horizonRaw, stopRaw,
   keyRateRaw, maxKeyRateRaw, targetYieldRaw, targetCapitalRaw, withdrawalRaw,
-  cushionRaw, iisRaw, preserveMode, cushionNote, rateLoading, copyLabel, inputs, mu, errorText,
+  cushionRaw, iisRaw, iisOpenYearRaw, reinvestMode, yieldShiftPpRaw, projection,
+  preserveMode, cushionNote, rateLoading, copyLabel, inputs, mu, errorText,
   summary, audit, tax, stress, binding, ceiling, reframing, deposit, report,
   planLabel, onShareChange, applyPreset, applyCut, refreshRate, copyReport,
   canonicalReport, optimizerOptions, gatesBusy, bootstrapLabel, riskThresholds,
@@ -116,6 +117,8 @@ const TABS = computed(() => [
         <AdvisorParamsPanel v-model:capital-raw="capitalRaw" v-model:horizon-raw="horizonRaw"
           v-model:stop-raw="stopRaw" v-model:withdrawal-raw="withdrawalRaw"
           v-model:cushion-raw="cushionRaw" v-model:iis-raw="iisRaw"
+          v-model:iis-open-year-raw="iisOpenYearRaw"
+          v-model:reinvest-mode="reinvestMode" v-model:yield-shift-pp-raw="yieldShiftPpRaw"
           v-model:key-rate-raw="keyRateRaw" v-model:max-key-rate-raw="maxKeyRateRaw"
           v-model:target-yield-raw="targetYieldRaw" v-model:target-capital-raw="targetCapitalRaw"
           v-model:preserve-mode="preserveMode" v-model:autobalance="autobalance"
@@ -150,7 +153,7 @@ const TABS = computed(() => [
             <p v-if="!inputs" class="form-error" role="alert">{{ errorText }}</p>
             <section v-if="summary && tax" class="adv-section">
               <div class="adv-section-head"><h3>Итоги портфеля</h3></div>
-              <AdvisorSummary :summary="summary" :tax="tax"
+              <AdvisorSummary :summary="summary" :tax="tax" :projection="projection"
                 :external-cushion-rub="inputs?.externalCushionRub"
                 :external-cushion-note="cushionNote || undefined" />
             </section>

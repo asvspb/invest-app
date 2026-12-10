@@ -30,7 +30,7 @@ describe("advisor-tax: запрет банковских вкладов на И�
     const tax = calcAdvisorTax(mixed, 10_000_000, 16, mu, 5_000_000);
     expect(tax.iisRub).toBe(5_000_000);
     expect(tax.bsRub).toBe(5_000_000);
-    expect(tax.taxAmountRub).toBeCloseTo(72_257, -1);
+    expect(tax.taxAmountRub).toBeCloseTo(65_545, -1);
   });
 
   it("при 100% вкладов iisRub клампится к 0 без NaN", () => {

@@ -12,7 +12,16 @@
  */
 
 import { ASSET_ORDER } from "./advisor-portfolio";
-import type { AssetClassId } from "./advisor-types";
+import type { AdvisorReinvestConfig, AssetClassId } from "./advisor-types";
+import {
+  DEFAULT_ADVISOR_REINVEST,
+  effectiveCorporateMu,
+  effectiveOfzLadderMu,
+  forwardAverage,
+  forwardRateAt,
+} from "./portfolio-bond-mu";
+
+export { forwardAverage, forwardRateAt };
 
 export type ProvenanceTag = "fact" | "model";
 export interface MuModelInputs {
@@ -52,6 +61,8 @@ export interface MuModelInputs {
   /** Реальная доходность золота 0…0.02 [model, §6.1] и TER+спред фонда [model]. */
   goldRealReturn: number;
   goldTer: number;
+  /** Режим реинвестирования купонов и погашений облигаций [model]. */
+  reinvest?: AdvisorReinvestConfig;
 }
 
 export interface ClassMuBreakdown {
@@ -103,29 +114,10 @@ export const DEFAULT_MU_INPUTS: MuModelInputs = {
   erpRu: 0.04,
   goldRealReturn: 0.005,
   goldTer: 0.01,
+  reinvest: DEFAULT_ADVISOR_REINVEST,
 };
 
 const MIN_FLOOR_REAL_SPREAD = 0.02;
-const MIN_SPAN_YEARS = 1e-6;
-function decayRate(halfLifeYears: number): number {
-  const halfLife = Math.max(MIN_SPAN_YEARS, halfLifeYears);
-  return Math.LN2 / halfLife;
-}
-
-/** Среднее экспоненциальной траектории r(t) = terminal + (spot − terminal)·e^{−k·t} на [a, b]. */
-export function forwardAverage(
-  spot: number,
-  terminal: number,
-  halfLifeYears: number,
-  fromYears: number,
-  toYears: number,
-): number {
-  const k = decayRate(halfLifeYears);
-  const span = toYears - fromYears;
-  if (span <= MIN_SPAN_YEARS) return terminal + (spot - terminal) * Math.exp(-k * toYears);
-  const share = (Math.exp(-k * fromYears) - Math.exp(-k * toYears)) / (k * span);
-  return terminal + (spot - terminal) * share;
-}
 
 /** r_f_avg(H) = среднее на [0, H]; предел H → 0 равен spot, H → ∞ стремится к terminal. */
 export function averageShortRate(inputs: MuModelInputs): number {
@@ -168,28 +160,49 @@ function build(
   return { muGross, muNet: muGross * (1 - inputs.taxRate), provenance, formulaRu };
 }
 
+function reinvestLabelRu(reinvest: AdvisorReinvestConfig): string {
+  const shiftNote = reinvest.mode !== "none" && reinvest.yieldShiftPp !== 0
+    ? ` (${reinvest.yieldShiftPp > 0 ? "+" : ""}${reinvest.yieldShiftPp} п.п.)`
+    : "";
+  if (reinvest.mode === "fdm_curve") return `реинвест ФДМ r(t)${shiftNote}`;
+  if (reinvest.mode === "target_roll") return `ролловер КС+спред${shiftNote}`;
+  return "без реинвеста 0%";
+}
+
 /** Вектор ожидаемых доходностей по §6.1 для заданного горизонта и инфляции. */
 export function buildExpectedReturns(
   inputs: MuModelInputs,
 ): Record<AssetClassId, ClassMuBreakdown> {
+  const reinvest = inputs.reinvest ?? DEFAULT_ADVISOR_REINVEST;
+  const curve = {
+    spot: inputs.spotKeyRate,
+    terminal: inputs.terminalKeyRate,
+    halfLifeYears: inputs.rateHalfLifeYears,
+  };
+  const modeNote = reinvestLabelRu(reinvest);
   const rf = averageShortRate(inputs);
   const equityFloor = inputs.piRub + MIN_FLOOR_REAL_SPREAD;
   const equity = Math.max(rf + inputs.erpRu, equityFloor);
   return {
     money_market: build(inputs, rf, "model", "r_f_avg(H) по G-кривой ЦБ"),
-    ofz_pd_ladder: build(inputs, inputs.ytmOfzLadder, "fact", "YTM лестницы ОФЗ (MOEX TQOB)"),
+    ofz_pd_ladder: build(
+      inputs,
+      effectiveOfzLadderMu(inputs.ytmOfzLadder, inputs.horizonYears, curve, reinvest),
+      "model",
+      `YTM ${(inputs.ytmOfzLadder * 100).toFixed(2)}% (MOEX TQOB) → ${modeNote}`,
+    ),
     corporate_bonds: build(
       inputs,
-      inputs.ytmCorpAa - inputs.corpPdAnnual * inputs.lgd,
+      effectiveCorporateMu(inputs.ytmCorpAa, inputs.corpPdAnnual * inputs.lgd, inputs.horizonYears, curve, reinvest),
       "model",
-      "YTM_corp − PD·LGD",
+      `YTM_corp − PD·LGD → ${modeNote}`,
     ),
     replacement_bonds: build(
       inputs,
       inputs.ytmReplacementUsd + fxDrift(inputs)
         - inputs.replacementPdAnnual * inputs.lgd - inputs.cInfra,
       "model",
-      "YTM_usd + E[ΔFX] − PD·LGD − c_infra",
+      "YTM_usd + E[ΔFX] − PD·LGD − c_infra (ролловер ЗО28 внутри USD-класса)",
     ),
     gold: build(
       inputs,
@@ -213,6 +226,7 @@ export interface MuContext {
   piRub: number;
   /** Спотовая ключевая ставка, % годовых (request.keyRatePercent / UI). */
   keyRatePercent: number;
+  reinvest?: AdvisorReinvestConfig;
 }
 
 /**
@@ -226,6 +240,7 @@ export function muInputsFor(ctx: MuContext): MuModelInputs {
     horizonYears: ctx.horizonYears,
     piRub: ctx.piRub,
     spotKeyRate: ctx.keyRatePercent / 100,
+    reinvest: ctx.reinvest ?? DEFAULT_ADVISOR_REINVEST,
   };
 }
 

@@ -117,6 +117,11 @@ export interface AdvisorTaxResult {
   taxIfAllOnRegularRub?: number;
   /** TD-30 (опционально): taxIfAllOnRegularRub − taxAmountRub — экономия ИИС, ₽. */
   taxSavedRub?: number;
+  iisOpenYear?: number;
+  iisMinYears?: number;
+  iisUnlockYear?: number;
+  iisExempt?: boolean;
+  iisWarningRu?: string | null;
 }
 
 /** Сравнение вкладов с облигациями (§12). */
@@ -173,4 +178,54 @@ export interface AdvisorInputs {
   targetCapitalRub: number;
   /** TD-30: Сумма капитала на ИИС-3, ₽; аллокация считается одинаковой на обеих частях [модель]. */
   iisRub?: number;
+  iisOpenYear?: number;
+  reinvest?: AdvisorReinvestConfig;
+}
+
+export type AdvisorReinvestMode = "fdm_curve" | "target_roll" | "none";
+
+export interface AdvisorReinvestConfig {
+  mode: AdvisorReinvestMode;
+  /** Сдвиг ставок реинвестирования и выхода облигаций, п.п. (например -2, 0, +2, +4). */
+  yieldShiftPp: number;
+}
+
+export interface Iis3TermInput {
+  openYear: number;
+  horizonYears: number;
+  baseYear?: number;
+}
+
+export interface Iis3TermStatus {
+  openYear: number;
+  minYears: number;
+  unlockYear: number;
+  closeYear: number;
+  iisExempt: boolean;
+  remainingYears: number;
+}
+
+export interface ProjectionPoint {
+  years: number;
+  closeYear: number;
+  finalCapitalRub: number;
+  totalTaxRub: number;
+  effectiveCagrPercent: number;
+  portfolioGrossPercent: number;
+  iisExempt: boolean;
+  iisUnlockYear: number;
+  iisMinYears: number;
+  iisEarlyClosureWarningRu: string | null;
+  iisCapExceeded: boolean;
+  deltaVsNoReinvestRub: number;
+  deltaVsNoReinvestPp: number;
+}
+
+export interface AdvisorProjectionResult {
+  mode: AdvisorReinvestMode;
+  yieldShiftPp: number;
+  point3y: ProjectionPoint;
+  pointHorizon: ProjectionPoint;
+  point5y: ProjectionPoint;
+  maturityRolloverNoteRu: string;
 }

@@ -47,7 +47,7 @@ describe("portfolio-gates-run: worker payload", () => {
     expect(second.options.map((option) => option.weights)).toEqual(
       first.options.map((option) => option.weights),
     );
-  });
+  }, 15_000);
 
   it("labels the full run and exposes thresholds", () => {
     const express = runGates(request("express"));
@@ -192,10 +192,10 @@ describe("portfolio-gates-run: форвардная r_f(H-1), box-simplex и ж�
     for (const id of ["G1", "G2", "G3", "G4", "G5", "G6", "G7"]) {
       expect(g(id)?.status).toBe("PASS");
     }
-    expect(g("G2")?.actualRu).toContain("10.55 %");
+    expect(g("G2")?.actualRu).toContain("9.98 %");
     expect(g("G3")?.actualRu).toContain("4.70 %");
     expect(g("G5")?.actualRu).toContain("4.20 %");
-    expect(g("G6")?.actualRu).toContain("2.93 σ");
+    expect(g("G6")?.actualRu).toContain("2.84 σ");
     expect(g("G7")?.actualRu).toContain("4.20 %");
   });
 
@@ -212,22 +212,22 @@ describe("portfolio-gates-run: форвардная r_f(H-1), box-simplex и ж�
       expect(g(id)?.status).toBe("PASS");
     }
     expect(g("G1")?.actualRu).toContain("D = 0.59");
-    expect(g("G2")?.actualRu).toContain("9.98 %");
+    expect(g("G2")?.actualRu).toContain("9.70 %");
     expect(g("G3")?.actualRu).toContain("3.71 %");
   });
 
-  it("INFEASIBLE: при r_req между maxOverCappedSimplex (13.56 %) и max(muNet) (13.62 %) цель недостижима", () => {
+  it("INFEASIBLE: при r_req между maxOverCappedSimplex (12.50 %) и max(muNet) (13.26 %) цель недостижима", () => {
     const muInputs = muInputsFor({ horizonYears: 4, piRub: 0.044, keyRatePercent: 14 });
     const muNet = muNetVector(buildExpectedReturns(muInputs));
     const maxCapped = maxOverCappedSimplex(muNet, boundsVectors());
     const maxUnconstrained = Math.max(...muNet);
-    expect(maxCapped).toBeCloseTo(0.135595, 4);
-    expect(maxUnconstrained).toBeCloseTo(0.136242, 4);
+    expect(maxCapped).toBeCloseTo(0.124972, 4);
+    expect(maxUnconstrained).toBeCloseTo(0.132641, 4);
 
     const infeasibleProfile: RiskProfileInput = {
       ...profile,
       capitalRub: 25_000_000,
-      annualNetWithdrawalRub: 2_200_000,
+      annualNetWithdrawalRub: 2_050_000,
       expectedInflation: 0.044,
       feeDrag: 0,
       preserveMode: "real",

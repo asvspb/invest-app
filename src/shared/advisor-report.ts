@@ -8,6 +8,7 @@
 
 import type {
   AdvisorInputs,
+  AdvisorProjectionResult,
   AdvisorTaxResult,
   Allocation,
   PortfolioSummary,
@@ -15,7 +16,7 @@ import type {
   YieldCeilingResult,
 } from "./advisor-types";
 import { ADVISOR_DISCLAIMER_RU, ASSET_CLASSES, ASSET_ORDER, PRIORITY_CHAIN_RU } from "./advisor-portfolio";
-import { IIS3_DEADLINE_RU } from "./advisor-tax";
+import { IIS3_DEADLINE_RU, IIS3_MIN_YEARS } from "./advisor-tax";
 
 const rub = (v: number): string => `${Math.round(v).toLocaleString("ru-RU")} ₽`;
 
@@ -27,6 +28,7 @@ export function buildAdvisorReport(
   binding: StopBinding,
   tax: AdvisorTaxResult,
   yieldCeiling: YieldCeilingResult,
+  projection?: AdvisorProjectionResult | null,
 ): string {
   const lines: string[] = [];
 
@@ -68,7 +70,17 @@ export function buildAdvisorReport(
     + ` (при ИПЦ ${tax.inflationAssumptionPercent}% [модель]).`,
   );
   lines.push(`- ЛДВ: классов-кандидатов ${tax.ldvEligibleClasses} (3 млн ₽/год владения; право после 3 лет с даты покупки — порог, до отметки 0 ₽)`);
-  lines.push(`- ИИС-3: открытие до ${IIS3_DEADLINE_RU} на ${5} лет, освобождение до 30 млн ₽`);
+  const minYears = tax.iisMinYears ?? IIS3_MIN_YEARS;
+  const openNote = tax.iisOpenYear ? `открытие в ${tax.iisOpenYear}` : `открытие до ${IIS3_DEADLINE_RU}`;
+  lines.push(`- ИИС-3: ${openNote} на ${minYears} лет (льгота с ${tax.iisUnlockYear ?? 2031}), освобождение до 30 млн ₽`);
+  if (tax.iisWarningRu) lines.push(`- ⚠️ ${tax.iisWarningRu}`);
+  if (projection) {
+    const p = projection.pointHorizon;
+    lines.push(
+      `- Проекция капитала (${p.years} г., режим ${projection.mode}, сдвиг ${projection.yieldShiftPp} п.п.): `
+      + `${rub(p.finalCapitalRub)} (CAGR ${p.effectiveCagrPercent.toFixed(2)}%, налог ${rub(p.totalTaxRub)})`,
+    );
+  }
   if (tax.iisRub !== undefined && tax.taxSavedRub !== undefined) {
     lines.push(
       `- Места учёта: ИИС-3 ${rub(tax.iisRub)} (доход ${rub(tax.iisGrossIncomeRub ?? 0)}, НДФЛ 0),`

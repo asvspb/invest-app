@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { formatNumber, parseFormattedNumber } from "@shared/format";
+import { calcIis3MinYears } from "@shared/advisor-tax";
+import type { AdvisorReinvestMode } from "@shared/advisor-types";
+import { SHIFT_PRESETS } from "./useAdvisorReinvest";
 
 const capitalRaw = defineModel<string>("capitalRaw", { required: true });
 const horizonRaw = defineModel<string>("horizonRaw", { required: true });
@@ -8,6 +11,9 @@ const stopRaw = defineModel<string>("stopRaw", { required: true });
 const withdrawalRaw = defineModel<string>("withdrawalRaw", { required: true });
 const cushionRaw = defineModel<string>("cushionRaw", { required: true });
 const iisRaw = defineModel<string>("iisRaw", { required: true });
+const iisOpenYearRaw = defineModel<string>("iisOpenYearRaw", { required: true });
+const reinvestMode = defineModel<AdvisorReinvestMode>("reinvestMode", { required: true });
+const yieldShiftPpRaw = defineModel<string>("yieldShiftPpRaw", { required: true });
 const keyRateRaw = defineModel<string>("keyRateRaw", { required: true });
 const maxKeyRateRaw = defineModel<string>("maxKeyRateRaw", { required: true });
 const targetYieldRaw = defineModel<string>("targetYieldRaw", { required: true });
@@ -28,13 +34,27 @@ const flowsOpen = ref(false);
 watch(preserveMode, (mode) => {
   if (mode === "target") flowsOpen.value = true;
 });
-const flowsSummary = computed(
-  () =>
-    `КС ${keyRateRaw.value}% · ИИС ${iisRaw.value} ₽`
+const flowsSummary = computed(() => {
+  const modeTag = reinvestMode.value === "fdm_curve"
+    ? "реинвест ФДМ"
+    : reinvestMode.value === "target_roll" ? "ролловер" : "без реинв.";
+  return `КС ${keyRateRaw.value}% · ИИС ${iisRaw.value} ₽ · ${modeTag}`
     + (parseFormattedNumber(withdrawalRaw.value) !== 0
       ? ` · изъятие ${withdrawalRaw.value} ₽`
-      : ""),
-);
+      : "");
+});
+
+const iisTermHint = computed(() => {
+  const open = Math.min(2040, Math.max(2024, Number.parseInt(iisOpenYearRaw.value, 10) || 2026));
+  const minYears = calcIis3MinYears(open);
+  return `Мин. срок ${minYears} лет → льгота с ${open + minYears} г.`;
+});
+
+function onSignedDecimal(event: Event): string {
+  const input = event.target as HTMLInputElement;
+  input.value = input.value.replace(",", ".").replace(/[^\d.-]/g, "");
+  return input.value;
+}
 
 function onMoney(event: Event): string {
   const input = event.target as HTMLInputElement;
@@ -112,11 +132,39 @@ function onDecimal(event: Event): string {
           <small class="field-hint">Уменьшает Контур А, из капитала не вычитается</small>
         </div>
       </div>
+      <div class="adv-form-2">
+        <div class="form-group">
+          <label for="adv-iis">На ИИС-3 (₽)</label>
+          <input id="adv-iis" type="text" class="form-control" inputmode="numeric"
+            :value="iisRaw" @change="iisRaw = onMoney($event)">
+          <small class="field-hint">НДФЛ внутри ИИС-3 не удерживается; вклады не размещаются</small>
+        </div>
+        <div class="form-group">
+          <label for="adv-iis-open-year">Год открытия ИИС-3</label>
+          <input id="adv-iis-open-year" type="number" class="form-control" min="2024" max="2040"
+            :value="iisOpenYearRaw" @change="iisOpenYearRaw = ($event.target as HTMLInputElement).value">
+          <small class="field-hint">{{ iisTermHint }}</small>
+        </div>
+      </div>
       <div class="form-group">
-        <label for="adv-iis">На ИИС-3 (₽)</label>
-        <input id="adv-iis" type="text" class="form-control" inputmode="numeric"
-          :value="iisRaw" @change="iisRaw = onMoney($event)">
-        <small class="field-hint">НДФЛ внутри ИИС-3 не удерживается; аллокация одна [модель]</small>
+        <label for="adv-reinvest-mode">Реинвестирование облигаций</label>
+        <select id="adv-reinvest-mode" class="form-control" v-model="reinvestMode">
+          <option value="fdm_curve">В ФДМ по кривой КС (защитный)</option>
+          <option value="target_roll">Ролловер в облигации (КС + спред)</option>
+          <option value="none">Без реинвестирования купонов (0 %)</option>
+        </select>
+      </div>
+      <div v-if="reinvestMode !== 'none'" class="form-group">
+        <label for="adv-yield-shift">Сдвиг ставок реинвеста (п.п.)</label>
+        <div class="adv-form-2">
+          <input id="adv-yield-shift" type="text" class="form-control" inputmode="decimal"
+            :value="yieldShiftPpRaw" @change="yieldShiftPpRaw = onSignedDecimal($event)">
+          <div class="adv-presets" role="group" aria-label="Пресеты сдвига ставок">
+            <button v-for="p in SHIFT_PRESETS" :key="p" type="button" class="adv-preset"
+              :class="{ 'adv-preset-active': Number(yieldShiftPpRaw) === p }"
+              @click="yieldShiftPpRaw = String(p)">{{ p > 0 ? `+${p}` : p }} п.п.</button>
+          </div>
+        </div>
       </div>
       <div class="adv-form-2">
         <div class="form-group">

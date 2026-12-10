@@ -38,7 +38,10 @@ import {
   solveMinCvar,
 } from "./portfolio-optimizer";
 import { buildGateInputs, perturbedSigmaFrom, volsFromSigma } from "./portfolio-gate-inputs";
-import type { AssetClassId } from "./advisor-types";
+import type {
+  AdvisorReinvestConfig,
+  AssetClassId,
+} from "./advisor-types";
 import type {
   CanonicalStressReport,
   OptimizerResult,
@@ -140,6 +143,7 @@ export interface GatesRunRequest {
   keyRatePercent: number;
   /** Live history matrix; null/absent falls back to the 2022 preset episode. */
   history?: GatesHistory | null;
+  reinvest?: AdvisorReinvestConfig;
 }
 
 export interface GatesThresholds { dCapacity: number; dTolerance: number; dTest: number; }
@@ -225,6 +229,7 @@ export function runGates(request: GatesRunRequest): GatesRunResult {
     horizonYears: profile.horizonYears,
     piRub: profile.expectedInflation,
     keyRatePercent,
+    reinvest: request.reinvest,
   });
   const muNet = muNetVector(buildExpectedReturns(muInputs));
   const riskFreeNet = riskFreeForwardNet(muInputs);

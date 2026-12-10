@@ -71,14 +71,16 @@ const terminalBenefit = computed(() =>
         <dd>{{ rub(terminalBenefit) }} [модель: аннуитет, экономия в конце года]</dd>
       </div>
     </dl>
-    <p class="deposit-detail">При закрытии после {{ props.horizonYears }} лет: финансовый
-      результат до 30 млн ₽ освобождается — включая дисконт ОФЗ/корпоратов к номиналу
-      (льгота ≤ 30 млн, реинвест внутри счёта)</p>
+    <p v-if="props.tax.iisWarningRu" class="form-error" role="alert">{{ props.tax.iisWarningRu }}</p>
+    <p class="deposit-detail">При закрытии после {{ props.tax.iisMinYears ?? 5 }} лет
+      (с {{ props.tax.iisUnlockYear ?? 2031 }} г.): финансовый результат до 30 млн ₽ освобождается —
+      включая дисконт ОФЗ/корпоратов к номиналу (льгота ≤ 30 млн, реинвест внутри счёта)</p>
     <p class="field-hint">Аллокация считается одинаковой на обеих частях [модель]</p>
   </template>
 
-  <p class="deposit-detail">ИИС-3: дедлайн открытия {{ props.tax.iis3DeadlineRu }} (последний год);
-    освобождение до 30 млн ₽</p>
+  <p class="deposit-detail">ИИС-3: год открытия {{ props.tax.iisOpenYear ?? 2026 }},
+    мин. срок {{ props.tax.iisMinYears ?? 5 }} лет (льгота с {{ props.tax.iisUnlockYear ?? 2031 }});
+    освобождение до 30 млн ₽ (досрочное закрытие лишает льготы и требует возврата вычетов)</p>
   <p class="deposit-detail">ЛДВ: {{ props.tax.ldvEligibleClasses }} класса-кандидата × 3 млн ₽/год
     владения; право после 3 лет с покупки (до — 0 ₽, порог)</p>
 

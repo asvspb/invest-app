@@ -11,6 +11,8 @@ import type {
   AdvisorTaxResult,
   Allocation,
   DepositComparison,
+  Iis3TermInput,
+  Iis3TermStatus,
 } from "./advisor-types";
 import { ASSET_ORDER } from "./advisor-portfolio";
 import { DEFAULT_MU_INPUTS, type MuByClass } from "./portfolio-mu";
@@ -52,7 +54,33 @@ export const LDV_ANNUAL_EXEMPTION_RUB = 3_000_000;
 /** ИИС-3 (§10): дедлайн открытия — 31.12.2026. */
 export const IIS3_DEADLINE_RU = "31.12.2026";
 export const IIS3_MIN_YEARS = 5;
+export const IIS3_FIRST_YEAR = 2024;
+export const IIS3_BASE_TRANSITION_YEAR = 2026;
+export const IIS3_MAX_HOLDING_YEARS = 10;
+export const IIS3_MAX_INPUT_YEAR = 2040;
 export const IIS3_PROFIT_EXEMPTION_MAX_RUB = 30_000_000;
+
+/** Переходная шкала срока ИИС-3: 2024–2026 → 5 лет, 2027 → 6, ..., 2031+ → 10 лет. */
+export function calcIis3MinYears(openYear: number): number {
+  const y = Number.isFinite(openYear) ? Math.floor(openYear) : IIS3_BASE_TRANSITION_YEAR;
+  return Math.min(IIS3_MAX_HOLDING_YEARS, Math.max(IIS3_MIN_YEARS, 5 + (y - IIS3_BASE_TRANSITION_YEAR)));
+}
+
+/** Статус льготы ИИС-3 на заданном горизонте от базового года. */
+export function calcIis3TermStatus(
+  openYear: number,
+  baseYear: number,
+  horizonYears: number,
+): Iis3TermStatus {
+  const rawOpen = Number.isFinite(openYear) ? Math.floor(openYear) : IIS3_BASE_TRANSITION_YEAR;
+  const safeOpen = Math.min(IIS3_MAX_INPUT_YEAR, Math.max(IIS3_FIRST_YEAR, rawOpen));
+  const minYears = calcIis3MinYears(safeOpen);
+  const unlockYear = safeOpen + minYears;
+  const closeYear = Math.floor(baseYear) + Math.max(0, Math.round(horizonYears));
+  const iisExempt = closeYear >= unlockYear;
+  const remainingYears = Math.max(0, unlockYear - closeYear);
+  return { openYear: safeOpen, minYears, unlockYear, closeYear, iisExempt, remainingYears };
+}
 export const IIS3_CONTRIBUTION_BASE_RUB = 400_000;
 export const IIS3_MAX_RETURN_13_RUB = 52_000;
 export const IIS3_MAX_RETURN_15_RUB = 60_000;
@@ -113,10 +141,16 @@ export function calcAdvisorTax(
   maxKeyRateOfYearPercent: number,
   mu: MuByClass,
   iisRub = 0,
+  iisTerm?: Iis3TermInput,
   piRub = DEFAULT_MU_INPUTS.piRub,
 ): AdvisorTaxResult {
   const depositShare = allocation.bank_deposits ?? 0;
-  const { iisRubClamped, bsRub, iisShareOfSec } = splitIisContours(capitalRub, iisRub, depositShare);
+  const { iisRubClamped, bsRub: rawBsRub, iisShareOfSec } = splitIisContours(capitalRub, iisRub, depositShare);
+  const baseYear = iisTerm?.baseYear ?? Number(DEFAULT_MU_INPUTS.asOfDate.slice(0, 4));
+  const term = iisTerm ? calcIis3TermStatus(iisTerm.openYear, baseYear, iisTerm.horizonYears) : null;
+  const isEarlyClosure = term !== null && iisRubClamped > 0 && !term.iisExempt;
+  const effectiveIisShare = isEarlyClosure ? 0 : iisShareOfSec;
+  const bsRub = isEarlyClosure ? Math.max(capitalRub, 0) : rawBsRub;
   let grossIncome = 0;
   let iisGrossIncome = 0;
   let ldvEligibleClasses = 0;
@@ -128,7 +162,7 @@ export function calcAdvisorTax(
     const assetIncome = assetCapital * mu[id].muGross;
     grossIncome += assetIncome;
     if (id !== "bank_deposits") {
-      iisGrossIncome += assetIncome * iisShareOfSec;
+      iisGrossIncome += assetIncome * effectiveIisShare;
     }
     if (id === "ofz_pd_ladder" || id === "corporate_bonds" || id === "index_equities") {
       ldvEligibleClasses += 1;
@@ -178,6 +212,17 @@ export function calcAdvisorTax(
     bsGrossIncomeRub: Math.round(bsGrossIncome),
     taxIfAllOnRegularRub: Math.round(taxIfAllOnRegular),
     taxSavedRub: Math.round(taxIfAllOnRegular - taxAmount),
+    ...(term ? {
+      iisOpenYear: term.openYear,
+      iisMinYears: term.minYears,
+      iisUnlockYear: term.unlockYear,
+      iisExempt: !isEarlyClosure,
+      iisWarningRu: isEarlyClosure
+        ? `Досрочное закрытие ИИС-3 (открыт в ${term.openYear}, мин. срок ${term.minYears} лет — льгота с ${term.unlockYear}): `
+          + `на горизонте ${iisTerm?.horizonYears ?? 0} г. (до ${term.closeYear}) освобождение 0 % НДФЛ не действует; `
+          + "ранее полученные вычеты на взнос подлежат возврату."
+        : null,
+    } : {}),
   };
 }
 

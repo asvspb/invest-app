@@ -9,6 +9,7 @@ import {
   riskFreeForwardNet,
   type MuModelInputs,
 } from "@shared/portfolio-mu";
+import { effectiveCorporateMu, effectiveOfzLadderMu } from "@shared/portfolio-bond-mu";
 
 const build = (overrides: Partial<MuModelInputs> = {}) => buildExpectedReturns({
   ...DEFAULT_MU_INPUTS,
@@ -40,10 +41,23 @@ describe("portfolio-mu: §6.1 short-rate average", () => {
 describe("portfolio-mu: class formulas", () => {
   it("matches the §6.1 formulas exactly", () => {
     const mu = build();
+    const curve = {
+      spot: DEFAULT_MU_INPUTS.spotKeyRate,
+      terminal: DEFAULT_MU_INPUTS.terminalKeyRate,
+      halfLifeYears: DEFAULT_MU_INPUTS.rateHalfLifeYears,
+    };
     expect(mu.money_market.muGross).toBeCloseTo(averageShortRate(DEFAULT_MU_INPUTS), 12);
-    expect(mu.ofz_pd_ladder.muGross).toBe(DEFAULT_MU_INPUTS.ytmOfzLadder);
+    expect(mu.ofz_pd_ladder.muGross).toBeCloseTo(
+      effectiveOfzLadderMu(DEFAULT_MU_INPUTS.ytmOfzLadder, DEFAULT_MU_INPUTS.horizonYears, curve),
+      12,
+    );
     expect(mu.corporate_bonds.muGross).toBeCloseTo(
-      DEFAULT_MU_INPUTS.ytmCorpAa - DEFAULT_MU_INPUTS.corpPdAnnual * 0.6,
+      effectiveCorporateMu(
+        DEFAULT_MU_INPUTS.ytmCorpAa,
+        DEFAULT_MU_INPUTS.corpPdAnnual * 0.6,
+        DEFAULT_MU_INPUTS.horizonYears,
+        curve,
+      ),
       12,
     );
     const drift = (1 + DEFAULT_MU_INPUTS.piRub) / (1 + DEFAULT_MU_INPUTS.piUsd) - 1;
@@ -111,7 +125,7 @@ describe("portfolio-mu: contracts", () => {
       expect(mu[id].muNet).toBeCloseTo(mu[id].muGross * (1 - DEFAULT_MU_INPUTS.taxRate), 12);
       expect(mu[id].formulaRu.length).toBeGreaterThan(0);
     }
-    expect(mu.ofz_pd_ladder.provenance).toBe("fact");
+    expect(mu.ofz_pd_ladder.provenance).toBe("model");
     expect(mu.money_market.provenance).toBe("model");
     expect(mu.corporate_bonds.provenance).toBe("model");
   });

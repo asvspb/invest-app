@@ -25,6 +25,7 @@ import type { AdvisorInputs, Allocation, AssetClassId } from "@shared/advisor-ty
 import { fetchCbrRateValue } from "../../cbr";
 import { useAdvisorGates } from "./useAdvisorGates";
 import { FALLBACK_DEFAULTS, useAdvisorProfile } from "./useAdvisorProfile";
+import { useAdvisorReinvest } from "./useAdvisorReinvest";
 
 /** Neutral public defaults; the owner's real profile comes from server env via GET /api/profile. */
 export const DEFAULTS = FALLBACK_DEFAULTS;
@@ -85,12 +86,22 @@ export function useAdvisor() {
     };
   });
 
+  const {
+    reinvestMode,
+    yieldShiftPpRaw,
+    iisOpenYearRaw,
+    reinvestConfig,
+    iisOpenYear,
+    projection,
+  } = useAdvisorReinvest(inputs, allocation);
+
   /** Единственный источник доходностей на всём экране: витрина, налоги, потолок, гейты. */
   const mu = computed(() =>
     buildExpectedReturns(muInputsFor({
       horizonYears: inputs.value?.horizonYears ?? DEFAULTS.horizon,
       piRub: DEFAULT_MU_INPUTS.piRub,
       keyRatePercent: inputs.value?.keyRatePercent ?? DEFAULTS.keyRate,
+      reinvest: reinvestConfig.value,
     })),
   );
 
@@ -108,6 +119,7 @@ export function useAdvisor() {
           inputs.value.maxKeyRateOfYearPercent,
           mu.value,
           inputs.value.iisRub,
+          { openYear: iisOpenYear.value, horizonYears: inputs.value.horizonYears },
         )
       : null,
   );
@@ -136,7 +148,7 @@ export function useAdvisor() {
       ? analyzeReframing(
           inputs.value.capitalRub,
           inputs.value.targetCapitalRub,
-          tax.value.netYieldPercent,
+          projection.value?.pointHorizon.effectiveCagrPercent ?? tax.value.netYieldPercent,
           inputs.value.horizonYears,
         )
       : null,
@@ -160,6 +172,7 @@ export function useAdvisor() {
           binding.value,
           tax.value,
           ceiling.value,
+          projection.value,
         )
       : "",
   );
@@ -234,7 +247,7 @@ export function useAdvisor() {
     if (copyTimer) clearTimeout(copyTimer);
   });
 
-  const gateState = useAdvisorGates(inputs, allocation);
+  const gateState = useAdvisorGates(inputs, allocation, reinvestConfig);
 
   useAdvisorProfile({ capitalRaw, horizonRaw, stopRaw, targetCapitalRaw, withdrawalRaw, cushionRaw, iisRaw, preserveMode, cushionNote });
 
@@ -254,6 +267,10 @@ export function useAdvisor() {
     cushionRaw,
     iisRaw,
     preserveMode,
+    reinvestMode,
+    yieldShiftPpRaw,
+    iisOpenYearRaw,
+    projection,
     cushionNote,
     rateLoading,
     copyLabel,

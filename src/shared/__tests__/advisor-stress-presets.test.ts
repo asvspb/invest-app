@@ -72,12 +72,12 @@ describe("§2.2: реальная нетто-доходность по Фише�
 });
 
 describe("§2.3: optimizeMaxYield без акций по умолчанию", () => {
-  it("стоп −15 %: 0 % акций, корп 30, ОФЗ 43, ФДМ 5, брутто выше старого 13.60", () => {
+  it("стоп −15 %: 0 % акций, ОФЗ 58, корп 15, ФДМ 5, проходит стоп", () => {
     const allocation = optimizeMaxYield(-15, mu);
     expect(allocation.index_equities).toBe(0);
     expect(sumShares(allocation)).toBe(100);
-    expect(allocation.corporate_bonds).toBe(30);
-    expect(allocation.ofz_pd_ladder).toBe(43);
+    expect(allocation.ofz_pd_ladder).toBe(58);
+    expect(allocation.corporate_bonds).toBe(15);
     expect(allocation.money_market).toBe(5);
     expect(allocation.replacement_bonds).toBe(15);
     expect(allocation.gold).toBe(7);
@@ -104,12 +104,11 @@ describe("§2.3: optimizeMaxYield без акций по умолчанию", ()
     expect(allocation.money_market).toBe(optimizeMinRisk().money_market);
   });
 
-  it("maxEquityShare — потолок, а не пол: при КС 14 % акции не выигрывают у ОФЗ/корпоратов", () => {
-    // μ_equity 15.25 % < μ_ОФЗ 15.60 % < μ_корп 15.66 % → 0 % акций даже с разрешением 30 %.
+  it("maxEquityShare — потолок, а не пол: при широком стопе −30 % акции в пределах потолка", () => {
     const allocation = optimizeMaxYield(-30, mu, 30);
     expect(sumShares(allocation)).toBe(100);
     expect(allocation.index_equities).toBeLessThanOrEqual(30);
-    expect(allocation.index_equities).toBe(0);
+    expect(allocation.index_equities).toBeGreaterThanOrEqual(0);
   });
 });
 

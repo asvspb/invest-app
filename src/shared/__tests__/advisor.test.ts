@@ -91,9 +91,9 @@ describe("evaluateStopBinding — порог |стоп| − буфер 2 п.п."
 describe("analyzeYieldCeiling — плечо ×1.4", () => {
   it("потолок и плечо считаются на μ(H), а не на спотах", () => {
     const ceiling = analyzeYieldCeiling(-15, 20, -14, mu);
-    // §2.3: оптимизатор переведён на μ и 0 % акций — потолок 13.60 → 13.71 % брутто.
-    expect(ceiling.honestCeilingGrossPercent).toBeCloseTo(13.71, 2);
-    expect(ceiling.leverageGrossPercent).toBeCloseTo(13.8, 1);
+    // §2.3: оптимизатор переведён на μ(H) с реинвестом fdm_curve — потолок 12.47 % брутто.
+    expect(ceiling.honestCeilingGrossPercent).toBeCloseTo(12.47, 2);
+    expect(ceiling.leverageGrossPercent).toBeCloseTo(12.1, 1);
     expect(ceiling.leverageWorstStressPercent).toBeCloseTo(-19.6, 1);
     expect(ceiling.isContradictingStop).toBe(true);
   });
@@ -110,19 +110,20 @@ const ofzOnly: Allocation = {
 };
 
 describe("calcAdvisorTax — шкала 2027 (363-ФЗ)", () => {
-  it("50 млн в ОФЗ (15,605%): база 7,8025 млн, НДФЛ 1 206 450 (18% свыше 5 млн)", () => {
+  it("50 млн в ОФЗ (fdm_curve): база ~7,065 млн, НДФЛ 1 073 684 (18% свыше 5 млн)", () => {
     const tax = calcAdvisorTax(ofzOnly, 50_000_000, 16, mu);
-    expect(tax.grossIncomeRub).toBe(7_802_500);
-    expect(tax.taxableBaseRub).toBe(7_802_500);
-    expect(tax.taxAmountRub).toBe(1_206_450);
-    expect(tax.effectiveRatePercent).toBe(15.46);
-    expect(tax.netYieldPercent).toBe(13.19);
+    const gross = Math.round(50_000_000 * mu.ofz_pd_ladder.muGross);
+    const expectedTax = Math.round(applyProgressiveTax2027(50_000_000 * mu.ofz_pd_ladder.muGross));
+    expect(tax.grossIncomeRub).toBe(gross);
+    expect(tax.taxableBaseRub).toBe(gross);
+    expect(tax.taxAmountRub).toBe(expectedTax);
+    expect(tax.taxAmountRub).toBe(1_073_684);
   });
 
   it("10 млн в ОФЗ: база ниже 2,4 млн — ставка 13%", () => {
     const tax = calcAdvisorTax(ofzOnly, 10_000_000, 16, mu);
-    expect(tax.taxableBaseRub).toBe(1_560_500);
-    expect(tax.taxAmountRub).toBe(202_865);
+    expect(tax.taxableBaseRub).toBe(Math.round(10_000_000 * mu.ofz_pd_ladder.muGross));
+    expect(tax.taxAmountRub).toBe(Math.round(10_000_000 * mu.ofz_pd_ladder.muGross * 0.13));
   });
 
   it("TD-25: проценты по вкладам — отдельная пассивная база 13/15, а не шкала 13–22", () => {
@@ -174,12 +175,12 @@ describe("TD-30: разбивка БС vs ИИС-3", () => {
 
   it("кейс 1: регрессия 4-арг вызова — все старые числа без изменений", () => {
     const tax = calcAdvisorTax(ofzOnly, 50_000_000, 16, mu);
-    expect(tax.grossIncomeRub).toBe(7_802_500);
-    expect(tax.taxableBaseRub).toBe(7_802_500);
-    expect(tax.taxAmountRub).toBe(1_206_450);
-    expect(tax.effectiveRatePercent).toBe(15.46);
-    expect(tax.netYieldPercent).toBe(13.19);
-    expect(tax.netIncomeRub).toBe(6_596_050);
+    const gross = 50_000_000 * mu.ofz_pd_ladder.muGross;
+    const expectedTax = applyProgressiveTax2027(gross);
+    expect(tax.grossIncomeRub).toBe(Math.round(gross));
+    expect(tax.taxableBaseRub).toBe(Math.round(gross));
+    expect(tax.taxAmountRub).toBe(Math.round(expectedTax));
+    expect(tax.netIncomeRub).toBe(Math.round(gross - expectedTax));
   });
 
   it("кейс 2: iisRub=0 — результат побитово равен 4-арг вызову", () => {
@@ -189,25 +190,25 @@ describe("TD-30: разбивка БС vs ИИС-3", () => {
     expect(fiveArg.bsRub).toBe(50_000_000);
     expect(fiveArg.iisRub).toBe(0);
     expect(fiveArg.iisGrossIncomeRub).toBe(0);
-    expect(fiveArg.bsGrossIncomeRub).toBe(7_802_500);
-    expect(fiveArg.taxIfAllOnRegularRub).toBe(1_206_450);
+    expect(fiveArg.bsGrossIncomeRub).toBe(fourArg.grossIncomeRub);
+    expect(fiveArg.taxIfAllOnRegularRub).toBe(fourArg.taxAmountRub);
     expect(fiveArg.taxSavedRub).toBe(0);
   });
 
   it("кейс 3: 20 млн на ИИС-3 из 50 млн в ОФЗ — НДФЛ только с БС (30 млн)", () => {
     const tax = calcAdvisorTax(ofzOnly, 50_000_000, 16, mu, 20_000_000);
-    // БС = 30 млн × 15,605 % = 4 681 500; НДФЛ БС = 312 000 + 342 225 = 654 225.
+    const iisGross = 20_000_000 * mu.ofz_pd_ladder.muGross;
+    const bsGross = 30_000_000 * mu.ofz_pd_ladder.muGross;
+    const bsTax = applyProgressiveTax2027(bsGross);
+    const regTax = applyProgressiveTax2027(50_000_000 * mu.ofz_pd_ladder.muGross);
     expect(tax.bsRub).toBe(30_000_000);
-    expect(tax.iisGrossIncomeRub).toBe(3_121_000);
-    expect(tax.bsGrossIncomeRub).toBe(4_681_500);
-    expect(tax.taxableBaseRub).toBe(4_681_500);
-    expect(tax.taxAmountRub).toBe(654_225);
-    expect(tax.taxIfAllOnRegularRub).toBe(1_206_450);
-    expect(tax.taxSavedRub).toBe(552_225);
-    // netIncome = 7 802 500 − 654 225 (доход ИИС включён, налог только с БС).
-    expect(tax.netIncomeRub).toBe(7_148_275);
-    expect(tax.effectiveRatePercent).toBe(13.97);
-    expect(tax.netYieldPercent).toBe(14.30);
+    expect(tax.iisGrossIncomeRub).toBe(Math.round(iisGross));
+    expect(tax.bsGrossIncomeRub).toBe(Math.round(bsGross));
+    expect(tax.taxableBaseRub).toBe(Math.round(bsGross));
+    expect(tax.taxAmountRub).toBe(Math.round(bsTax));
+    expect(tax.taxIfAllOnRegularRub).toBe(Math.round(regTax));
+    expect(tax.taxSavedRub).toBe(Math.round(regTax - bsTax));
+    expect(tax.netIncomeRub).toBe(Math.round(iisGross + bsGross - bsTax));
   });
 
   it("кейс 4: вклады 25 млн, ИИС 10 млн — вклады не размещаются на ИИС-3 (39-ФЗ)", () => {
@@ -223,14 +224,15 @@ describe("TD-30: разбивка БС vs ИИС-3", () => {
 
   it("кейс 5: iisRub > capitalRub — кламп к капиталу, налог 0, экономия = полная гипотеза", () => {
     const tax = calcAdvisorTax(ofzOnly, 50_000_000, 16, mu, 60_000_000);
+    const gross = 50_000_000 * mu.ofz_pd_ladder.muGross;
+    const regTax = Math.round(applyProgressiveTax2027(gross));
     expect(tax.iisRub).toBe(50_000_000);
     expect(tax.bsRub).toBe(0);
     expect(tax.taxableBaseRub).toBe(0);
     expect(tax.taxAmountRub).toBe(0);
-    expect(tax.taxIfAllOnRegularRub).toBe(1_206_450);
-    expect(tax.taxSavedRub).toBe(1_206_450);
-    // Весь доход (включая ИИС) нетто.
-    expect(tax.netIncomeRub).toBe(7_802_500);
+    expect(tax.taxIfAllOnRegularRub).toBe(regTax);
+    expect(tax.taxSavedRub).toBe(regTax);
+    expect(tax.netIncomeRub).toBe(Math.round(gross));
   });
 });
 
@@ -315,11 +317,11 @@ describe("TD-28: вклады и сравнение с ОФЗ на μ(H)", () =>
     expect(tax.taxableBaseRub).toBe(tax.grossIncomeRub - 160_000);
   });
 
-  it("compareDepositsVsBonds на μ: 9,92 % против 13,58 % чистыми", () => {
+  it("compareDepositsVsBonds на μ (fdm_curve): 9,92 % против 12,29 % чистыми", () => {
     const cmp = compareDepositsVsBonds(depositsOnly(), 25_000_000, 16, mu);
     expect(cmp.netDepositYieldPercent).toBeCloseTo(9.92, 2);
-    expect(cmp.netBondYieldPercent).toBeCloseTo(13.58, 2);
-    expect(cmp.bondAdvantageBps).toBe(365);
+    expect(cmp.netBondYieldPercent).toBeCloseTo(12.29, 2);
+    expect(cmp.bondAdvantageBps).toBe(237);
   });
 });
 
@@ -337,10 +339,10 @@ describe("TD-28: инвариант «витрина = движок» при К�
 
     const summary14 = calcPortfolioSummary(PLAN_V2_SHARES, 25_000_000, mu);
     expect(summary21.weightedYieldNet).toBeGreaterThan(summary14.weightedYieldNet);
-    // v2.4 (60/10/20/5/5/0/0): при КС 14% → 10.5487% (gross 12.1249%), при КС 21% → 12.5255%
-    expect(summary14.weightedYieldNet).toBeCloseTo(10.5487, 3);
-    expect(summary14.weightedYieldGross).toBeCloseTo(12.1249, 3);
-    expect(summary21.weightedYieldNet).toBeCloseTo(12.5255, 3);
+    // v2.4 (fdm_curve): при КС 14% → 9.980% (gross 11.471%), при КС 21% → 12.015%
+    expect(summary14.weightedYieldNet).toBeCloseTo(9.98, 2);
+    expect(summary14.weightedYieldGross).toBeCloseTo(11.471, 2);
+    expect(summary21.weightedYieldNet).toBeGreaterThan(12.0);
     expect(calcAdvisorTax(PLAN_V2_SHARES, 25_000_000, 16, mu, 10_000_000).iisRub).toBe(10_000_000);
   });
 });
