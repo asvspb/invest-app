@@ -1,0 +1,147 @@
+/**
+ * @fileoverview Cached MOEX ISS bond & bondization resolver for Sandbox.
+ */
+
+import { fetchWithTimeout } from "./http";
+import { loadCached } from "./screener-iss";
+import { cell, iso, num, readIssTable, txt, type IssTable } from "./screener-parse";
+import { mergeBondizationPages } from "../src/shared/bond-moex";
+import type { SandboxDatedFlowNative, SandboxInstrumentKind, SandboxSecuritySpec } from "../src/shared/sandbox-types";
+import type { AssetClassId } from "../src/shared/advisor-types";
+
+const ISS_ROOT = "http://iss.moex.com/iss";
+const QUOTE_TTL_MS = 15 * 60_000;
+const BONDIZATION_TTL_MS = 60 * 60_000;
+const BONDIZATION_PAGE_SIZE = 100;
+const BONDIZATION_MAX_PAGES = 10;
+const PREFERRED_BOND_BOARDS = ["TQOB", "TQCB", "TQOY", "TQIR"];
+
+async function fetchIssJson(path: string): Promise<unknown> {
+  const resp = await fetchWithTimeout(`${ISS_ROOT}${path}`);
+  if (!resp.ok) throw new Error(`MOEX ISS HTTP ${resp.status}`);
+  return resp.json();
+}
+
+export function pickBoardRow(
+  secTbl: IssTable,
+  mdTbl: IssTable | null,
+  preferred: string[],
+): { sec: unknown[]; md: unknown[]; boardId: string } | null {
+  const mdByBoard = new Map<string, unknown[]>();
+  for (const r of mdTbl?.rows ?? []) {
+    const b = txt(cell(r, mdTbl!.columns, "BOARDID"));
+    if (b) mdByBoard.set(b, r);
+  }
+  const candidates = secTbl.rows
+    .map((sec) => ({ sec, boardId: txt(cell(sec, secTbl.columns, "BOARDID")) ?? "" }))
+    .filter((item) => item.boardId.length > 0);
+  const ordered = [
+    ...candidates.filter((c) => preferred.includes(c.boardId)),
+    ...candidates.filter((c) => !preferred.includes(c.boardId)),
+  ];
+  const chosen = ordered[0];
+  if (!chosen) return null;
+  return { sec: chosen.sec, md: mdByBoard.get(chosen.boardId) ?? [], boardId: chosen.boardId };
+}
+
+export function pickIssPrice(sec: unknown[], secCols: string[], md: unknown[], mdCols: string[]): number | null {
+  return num(cell(md, mdCols, "LAST"))
+    ?? num(cell(md, mdCols, "MARKETPRICE"))
+    ?? num(cell(sec, secCols, "PREVPRICE"))
+    ?? num(cell(sec, secCols, "PREVWAPRICE"));
+}
+
+function parseBondizationSection(raw: unknown, section: string, dateCol: string, fxToRub: number): SandboxDatedFlowNative[] {
+  const tbl = readIssTable(raw, section);
+  if (!tbl) return [];
+  const out: SandboxDatedFlowNative[] = [];
+  for (const r of tbl.rows) {
+    const date = iso(cell(r, tbl.columns, dateCol));
+    const valNative = num(cell(r, tbl.columns, "value"));
+    const valRub = num(cell(r, tbl.columns, "value_rub"));
+    const value = valNative !== null && valNative > 0
+      ? valNative
+      : valRub !== null && valRub > 0 ? valRub / Math.max(1, fxToRub) : null;
+    if (date && value !== null) out.push({ date, value });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+async function loadBondizationFlows(secid: string, fxToRub: number, refresh: boolean): Promise<{
+  coupons: SandboxDatedFlowNative[];
+  amortizations: SandboxDatedFlowNative[];
+  stale: boolean;
+}> {
+  const loaded = await loadCached(`sbx:bondz:${secid}`, async () => {
+    const pages: unknown[] = [];
+    for (let page = 0; page < BONDIZATION_MAX_PAGES; page += 1) {
+      const start = page * BONDIZATION_PAGE_SIZE;
+      const raw = await fetchIssJson(
+        `/securities/${encodeURIComponent(secid)}/bondization.json`
+        + `?iss.meta=off&iss.only=coupons,amortizations&limit=${BONDIZATION_PAGE_SIZE}&start=${start}`,
+      );
+      pages.push(raw);
+      const cLen = readIssTable(raw, "coupons")?.rows.length ?? 0;
+      const aLen = readIssTable(raw, "amortizations")?.rows.length ?? 0;
+      if (cLen < BONDIZATION_PAGE_SIZE && aLen < BONDIZATION_PAGE_SIZE) break;
+    }
+    return mergeBondizationPages(pages);
+  }, refresh, BONDIZATION_TTL_MS);
+
+  return {
+    coupons: parseBondizationSection(loaded.data, "coupons", "coupondate", fxToRub),
+    amortizations: parseBondizationSection(loaded.data, "amortizations", "amortdate", fxToRub),
+    stale: loaded.stale,
+  };
+}
+
+export async function resolveSandboxBond(
+  secid: string,
+  fxRates: Record<string, number>,
+  refresh: boolean,
+): Promise<{ spec: SandboxSecuritySpec | null; stale: boolean }> {
+  const loaded = await loadCached(`sbx:bnd:${secid}`, () => fetchIssJson(
+    `/engines/stock/markets/bonds/securities/${encodeURIComponent(secid)}.json?iss.meta=off&iss.only=securities,marketdata`,
+  ), refresh, QUOTE_TTL_MS);
+  const secTbl = readIssTable(loaded.data, "securities");
+  const mdTbl = readIssTable(loaded.data, "marketdata");
+  if (!secTbl) return { spec: null, stale: loaded.stale };
+  const picked = pickBoardRow(secTbl, mdTbl, PREFERRED_BOND_BOARDS);
+  if (!picked) return { spec: null, stale: loaded.stale };
+
+  const pricePct = pickIssPrice(picked.sec, secTbl.columns, picked.md, mdTbl?.columns ?? []);
+  const faceVal = num(cell(picked.sec, secTbl.columns, "FACEVALUE")) ?? 1000;
+  if (pricePct === null || pricePct <= 0 || faceVal <= 0) return { spec: null, stale: loaded.stale };
+
+  const rawUnit = txt(cell(picked.sec, secTbl.columns, "FACEUNIT")) ?? "SUR";
+  const currency = (rawUnit === "USD" || rawUnit === "EUR" || rawUnit === "CNY" ? rawUnit : "RUB") as SandboxSecuritySpec["currency"];
+  const fxToRub = currency === "RUB" ? 1 : (fxRates[currency] ?? (currency === "CNY" ? 11.5 : 80));
+  const cleanPriceRub = (pricePct / 100) * faceVal * fxToRub;
+  const accruedIntRub = num(cell(picked.sec, secTbl.columns, "ACCRUEDINT")) ?? 0;
+  const lotSize = Math.max(1, num(cell(picked.sec, secTbl.columns, "LOTSIZE")) ?? 1);
+  const ytm = num(cell(picked.md, mdTbl?.columns ?? [], "YIELD"))
+    ?? num(cell(picked.md, mdTbl?.columns ?? [], "YIELDATPREVWAPRICE"))
+    ?? num(cell(picked.sec, secTbl.columns, "YIELDATPREVWAPRICE"));
+  const kind: SandboxInstrumentKind = secid.startsWith("SU2") ? "ofz" : currency !== "RUB" ? "replacement_bond" : "corp_bond";
+  const assetClass: AssetClassId = kind === "ofz" ? "ofz_pd_ladder" : kind === "replacement_bond" ? "replacement_bonds" : "corporate_bonds";
+  const flows = await loadBondizationFlows(secid, fxToRub, refresh);
+
+  return {
+    stale: loaded.stale || flows.stale,
+    spec: {
+      secid,
+      isin: txt(cell(picked.sec, secTbl.columns, "ISIN")),
+      shortName: txt(cell(picked.sec, secTbl.columns, "SHORTNAME")) ?? secid,
+      kind, assetClass, boardId: picked.boardId, lotSize, currency, fxToRub,
+      cleanPriceRub, accruedIntRub, dirtyLotCostRub: lotSize * (cleanPriceRub + accruedIntRub),
+      faceValueNative: faceVal,
+      matDate: iso(cell(picked.sec, secTbl.columns, "MATDATE")),
+      offerDate: iso(cell(picked.sec, secTbl.columns, "OFFERDATE")),
+      ytmPercent: ytm !== null && ytm > 0 ? ytm : null,
+      couponsNative: flows.coupons,
+      amortizationsNative: flows.amortizations,
+      terPercent: 0, dividendYieldPercent: 0, expectedTotalReturnPercent: null,
+      ldvEligible: true, spotGoldArt217Exempt: false, iis3BrokerWarningRu: null,
+    },
+  };
+}

@@ -1,0 +1,173 @@
+/**
+ * @fileoverview Pure data contracts for the Model Portfolio Sandbox ("Песочница").
+ * Zero runtime dependencies; shared by client, server and Vitest suite.
+ */
+
+import type { AssetClassId, Iis3TermStatus } from "./advisor-types";
+
+export type SandboxInstrumentKind =
+  | "ofz"
+  | "corp_bond"
+  | "replacement_bond"
+  | "fund_mm"
+  | "fund_gold"
+  | "fund_other"
+  | "spot_gold"
+  | "equity";
+
+export type SandboxAccount = "iis3" | "bs";
+export type MacroPresetId = "hist_10y" | "hist_15y" | "hist_20y" | "ppp_parity" | "custom";
+export type SandboxReinvestMode = "fdm_curve" | "none";
+export type SandboxTaxScaleMode = "2026_13_15" | "2027_363fz";
+
+export interface SandboxMacroConfig {
+  preset: MacroPresetId;
+  /** Used only when preset === "custom"; otherwise preset table values apply. */
+  customFxCagrPercent?: number;
+  customXauUsdCagrPercent?: number;
+  spotUsdRub: number;
+  spotGoldRubPerGram: number;
+  spotKeyRatePercent: number;
+  terminalKeyRatePercent: number;
+  rateHalfLifeYears: number;
+  inflationRubPercent: number;
+}
+
+export interface SandboxMacroSummary {
+  preset: MacroPresetId;
+  labelRu: string;
+  fxCagrPercent: number;
+  xauUsdCagrPercent: number;
+  goldRubCagrPercent: number;
+  endUsdRub: number;
+  endGoldRubPerGram: number;
+  spotXauUsdPerOz: number;
+  endXauUsdPerOz: number;
+}
+
+export interface SandboxDatedFlowNative {
+  /** YYYY-MM-DD */
+  date: string;
+  /** Amount per 1 security in nominal currency. */
+  value: number;
+}
+
+export interface SandboxSecuritySpec {
+  secid: string;
+  isin: string | null;
+  shortName: string;
+  kind: SandboxInstrumentKind;
+  assetClass: AssetClassId;
+  boardId: string;
+  lotSize: number;
+  currency: "RUB" | "USD" | "EUR" | "CNY";
+  /** Spot FX rate to RUB on asOfDate (1 for RUB). */
+  fxToRub: number;
+  cleanPriceRub: number;
+  accruedIntRub: number;
+  dirtyLotCostRub: number;
+  faceValueNative: number;
+  matDate: string | null;
+  offerDate: string | null;
+  ytmPercent: number | null;
+  couponsNative: SandboxDatedFlowNative[];
+  amortizationsNative: SandboxDatedFlowNative[];
+  terPercent: number;
+  dividendYieldPercent: number;
+  expectedTotalReturnPercent: number | null;
+  ldvEligible: boolean;
+  spotGoldArt217Exempt: boolean;
+  iis3BrokerWarningRu: string | null;
+}
+
+export interface SandboxDraftRow {
+  secid: string;
+  weightPercent: number;
+  account: SandboxAccount;
+}
+
+export interface SandboxSimInput {
+  asOfDate: string;
+  horizonYears: number;
+  capitalRub: number;
+  iisOpenYear: number;
+  reinvestMode: SandboxReinvestMode;
+  taxScaleMode: SandboxTaxScaleMode;
+  macro: SandboxMacroConfig;
+  rows: SandboxDraftRow[];
+  specs: Record<string, SandboxSecuritySpec>;
+}
+
+export interface SandboxRowResult {
+  secid: string;
+  shortName: string;
+  kind: SandboxInstrumentKind;
+  account: SandboxAccount;
+  targetWeightPercent: number;
+  actualWeightPercent: number;
+  lots: number;
+  quantity: number;
+  dirtyLotCostRub: number;
+  investedRub: number;
+  uninvestedCashRub: number;
+  couponsAndDivsGrossRub: number;
+  terminalProceedsGrossRub: number;
+  reinvestGainGrossRub: number;
+  grossTotalEndRub: number;
+  grossProfitRub: number;
+}
+
+export interface SandboxYearLedgerRow {
+  yearIndex: number;
+  couponsBsRub: number;
+  couponsIisRub: number;
+  dividendsBsRub: number;
+  dividendsIisRub: number;
+  redemptionsAndSalesGainBsRub: number;
+  ldvDeductionUsedRub: number;
+  art217ExemptGainRub: number;
+  iisExemptGainRub: number;
+  taxableBaseRub: number;
+  taxPaidRub: number;
+  reinvestBalanceEndRub: number;
+}
+
+export interface SandboxSimResult {
+  asOfDate: string;
+  endDate: string;
+  horizonYears: number;
+  capitalRub: number;
+  totalWeightPercent: number;
+  investedRub: number;
+  uninvestedCashRub: number;
+  grossFinalRub: number;
+  totalTaxRub: number;
+  taxSavedByExemptionsRub: number;
+  netFinalRub: number;
+  netProfitRub: number;
+  xirrNetPercent: number | null;
+  nominalCagrNetPercent: number;
+  realCagrNetPercent: number;
+  macroSummary: SandboxMacroSummary;
+  iisTermStatus: Iis3TermStatus;
+  rows: SandboxRowResult[];
+  yearlyLedger: SandboxYearLedgerRow[];
+  warningsRu: string[];
+}
+
+export interface SandboxSearchItem {
+  secid: string;
+  shortName: string;
+  boardId: string | null;
+  groupRu: string;
+}
+
+export interface SandboxResolveResponse {
+  asOfDate: string;
+  spotUsdRub: number;
+  spotGoldRubPerGram: number;
+  keyRatePercent: number;
+  specs: Record<string, SandboxSecuritySpec>;
+  missingSecids: string[];
+  stale: boolean;
+}
