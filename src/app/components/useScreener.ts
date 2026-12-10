@@ -20,7 +20,7 @@ export const FUND_SUBFILTERS = [
   { id: "акций", label: "Акции" },
 ] as const;
 
-const API_TIMEOUT_MS = 12_000;
+const API_TIMEOUT_MS = 25_000;
 
 async function fetchScreenerData(
   group: ScreenerGroup,
@@ -85,7 +85,10 @@ export function useScreener() {
     showRejected.value ? scopedItems.value : scopedItems.value.filter((item) => item.passedGates),
   );
 
-  watch([activeGroup, horizonYears], () => void load(false));
+  watch(activeGroup, () => void load(false));
+  watch(horizonYears, () => {
+    if (activeGroup.value === "ofz" || activeGroup.value === "gold") void load(false);
+  });
   onMounted(() => void load(false));
 
   return {

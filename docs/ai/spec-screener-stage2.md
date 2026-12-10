@@ -31,7 +31,7 @@ wc -l src/shared/screener-types.ts src/shared/screener-registry.ts \
 
 ### Переиспользование существующих модулей
 - `src/shared/sector-rules.ts` и `server/sector-data.ts`: уже содержат расчёт 6-месячной относительной силы (`RS_6M` к `IMOEX`) и загрузку историй секторных индексов (`MOEXOG`, `MOEXFN`, `MOEXMM`, `MOEXIT`, `MOEXCN`, `MOEXEU`).
-- `server/market-history.ts`: SQLite-хранилище дневных свечей `market_history_daily` (`IMOEX`, `MCFTR`, `RGBITR`, `RUCBTRNS`, `RUSFAR`) — переиспользуем локальные ряды там, где они уже синхронизированы, догружая из MOEX ISS недостающие хвосты с TTL `60 мин`.
+- `server/market-history.ts`: SQLite-хранилище дневных свечей `market_history_daily` (`IMOEX`, `MCFTR`, `RGBITR`, `RUCBTRAA3YNS`, `RUSFAR`) — переиспользуем локальные ряды там, где они уже синхронизированы, догружая из MOEX ISS недостающие хвосты с TTL `60 мин`.
 - `src/shared/screener-bonds.ts` (из Этапа 1): расширяется функцией `evaluateCorpRubCandidates(...)` для рублёвых выпусков `TQCB` 1–2 уровня листинга.
 
 ### Карта новых и изменяемых файлов (все строго `< 300` строк)
@@ -83,11 +83,11 @@ wc -l src/shared/screener-types.ts src/shared/screener-registry.ts \
 
 ### 2. Индексы и секторный радар (`src/shared/screener-indices.ts`)
 
-Охватывает макро-бенчмарки (`RUSFAR`, `RGBITR`, `RUCBTRNS`, `MCFTR`, `IMOEX`) и 6 секторных индексов из `SECTOR_WATCHLIST` (`MOEXEU`, `MOEXIT`, `MOEXOG`, `MOEXMM`, `MOEXCN`, `MOEXFN`).
+Охватывает макро-бенчмарки (`RUSFAR`, `RGBITR`, `RUCBTRAA3YNS`, `MCFTR`, `IMOEX`) и 6 секторных индексов из `SECTOR_WATCHLIST` (`MOEXEU`, `MOEXIT`, `MOEXOG`, `MOEXMM`, `MOEXCN`, `MOEXFN`).
 
 **Ступень 1 — Отсев слабых режимов (`REJECT / AVOID`):**
 - Для секторных индексов: `rs6mVsImoex < -10 %` (согласовано с `RS_6M_RED = -10` в `src/shared/sector-rules.ts`!) ИЛИ (`price < sma200` И `drawdown1yPct > 20 %`) → статус `REJECT` (`"Нисходящий режим / слабее рынка"`).
-- Для макро-индексов риска (`MCFTR`, `RGBITR`, `RUCBTRNS`): если доходность за `6 мес.` (в годовом выражении) отстаёт от накопленной ставки `RUSFAR` более чем на `15 п.п.` И `price < sma200` → статус `REJECT` (`"Защитный режим кэша: риск-премия к RUSFAR отрицательна, тренд ниже SMA-200"`).
+- Для макро-индексов риска (`MCFTR`, `RGBITR`, `RUCBTRAA3YNS`): если доходность за `6 мес.` (в годовом выражении) отстаёт от накопленной ставки `RUSFAR` более чем на `15 п.п.` И `price < sma200` → статус `REJECT` (`"Защитный режим кэша: риск-премия к RUSFAR отрицательна, тренд ниже SMA-200"`).
 - Денежный бенчмарк `RUSFAR` всегда проходит гейт как эталонная база сравнения (`subCategoryRu: "Безрисковый ориентир"`).
 
 **Ступень 2 — Скоринг силы режима (`0–100`):**

@@ -41,25 +41,27 @@ function computeAnnualized6mReturnPct(series: EquitySeriesPoint[]): number {
   return Number(((Math.pow(ratio, 252 / span) - 1) * 100).toFixed(2));
 }
 
+function buildBenchmarkIndexItem(idx: RawIndexInput, rusfarAnnualPct: number): ScreenerItem {
+  const breakdown: ScoreBreakdownItem[] = [
+    { key: "base", labelRu: "Безрисковый денежный ориентир", points: 80, maxPoints: 100, actualRu: `RUSFAR ≈ ${rusfarAnnualPct.toFixed(2)} % годовых`, provenance: "fact_iss" },
+  ];
+  return {
+    secid: idx.secid, isin: null, shortName: idx.nameRu, group: "indices",
+    subCategoryRu: "Безрисковый ориентир", grade: "A", score: 80, passedGates: true,
+    rejectReasonsRu: [], yieldOrTerPercent: rusfarAnnualPct, durationYears: null,
+    maturityDate: null, lotCostRub: null, dailyVolumeRub: null, spreadBps: null,
+    currency: "RUB", iis3Eligible: false, ldvEligible: false, breakdown,
+    rs6mPercent: 0, maxDrawdown1yPercent: 0, sma200Ratio: 1,
+    regimeVerdictRu: "Эталон кэша (RUSFAR)",
+  };
+}
+
 function evaluateSingleIndex(
   idx: RawIndexInput,
   imoexSeries: EquitySeriesPoint[],
   rusfarAnnualPct: number,
 ): ScreenerItem {
-  if (idx.kind === "benchmark") {
-    const breakdown: ScoreBreakdownItem[] = [
-      { key: "base", labelRu: "Безрисковый денежный ориентир", points: 80, maxPoints: 100, actualRu: `RUSFAR ≈ ${rusfarAnnualPct.toFixed(2)} % годовых`, provenance: "fact_iss" },
-    ];
-    return {
-      secid: idx.secid, isin: null, shortName: idx.nameRu, group: "indices",
-      subCategoryRu: "Безрисковый ориентир", grade: "A", score: 80, passedGates: true,
-      rejectReasonsRu: [], yieldOrTerPercent: rusfarAnnualPct, durationYears: null,
-      maturityDate: null, lotCostRub: null, dailyVolumeRub: null, spreadBps: null,
-      currency: "RUB", iis3Eligible: false, ldvEligible: false, breakdown,
-      rs6mPercent: 0, maxDrawdown1yPercent: 0, sma200Ratio: 1,
-      regimeVerdictRu: "Эталон кэша (RUSFAR)",
-    };
-  }
+  if (idx.kind === "benchmark") return buildBenchmarkIndexItem(idx, rusfarAnnualPct);
 
   const valid = idx.series.filter((p) => p.close > 0);
   const stats = computeEquitySeriesStats(valid, imoexSeries);

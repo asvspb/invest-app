@@ -20,6 +20,7 @@ const ISS_ROOT = "http://iss.moex.com/iss";
 const CONCURRENCY_LIMIT = 4;
 const HISTORY_CALENDAR_DAYS = 380;
 const PAGE_SIZE = 100;
+const EQUITY_TTL_MS = 60 * 60_000;
 
 async function fetchJson(path: string): Promise<unknown> {
   const resp = await fetchWithTimeout(`${ISS_ROOT}${path}`);
@@ -44,7 +45,7 @@ async function mapPool<T, R>(items: T[], limit: number, fn: (item: T) => Promise
 async function fetchSeries(engineMarketPath: string, secid: string): Promise<EquitySeriesPoint[]> {
   const till = new Date().toLocaleDateString("sv-SE");
   const from = new Date(Date.now() - HISTORY_CALENDAR_DAYS * 86_400_000).toLocaleDateString("sv-SE");
-  const points: EquitySeriesPoint[] = [];
+  const byDate = new Map<string, EquitySeriesPoint>();
   for (let start = 0; start < 400; start += PAGE_SIZE) {
     const raw = await fetchJson(
       `/history/${engineMarketPath}/securities/${encodeURIComponent(secid)}.json`
@@ -56,11 +57,11 @@ async function fetchSeries(engineMarketPath: string, secid: string): Promise<Equ
       const date = txt(cell(row, tbl.columns, "TRADEDATE"));
       const close = num(cell(row, tbl.columns, "CLOSE"));
       const valueRub = num(cell(row, tbl.columns, "VALUE")) ?? undefined;
-      if (date && close !== null && close > 0) points.push({ date, close, valueRub });
+      if (date && close !== null && close > 0) byDate.set(date, { date, close, valueRub });
     }
     if (tbl.rows.length < PAGE_SIZE) break;
   }
-  return points.sort((a, b) => a.date.localeCompare(b.date));
+  return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
 }
 
 async function fetchDividends(secid: string): Promise<EquityDividendItem[]> {
@@ -121,6 +122,14 @@ function parseTqbrBoard(raw: unknown): TqbrQuote[] {
   return out;
 }
 
+function shouldLoadEquityDetails(q: TqbrQuote): boolean {
+  const passport = EQUITY_PASSPORTS[q.secid];
+  return q.priceRub > 0
+    && q.listLevel === 1
+    && passport !== undefined
+    && (passport.debtTier === "LOW" || passport.debtTier === "MODERATE");
+}
+
 export async function loadEquitiesBoard(
   refresh: boolean,
 ): Promise<LoadedBoard<{ rows: RawEquityCandidate[]; imoexSeries: EquitySeriesPoint[] }>> {
@@ -129,22 +138,25 @@ export async function loadEquitiesBoard(
       fetchJson("/engines/stock/markets/shares/boards/TQBR/securities.json?iss.meta=off&iss.only=securities,marketdata"),
       fetchSeries("engines/stock/markets/index", "IMOEX"),
     ]);
-    const quotes = parseTqbrBoard(tqbrRaw).filter((q) => EQUITY_PASSPORTS[q.secid] !== undefined);
-    const rows = await mapPool(quotes, CONCURRENCY_LIMIT, async (q): Promise<RawEquityCandidate> => {
+    const quotes = parseTqbrBoard(tqbrRaw);
+    const eligible = quotes.filter(shouldLoadEquityDetails);
+    const rejected = quotes.filter((q) => !shouldLoadEquityDetails(q))
+      .map((q): RawEquityCandidate => ({ ...q, history: [], dividends: [] }));
+    const loaded = await mapPool(eligible, CONCURRENCY_LIMIT, async (q): Promise<RawEquityCandidate> => {
       const [history, dividends] = await Promise.all([
         fetchSeries("engines/stock/markets/shares/boards/TQBR", q.secid).catch(() => []),
         fetchDividends(q.secid).catch(() => []),
       ]);
       return { ...q, history, dividends };
     });
-    return { rows, imoexSeries };
-  }, refresh);
+    return { rows: [...loaded, ...rejected], imoexSeries };
+  }, refresh, EQUITY_TTL_MS);
 }
 
 const MACRO_INDEX_DEFS: ReadonlyArray<{ secid: string; nameRu: string; kind: RawIndexInput["kind"] }> = [
   { secid: "MCFTR", nameRu: "IMOEX полной доходности (MCFTR)", kind: "macro" },
   { secid: "RGBITR", nameRu: "ОФЗ полной доходности (RGBITR)", kind: "macro" },
-  { secid: "RUCBTRNS", nameRu: "Корпоративные бонды (RUCBTRNS)", kind: "macro" },
+  { secid: "RUCBTRAA3YNS", nameRu: "Корпоративные бонды AAA 1–3 г. (RUCBTRAA3YNS)", kind: "macro" },
 ];
 
 const SECTOR_NAMES_RU: Record<string, string> = {
@@ -195,5 +207,5 @@ export async function loadIndicesBoard(
     ]);
     const bench: RawIndexInput = { secid: "RUSFAR", nameRu: "Ставка денежного рынка RUSFAR", kind: "benchmark", series: [] };
     return { indices: [bench, ...loaded], imoexSeries, rusfarAnnualPct };
-  }, refresh);
+  }, refresh, EQUITY_TTL_MS);
 }

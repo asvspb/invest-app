@@ -67,7 +67,7 @@ const subtitle = computed(() =>
         </div>
       </section>
 
-      <section class="scr-drawer-sec">
+      <section v-if="props.item.group !== 'indices'" class="scr-drawer-sec">
         <h4>Налоговый контур и ликвидность</h4>
         <dl class="scr-kv">
           <div><dt>ИИС-3</dt><dd>{{ props.item.iis3Eligible ? "Доступно" : "Недоступно" }}</dd></div>

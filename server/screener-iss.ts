@@ -33,9 +33,10 @@ export async function loadCached<T>(
   key: string,
   loader: () => Promise<T>,
   refresh: boolean,
+  ttlMs = SCREENER_TTL_MS,
 ): Promise<LoadedBoard<T>> {
   const entry = cache.get(key) as BoardCache<T> | undefined;
-  const fresh = entry !== undefined && Date.now() - entry.ts < SCREENER_TTL_MS;
+  const fresh = entry !== undefined && Date.now() - entry.ts < ttlMs;
   if (!refresh && fresh && entry !== undefined) {
     return { data: entry.data, stale: false };
   }

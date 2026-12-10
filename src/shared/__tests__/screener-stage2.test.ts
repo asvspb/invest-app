@@ -150,4 +150,13 @@ describe("screener-stage2: Индексы и Рублёвые корпораты
     expect(bad.grade).toBe("REJECT");
     expect(bad.rejectReasonsRu.some((r) => r.includes("600 б.п."))).toBe(true);
   });
+
+  it("7. Дедупликация дат: 120 уникальных дней, продублированных до 240 строк, не обходят порог 180 дней", () => {
+    const shortUnique = makeSeries(120, 0.0008, 250);
+    const duplicated = [...shortUnique, ...shortUnique];
+    const eq = makeEquity({ history: duplicated });
+    const res = evaluateEquityCandidates([eq], IMOEX_FLAT, CTX);
+    expect(res.items[0]!.grade).toBe("REJECT");
+    expect(res.items[0]!.rejectReasonsRu.some((r) => r.includes("180 дней"))).toBe(true);
+  });
 });

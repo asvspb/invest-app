@@ -31,7 +31,7 @@ export function registerScreenerRoutes(app: Express): void {
   app.get("/api/screener", async (req: Request, res: Response) => {
     const groupRaw = typeof req.query.group === "string" ? req.query.group : "ofz";
     if (!ALLOWED_GROUPS.has(groupRaw as ScreenerGroup)) {
-      res.status(400).json({ error: "Invalid group: expected ofz | funds | replacement | gold" });
+      res.status(400).json({ error: "Invalid group: expected ofz | corp_bonds | replacement | funds | gold | equities | indices" });
       return;
     }
     const group = groupRaw as ScreenerGroup;

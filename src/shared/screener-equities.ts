@@ -40,11 +40,15 @@ export function alignCommonCloses(
   benchmark: EquitySeriesPoint[],
 ): Array<{ date: string; asset: number; bench: number }> {
   const benchMap = new Map(benchmark.map((p) => [p.date, p.close]));
+  const seen = new Set<string>();
   const aligned: Array<{ date: string; asset: number; bench: number }> = [];
   for (const pt of asset) {
-    if (pt.close <= 0) continue;
+    if (pt.close <= 0 || seen.has(pt.date)) continue;
     const b = benchMap.get(pt.date);
-    if (b !== undefined && b > 0) aligned.push({ date: pt.date, asset: pt.close, bench: b });
+    if (b !== undefined && b > 0) {
+      seen.add(pt.date);
+      aligned.push({ date: pt.date, asset: pt.close, bench: b });
+    }
   }
   return aligned;
 }

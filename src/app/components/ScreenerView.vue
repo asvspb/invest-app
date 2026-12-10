@@ -49,7 +49,7 @@ const {
         </button>
       </div>
 
-      <label class="scr-horizon">
+      <label v-if="activeGroup === 'ofz' || activeGroup === 'gold'" class="scr-horizon">
         <span>Горизонт H (лет):</span>
         <input type="number" class="form-control scr-horizon-input" min="1" max="15"
           :value="horizonYears" @change="setHorizon(Number(($event.target as HTMLInputElement).value))">
