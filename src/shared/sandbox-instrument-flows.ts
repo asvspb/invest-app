@@ -42,6 +42,8 @@ export interface InstrumentFlowOutput {
   investedRub: number;
   uninvestedCashRub: number;
   couponsAndDivsGrossRub: number;
+  principalPaidInsideRub: number;
+  exitMarketValueRub: number;
   terminalProceedsGrossRub: number;
   capitalGainRub: number;
   heldYearsForLdv: number;
@@ -53,7 +55,7 @@ export interface InstrumentFlowOutput {
 
 type FlowMetrics = Pick<
   InstrumentFlowOutput,
-  "couponsAndDivsGrossRub" | "terminalProceedsGrossRub" | "capitalGainRub" | "heldYearsForLdv" | "events"
+  "couponsAndDivsGrossRub" | "principalPaidInsideRub" | "exitMarketValueRub" | "terminalProceedsGrossRub" | "capitalGainRub" | "heldYearsForLdv" | "events"
 >;
 
 export function addDaysIso(iso: string, days: number): string {
@@ -76,7 +78,9 @@ function isBondKind(kind: SandboxSecuritySpec["kind"]): boolean {
 }
 
 function fxAtYears(spec: SandboxSecuritySpec, macro: SandboxMacroConfig, tYears: number): number {
-  return spec.currency === "RUB" ? 1 : spec.fxToRub * fxMultiplierAt(macro, tYears);
+  if (spec.currency === "RUB") return 1;
+  if (spec.currency === "GLD") return spec.fxToRub * goldRubMultiplierAt(macro, tYears);
+  return spec.fxToRub * fxMultiplierAt(macro, tYears);
 }
 
 function priceLongBondAtEnd(
@@ -157,7 +161,9 @@ function buildBondFlows(
     }
     return {
       couponsAndDivsGrossRub,
-      terminalProceedsGrossRub: 0,
+      principalPaidInsideRub: principalCashRub,
+      exitMarketValueRub: 0,
+      terminalProceedsGrossRub: principalCashRub,
       capitalGainRub: principalCashRub - investedRub,
       heldYearsForLdv: daysBetweenIso(asOfDate, spec.matDate) / DAYS_PER_YEAR,
       events,
@@ -167,7 +173,9 @@ function buildBondFlows(
   const terminalRub = quantity * priceLongBondAtEnd(spec, remainingFace, endDate, horizonYears, macro);
   return {
     couponsAndDivsGrossRub,
-    terminalProceedsGrossRub: terminalRub,
+    principalPaidInsideRub: principalCashRub,
+    exitMarketValueRub: terminalRub,
+    terminalProceedsGrossRub: principalCashRub + terminalRub,
     capitalGainRub: principalCashRub + terminalRub - investedRub,
     heldYearsForLdv: horizonYears,
     events,
@@ -190,23 +198,23 @@ function buildNonBondFlows(
 
   if (spec.kind === "spot_gold") {
     const terminal = investedRub * goldRubMultiplierAt(macro, horizonYears);
-    return { couponsAndDivsGrossRub: 0, terminalProceedsGrossRub: terminal, capitalGainRub: terminal - investedRub, heldYearsForLdv: horizonYears, events: [] };
+    return { couponsAndDivsGrossRub: 0, principalPaidInsideRub: 0, exitMarketValueRub: terminal, terminalProceedsGrossRub: terminal, capitalGainRub: terminal - investedRub, heldYearsForLdv: horizonYears, events: [] };
   }
   if (spec.kind === "fund_gold") {
     const gNet = (1 + fxCagrPercent / 100) * (1 + xauUsdCagrPercent / 100) * (1 - spec.terPercent / 100) - 1;
     const terminal = investedRub * Math.pow(1 + gNet, horizonYears);
-    return { couponsAndDivsGrossRub: 0, terminalProceedsGrossRub: terminal, capitalGainRub: terminal - investedRub, heldYearsForLdv: horizonYears, events: [] };
+    return { couponsAndDivsGrossRub: 0, principalPaidInsideRub: 0, exitMarketValueRub: terminal, terminalProceedsGrossRub: terminal, capitalGainRub: terminal - investedRub, heldYearsForLdv: horizonYears, events: [] };
   }
   if (spec.kind === "fund_mm") {
     const avgRf = forwardAverage(spotKey, termKey, macro.rateHalfLifeYears, 0, horizonYears);
     const rNet = Math.max(0, avgRf - spec.terPercent / 100);
     const terminal = investedRub * Math.pow(1 + rNet, horizonYears);
-    return { couponsAndDivsGrossRub: 0, terminalProceedsGrossRub: terminal, capitalGainRub: terminal - investedRub, heldYearsForLdv: horizonYears, events: [] };
+    return { couponsAndDivsGrossRub: 0, principalPaidInsideRub: 0, exitMarketValueRub: terminal, terminalProceedsGrossRub: terminal, capitalGainRub: terminal - investedRub, heldYearsForLdv: horizonYears, events: [] };
   }
   if (spec.kind === "fund_other") {
     const rNet = ((spec.expectedTotalReturnPercent ?? 12) - spec.terPercent) / 100;
     const terminal = investedRub * Math.pow(1 + rNet, horizonYears);
-    return { couponsAndDivsGrossRub: 0, terminalProceedsGrossRub: terminal, capitalGainRub: terminal - investedRub, heldYearsForLdv: horizonYears, events: [] };
+    return { couponsAndDivsGrossRub: 0, principalPaidInsideRub: 0, exitMarketValueRub: terminal, terminalProceedsGrossRub: terminal, capitalGainRub: terminal - investedRub, heldYearsForLdv: horizonYears, events: [] };
   }
 
   const totalRate = (spec.expectedTotalReturnPercent ?? 15) / 100;
@@ -229,7 +237,7 @@ function buildNonBondFlows(
     });
   }
   const terminal = investedRub * Math.pow(1 + priceRate, horizonYears);
-  return { couponsAndDivsGrossRub: divsTotal, terminalProceedsGrossRub: terminal, capitalGainRub: terminal - investedRub, heldYearsForLdv: horizonYears, events };
+  return { couponsAndDivsGrossRub: divsTotal, principalPaidInsideRub: 0, exitMarketValueRub: terminal, terminalProceedsGrossRub: terminal, capitalGainRub: terminal - investedRub, heldYearsForLdv: horizonYears, events };
 }
 
 export function computeInstrumentFlows(
@@ -256,7 +264,8 @@ export function computeInstrumentFlows(
     return {
       rowIndex, secid: spec.secid, shortName: spec.shortName, kind: spec.kind, account: row.account,
       targetWeightPercent: safeWeight, lots, quantity, dirtyLotCostRub: lotCost, investedRub,
-      uninvestedCashRub, couponsAndDivsGrossRub: 0, terminalProceedsGrossRub: investedRub,
+      uninvestedCashRub, couponsAndDivsGrossRub: 0, principalPaidInsideRub: 0,
+      exitMarketValueRub: investedRub, terminalProceedsGrossRub: investedRub,
       capitalGainRub: 0, heldYearsForLdv: horizonYears, ldvEligible: spec.ldvEligible,
       spotGoldArt217Exempt: spec.spotGoldArt217Exempt, events: [], warningRu,
     };

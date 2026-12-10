@@ -14,45 +14,21 @@ const BASE_MACRO: SandboxMacroConfig = {
 
 function makeSpec(overrides: Partial<SandboxSecuritySpec> & { secid: string }): SandboxSecuritySpec {
   return {
-    isin: null,
-    shortName: overrides.secid,
-    kind: "ofz",
-    assetClass: "ofz_pd_ladder",
-    boardId: "TQOB",
-    lotSize: 1,
-    currency: "RUB",
-    fxToRub: 1,
-    cleanPriceRub: 1000,
-    accruedIntRub: 0,
-    dirtyLotCostRub: 1000,
-    faceValueNative: 1000,
-    matDate: "2030-06-01",
-    offerDate: null,
-    ytmPercent: 14,
-    couponsNative: [],
-    amortizationsNative: [],
-    terPercent: 0,
-    dividendYieldPercent: 0,
-    expectedTotalReturnPercent: null,
-    ldvEligible: true,
-    spotGoldArt217Exempt: false,
-    iis3BrokerWarningRu: null,
+    isin: null, shortName: overrides.secid, kind: "ofz", assetClass: "ofz_pd_ladder",
+    boardId: "TQOB", lotSize: 1, currency: "RUB", fxToRub: 1, cleanPriceRub: 1000,
+    accruedIntRub: 0, dirtyLotCostRub: 1000, faceValueNative: 1000, matDate: "2030-06-01",
+    offerDate: null, ytmPercent: 14, couponsNative: [], amortizationsNative: [],
+    terPercent: 0, dividendYieldPercent: 0, expectedTotalReturnPercent: null,
+    ldvEligible: true, spotGoldArt217Exempt: false, iis3BrokerWarningRu: null,
     ...overrides,
   };
 }
 
 function makeInput(overrides: Partial<SandboxSimInput> = {}): SandboxSimInput {
   return {
-    asOfDate: "2026-12-10",
-    horizonYears: 4,
-    capitalRub: 1_000_000,
-    iisOpenYear: 2026,
-    reinvestMode: "fdm_curve",
-    taxScaleMode: "2026_13_15",
-    macro: BASE_MACRO,
-    rows: [],
-    specs: {},
-    ...overrides,
+    asOfDate: "2026-12-10", horizonYears: 4, capitalRub: 1_000_000, iisOpenYear: 2026,
+    reinvestMode: "fdm_curve", taxScaleMode: "2026_13_15", macro: BASE_MACRO,
+    rows: [], specs: {}, ...overrides,
   };
 }
 
@@ -292,7 +268,18 @@ describe("sandbox-sim core & taxes", () => {
       ],
       specs: { BOND1: b1, BOND2: b2 },
     }));
-    // 1.5M + 1.5M = 3.0M -> 2.4M * 13% + 0.6M * 15% = 312,000 + 90,000 = 402,000 RUB
+    // 1.5M + 1.5M = 3.0M -> 2.4M * 13% + 0.6M * 15% = 312,000 + 90,000 = 402,000 RUB; principal 20M preserved
     expect(res.totalTaxRub).toBe(402_000);
+    expect(res.netFinalRub).toBe(22_598_000);
+    expect(res.xirrNetPercent).toBeGreaterThan(12);
+
+    const resFdm = simulateSandboxPortfolio(makeInput({
+      capitalRub: 20_000_000, horizonYears: 1, reinvestMode: "fdm_curve", taxScaleMode: "2026_13_15",
+      rows: [{ secid: "UNKNOWN_FIRST", weightPercent: 10, account: "bs" }, { secid: "BOND1", weightPercent: 90, account: "bs" }],
+      specs: { BOND1: b1 },
+    }));
+    expect(resFdm.rows).toHaveLength(1);
+    expect(resFdm.rows[0]!.reinvestGainGrossRub).toBeGreaterThan(0);
+    expect(resFdm.xirrNetPercent).toBeGreaterThan(13);
   });
 });

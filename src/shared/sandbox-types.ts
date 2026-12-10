@@ -60,7 +60,7 @@ export interface SandboxSecuritySpec {
   assetClass: AssetClassId;
   boardId: string;
   lotSize: number;
-  currency: "RUB" | "USD" | "EUR" | "CNY";
+  currency: "RUB" | "USD" | "EUR" | "CNY" | "GLD";
   /** Spot FX rate to RUB on asOfDate (1 for RUB). */
   fxToRub: number;
   cleanPriceRub: number;

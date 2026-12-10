@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildMacroSummary } from "../sandbox-macro";
+import { simulateSandboxPortfolio } from "../sandbox-sim";
 import type { SandboxMacroConfig } from "../sandbox-types";
 
 const BASE_MACRO: SandboxMacroConfig = {
@@ -38,5 +39,30 @@ describe("sandbox-macro", () => {
     expect(custom.fxCagrPercent).toBe(40);
     expect(custom.xauUsdCagrPercent).toBe(-20);
     expect(custom.goldRubCagrPercent).toBeCloseTo(12.0, 4);
+  });
+
+  it("values GLD-denominated bond coupons and principal by gold RUB trajectory", () => {
+    const res = simulateSandboxPortfolio({
+      asOfDate: "2026-12-10",
+      horizonYears: 4,
+      capitalRub: 1_000_000,
+      iisOpenYear: 2026,
+      reinvestMode: "fdm_curve",
+      taxScaleMode: "2026_13_15",
+      macro: { ...BASE_MACRO, preset: "hist_10y" },
+      rows: [{ secid: "GOLD01", weightPercent: 100, account: "bs" }],
+      specs: {
+        GOLD01: {
+          secid: "GOLD01", isin: null, shortName: "GOLD01", kind: "corp_bond", assetClass: "gold",
+          boardId: "TQCB", lotSize: 1, currency: "GLD", fxToRub: 10_000, cleanPriceRub: 10_000,
+          accruedIntRub: 0, dirtyLotCostRub: 10_000, faceValueNative: 1, matDate: "2030-12-10",
+          offerDate: null, ytmPercent: 5.5, couponsNative: [{ date: "2027-06-01", value: 0.055 }],
+          amortizationsNative: [], terPercent: 0, dividendYieldPercent: 0,
+          expectedTotalReturnPercent: null, ldvEligible: true, spotGoldArt217Exempt: false,
+          iis3BrokerWarningRu: null,
+        },
+      },
+    });
+    expect(res.grossFinalRub).toBeGreaterThan(1_700_000);
   });
 });

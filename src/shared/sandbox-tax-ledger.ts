@@ -22,6 +22,7 @@ export interface LedgerSimOutput {
   yearlyLedger: SandboxYearLedgerRow[];
   reinvestGainByRow: number[];
   totalTaxRub: number;
+  incrementalTerminalTaxRub: number;
   taxSavedByExemptionsRub: number;
   iisTermStatus: Iis3TermStatus;
   reinvestNetEndRub: number;
@@ -185,7 +186,8 @@ export function runTaxLedger(
   const prevTax = lastRow.taxPaidRub;
   const fullLastBase = prevBase + bsTaxable + iisTaxable;
   const fullLastTax = taxFn(fullLastBase);
-  const totalTaxRub = annual.totalCashTax + Math.max(0, fullLastTax - prevTax);
+  const incrementalTerminalTaxRub = Math.max(0, fullLastTax - prevTax);
+  const totalTaxRub = annual.totalCashTax + incrementalTerminalTaxRub;
 
   const noExemptLastBase = prevBase + Math.max(0, bsSpotGoldExempt + bsLdvPool + bsOther + annual.reinvestBsProfit) + iisTotalProfit;
   const counterfactualTax = annual.totalCashTax + Math.max(0, taxFn(noExemptLastBase) - prevTax);
@@ -202,6 +204,7 @@ export function runTaxLedger(
     yearlyLedger: annual.ledger,
     reinvestGainByRow: annual.reinvestGainByRow,
     totalTaxRub,
+    incrementalTerminalTaxRub,
     taxSavedByExemptionsRub,
     iisTermStatus,
     reinvestNetEndRub: annual.reinvestBalanceAccum,

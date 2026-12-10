@@ -25,6 +25,7 @@ const DIVS_TTL_MS = 60 * 60_000;
 const SEARCH_TTL_MS = 10 * 60_000;
 const PREFERRED_SHARE_BOARDS = ["TQTF", "TQBR"];
 const ALLOWED_SEARCH_GROUPS = new Set(["stock_bonds", "stock_shares", "stock_etf_ppif"]);
+const BOND_SECID_RE = /^(?:SU2|RU000)/i;
 
 function mskToday(): string {
   return new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
@@ -70,7 +71,9 @@ async function resolveSpotGold(cbrGold: number | null, refresh: boolean): Promis
     const mdTbl = raw ? readIssTable(raw, "marketdata") : null;
     const sec = secTbl?.rows[0] ?? [];
     const md = mdTbl?.rows[0] ?? [];
-    const price = (secTbl ? pickIssPrice(sec, secTbl.columns, md, mdTbl?.columns ?? []) : null) ?? cbrGold ?? 10_000;
+    const issPrice = secTbl ? pickIssPrice(sec, secTbl.columns, md, mdTbl?.columns ?? []) : null;
+    const price = issPrice ?? cbrGold;
+    if (price === null || price <= 0) throw new Error("Gold spot unavailable");
     const lotSize = (secTbl ? num(cell(sec, secTbl.columns, "LOTSIZE")) : null) ?? 1;
     return { price, lotSize: Math.max(1, lotSize) };
   }, refresh, QUOTE_TTL_MS);
@@ -122,7 +125,7 @@ async function resolveShareOrFund(
   const mdTbl = readIssTable(loaded.data, "marketdata");
   if (!secTbl) return { spec: null, stale: loaded.stale };
   const picked = pickBoardRow(secTbl, mdTbl, PREFERRED_SHARE_BOARDS);
-  if (!picked) return { spec: null, stale: loaded.stale };
+  if (!picked || !PREFERRED_SHARE_BOARDS.includes(picked.boardId)) return { spec: null, stale: loaded.stale };
 
   const price = pickIssPrice(picked.sec, secTbl.columns, picked.md, mdTbl?.columns ?? []);
   if (price === null || price <= 0) return { spec: null, stale: loaded.stale };
@@ -196,6 +199,7 @@ export async function resolveSandboxSpecs(secids: string[], refresh: boolean): P
   const asOfDate = mskToday();
   const keyRatePercent = getCachedKeyRate();
   const [fxRates, cbrGold] = await Promise.all([fetchFxRates(), fetchCbrGoldRate().catch(() => null)]);
+  const spotGoldFallback = cbrGold?.price ?? 10_000;
   const mu = buildExpectedReturns(muInputsFor({ horizonYears: 4, piRub: 0.044, keyRatePercent }));
   const equityMuPct = Number((mu.index_equities.muGross * 100).toFixed(2));
   const corpMuPct = Number((mu.corporate_bonds.muGross * 100).toFixed(2));
@@ -203,6 +207,7 @@ export async function resolveSandboxSpecs(secids: string[], refresh: boolean): P
   const specs: Record<string, SandboxSecuritySpec> = {};
   const missingSecids: string[] = [];
   let stale = false;
+  let errorCount = 0;
 
   await Promise.all(secids.map(async (secid) => {
     try {
@@ -212,20 +217,27 @@ export async function resolveSandboxSpecs(secids: string[], refresh: boolean): P
         stale = stale || res.stale;
         return;
       }
-      const sh = await resolveShareOrFund(secid, asOfDate, equityMuPct, corpMuPct, refresh);
-      if (sh.spec) { specs[secid] = sh.spec; stale = stale || sh.stale; return; }
-      const bnd = await resolveSandboxBond(secid, fxRates, refresh);
+      if (!BOND_SECID_RE.test(secid)) {
+        const sh = await resolveShareOrFund(secid, asOfDate, equityMuPct, corpMuPct, refresh);
+        if (sh.spec) { specs[secid] = sh.spec; stale = stale || sh.stale; return; }
+      }
+      const bnd = await resolveSandboxBond(secid, fxRates, spotGoldFallback, refresh);
       if (bnd.spec) { specs[secid] = bnd.spec; stale = stale || bnd.stale; return; }
       missingSecids.push(secid);
     } catch {
+      errorCount += 1;
       missingSecids.push(secid);
     }
   }));
 
+  if (Object.keys(specs).length === 0 && errorCount === secids.length) {
+    throw new Error("All MOEX ISS lookups failed");
+  }
+
   return {
     asOfDate,
     spotUsdRub: fxRates.USD ?? 80,
-    spotGoldRubPerGram: specs.GLDRUB_TOM?.cleanPriceRub ?? cbrGold?.price ?? 10_000,
+    spotGoldRubPerGram: specs.GLDRUB_TOM?.cleanPriceRub ?? spotGoldFallback,
     keyRatePercent,
     specs,
     missingSecids,

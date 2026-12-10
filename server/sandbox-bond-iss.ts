@@ -22,6 +22,14 @@ async function fetchIssJson(path: string): Promise<unknown> {
   return resp.json();
 }
 
+export function pickIssPrice(sec: unknown[], secCols: string[], md: unknown[], mdCols: string[]): number | null {
+  const val = num(cell(md, mdCols, "LAST"))
+    ?? num(cell(md, mdCols, "MARKETPRICE"))
+    ?? num(cell(sec, secCols, "PREVPRICE"))
+    ?? num(cell(sec, secCols, "PREVWAPRICE"));
+  return val !== null && val > 0 ? val : null;
+}
+
 export function pickBoardRow(
   secTbl: IssTable,
   mdTbl: IssTable | null,
@@ -32,23 +40,22 @@ export function pickBoardRow(
     const b = txt(cell(r, mdTbl!.columns, "BOARDID"));
     if (b) mdByBoard.set(b, r);
   }
-  const candidates = secTbl.rows
-    .map((sec) => ({ sec, boardId: txt(cell(sec, secTbl.columns, "BOARDID")) ?? "" }))
-    .filter((item) => item.boardId.length > 0);
-  const ordered = [
-    ...candidates.filter((c) => preferred.includes(c.boardId)),
-    ...candidates.filter((c) => !preferred.includes(c.boardId)),
-  ];
-  const chosen = ordered[0];
-  if (!chosen) return null;
-  return { sec: chosen.sec, md: mdByBoard.get(chosen.boardId) ?? [], boardId: chosen.boardId };
-}
+  const rank = (b: string): number => {
+    const idx = preferred.indexOf(b);
+    return idx >= 0 ? idx : preferred.length;
+  };
+  const ordered = secTbl.rows
+    .map((sec) => {
+      const boardId = txt(cell(sec, secTbl.columns, "BOARDID")) ?? "";
+      return { sec, md: mdByBoard.get(boardId) ?? [], boardId };
+    })
+    .filter((item) => item.boardId.length > 0)
+    .sort((a, b) => rank(a.boardId) - rank(b.boardId));
 
-export function pickIssPrice(sec: unknown[], secCols: string[], md: unknown[], mdCols: string[]): number | null {
-  return num(cell(md, mdCols, "LAST"))
-    ?? num(cell(md, mdCols, "MARKETPRICE"))
-    ?? num(cell(sec, secCols, "PREVPRICE"))
-    ?? num(cell(sec, secCols, "PREVWAPRICE"));
+  const withPrice = ordered.find(
+    (c) => pickIssPrice(c.sec, secTbl.columns, c.md, mdTbl?.columns ?? []) !== null,
+  );
+  return withPrice ?? ordered[0] ?? null;
 }
 
 function parseBondizationSection(raw: unknown, section: string, dateCol: string, fxToRub: number): SandboxDatedFlowNative[] {
@@ -98,6 +105,7 @@ async function loadBondizationFlows(secid: string, fxToRub: number, refresh: boo
 export async function resolveSandboxBond(
   secid: string,
   fxRates: Record<string, number>,
+  spotGoldRubPerGram: number,
   refresh: boolean,
 ): Promise<{ spec: SandboxSecuritySpec | null; stale: boolean }> {
   const loaded = await loadCached(`sbx:bnd:${secid}`, () => fetchIssJson(
@@ -114,16 +122,37 @@ export async function resolveSandboxBond(
   if (pricePct === null || pricePct <= 0 || faceVal <= 0) return { spec: null, stale: loaded.stale };
 
   const rawUnit = txt(cell(picked.sec, secTbl.columns, "FACEUNIT")) ?? "SUR";
-  const currency = (rawUnit === "USD" || rawUnit === "EUR" || rawUnit === "CNY" ? rawUnit : "RUB") as SandboxSecuritySpec["currency"];
-  const fxToRub = currency === "RUB" ? 1 : (fxRates[currency] ?? (currency === "CNY" ? 11.5 : 80));
+  const currency = (
+    rawUnit === "USD" || rawUnit === "EUR" || rawUnit === "CNY" || rawUnit === "GLD" ? rawUnit : "RUB"
+  ) as SandboxSecuritySpec["currency"];
+  const fxToRub = currency === "RUB"
+    ? 1
+    : currency === "GLD"
+      ? spotGoldRubPerGram
+      : (fxRates[currency] ?? (currency === "CNY" ? 11.5 : 80));
+
   const cleanPriceRub = (pricePct / 100) * faceVal * fxToRub;
-  const accruedIntRub = num(cell(picked.sec, secTbl.columns, "ACCRUEDINT")) ?? 0;
+  const rawAccrued = num(cell(picked.sec, secTbl.columns, "ACCRUEDINT")) ?? 0;
+  const currencyId = txt(cell(picked.sec, secTbl.columns, "CURRENCYID")) ?? "SUR";
+  const accruedIntRub = currencyId === "SUR" || currencyId === "RUB" ? rawAccrued : rawAccrued * fxToRub;
   const lotSize = Math.max(1, num(cell(picked.sec, secTbl.columns, "LOTSIZE")) ?? 1);
   const ytm = num(cell(picked.md, mdTbl?.columns ?? [], "YIELD"))
     ?? num(cell(picked.md, mdTbl?.columns ?? [], "YIELDATPREVWAPRICE"))
     ?? num(cell(picked.sec, secTbl.columns, "YIELDATPREVWAPRICE"));
-  const kind: SandboxInstrumentKind = secid.startsWith("SU2") ? "ofz" : currency !== "RUB" ? "replacement_bond" : "corp_bond";
-  const assetClass: AssetClassId = kind === "ofz" ? "ofz_pd_ladder" : kind === "replacement_bond" ? "replacement_bonds" : "corporate_bonds";
+  const kind: SandboxInstrumentKind = secid.startsWith("SU2")
+    ? "ofz"
+    : currency === "USD" || currency === "EUR" || currency === "CNY"
+      ? "replacement_bond"
+      : "corp_bond";
+  const assetClass: AssetClassId = kind === "ofz"
+    ? "ofz_pd_ladder"
+    : kind === "replacement_bond"
+      ? "replacement_bonds"
+      : currency === "GLD" ? "gold" : "corporate_bonds";
+  const offerDate = ["OFFERDATE", "PUTOPTIONDATE", "CALLOPTIONDATE"]
+    .map((k) => iso(cell(picked.sec, secTbl.columns, k)))
+    .filter((d): d is string => d !== null)
+    .sort()[0] ?? null;
   const flows = await loadBondizationFlows(secid, fxToRub, refresh);
 
   return {
@@ -136,7 +165,7 @@ export async function resolveSandboxBond(
       cleanPriceRub, accruedIntRub, dirtyLotCostRub: lotSize * (cleanPriceRub + accruedIntRub),
       faceValueNative: faceVal,
       matDate: iso(cell(picked.sec, secTbl.columns, "MATDATE")),
-      offerDate: iso(cell(picked.sec, secTbl.columns, "OFFERDATE")),
+      offerDate,
       ytmPercent: ytm !== null && ytm > 0 ? ytm : null,
       couponsNative: flows.coupons,
       amortizationsNative: flows.amortizations,

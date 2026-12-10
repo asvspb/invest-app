@@ -48,6 +48,44 @@ describe("sandbox-routes", () => {
     expect(badChars.status).toBe(400);
   });
 
+  it("resolves GLD-denominated bond and TQOY USD bond with FX accrued interest", async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith("http://127.0.0.1")) return realFetch(input, init);
+      const jsonResp = (p: unknown) => new Response(JSON.stringify(p), { status: 200 });
+      if (url.includes("XML_daily.asp")) {
+        return new Response("<ValCurs><Valute><CharCode>USD</CharCode><Nominal>1</Nominal><Value>90,00</Value></Valute></ValCurs>", { status: 200 });
+      }
+      if (url.includes("XML_metall.asp")) {
+        return new Response('<Metall><Record Date="10.12.2026" Code="1"><Buy>10500,00</Buy><Sell>10600,00</Sell></Record></Metall>', { status: 200 });
+      }
+      if (url.includes("RU000A106001.json")) {
+        return jsonResp({
+          securities: table([{ BOARDID: "TQCB", SECID: "RU000A106001", FACEVALUE: 1, FACEUNIT: "GLD", CURRENCYID: "SUR", LOTSIZE: 1, PREVPRICE: 100, ACCRUEDINT: 50 }]),
+          marketdata: table([{ BOARDID: "TQCB", LAST: 100, YIELD: 5.5 }]),
+        });
+      }
+      if (url.includes("USD01TQOY.json")) {
+        return jsonResp({
+          securities: table([{ BOARDID: "TQOY", SECID: "USD01TQOY", FACEVALUE: 100, FACEUNIT: "USD", CURRENCYID: "USD", LOTSIZE: 1, PREVPRICE: 100, ACCRUEDINT: 2 }]),
+          marketdata: table([{ BOARDID: "TQOY", LAST: 100, YIELD: 7.0 }]),
+        });
+      }
+      return jsonResp({ securities: table([]), marketdata: table([]), coupons: table([]), amortizations: table([]) });
+    }) as typeof fetch;
+
+    const app = express();
+    registerSandboxRoutes(app);
+    const res = await callRoute(app, "/api/sandbox/resolve?secids=RU000A106001,USD01TQOY&refresh=1");
+    expect(res.status).toBe(200);
+    const specs = res.body.specs as Record<string, { currency: string; fxToRub: number; accruedIntRub: number; cleanPriceRub: number }>;
+    expect(specs.RU000A106001?.currency).toBe("GLD");
+    expect(specs.RU000A106001?.fxToRub).toBe(10500);
+    expect(specs.RU000A106001?.cleanPriceRub).toBe(10500);
+    expect(specs.USD01TQOY?.currency).toBe("USD");
+    expect(specs.USD01TQOY?.accruedIntRub).toBe(2 * Number(res.body.spotUsdRub));
+  });
+
   it("resolves LQDT, SU26242RMFS6 and GLDRUB_TOM and serves stale fallback on network outage", async () => {
     let failExternal = false;
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -116,5 +154,17 @@ describe("sandbox-routes", () => {
     const staleRes = await callRoute(app, "/api/sandbox/resolve?secids=LQDT,GLDRUB_TOM&refresh=1");
     expect(staleRes.status).toBe(200);
     expect(staleRes.body.stale).toBe(true);
+  });
+
+  it("returns 503 on cold cache miss during network outage", async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith("http://127.0.0.1")) return realFetch(input, init);
+      throw new Error("network down");
+    }) as typeof fetch;
+    const app = express();
+    registerSandboxRoutes(app);
+    const coldOutage = await callRoute(app, "/api/sandbox/resolve?secids=COLD_MISSING_SECID");
+    expect(coldOutage.status).toBe(503);
   });
 });
