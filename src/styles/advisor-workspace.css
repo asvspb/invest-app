@@ -274,7 +274,8 @@
   .adv-donut-legend { width: 100%; }
 }
 .adv-share-list { min-width: 0; display: flex; flex-direction: column; gap: 0.35rem; }
-.adv-share-row { display: grid; grid-template-columns: 12px minmax(0, 1fr) 64px auto; align-items: center; gap: 0.6rem; padding: 0.2rem 0; }
+.adv-share-row { display: grid; grid-template-columns: 12px minmax(0, 1fr) 64px auto; align-items: center; gap: 0.6rem; padding: 0.2rem 0.25rem; border-radius: var(--radius-sm); cursor: ew-resize; }
+.adv-share-row.adv-share-scrubbing { background: var(--color-surface-hover); }
 .adv-share-row.adv-share-zero { opacity: 0.55; }
 .adv-share-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--color-series-1); }
 .adv-share-row:nth-child(7n+2) .adv-share-dot { background: var(--color-series-2); }
