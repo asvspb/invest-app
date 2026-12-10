@@ -46,10 +46,6 @@ function onScrubMove(event: PointerEvent): void {
   }
 }
 
-function suppressContextMenu(event: MouseEvent): void {
-  event.preventDefault();
-}
-
 function stopScrub(): void {
   if (!scrubState) return;
   scrubState = null;
@@ -59,11 +55,10 @@ function stopScrub(): void {
   window.removeEventListener("pointermove", onScrubMove);
   window.removeEventListener("pointerup", stopScrub);
   window.removeEventListener("pointercancel", stopScrub);
-  window.setTimeout(() => window.removeEventListener("contextmenu", suppressContextMenu, true), 0);
 }
 
 function onRowPointerDown(id: AssetClassId, event: PointerEvent): void {
-  if (event.button !== 2) return;
+  if (event.button !== 0) return;
   if ((event.target as HTMLElement | null)?.closest("input")) return;
   event.preventDefault();
   const current = props.allocation[id] ?? 0;
@@ -74,12 +69,6 @@ function onRowPointerDown(id: AssetClassId, event: PointerEvent): void {
   window.addEventListener("pointermove", onScrubMove);
   window.addEventListener("pointerup", stopScrub);
   window.addEventListener("pointercancel", stopScrub);
-  window.addEventListener("contextmenu", suppressContextMenu, true);
-}
-
-function onRowContextMenu(event: MouseEvent): void {
-  if ((event.target as HTMLElement | null)?.closest("input")) return;
-  event.preventDefault();
 }
 
 onUnmounted(stopScrub);
@@ -100,9 +89,8 @@ onUnmounted(stopScrub);
   <div class="adv-share-list">
       <div v-for="id in ids" :key="id" class="adv-share-row"
         :class="{ 'adv-share-zero': (props.allocation[id] ?? 0) <= 0, 'adv-share-scrubbing': scrubbingId === id }"
-        title="Зажмите правую кнопку мыши и тяните влево/вправо для изменения доли"
-        @pointerdown="onRowPointerDown(id, $event)"
-        @contextmenu="onRowContextMenu">
+        title="Зажмите левую кнопку мыши и тяните влево/вправо для изменения доли"
+        @pointerdown="onRowPointerDown(id, $event)">
         <span class="adv-share-dot" :title="`${ASSET_CLASSES[id].roleRu} [${ASSET_CLASSES[id].sourceTag}]`"></span>
         <div class="adv-share-name">
           {{ ASSET_CLASSES[id].nameRu }}
