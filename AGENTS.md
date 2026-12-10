@@ -63,6 +63,8 @@ docs/                         # планы задач (plan-*.md) + docs/ai/ (р
                               # docs/portfolio-construction-methodology.md — методика сборки портфеля
                               # docs/tech-debt.md — реестр долга (правило §6.8)
                               # docs/incident-log.md — журнал происшествий (разборы сбоев)
+                              # docs/audit-gemini-carbon-2026-12-10.md — внешний аудит ядра
+                              #   и стресс-тестов (не верифицирован локально)
 scripts/                      # бэктест, стресс-история, backup-db.mjs (SQLite backup + integrity_check)
 ```
 
