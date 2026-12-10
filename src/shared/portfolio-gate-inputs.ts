@@ -5,7 +5,7 @@
  */
 
 import { ASSET_ORDER } from "./advisor-portfolio";
-import { dot, type Matrix } from "./portfolio-matrix";
+import { correlationFromCovariance, covarianceFromCorrelation, dot, type Matrix } from "./portfolio-matrix";
 import { ASSET_PARAMS, WEIGHT_BOUNDS } from "./portfolio-presets";
 import type { GateInputs } from "./portfolio-gates";
 import type {
@@ -18,6 +18,26 @@ import type {
 
 export const MDD_Z = 2.5;
 export const CALIBRATION_YEARS = 20;
+const CORR_SHOCK = 0.2;
+const MAX_CORRELATION = 0.95;
+
+export function volsFromSigma(sigma: readonly (readonly number[])[]): number[] {
+  return sigma.map((row, i) => Math.sqrt(Math.max(0, row[i] ?? 0)));
+}
+
+export function perturbedSigmaFrom(sigma: readonly (readonly number[])[]): number[][] {
+  const vols = volsFromSigma(sigma);
+  const correlations = correlationFromCovariance(sigma as number[][]).map((row) => [...row]);
+  for (let i = 0; i < correlations.length; i += 1) {
+    correlations[i]![i] = 1;
+    for (let j = i + 1; j < correlations.length; j += 1) {
+      const lifted = Math.min(MAX_CORRELATION, (correlations[i]?.[j] ?? 0) + CORR_SHOCK);
+      correlations[i]![j] = lifted;
+      correlations[j]![i] = lifted;
+    }
+  }
+  return covarianceFromCorrelation(correlations, vols);
+}
 
 /** Standard error of the annual mean: σ / √T. */
 export function standardErrors(annualVols: number[], years = CALIBRATION_YEARS): number[] {

@@ -8,12 +8,13 @@ import { ASSET_ORDER } from "./advisor-portfolio";
 import {
   ASSET_PARAMS,
   BOOTSTRAP_EPISODE_ID,
+  CLASS_CORRELATIONS,
   HISTORICAL_EPISODES,
   boundsVectors,
   type HistoricalEpisode,
 } from "./portfolio-presets";
 import { buildExpectedReturns, muInputsFor, muNetVector, riskFreeForwardNet } from "./portfolio-mu";
-import { correlationFromCovariance, covarianceFromCorrelation } from "./portfolio-matrix";
+import { covarianceFromCorrelation } from "./portfolio-matrix";
 import { computeCovarianceSet, computeEulerRiskBudget } from "./portfolio-stats";
 import { deriveRiskProfile } from "./portfolio-profile";
 import {
@@ -36,7 +37,7 @@ import {
   solveHrp,
   solveMinCvar,
 } from "./portfolio-optimizer";
-import { buildGateInputs } from "./portfolio-gate-inputs";
+import { buildGateInputs, perturbedSigmaFrom, volsFromSigma } from "./portfolio-gate-inputs";
 import type { AssetClassId } from "./advisor-types";
 import type {
   CanonicalStressReport,
@@ -52,10 +53,10 @@ const BAND_SAMPLES_EXPRESS = 24;
 const BAND_SAMPLES_FULL = 200;
 /** §7.4: доля классов на границах, после которой решение считается угловым. */
 const CORNERED_SHARE = 0.5;
-const CORR_SHOCK = 0.2;
-const MAX_CORRELATION = 0.95;
 const STRESS_COVARIANCE_CONFIG = { parametricLift: 0.3, parametricVolMultiplier: 1.5 };
 
+const VOLS = ASSET_ORDER.map((id) => ASSET_PARAMS[id].annualVol);
+const CALM_SIGMA = covarianceFromCorrelation(CLASS_CORRELATIONS, VOLS);
 const DURATIONS = ASSET_ORDER.map((id) => ASSET_PARAMS[id].durationYears);
 const DURATION_RECORD = Object.fromEntries(
   ASSET_ORDER.map((id) => [id, ASSET_PARAMS[id].durationYears]),
@@ -82,12 +83,14 @@ export interface GatesHistory {
 interface GatesContext {
   episode: HistoricalEpisode;
   scenarios: number[][];
+  calmSigma: number[][];
   sigma: number[][];
 }
 
 const PRESET_CONTEXT: GatesContext = {
   episode: PRESET_EPISODE,
   scenarios: PRESET_SCENARIOS,
+  calmSigma: CALM_SIGMA,
   sigma: PRESET_SIGMA,
 };
 
@@ -108,6 +111,7 @@ function contextFor(history?: GatesHistory | null): GatesContext {
     { length: observations },
     (_, t) => ASSET_ORDER.map((id) => history.returns[id]?.[t] ?? 0),
   );
+  const cov = computeCovarianceSet(scenarios, STRESS_COVARIANCE_CONFIG);
   const context: GatesContext = {
     episode: {
       id: "live",
@@ -122,28 +126,11 @@ function contextFor(history?: GatesHistory | null): GatesContext {
       returns: history.returns,
     },
     scenarios,
-    sigma: computeCovarianceSet(scenarios, STRESS_COVARIANCE_CONFIG).stress,
+    calmSigma: cov.ledoitWolf,
+    sigma: cov.stress,
   };
   liveCache = { asOfDate: history.asOfDate, observations, context };
   return context;
-}
-
-function volsFromSigma(sigma: readonly (readonly number[])[]): number[] {
-  return sigma.map((row, i) => Math.sqrt(Math.max(0, row[i] ?? 0)));
-}
-
-function perturbedSigmaFrom(sigma: readonly (readonly number[])[]): number[][] {
-  const vols = volsFromSigma(sigma);
-  const correlations = correlationFromCovariance(sigma as number[][]).map((row) => [...row]);
-  for (let i = 0; i < correlations.length; i += 1) {
-    correlations[i]![i] = 1;
-    for (let j = i + 1; j < correlations.length; j += 1) {
-      const lifted = Math.min(MAX_CORRELATION, (correlations[i]?.[j] ?? 0) + CORR_SHOCK);
-      correlations[i]![j] = lifted;
-      correlations[j]![i] = lifted;
-    }
-  }
-  return covarianceFromCorrelation(correlations, vols);
 }
 
 export interface GatesRunRequest {
@@ -268,8 +255,8 @@ export function runGates(request: GatesRunRequest): GatesRunResult {
       : "окно 2022, TD-22",
     syntheticWorstLoss: synthetic.worstLoss,
     reverseStress: reverse,
-    perturbedSigma: perturbedSigmaFrom(context.sigma),
-    annualVols: volsFromSigma(context.sigma),
+    perturbedSigma: perturbedSigmaFrom(context.calmSigma),
+    annualVols: volsFromSigma(context.calmSigma),
     muNet,
     riskBudget,
   }));

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { ASSET_ORDER } from "@shared/advisor-portfolio";
+import { ASSET_ORDER, PLAN_V2_SHARES } from "@shared/advisor-portfolio";
 import { runGates, type GatesRunRequest } from "@shared/portfolio-gates-run";
+import { buildExpectedReturns, muInputsFor, muNetVector, riskFreeForwardNet } from "@shared/portfolio-mu";
+import { maxOverCappedSimplex } from "@shared/portfolio-projection";
+import { boundsVectors } from "@shared/portfolio-presets";
+import { deriveRiskProfile } from "@shared/portfolio-profile";
 import type { RiskProfileInput, Weights } from "@shared/portfolio-types";
 
 const weights = (() => {
@@ -158,5 +162,43 @@ describe("portfolio-gates-run: форвардная r_f(H-1), box-simplex и ж�
     const g7Calm = calm.report.gates.find((g) => g.id === "G7")?.actualRu ?? "";
     const g7Vol = volatile.report.gates.find((g) => g.id === "G7")?.actualRu ?? "";
     expect(g7Vol).not.toBe(g7Calm);
+  });
+
+  it("на пресете PLAN_V2 G7 даёт 10.60 % (calmSigma, без двойного стресса) и остаётся FAIL", () => {
+    const planWeights = Object.fromEntries(
+      ASSET_ORDER.map((id) => [id, (PLAN_V2_SHARES[id] ?? 0) / 100]),
+    ) as Weights;
+    const res = runGates({
+      mode: "express",
+      weights: planWeights,
+      profile: { ...profile, horizonYears: 4, expectedInflation: 0.044, annualNetWithdrawalRub: 0, dTolerance: 0.15, dBuffer: 0.02 },
+      keyRatePercent: 14,
+    });
+    const g7 = res.report.gates.find((g) => g.id === "G7");
+    expect(g7?.actualRu).toContain("10.60 %");
+    expect(g7?.status).toBe("FAIL");
+  });
+
+  it("INFEASIBLE: при r_req между maxOverCappedSimplex (13.56 %) и max(muNet) (13.62 %) цель недостижима", () => {
+    const muInputs = muInputsFor({ horizonYears: 4, piRub: 0.044, keyRatePercent: 14 });
+    const muNet = muNetVector(buildExpectedReturns(muInputs));
+    const maxCapped = maxOverCappedSimplex(muNet, boundsVectors());
+    const maxUnconstrained = Math.max(...muNet);
+    expect(maxCapped).toBeCloseTo(0.135595, 4);
+    expect(maxUnconstrained).toBeCloseTo(0.136242, 4);
+
+    const infeasibleProfile: RiskProfileInput = {
+      ...profile,
+      capitalRub: 25_000_000,
+      annualNetWithdrawalRub: 2_200_000,
+      expectedInflation: 0.044,
+      feeDrag: 0,
+      preserveMode: "real",
+      horizonYears: 4,
+    };
+    const derived = deriveRiskProfile(infeasibleProfile, riskFreeForwardNet(muInputs), maxCapped);
+    expect(derived.rReqNetNom).toBeGreaterThan(maxCapped);
+    expect(derived.rReqNetNom).toBeLessThan(maxUnconstrained);
+    expect(derived.feasibility).toBe("INFEASIBLE");
   });
 });
