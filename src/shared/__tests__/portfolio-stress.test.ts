@@ -109,11 +109,21 @@ describe("portfolio-stress: contour 1 (historical)", () => {
     expect(result.worstMdd).toBeLessThan(0.105);
   });
 
-  it("applies the one-off proxy haircut to the replacement sleeve", () => {
+  it("applies the one-off proxy haircut to the replacement sleeve at the drawdown peak", () => {
     const series = portfolioReturnSeries(conservative, HISTORICAL_EPISODES[0]!, 0.35);
     const shifted = portfolioReturnSeries(conservative, HISTORICAL_EPISODES[0]!, 0);
-    expect((series[0] ?? 0) - (shifted[0] ?? 0)).toBeCloseTo(-0.05 * 0.35, 10);
+    let diffSum = 0;
+    for (let i = 0; i < series.length; i += 1) diffSum += (series[i] ?? 0) - (shifted[i] ?? 0);
+    expect(diffSum).toBeCloseTo(-0.05 * 0.35, 10);
     expect(maxDrawdown(series)).toBeGreaterThan(maxDrawdown(shifted));
+  });
+
+  it("computes peak-hit historical drawdowns for PLAN_V2 across 2022, 2008, 2014", () => {
+    const res = evalHistoricalDrawdown(plan, HISTORICAL_EPISODES, [0.35]);
+    const mdd = (id: string) => res.byEpisode.find((e) => e.id === id)?.worstMdd ?? 0;
+    expect(mdd("2022")).toBeCloseTo(0.1465, 3);
+    expect(mdd("2008")).toBeCloseTo(0.1065, 3);
+    expect(mdd("2014")).toBeCloseTo(0.0845, 3);
   });
 });
 
@@ -139,13 +149,24 @@ describe("portfolio-stress: contour 2 (block bootstrap)", () => {
 });
 
 describe("portfolio-stress: contour 3 (synthetic shocks)", () => {
-  it("prices the +300 bp rate shock through duration and convexity", () => {
+  it("prices the +300 bp rate shock with zero deposit duration, convexity in years², and rubRateBeta", () => {
+    const allDeposits = ZERO_WEIGHTS();
+    allDeposits.bank_deposits = 1;
+    expect(runCalibratedStress(allDeposits).scenarios.find((s) => s.id === "rate_plus_300")?.loss).toBe(0);
+    expect(ASSET_PARAMS.bank_deposits.durationYears).toBe(0);
+
+    const allOfz = ZERO_WEIGHTS();
+    allOfz.ofz_pd_ladder = 1;
+    expect(runCalibratedStress(allOfz).scenarios.find((s) => s.id === "rate_plus_300")?.loss).toBeCloseTo(0.0876, 4);
+
+    const allRepl = ZERO_WEIGHTS();
+    allRepl.replacement_bonds = 1;
+    expect(runCalibratedStress(allRepl).scenarios.find((s) => s.id === "rate_plus_300")?.loss).toBeCloseTo(0.022219, 4);
+
     const result = runCalibratedStress(plan);
     const rate = result.scenarios.find((s) => s.id === "rate_plus_300");
-    const ofzLoss = ASSET_PARAMS.ofz_pd_ladder.durationYears * 0.03
-      - 0.5 * ASSET_PARAMS.ofz_pd_ladder.convexity * 0.03 * 0.03;
-    expect(rate?.loss).toBeGreaterThan(plan.ofz_pd_ladder * ofzLoss * 0.9);
-    expect(result.worstLoss).toBeGreaterThan(0.105);
+    expect(rate?.loss).toBeCloseTo(0.057543, 4);
+    expect(result.worstLoss).toBeCloseTo(0.106, 4);
   });
 });
 

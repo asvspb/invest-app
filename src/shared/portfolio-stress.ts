@@ -59,8 +59,29 @@ export function portfolioReturnSeries(
     for (let i = 0; i < w.length; i += 1) {
       r += (w[i] ?? 0) * (episode.returns[ASSET_ORDER[i]!]?.[t] ?? 0);
     }
-    if (t === 0) r -= (w[fx] ?? 0) * proxyDiscount;
     out[t] = r;
+  }
+  const fxWeight = w[fx] ?? 0;
+  if (proxyDiscount > 0 && fxWeight > 0 && n > 0) {
+    let nav = 1;
+    let peak = 1;
+    let runPeakIdx = -1;
+    let worstDd = 0;
+    let worstPeakIdx = -1;
+    for (let t = 0; t < n; t += 1) {
+      nav *= 1 + (out[t] ?? 0);
+      if (nav > peak) {
+        peak = nav;
+        runPeakIdx = t;
+      }
+      const dd = peak > 0 ? (peak - nav) / peak : 0;
+      if (dd > worstDd) {
+        worstDd = dd;
+        worstPeakIdx = runPeakIdx;
+      }
+    }
+    const hitIdx = worstDd === 0 ? n - 1 : Math.min(n - 1, worstPeakIdx + 1);
+    out[hitIdx] = (out[hitIdx] ?? 0) - fxWeight * proxyDiscount;
   }
   return out;
 }
@@ -173,9 +194,10 @@ export interface SyntheticStressResult {
 }
 
 function classRateLoss(params: AssetClassParams, rateShock: number): number {
-  if (rateShock <= 0 || params.durationYears <= 0) return 0;
-  const gain = -params.durationYears * rateShock
-    + 0.5 * params.convexity * rateShock * rateShock;
+  const effectiveShock = rateShock * (params.rubRateBeta ?? 1);
+  if (effectiveShock <= 0 || params.durationYears <= 0) return 0;
+  const gain = -params.durationYears * effectiveShock
+    + 0.5 * params.convexity * effectiveShock * effectiveShock;
   return Math.max(0, -gain);
 }
 

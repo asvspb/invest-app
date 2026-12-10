@@ -29,6 +29,8 @@ export interface AssetClassParams {
   durationYears: number;
   /** Convexity, years² (rate-shock term 0.5·Conv·Δy²). */
   convexity: number;
+  /** Fraction of ruble rate shock transmitted to this class (defaults to 1). */
+  rubRateBeta?: number;
   /** Annualized volatility, fraction (historical calibrated). */
   annualVol: number;
 }
@@ -52,12 +54,12 @@ function classParams(
 
 export const ASSET_PARAMS: Record<AssetClassId, AssetClassParams> = {
   money_market: classParams("money_market", { durationYears: 0.1, convexity: 0, annualVol: 0.005 }),
-  ofz_pd_ladder: classParams("ofz_pd_ladder", { durationYears: 3.1, convexity: 0.1, annualVol: 0.062 }),
-  corporate_bonds: classParams("corporate_bonds", { durationYears: 2.2, convexity: 0.06, annualVol: 0.044 }),
-  replacement_bonds: classParams("replacement_bonds", { durationYears: 3.0, convexity: 0.07, annualVol: 0.181 }),
+  ofz_pd_ladder: classParams("ofz_pd_ladder", { durationYears: 3.1, convexity: 12, annualVol: 0.062 }),
+  corporate_bonds: classParams("corporate_bonds", { durationYears: 2.2, convexity: 6, annualVol: 0.044 }),
+  replacement_bonds: classParams("replacement_bonds", { durationYears: 3.0, convexity: 10, rubRateBeta: 0.25, annualVol: 0.181 }),
   gold: classParams("gold", { durationYears: 0, convexity: 0, annualVol: 0.231 }),
   index_equities: classParams("index_equities", { durationYears: 0, convexity: 0, annualVol: 0.244 }),
-  bank_deposits: classParams("bank_deposits", { durationYears: 1.0, convexity: 0, annualVol: 0.005 }),
+  bank_deposits: classParams("bank_deposits", { durationYears: 0, convexity: 0, annualVol: 0.005 }),
 };
 
 /** Correlation matrix in ASSET_ORDER (positive definite, min eigenvalue ≈ 0.13). */
@@ -265,7 +267,7 @@ export const SHOCK_SCENARIOS: ShockScenario[] = [
 ];
 
 /** Per-class vectors aligned to ASSET_ORDER for the optimizer and gates. */
-export function paramVector(field: keyof AssetClassParams): number[] {
+export function paramVector(field: Exclude<keyof AssetClassParams, "rubRateBeta">): number[] {
   return ASSET_ORDER.map((id) => ASSET_PARAMS[id][field]);
 }
 
