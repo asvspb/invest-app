@@ -79,6 +79,7 @@ export interface RawBondCandidate {
   dailyVolumeRub: number;
   bid: number | null;
   ask: number | null;
+  marketClosed?: boolean;
 }
 
 export interface RawFundCandidate {
@@ -90,6 +91,7 @@ export interface RawFundCandidate {
   dailyVolumeRub: number;
   bid: number | null;
   ask: number | null;
+  marketClosed?: boolean;
 }
 
 export interface RawGoldSpot {
@@ -100,6 +102,7 @@ export interface RawGoldSpot {
   dailyVolumeRub: number;
   bid: number | null;
   ask: number | null;
+  marketClosed?: boolean;
 }
 
 export interface ScreenerEvalContext {

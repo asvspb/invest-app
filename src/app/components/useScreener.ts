@@ -1,6 +1,6 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { apiRequestJson } from "../api-client";
-import type { ScreenerGroup, ScreenerItem, ScreenerResponse } from "@shared/screener-types";
+import type { ScreenerCounts, ScreenerGroup, ScreenerItem, ScreenerResponse } from "@shared/screener-types";
 
 export const SCREENER_GROUPS: ReadonlyArray<{ id: ScreenerGroup; label: string }> = [
   { id: "ofz", label: "ОФЗ" },
@@ -19,6 +19,31 @@ export const FUND_SUBFILTERS = [
 
 const API_TIMEOUT_MS = 12_000;
 
+async function fetchScreenerData(
+  group: ScreenerGroup,
+  horizon: number,
+  refresh: boolean,
+): Promise<ScreenerResponse> {
+  const qs = new URLSearchParams({
+    group,
+    horizon: String(horizon),
+    ...(refresh ? { refresh: "1" } : {}),
+  });
+  return apiRequestJson<ScreenerResponse>(`/api/screener?${qs.toString()}`, {
+    timeoutMs: API_TIMEOUT_MS,
+  });
+}
+
+function countGrades(items: ScreenerItem[]): ScreenerCounts {
+  return {
+    total: items.length,
+    gradeA: items.filter((x) => x.grade === "A").length,
+    gradeB: items.filter((x) => x.grade === "B").length,
+    gradeC: items.filter((x) => x.grade === "C").length,
+    rejected: items.filter((x) => x.grade === "REJECT").length,
+  };
+}
+
 export function useScreener() {
   const activeGroup = ref<ScreenerGroup>("ofz");
   const horizonYears = ref(4);
@@ -28,49 +53,37 @@ export function useScreener() {
   const errorText = ref("");
   const data = ref<ScreenerResponse | null>(null);
   const selectedItem = ref<ScreenerItem | null>(null);
+  let reqSeq = 0;
 
   async function load(refresh = false): Promise<void> {
+    const seq = ++reqSeq;
     loading.value = true;
     errorText.value = "";
     try {
-      const qs = new URLSearchParams({
-        group: activeGroup.value,
-        horizon: String(horizonYears.value),
-        ...(refresh ? { refresh: "1" } : {}),
-      });
-      data.value = await apiRequestJson<ScreenerResponse>(`/api/screener?${qs.toString()}`, {
-        timeoutMs: API_TIMEOUT_MS,
-      });
+      const resp = await fetchScreenerData(activeGroup.value, horizonYears.value, refresh);
+      if (seq !== reqSeq) return;
+      data.value = resp;
     } catch (err) {
+      if (seq !== reqSeq) return;
       errorText.value = (err as Error).message || "Не удалось загрузить данные рейтинга";
     } finally {
-      loading.value = false;
+      if (seq === reqSeq) loading.value = false;
     }
   }
 
-  const visibleItems = computed<ScreenerItem[]>(() => {
+  const scopedItems = computed<ScreenerItem[]>(() => {
     const items = data.value?.items ?? [];
-    const byReject = showRejected.value ? items : items.filter((item) => item.passedGates);
-    if (activeGroup.value !== "funds" || fundFilter.value === "all") return byReject;
-    return byReject.filter((item) => item.subCategoryRu.toLowerCase().includes(fundFilter.value));
+    if (activeGroup.value !== "funds" || fundFilter.value === "all") return items;
+    return items.filter((item) => item.subCategoryRu.toLowerCase().includes(fundFilter.value));
   });
 
-  function setGroup(group: ScreenerGroup): void {
-    activeGroup.value = group;
-    selectedItem.value = null;
-  }
+  const summaryCounts = computed<ScreenerCounts>(() => countGrades(scopedItems.value));
+  const visibleItems = computed<ScreenerItem[]>(() =>
+    showRejected.value ? scopedItems.value : scopedItems.value.filter((item) => item.passedGates),
+  );
 
-  function setHorizon(value: number): void {
-    horizonYears.value = Math.min(15, Math.max(1, Math.round(value) || 4));
-  }
-
-  watch([activeGroup, horizonYears], () => {
-    void load(false);
-  });
-
-  onMounted(() => {
-    void load(false);
-  });
+  watch([activeGroup, horizonYears], () => void load(false));
+  onMounted(() => void load(false));
 
   return {
     activeGroup,
@@ -80,16 +93,13 @@ export function useScreener() {
     loading,
     errorText,
     data,
+    summaryCounts,
     visibleItems,
     selectedItem,
-    setGroup,
-    setHorizon,
+    setGroup: (group: ScreenerGroup) => { activeGroup.value = group; selectedItem.value = null; },
+    setHorizon: (value: number) => { horizonYears.value = Math.min(15, Math.max(1, Math.round(value) || 4)); },
     refreshAll: () => load(true),
-    openDetails: (item: ScreenerItem) => {
-      selectedItem.value = item;
-    },
-    closeDetails: () => {
-      selectedItem.value = null;
-    },
+    openDetails: (item: ScreenerItem) => { selectedItem.value = item; },
+    closeDetails: () => { selectedItem.value = null; },
   };
 }

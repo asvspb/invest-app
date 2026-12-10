@@ -19,7 +19,7 @@ const GRADE_LABEL: Record<ScreenerItem["grade"], string> = {
 };
 
 const yieldColTitle = (g: ScreenerGroup): string =>
-  g === "funds" || g === "gold" ? "TER / Спред" : "YTM, %";
+  g === "funds" ? "TER, %" : g === "gold" ? "TCO / год, %" : "YTM, %";
 
 const fmtVol = (v: number | null): string => {
   if (v === null) return "—";

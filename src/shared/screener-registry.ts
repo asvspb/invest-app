@@ -4,6 +4,7 @@
  * храним квартальный паспортный реестр в репозитории → docs/tech-debt.md
  */
 
+import { parseIsoDate } from "./bond-dates";
 import type {
   IssuerTier,
   ScoreBreakdownItem,
@@ -67,23 +68,32 @@ interface IssuerRule {
 }
 
 const ISSUER_RULES: readonly IssuerRule[] = [
-  { pattern: /ГАЗП|ГАЗКЗ|GAZ/i, issuerRu: "Газпром Капитал", tier: "AAA" },
-  { pattern: /ЛУКОЙЛ|LUK/i, issuerRu: "ЛУКОЙЛ", tier: "AAA" },
-  { pattern: /НОВАТЭК|NVTK/i, issuerRu: "НОВАТЭК", tier: "AAA" },
-  { pattern: /ФОСАГР|PHOR/i, issuerRu: "ФосАгро", tier: "AAA" },
-  { pattern: /ГМК|НОРНИК|GMK/i, issuerRu: "ГМК Норникель", tier: "AAA" },
-  { pattern: /СБЕР|SBER/i, issuerRu: "Сбербанк", tier: "AAA" },
-  { pattern: /РОСНФ|ROSN/i, issuerRu: "Роснефть", tier: "AAA" },
-  { pattern: /РЖД|RZD/i, issuerRu: "РЖД", tier: "AAA" },
-  { pattern: /СОВКОМФ|СКФ|FLOT/i, issuerRu: "Совкомфлот", tier: "AA" },
-  { pattern: /МЕТАЛЛ|METALL/i, issuerRu: "Металлоинвест", tier: "AA" },
-  { pattern: /ПОЛЮС|PLZL/i, issuerRu: "Полюс", tier: "AA" },
-  { pattern: /АЛРОСА|ALRS/i, issuerRu: "АЛРОСА", tier: "AA" },
-  { pattern: /МТС|MTSS/i, issuerRu: "МТС", tier: "AA" },
-  { pattern: /СЕЛИГД|GOLD01|GOLD02/i, issuerRu: "Селигдар", tier: "AA" },
+  { pattern: /(?:^|[\s_-])(?:ГАЗП|ГАЗКЗ|GAZ)/i, issuerRu: "Газпром Капитал", tier: "AAA" },
+  { pattern: /(?:^|[\s_-])(?:ЛУКОЙЛ|LUK)/i, issuerRu: "ЛУКОЙЛ", tier: "AAA" },
+  { pattern: /(?:^|[\s_-])(?:НОВАТЭК|NVTK)/i, issuerRu: "НОВАТЭК", tier: "AAA" },
+  { pattern: /(?:^|[\s_-])(?:ФОСАГР|PHOR)/i, issuerRu: "ФосАгро", tier: "AAA" },
+  { pattern: /(?:^|[\s_-])(?:ГМК|НОРНИК|GMK)/i, issuerRu: "ГМК Норникель", tier: "AAA" },
+  { pattern: /(?:^|[\s_-])(?:СБЕР|SBER)/i, issuerRu: "Сбербанк", tier: "AAA" },
+  { pattern: /(?:^|[\s_-])(?:РОСНФ|ROSN)/i, issuerRu: "Роснефть", tier: "AAA" },
+  { pattern: /(?:^|[\s_-])(?:РЖД|RZD)/i, issuerRu: "РЖД", tier: "AAA" },
+  { pattern: /(?:^|[\s_-])(?:СОВКОМФ|СКФ|FLOT)/i, issuerRu: "Совкомфлот", tier: "AA" },
+  { pattern: /(?:^|[\s_-])(?:МЕТАЛЛ|METALL)/i, issuerRu: "Металлоинвест", tier: "AA" },
+  { pattern: /(?:^|[\s_-])(?:ПОЛЮС|PLZL)/i, issuerRu: "Полюс", tier: "AA" },
+  { pattern: /(?:^|[\s_-])(?:АЛРОСА|ALRS)/i, issuerRu: "АЛРОСА", tier: "AA" },
+  { pattern: /(?:^|[\s_-])(?:МТС|MTSS)/i, issuerRu: "МТС", tier: "AA" },
+  { pattern: /(?:^|[\s_-])(?:СЕЛИГД|GOLD01|GOLD02)/i, issuerRu: "Селигдар", tier: "AA" },
 ];
 
-const SUBORDINATED_RE = /(?:СУБ|SUB|PERP|ВЕЧН|БЗО|-Б-)/i;
+const SUBORDINATED_RE = /(?:^|[\s_-])(?:СУБ|SUB|PERP|ВЕЧН|БЗО)(?:$|[\s_-])|-Б-/i;
+const MS_PER_DAY = 86_400_000;
+
+export function daysToMaturity(matDate: string | null, asOfDate: string): number | null {
+  if (!matDate) return null;
+  const matMs = parseIsoDate(matDate);
+  const asOfMs = parseIsoDate(asOfDate);
+  if (matMs === null || asOfMs === null) return null;
+  return Math.round((matMs - asOfMs) / MS_PER_DAY);
+}
 
 export function isSubordinatedPattern(shortName: string, secid: string): boolean {
   return SUBORDINATED_RE.test(shortName) || SUBORDINATED_RE.test(secid);

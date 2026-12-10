@@ -10,6 +10,7 @@ import {
   buildScreenerResponse,
   clamp01,
   computeSpreadBps,
+  daysToMaturity,
   gradeForScore,
   normalizeBreakdown,
   resolveIssuerTier,
@@ -44,7 +45,9 @@ function evaluateSingleFund(row: RawFundCandidate): ScreenerItem {
   if (passport && passport.aumBillionRub < FUND_MIN_AUM_BLN) {
     reasons.push(`Малый размер СЧА (< ${FUND_MIN_AUM_BLN} млрд ₽)`);
   }
-  if (row.dailyVolumeRub < FUND_MIN_VOLUME_RUB) reasons.push("Низкий дневной оборот (< 20 млн ₽)");
+  if (!row.marketClosed && row.dailyVolumeRub < FUND_MIN_VOLUME_RUB) {
+    reasons.push("Низкий дневной оборот (< 20 млн ₽)");
+  }
   const spreadBps = computeSpreadBps(row.bid, row.ask);
   if (spreadBps !== null && spreadBps > FUND_MAX_SPREAD_BPS) {
     reasons.push("Широкий биржевой спред (> 25 б.п.)");
@@ -66,7 +69,9 @@ function evaluateSingleFund(row: RawFundCandidate): ScreenerItem {
   const bestTer = passport.category === "money_market" ? 0.20 : 0.40;
   const terSpan = Math.max(0.10, maxTer - bestTer);
   const terPts = clamp01((maxTer - passport.terPercent) / terSpan) * 45;
-  const volPts = clamp01(Math.log10(row.dailyVolumeRub / FUND_MIN_VOLUME_RUB) / Math.log10(50)) * 22;
+  const volPts = row.marketClosed
+    ? 11
+    : clamp01(Math.log10(row.dailyVolumeRub / FUND_MIN_VOLUME_RUB) / Math.log10(50)) * 22;
   const spPts = spreadBps === null ? 8 : clamp01((FUND_MAX_SPREAD_BPS - spreadBps) / 22) * 13;
   const aumPts = clamp01(Math.log10(passport.aumBillionRub / FUND_MIN_AUM_BLN) / Math.log10(20)) * 12;
   const lotPts = lotCostRub === null ? 4 : lotCostRub <= 2_000 ? 8 : clamp01((10_000 - lotCostRub) / 8_000) * 6 + 2;
@@ -111,19 +116,20 @@ function scoreGoldCandidate(item: GoldCandidateInput, ctx: ScreenerEvalContext):
   if (item.dailyVolumeRub !== null && item.dailyVolumeRub < GOLD_MIN_VOLUME_RUB) {
     reasons.push("Низкий дневной оборот (< 10 млн ₽)");
   }
+  const h = Math.max(1, ctx.horizonYears);
+  const tcoPct = item.spreadPct + item.terPercent * h;
+  const annualTcoPct = Number((item.terPercent + item.spreadPct / h).toFixed(2));
   if (reasons.length > 0) {
     return {
       secid: item.secid, isin: item.isin, shortName: item.shortName, group: "gold",
       subCategoryRu: item.subCategoryRu, grade: "REJECT", score: 0, passedGates: false,
-      rejectReasonsRu: reasons, yieldOrTerPercent: item.terPercent, durationYears: null,
+      rejectReasonsRu: reasons, yieldOrTerPercent: annualTcoPct, durationYears: null,
       maturityDate: item.maturityDate, lotCostRub: item.lotCostRub,
       dailyVolumeRub: item.dailyVolumeRub, spreadBps: item.spreadBps,
       currency: "RUB", iis3Eligible: item.iis3Eligible, ldvEligible: item.ldvEligible, breakdown: [],
     };
   }
 
-  const h = Math.max(1, ctx.horizonYears);
-  const tcoPct = item.spreadPct + item.terPercent * h;
   const tcoPts = clamp01(1 - tcoPct / 4.5) * 45;
   const taxPts = (item.iis3Eligible ? 20 : 0) + (item.ldvEligible ? 10 : 0);
   const volPts = item.dailyVolumeRub === null
@@ -145,7 +151,7 @@ function scoreGoldCandidate(item: GoldCandidateInput, ctx: ScreenerEvalContext):
   return {
     secid: item.secid, isin: item.isin, shortName: item.shortName, group: "gold",
     subCategoryRu: item.subCategoryRu, grade: gradeForScore(true, score), score, passedGates: true,
-    rejectReasonsRu: [], yieldOrTerPercent: item.terPercent, durationYears: null,
+    rejectReasonsRu: [], yieldOrTerPercent: annualTcoPct, durationYears: null,
     maturityDate: item.maturityDate, lotCostRub: item.lotCostRub,
     dailyVolumeRub: item.dailyVolumeRub, spreadBps: item.spreadBps,
     currency: "RUB", iis3Eligible: item.iis3Eligible, ldvEligible: item.ldvEligible, breakdown,
@@ -169,7 +175,7 @@ export function evaluateGoldCandidates(
       spreadPct: spBps !== null ? spBps / 100 : METALS_CHANNEL_DEFAULTS.exchangeFeePercent * 2,
       spreadBps: spBps, dailyVolumeRub: input.spot.dailyVolumeRub,
       lotCostRub: input.spot.priceRubPerGram > 0 ? Math.round(input.spot.priceRubPerGram * input.spot.lotSize) : null,
-      iis3Eligible: false, ldvEligible: true, maturityDate: null,
+      iis3Eligible: true, ldvEligible: false, maturityDate: null,
       extraReasons: input.spot.priceRubPerGram <= 0 ? ["Нет рыночной котировки"] : [],
     });
   }
@@ -186,19 +192,25 @@ export function evaluateGoldCandidates(
       extraReasons: f.priceRub <= 0 ? ["Нет рыночной котировки"] : [],
     });
   }
+  const refGram = input.cbrGoldRubPerGram ?? input.spot?.priceRubPerGram ?? null;
   for (const b of input.goldBonds) {
     const spBps = computeSpreadBps(b.bid, b.ask);
     const tier = resolveIssuerTier(b.shortName, b.secid);
+    const dtm = daysToMaturity(b.matDate, ctx.asOfDate);
+    const extraReasons: string[] = [];
+    if (!tier) extraReasons.push("Эмитент ниже тира AA");
+    if (b.offerDate !== null && b.offerDate > ctx.asOfDate) extraReasons.push("Наличие оферты");
+    if (dtm === null || dtm < 90) extraReasons.push("До погашения менее 90 дней");
+    const faceRub = b.faceUnit === "GLD" ? (refGram ?? 0) * b.faceValue : b.faceValue;
     candidates.push({
       secid: b.secid, isin: b.isin, shortName: b.shortName, subCategoryRu: "Золотая облигация",
       terPercent: 0, spreadPct: spBps !== null ? spBps / 100 : 0.30, spreadBps: spBps,
       dailyVolumeRub: b.dailyVolumeRub,
-      lotCostRub: b.pricePercent > 0 ? Math.round((b.pricePercent / 100) * b.faceValue * b.lotSize) : null,
+      lotCostRub: b.pricePercent > 0 && faceRub > 0 ? Math.round((b.pricePercent / 100) * faceRub * b.lotSize) : null,
       iis3Eligible: true, ldvEligible: true, maturityDate: b.matDate,
-      extraReasons: tier ? [] : ["Эмитент ниже тира AA"],
+      extraReasons,
     });
   }
-  const refGram = input.cbrGoldRubPerGram ?? input.spot?.priceRubPerGram ?? null;
   candidates.push(
     { secid: "BANK_OMS", isin: null, shortName: "Банковский ОМС (справочно)", subCategoryRu: "Небиржевой ОМС", terPercent: 0, spreadPct: 5.0, spreadBps: 500, dailyVolumeRub: null, lotCostRub: refGram ? Math.round(refGram) : null, iis3Eligible: false, ldvEligible: false, maturityDate: null, extraReasons: ["Недоступно на ИИС-3"] },
     { secid: "BANK_BARS", isin: null, shortName: "Слитки / монеты (справочно)", subCategoryRu: "Физический металл", terPercent: 0, spreadPct: METALS_CHANNEL_DEFAULTS.barsSpreadPercent, spreadBps: 600, dailyVolumeRub: null, lotCostRub: refGram ? Math.round(refGram) : null, iis3Eligible: false, ldvEligible: false, maturityDate: null, extraReasons: ["Недоступно на ИИС-3"] },

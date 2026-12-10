@@ -215,11 +215,22 @@ describe("screener-stage1: Фонды БПИФ и Золото", () => {
 
     const oms1y = res1y.items.find((x) => x.secid === "BANK_OMS")!;
     expect(oms1y.grade).toBe("REJECT");
+    expect(oms1y.yieldOrTerPercent).toBeGreaterThan(0);
+
+    const spotItem = res1y.items.find((x) => x.secid === "GLDRUB_TOM")!;
+    expect(spotItem.iis3Eligible).toBe(true);
+    expect(spotItem.ldvEligible).toBe(false);
 
     const tcoPts = (res: typeof res1y, secid: string) =>
       res.items.find((x) => x.secid === secid)!.breakdown.find((b) => b.key === "tco")!.points;
     const diff1y = tcoPts(res1y, "GLDRUB_TOM") - tcoPts(res1y, "GOLD");
     const diff8y = tcoPts(res8y, "GLDRUB_TOM") - tcoPts(res8y, "GOLD");
     expect(diff8y).toBeGreaterThan(diff1y);
+  });
+
+  it("11. ОФЗ и БПИФ при marketClosed = true не валятся по нулевому обороту", () => {
+    const ofzClosed = makeOfz({ dailyVolumeRub: 0, bid: null, ask: null, marketClosed: true });
+    const res = evaluateOfzCandidates([ofzClosed], CTX);
+    expect(res.items[0]!.passedGates).toBe(true);
   });
 });

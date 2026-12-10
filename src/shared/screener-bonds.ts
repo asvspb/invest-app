@@ -2,11 +2,11 @@
  * @fileoverview Pure two-stage Knock-Out & scoring rules for OFZ (TQOB) and replacement/FX bonds (TQCB/TQOY).
  */
 
-import { parseIsoDate } from "./bond-dates";
 import {
   buildScreenerResponse,
   clamp01,
   computeSpreadBps,
+  daysToMaturity,
   gradeForScore,
   isSubordinatedPattern,
   normalizeBreakdown,
@@ -23,7 +23,6 @@ import type {
 
 const FIXED_COUPON = "Облигация с фиксированным (известным) купоном";
 const MIN_DAYS_TO_MATURITY = 90;
-const MS_PER_DAY = 86_400_000;
 
 const OFZ_MIN_VOLUME_RUB = 20_000_000;
 const OFZ_MAX_SPREAD_BPS = 25;
@@ -34,14 +33,6 @@ const REP_MAX_SPREAD_BPS = 80;
 const REP_MIN_YIELD = 1.0;
 const REP_MAX_YIELD = 15.0;
 const REP_ALLOWED_FX = new Set(["USD", "EUR", "CNY"]);
-
-function daysToMaturity(matDate: string | null, asOfDate: string): number | null {
-  if (!matDate) return null;
-  const matMs = parseIsoDate(matDate);
-  const asOfMs = parseIsoDate(asOfDate);
-  if (matMs === null || asOfMs === null) return null;
-  return Math.round((matMs - asOfMs) / MS_PER_DAY);
-}
 
 function evaluateSingleOfz(row: RawBondCandidate, ctx: ScreenerEvalContext): ScreenerItem {
   const reasons: string[] = [];
@@ -55,7 +46,9 @@ function evaluateSingleOfz(row: RawBondCandidate, ctx: ScreenerEvalContext): Scr
   if (row.yieldPercent <= 0 || row.yieldPercent > OFZ_MAX_YIELD) {
     reasons.push("Некорректная или нерыночная доходность YTM");
   }
-  if (row.dailyVolumeRub < OFZ_MIN_VOLUME_RUB) reasons.push("Низкий дневной оборот (< 20 млн ₽)");
+  if (!row.marketClosed && row.dailyVolumeRub < OFZ_MIN_VOLUME_RUB) {
+    reasons.push("Низкий дневной оборот (< 20 млн ₽)");
+  }
   const spreadBps = computeSpreadBps(row.bid, row.ask);
   if (spreadBps !== null && spreadBps > OFZ_MAX_SPREAD_BPS) {
     reasons.push("Широкий спред стакана (> 25 б.п.)");
@@ -79,7 +72,9 @@ function evaluateSingleOfz(row: RawBondCandidate, ctx: ScreenerEvalContext): Scr
   const dur = row.durationYears ?? Math.max(0.25, (dtm ?? 365) / 365);
   const targetDur = Math.min(Math.max(1, ctx.horizonYears), 4.5);
   const ytmPts = clamp01((row.yieldPercent - (ctx.keyRatePercent - 3)) / 5) * 40;
-  const volPts = clamp01(Math.log10(row.dailyVolumeRub / OFZ_MIN_VOLUME_RUB) / Math.log10(25)) * 20;
+  const volPts = row.marketClosed
+    ? 10
+    : clamp01(Math.log10(row.dailyVolumeRub / OFZ_MIN_VOLUME_RUB) / Math.log10(25)) * 20;
   const spPts = spreadBps === null ? 6 : clamp01((OFZ_MAX_SPREAD_BPS - spreadBps) / 22) * 10;
   const durPts = clamp01(1 - Math.abs(dur - targetDur) / 4) * 20;
   const discPts = clamp01((100 - row.pricePercent) / 25) * 10;
@@ -114,7 +109,9 @@ function evaluateSingleReplacement(row: RawBondCandidate, ctx: ScreenerEvalConte
   if (row.yieldPercent < REP_MIN_YIELD || row.yieldPercent > REP_MAX_YIELD) {
     reasons.push("Аномальная валютная YTM (вне коридора 1–15 %)");
   }
-  if (row.dailyVolumeRub < REP_MIN_VOLUME_RUB) reasons.push("Низкий дневной оборот (< 5 млн ₽)");
+  if (!row.marketClosed && row.dailyVolumeRub < REP_MIN_VOLUME_RUB) {
+    reasons.push("Низкий дневной оборот (< 5 млн ₽)");
+  }
   const spreadBps = computeSpreadBps(row.bid, row.ask);
   if (spreadBps !== null && spreadBps > REP_MAX_SPREAD_BPS) {
     reasons.push("Широкий спред стакана (> 80 б.п.)");
@@ -142,7 +139,9 @@ function evaluateSingleReplacement(row: RawBondCandidate, ctx: ScreenerEvalConte
   const creditPts = issuer?.tier === "AAA" ? 35 : 24;
   const ytmPts = clamp01((row.yieldPercent - 3) / 7) * 30;
   const lotPts = lotCostRub === null ? 4 : lotCostRub <= 20_000 ? 20 : lotCostRub <= 110_000 ? 12 : 4;
-  const volPts = clamp01(Math.log10(row.dailyVolumeRub / REP_MIN_VOLUME_RUB) / Math.log10(20)) * 10;
+  const volPts = row.marketClosed
+    ? 5
+    : clamp01(Math.log10(row.dailyVolumeRub / REP_MIN_VOLUME_RUB) / Math.log10(20)) * 10;
   const spPts = spreadBps === null ? 3 : clamp01((REP_MAX_SPREAD_BPS - spreadBps) / 70) * 5;
 
   const rawBreakdown: ScoreBreakdownItem[] = [

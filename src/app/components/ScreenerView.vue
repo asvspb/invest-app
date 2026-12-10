@@ -11,6 +11,7 @@ const {
   loading,
   errorText,
   data,
+  summaryCounts,
   visibleItems,
   selectedItem,
   setGroup,
@@ -57,7 +58,7 @@ const {
       <label class="form-check">
         <input v-model="showRejected" type="checkbox" class="form-check-input">
         <span class="form-check-label">
-          Показать отсеянные (REJECT: {{ data?.counts.rejected ?? 0 }})
+          Показать отсеянные (REJECT: {{ summaryCounts.rejected }})
         </span>
       </label>
     </div>
@@ -70,11 +71,11 @@ const {
     </div>
 
     <div v-if="data" class="scr-summary-bar">
-      <span>Надёжных: <strong>{{ data.counts.gradeA + data.counts.gradeB + data.counts.gradeC }}</strong></span>
-      <span>Грейд A: <strong>{{ data.counts.gradeA }}</strong></span>
-      <span>Грейд B: <strong>{{ data.counts.gradeB }}</strong></span>
-      <span>Грейд C: <strong>{{ data.counts.gradeC }}</strong></span>
-      <span>Отсеяно слабых: <strong>{{ data.counts.rejected }}</strong></span>
+      <span>Надёжных: <strong>{{ summaryCounts.gradeA + summaryCounts.gradeB + summaryCounts.gradeC }}</strong></span>
+      <span>Грейд A: <strong>{{ summaryCounts.gradeA }}</strong></span>
+      <span>Грейд B: <strong>{{ summaryCounts.gradeB }}</strong></span>
+      <span>Грейд C: <strong>{{ summaryCounts.gradeC }}</strong></span>
+      <span>Отсеяно слабых: <strong>{{ summaryCounts.rejected }}</strong></span>
     </div>
 
     <p v-if="errorText" class="form-error" role="alert">{{ errorText }}</p>
