@@ -5,10 +5,13 @@ import type { ProvenanceTag, ScreenerItem } from "@shared/screener-types";
 
 const props = defineProps<{
   item: ScreenerItem | null;
+  inSandbox?: boolean;
 }>();
 
 const emit = defineEmits<{
   close: [];
+  addSandbox: [item: ScreenerItem];
+  openSandbox: [];
 }>();
 
 const PROVENANCE_LABEL: Record<ProvenanceTag, string> = {
@@ -76,6 +79,15 @@ const subtitle = computed(() =>
           <div v-if="props.item.maturityDate"><dt>Погашение</dt><dd>{{ props.item.maturityDate }}</dd></div>
         </dl>
       </section>
+
+      <div v-if="props.item.group !== 'indices'" class="scr-row-actions">
+        <button type="button" class="btn btn-primary btn-sm" @click="emit('addSandbox', props.item)">
+          {{ props.inSandbox ? "✓ Уже в конструкторе" : "+ Добавить в конструктор" }}
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" @click="emit('openSandbox')">
+          Перейти в конструктор
+        </button>
+      </div>
     </div>
   </AppDrawer>
 </template>

@@ -9,6 +9,7 @@ import "./styles/modal.css";
 import "./styles/advisor.css";
 import "./styles/gates.css";
 import "./styles/portfolio.css";
+import "./styles/sandbox.css";
 import "./styles/screener.css";
 import "./styles/ui-polish.css";
 

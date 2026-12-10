@@ -5,11 +5,15 @@ import type { ScreenerGroup, ScreenerItem } from "@shared/screener-types";
 const props = defineProps<{
   items: ScreenerItem[];
   group: ScreenerGroup;
+  sandboxSecids?: string[];
 }>();
 
 const emit = defineEmits<{
   inspect: [item: ScreenerItem];
+  addSandbox: [item: ScreenerItem];
 }>();
+
+const inSandbox = (secid: string): boolean => props.sandboxSecids?.includes(secid) ?? false;
 
 const GRADE_LABEL: Record<ScreenerItem["grade"], string> = {
   A: "A · Лидер",
@@ -107,9 +111,15 @@ const fmtVol = (v: number | null): string => {
             <template v-else>{{ item.spreadBps !== null ? `${item.spreadBps} б.п.` : "—" }}</template>
           </td>
           <td class="num">
-            <button type="button" class="btn btn-secondary btn-sm scr-score-btn tabular-nums" @click="emit('inspect', item)">
-              {{ item.passedGates ? `${item.score} · Расчёт` : "Причины" }}
-            </button>
+            <div class="scr-row-actions">
+              <button v-if="props.group !== 'indices' && item.passedGates" type="button"
+                class="btn btn-secondary btn-sm" @click="emit('addSandbox', item)">
+                {{ inSandbox(item.secid) ? "✓ В конструкторе" : "+ В конструктор" }}
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm scr-score-btn tabular-nums" @click="emit('inspect', item)">
+                {{ item.passedGates ? `${item.score} · Расчёт` : "Причины" }}
+              </button>
+            </div>
           </td>
         </tr>
       </tbody>

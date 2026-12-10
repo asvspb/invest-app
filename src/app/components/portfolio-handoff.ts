@@ -14,6 +14,7 @@ export interface LotPayload {
   title: string;
   quantity: number;
   avgBuyPrice: number;
+  faceValue?: number | null;
   buyDate: string;
   maturityDate?: string | null;
   offerDate?: string | null;

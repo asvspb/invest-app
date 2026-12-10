@@ -12,6 +12,8 @@ import SkeletonBlock from "./ui/SkeletonBlock.vue";
 import { showToast } from "../../ui/toast";
 import { usePortfolioNav } from "./usePortfolioNav";
 import { usePortfolioPlan } from "./usePortfolioPlan";
+import PortfolioSandboxView from "./PortfolioSandboxView.vue";
+import { useSandboxStore } from "../sandbox-store";
 
 const TABS = [
   { id: "positions", label: "Позиции и дрейф" },
@@ -37,6 +39,7 @@ const {
 } = usePortfolioNav();
 
 const activeTab = ref<TabId>("positions");
+const { draft: sandboxDraft, portfolioMode, setPortfolioMode } = useSandboxStore();
 const addDrawerOpen = ref(false);
 const closingLot = ref<LotRow | null>(null);
 const closeReason = ref("закрыт вручную");
@@ -95,6 +98,12 @@ function refreshAllData(): void {
   void loadNav();
 }
 
+function onSandboxTransferred(): void {
+  setPortfolioMode("live");
+  activeTab.value = "positions";
+  refreshAllData();
+}
+
 function openAddDrawer(): void {
   formMessage.value = "";
   addDrawerOpen.value = true;
@@ -134,12 +143,24 @@ async function confirmCloseLot(): Promise<void> {
         <p class="pf-meta" v-else>Политика не утверждена — целевые доли и план ребалансировки недоступны</p>
       </div>
       <div class="pf-actions">
-        <button type="button" class="btn btn-secondary" :disabled="loading" @click="refreshAllData">
-          {{ loading ? "Обновление…" : "Обновить" }}
-        </button>
-        <button type="button" class="btn btn-primary" @click="openAddDrawer">+ Добавить лот</button>
+        <div class="sbx-mode-switch" role="group" aria-label="Режим портфеля">
+          <button type="button" class="sbx-mode-btn" :class="{ active: portfolioMode === 'live' }"
+            @click="setPortfolioMode('live')">Боевой учёт</button>
+          <button type="button" class="sbx-mode-btn" :class="{ active: portfolioMode === 'sandbox' }"
+            @click="setPortfolioMode('sandbox')">Модельный конструктор ({{ sandboxDraft.rows.length }})</button>
+        </div>
+        <template v-if="portfolioMode === 'live'">
+          <button type="button" class="btn btn-secondary" :disabled="loading" @click="refreshAllData">
+            {{ loading ? "Обновление…" : "Обновить" }}
+          </button>
+          <button type="button" class="btn btn-primary" @click="openAddDrawer">+ Добавить лот</button>
+        </template>
       </div>
     </div>
+
+    <PortfolioSandboxView v-if="portfolioMode === 'sandbox'" @transferred="onSandboxTransferred" />
+
+    <template v-else>
 
 
     <p v-if="errorText && !addDrawerOpen && !closingLot" class="form-error" role="alert">{{ errorText }}</p>
@@ -241,5 +262,6 @@ async function confirmCloseLot(): Promise<void> {
         </div>
       </form>
     </AppModal>
+    </template>
   </div>
 </template>

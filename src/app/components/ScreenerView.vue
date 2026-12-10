@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import { computed } from "vue";
+import { activateTab } from "../../ui/tabs";
+import { showToast } from "../../ui/toast";
+import { useSandboxStore } from "../sandbox-store";
+import type { ScreenerItem } from "@shared/screener-types";
 import ScreenerScoreDrawer from "./ScreenerScoreDrawer.vue";
 import ScreenerTable from "./ScreenerTable.vue";
 import { FUND_SUBFILTERS, SCREENER_GROUPS, useScreener } from "./useScreener";
@@ -20,6 +25,23 @@ const {
   openDetails,
   closeDetails,
 } = useScreener();
+
+const { draft: sandboxDraft, secidSet, addTicker, setPortfolioMode } = useSandboxStore();
+const sandboxSecids = computed(() => sandboxDraft.value.rows.map((r) => r.secid));
+
+function onAddSandbox(item: ScreenerItem): void {
+  const res = addTicker(item.secid);
+  showToast(
+    res === "added" ? `${item.secid} добавлен в конструктор` : `${item.secid} уже в конструкторе`,
+    res === "added" ? "success" : "info",
+  );
+}
+
+function openSandboxTab(): void {
+  closeDetails();
+  setPortfolioMode("sandbox");
+  activateTab("portfolio");
+}
 </script>
 
 <template>
@@ -34,6 +56,10 @@ const {
         </p>
       </div>
       <div class="data-actions">
+        <div v-if="sandboxSecids.length > 0" class="scr-sandbox-bar">
+          <span>В конструкторе: <strong>{{ sandboxSecids.length }}</strong> бум.</span>
+          <button type="button" class="btn btn-secondary btn-sm" @click="openSandboxTab">Открыть расчёт</button>
+        </div>
         <button type="button" class="btn btn-secondary btn-sm" :disabled="loading" @click="refreshAll">
           {{ loading ? "Загрузка…" : "Обновить" }}
         </button>
@@ -81,9 +107,12 @@ const {
     <p v-if="errorText" class="form-error" role="alert">{{ errorText }}</p>
 
     <section class="data-section">
-      <ScreenerTable :items="visibleItems" :group="activeGroup" @inspect="openDetails" />
+      <ScreenerTable :items="visibleItems" :group="activeGroup" :sandbox-secids="sandboxSecids"
+        @inspect="openDetails" @add-sandbox="onAddSandbox" />
     </section>
 
-    <ScreenerScoreDrawer :item="selectedItem" @close="closeDetails" />
+    <ScreenerScoreDrawer :item="selectedItem"
+      :in-sandbox="selectedItem !== null && secidSet.has(selectedItem.secid)"
+      @close="closeDetails" @add-sandbox="onAddSandbox" @open-sandbox="openSandboxTab" />
   </div>
 </template>
