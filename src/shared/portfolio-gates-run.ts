@@ -8,12 +8,11 @@ import { ASSET_ORDER } from "./advisor-portfolio";
 import {
   ASSET_PARAMS,
   BOOTSTRAP_EPISODE_ID,
-  CLASS_CORRELATIONS,
   HISTORICAL_EPISODES,
   boundsVectors,
   type HistoricalEpisode,
 } from "./portfolio-presets";
-import { buildExpectedReturns, muInputsFor, muNetVector } from "./portfolio-mu";
+import { buildExpectedReturns, muInputsFor, muNetVector, riskFreeForwardNet } from "./portfolio-mu";
 import { correlationFromCovariance, covarianceFromCorrelation } from "./portfolio-matrix";
 import { computeCovarianceSet, computeEulerRiskBudget } from "./portfolio-stats";
 import { deriveRiskProfile } from "./portfolio-profile";
@@ -31,6 +30,7 @@ import {
 import {
   boundViolations,
   computeBootstrapWeightBands,
+  maxOverCappedSimplex,
   pinnedShare,
   solveErc,
   solveHrp,
@@ -45,7 +45,6 @@ import type {
   Weights,
 } from "./portfolio-types";
 
-const ADVISOR_TAX = 0.13;
 const RATE_SHOCK_STEP = 0.03;
 const DURATION_SAFETY = 0.6;
 const BAND_SAMPLES_EXPRESS = 24;
@@ -53,11 +52,10 @@ const BAND_SAMPLES_EXPRESS = 24;
 const BAND_SAMPLES_FULL = 200;
 /** §7.4: доля классов на границах, после которой решение считается угловым. */
 const CORNERED_SHARE = 0.5;
+const CORR_SHOCK = 0.2;
 const MAX_CORRELATION = 0.95;
 const STRESS_COVARIANCE_CONFIG = { parametricLift: 0.3, parametricVolMultiplier: 1.5 };
 
-const VOLS = ASSET_ORDER.map((id) => ASSET_PARAMS[id].annualVol);
-const CALM_SIGMA = covarianceFromCorrelation(CLASS_CORRELATIONS, VOLS);
 const DURATIONS = ASSET_ORDER.map((id) => ASSET_PARAMS[id].durationYears);
 const DURATION_RECORD = Object.fromEntries(
   ASSET_ORDER.map((id) => [id, ASSET_PARAMS[id].durationYears]),
@@ -130,19 +128,23 @@ function contextFor(history?: GatesHistory | null): GatesContext {
   return context;
 }
 
-function perturbedSigma(): number[][] {
-  const correlations = correlationFromCovariance(CALM_SIGMA).map((row) => [...row]);
+function volsFromSigma(sigma: readonly (readonly number[])[]): number[] {
+  return sigma.map((row, i) => Math.sqrt(Math.max(0, row[i] ?? 0)));
+}
+
+function perturbedSigmaFrom(sigma: readonly (readonly number[])[]): number[][] {
+  const vols = volsFromSigma(sigma);
+  const correlations = correlationFromCovariance(sigma as number[][]).map((row) => [...row]);
   for (let i = 0; i < correlations.length; i += 1) {
+    correlations[i]![i] = 1;
     for (let j = i + 1; j < correlations.length; j += 1) {
-      const lifted = Math.min(MAX_CORRELATION, (correlations[i]?.[j] ?? 0) + 0.2);
+      const lifted = Math.min(MAX_CORRELATION, (correlations[i]?.[j] ?? 0) + CORR_SHOCK);
       correlations[i]![j] = lifted;
       correlations[j]![i] = lifted;
     }
   }
-  return covarianceFromCorrelation(correlations, VOLS);
+  return covarianceFromCorrelation(correlations, vols);
 }
-
-const PERTURBED_SIGMA = perturbedSigma();
 
 export interface GatesRunRequest {
   mode: "express" | "full";
@@ -232,13 +234,15 @@ function buildOptimizers(
 export function runGates(request: GatesRunRequest): GatesRunResult {
   const { weights, profile, mode, keyRatePercent } = request;
   const context = contextFor(request.history);
-  const muNet = muNetVector(buildExpectedReturns(muInputsFor({
+  const muInputs = muInputsFor({
     horizonYears: profile.horizonYears,
     piRub: profile.expectedInflation,
     keyRatePercent,
-  })));
-  const riskFreeNet = (keyRatePercent / 100) * (1 - ADVISOR_TAX);
-  const derivedRisk = deriveRiskProfile(profile, riskFreeNet, Math.max(...muNet));
+  });
+  const muNet = muNetVector(buildExpectedReturns(muInputs));
+  const riskFreeNet = riskFreeForwardNet(muInputs);
+  const maxFeasibleNet = maxOverCappedSimplex(muNet, boundsVectors());
+  const derivedRisk = deriveRiskProfile(profile, riskFreeNet, maxFeasibleNet);
   const dMax = DURATION_SAFETY * derivedRisk.dTest / RATE_SHOCK_STEP;
 
   const historical = evalHistoricalDrawdown(weights);
@@ -264,8 +268,8 @@ export function runGates(request: GatesRunRequest): GatesRunResult {
       : "окно 2022, TD-22",
     syntheticWorstLoss: synthetic.worstLoss,
     reverseStress: reverse,
-    perturbedSigma: PERTURBED_SIGMA,
-    annualVols: VOLS,
+    perturbedSigma: perturbedSigmaFrom(context.sigma),
+    annualVols: volsFromSigma(context.sigma),
     muNet,
     riskBudget,
   }));

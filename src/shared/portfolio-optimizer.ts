@@ -27,6 +27,7 @@ export {
   MAX_DYKSTRA_ITERS,
   WEIGHT_SUM_TOL,
   boundViolations,
+  maxOverCappedSimplex,
   pinnedShare,
   projectBounds,
   projectDykstra,

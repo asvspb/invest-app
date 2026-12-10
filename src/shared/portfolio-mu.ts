@@ -134,6 +134,18 @@ export function averageShortRate(inputs: MuModelInputs): number {
   );
 }
 
+/** Средняя форвардная чистая ставка на оставшемся горизонте [1, H] для calcRiskCapacity. */
+export function riskFreeForwardNet(inputs: MuModelInputs): number {
+  const fwdGross = forwardAverage(
+    inputs.spotKeyRate,
+    inputs.terminalKeyRate,
+    inputs.rateHalfLifeYears,
+    1,
+    Math.max(1, inputs.horizonYears),
+  );
+  return fwdGross * (1 - inputs.taxRate);
+}
+
 function depositGross(inputs: MuModelInputs): number {
   const horizon = inputs.horizonYears;
   if (horizon <= 1) return inputs.depositApr1Y;

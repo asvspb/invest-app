@@ -6,6 +6,7 @@ import {
   averageShortRate,
   buildExpectedReturns,
   forwardAverage,
+  riskFreeForwardNet,
   type MuModelInputs,
 } from "@shared/portfolio-mu";
 
@@ -126,5 +127,17 @@ describe("portfolio-mu: contracts", () => {
   it("no longer holds ФДМ flat at the spot key rate for a multi-year horizon", () => {
     expect(ASSET_PARAMS.money_market.muGross).toBeLessThan(DEFAULT_MU_INPUTS.spotKeyRate);
     expect(ASSET_PARAMS.money_market.muGross).toBeGreaterThan(DEFAULT_MU_INPUTS.terminalKeyRate);
+  });
+
+  it("riskFreeForwardNet computes forward net rate on [1, H] and handles H=1", () => {
+    expect(riskFreeForwardNet(DEFAULT_MU_INPUTS)).toBeCloseTo(0.09255, 4);
+    expect(riskFreeForwardNet({ ...DEFAULT_MU_INPUTS, spotKeyRate: 0.21 })).toBeCloseTo(0.11932, 4);
+    const atOne = riskFreeForwardNet({ ...DEFAULT_MU_INPUTS, horizonYears: 1 });
+    expect(atOne).toBeCloseTo(
+      forwardAverage(DEFAULT_MU_INPUTS.spotKeyRate, DEFAULT_MU_INPUTS.terminalKeyRate, DEFAULT_MU_INPUTS.rateHalfLifeYears, 1, 1)
+        * (1 - DEFAULT_MU_INPUTS.taxRate),
+      12,
+    );
+    expect(Number.isFinite(atOne)).toBe(true);
   });
 });

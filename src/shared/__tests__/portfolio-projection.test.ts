@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { ASSET_ORDER } from "@shared/advisor-portfolio";
 import { mulberry32 } from "@shared/portfolio-stress";
+import { WEIGHT_BOUNDS } from "@shared/portfolio-presets";
 import {
   MAX_DYKSTRA_ITERS,
+  maxOverCappedSimplex,
   pinnedShare,
   projectCappedSimplex,
   type Bounds,
@@ -80,5 +82,19 @@ describe("portfolio-projection: pinned share (§7.4)", () => {
     const three = [0, 0, 0, 0.2, 0.2, 0.2, 0.2];
     expect(pinnedShare(four, bounds) > 0.5).toBe(true);
     expect(pinnedShare(three, bounds) > 0.5).toBe(false);
+  });
+
+  it("maxOverCappedSimplex finds exact box-simplex optimum and returns 0 when empty", () => {
+    const mu = [0.10, 0.10, 0.10, 0.10, 0.10, 0.25, 0.10];
+    const weightsPolicy = {
+      low: ASSET_ORDER.map((id) => WEIGHT_BOUNDS[id].low),
+      high: ASSET_ORDER.map((id) => WEIGHT_BOUNDS[id].high),
+    };
+    const opt = maxOverCappedSimplex(mu, weightsPolicy);
+    expect(opt).toBeCloseTo(0.145, 10);
+    expect(opt).toBeLessThan(0.25);
+
+    expect(maxOverCappedSimplex(mu, { low: ASSET_ORDER.map(() => 0.5), high: ASSET_ORDER.map(() => 1) })).toBe(0);
+    expect(maxOverCappedSimplex(mu, { low: ASSET_ORDER.map(() => 0), high: ASSET_ORDER.map(() => 0.1) })).toBe(0);
   });
 });

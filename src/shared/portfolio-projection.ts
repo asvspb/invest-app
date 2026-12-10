@@ -105,6 +105,37 @@ export function extremeOverBox(
   return total;
 }
 
+/** Точный максимум Σ c_i * w_i при Σ w_i = 1 и low_i ≤ w_i ≤ high_i (жадное заполнение). */
+export function maxOverCappedSimplex(
+  coefficients: readonly number[],
+  bounds: { low: readonly number[]; high: readonly number[] },
+): number {
+  const n = coefficients.length;
+  let lowSum = 0;
+  let highSum = 0;
+  const w = new Array<number>(n).fill(0);
+  for (let i = 0; i < n; i += 1) {
+    const low = bounds.low[i] ?? 0;
+    const high = bounds.high[i] ?? 1;
+    w[i] = low;
+    lowSum += low;
+    highSum += high;
+  }
+  let rem = 1 - lowSum;
+  if (rem < -1e-9 || highSum < 1 - 1e-9) return 0;
+
+  const order = Array.from({ length: n }, (_, i) => i)
+    .sort((a, b) => (coefficients[b] ?? 0) - (coefficients[a] ?? 0));
+  for (const i of order) {
+    if (rem <= 0) break;
+    const cap = Math.max(0, (bounds.high[i] ?? 1) - (bounds.low[i] ?? 0));
+    const add = Math.min(rem, cap);
+    w[i] = (w[i] ?? 0) + add;
+    rem -= add;
+  }
+  return coefficients.reduce((acc, c, i) => acc + c * (w[i] ?? 0), 0);
+}
+
 /**
  * Доля классов, прижатых к границе l_i или u_i (допуск BOUND_TOL). Методика §7.4:
  * > 50 % классов на границах — «угловое решение», точка весов несёт мало информации.

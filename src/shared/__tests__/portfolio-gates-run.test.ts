@@ -48,7 +48,10 @@ describe("portfolio-gates-run: worker payload", () => {
   it("labels the full run and exposes thresholds", () => {
     const express = runGates(request("express"));
     expect(express.bootstrapLabel).toContain("1 000");
-    const full = runGates(request("full"));
+    const full = runGates({
+      ...request("full"),
+      profile: { ...profile, expectedInflation: 0.044, annualNetWithdrawalRub: 0 },
+    });
     expect(full.bootstrapLabel).toContain("10 000");
     expect(full.thresholds.dTolerance).toBeCloseTo(0.125, 10);
     expect(full.thresholds.dTest).toBeGreaterThan(0);
@@ -115,5 +118,45 @@ describe("portfolio-gates-run: угловые решения (§7.4)", () => {
       expect(option.pinnedShare).toBeLessThanOrEqual(1);
       expect(option.cornered).toBe(option.pinnedShare > 0.5);
     }
+  });
+});
+
+describe("portfolio-gates-run: форвардная r_f(H-1), box-simplex и живой G7", () => {
+  it("считает D_cap по форвардной ставке [1, H] (8.91 % при КС 14 % и 15.29 % при КС 21 %)", () => {
+    const r14 = runGates({
+      ...request("express"),
+      profile: { ...profile, horizonYears: 4, expectedInflation: 0.044, annualNetWithdrawalRub: 0, dTolerance: 0.15, dBuffer: 0.02 },
+      keyRatePercent: 14,
+    });
+    expect(r14.thresholds.dCapacity).toBeCloseTo(0.0891, 3);
+    expect(r14.thresholds.dTest).toBeCloseTo(0.0691, 3);
+
+    const r21 = runGates({
+      ...request("express"),
+      profile: { ...profile, horizonYears: 4, expectedInflation: 0.044, annualNetWithdrawalRub: 0, dTolerance: 0.30, dBuffer: 0.02 },
+      keyRatePercent: 21,
+    });
+    expect(r21.thresholds.dCapacity).toBeCloseTo(0.1529, 3);
+  });
+
+  it("G7 perturbedWorstLoss реагирует на живую волатильность context.sigma", () => {
+    const makeHistory = (scale: number, asOfDate: string) => {
+      const returns = {} as NonNullable<Parameters<typeof runGates>[0]["history"]>["returns"];
+      for (const id of ASSET_ORDER) {
+        returns[id] = Array.from({ length: 120 }, (_, t) => scale * 0.01 * Math.sin(t + ASSET_ORDER.indexOf(id)));
+      }
+      return {
+        returns,
+        dates: Array.from({ length: 120 }, (_, t) => `2026-01-${String((t % 28) + 1).padStart(2, "0")}`),
+        asOfDate,
+        source: "sqlite" as const,
+        stale: false,
+      };
+    };
+    const calm = runGates({ ...request("express"), history: makeHistory(0.2, "2026-12-03") });
+    const volatile = runGates({ ...request("express"), history: makeHistory(3.0, "2026-12-04") });
+    const g7Calm = calm.report.gates.find((g) => g.id === "G7")?.actualRu ?? "";
+    const g7Vol = volatile.report.gates.find((g) => g.id === "G7")?.actualRu ?? "";
+    expect(g7Vol).not.toBe(g7Calm);
   });
 });
