@@ -31,31 +31,6 @@ const deltaText = computed(() =>
     ? ""
     : `нужно 100 % · ${totalPercent.value > 100 ? "+" : ""}${(totalPercent.value - 100).toFixed(0)} п.п.`,
 );
-
-/** Донат: сегменты только у классов с долей > 0, цвета — серии токенов. */
-const R = 62;
-const CIRC = 2 * Math.PI * R;
-interface DonutSeg { id: AssetClassId; pct: number; dash: string; offset: number; color: string }
-const donutSegments = computed<DonutSeg[]>(() => {
-  const out: DonutSeg[] = [];
-  let cumulative = 0;
-  for (const id of ids) {
-    const share = props.allocation[id] ?? 0;
-    if (share <= 0) continue;
-    const len = (share / 100) * CIRC;
-    out.push({
-      id,
-      pct: share,
-      dash: `${len} ${CIRC - len}`,
-      offset: -((cumulative / 100) * CIRC),
-      // Цвет по позиции класса в общем списке (как точки в .adv-share-list),
-      // не по индексу среди ненулевых — иначе легенда и донат разъедутся.
-      color: `var(--color-series-${(ids.indexOf(id) % 7) + 1})`,
-    });
-    cumulative += share;
-  }
-  return out;
-});
 </script>
 
 <template>
@@ -70,18 +45,7 @@ const donutSegments = computed<DonutSeg[]>(() => {
       <div class="adv-sum-fill" :style="{ width: fillWidth }"></div>
     </div>
   </div>
-  <div class="adv-alloc-flex">
-    <svg class="adv-donut" viewBox="0 0 160 160" role="img"
-      :aria-label="`Распределение по классам активов, сумма ${totalPercent} %`">
-      <circle cx="80" cy="80" :r="R" fill="none" stroke="var(--color-surface-hover)" stroke-width="26" />
-      <circle v-for="seg in donutSegments" :key="seg.id" cx="80" cy="80" :r="R" fill="none"
-        :stroke="seg.color" stroke-width="26" :stroke-dasharray="seg.dash"
-        :stroke-dashoffset="seg.offset" transform="rotate(-90 80 80)" />
-      <text x="80" y="76" text-anchor="middle" class="adv-donut-total"
-        :class="{ balanced: isBalanced }">{{ totalPercent }} %</text>
-      <text x="80" y="94" text-anchor="middle" class="adv-donut-sub">сумма долей</text>
-    </svg>
-    <div class="adv-share-list">
+  <div class="adv-share-list">
       <div v-for="id in ids" :key="id" class="adv-share-row"
         :class="{ 'adv-share-zero': (props.allocation[id] ?? 0) <= 0 }">
         <span class="adv-share-dot" :title="`${ASSET_CLASSES[id].roleRu} [${ASSET_CLASSES[id].sourceTag}]`"></span>
@@ -96,6 +60,5 @@ const donutSegments = computed<DonutSeg[]>(() => {
           :value="props.allocation[id] ?? 0" @change="onChange(id, $event)">
         <span class="adv-share-rub tabular-nums">{{ rub((props.capitalRub * (props.allocation[id] ?? 0)) / 100) }}</span>
       </div>
-    </div>
   </div>
 </template>

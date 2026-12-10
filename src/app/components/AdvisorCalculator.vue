@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { showToast } from "../../ui/toast";
 import AdvisorAudit from "./AdvisorAudit.vue";
 import AdvisorDeposit from "./AdvisorDeposit.vue";
+import AdvisorDonut from "./AdvisorDonut.vue";
 import AdvisorGatesPanel from "./AdvisorGatesPanel.vue";
 import AdvisorParamsPanel from "./AdvisorParamsPanel.vue";
 import AdvisorAllocationTable from "./AdvisorAllocationTable.vue";
@@ -114,6 +115,9 @@ const TABS = computed(() => [
 
     <div class="adv-grid">
       <div class="adv-params-card">
+        <div class="adv-params-sec adv-donut-sec">
+          <AdvisorDonut :allocation="allocation" />
+        </div>
         <AdvisorParamsPanel v-model:capital-raw="capitalRaw" v-model:horizon-raw="horizonRaw"
           v-model:stop-raw="stopRaw" v-model:withdrawal-raw="withdrawalRaw"
           v-model:cushion-raw="cushionRaw" v-model:iis-raw="iisRaw"
@@ -139,6 +143,13 @@ const TABS = computed(() => [
           <AdvisorAllocationTable :allocation="allocation" :capital-rub="inputs?.capitalRub ?? 0"
             :mu="mu" @share="handleShare" />
         </section>
+        <p v-if="!inputs" class="form-error" role="alert">{{ errorText }}</p>
+        <section v-if="summary && tax" class="adv-section adv-summary-sec">
+          <div class="adv-section-head"><h3>Итоги портфеля</h3></div>
+          <AdvisorSummary :summary="summary" :tax="tax" :projection="projection"
+            :external-cushion-rub="inputs?.externalCushionRub"
+            :external-cushion-note="cushionNote || undefined" />
+        </section>
         <div class="adv-tabs" role="tablist" aria-label="Разделы аналитики советника">
           <button v-for="tab in TABS" :key="tab.id" type="button" role="tab"
             :id="'adv-tab-' + tab.id" :aria-selected="activeTab === tab.id"
@@ -150,13 +161,6 @@ const TABS = computed(() => [
           :aria-labelledby="'adv-tab-' + activeTab" class="adv-tab-body">
 
           <template v-if="activeTab === 'overview'">
-            <p v-if="!inputs" class="form-error" role="alert">{{ errorText }}</p>
-            <section v-if="summary && tax" class="adv-section">
-              <div class="adv-section-head"><h3>Итоги портфеля</h3></div>
-              <AdvisorSummary :summary="summary" :tax="tax" :projection="projection"
-                :external-cushion-rub="inputs?.externalCushionRub"
-                :external-cushion-note="cushionNote || undefined" />
-            </section>
             <section v-if="binding" class="adv-section">
               <div class="adv-section-head"><h3>Стоп-связка (§7)</h3></div>
               <AdvisorStopBinding :binding="binding" @cut="handleCut" />
