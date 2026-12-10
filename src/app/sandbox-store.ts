@@ -14,7 +14,7 @@ import type {
   SandboxTaxScaleMode,
 } from "@shared/sandbox-types";
 
-const STORAGE_KEY = "invest_sandbox_draft_v1";
+export const SANDBOX_STORAGE_KEY = "invest_sandbox_draft_v2";
 export const MAX_SANDBOX_ROWS = 25;
 
 export interface SandboxDraftState {
@@ -91,7 +91,7 @@ export function buildRowsFromAllocation(
 
   if (allocation.money_market > 0) pushRow("LQDT", allocation.money_market, "iis3");
   if (allocation.bank_deposits > 0) {
-    pushRow("LQDT", allocation.bank_deposits, "bs");
+    pushRow(allocation.money_market > 0 ? "SBMM" : "LQDT", allocation.bank_deposits, "bs");
     bsUsed += allocation.bank_deposits;
   }
   if (allocation.ofz_pd_ladder > 0) {
@@ -122,7 +122,7 @@ function loadDraft(): SandboxDraftState {
   const def = defaultSandboxState();
   try {
     if (typeof localStorage === "undefined") return def;
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(SANDBOX_STORAGE_KEY);
     if (!raw) return def;
     const parsed = JSON.parse(raw) as Partial<SandboxDraftState>;
     if (!Array.isArray(parsed.rows)) return def;
@@ -154,7 +154,7 @@ const portfolioMode = ref<"live" | "sandbox">("live");
 
 function saveDraft(): void {
   try {
-    if (typeof localStorage !== "undefined") localStorage.setItem(STORAGE_KEY, JSON.stringify(draft.value));
+    if (typeof localStorage !== "undefined") localStorage.setItem(SANDBOX_STORAGE_KEY, JSON.stringify(draft.value));
   } catch { /* ignore quota */ }
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildRowsFromAllocation,
   defaultSandboxState,
   MAX_SANDBOX_ROWS,
   normalizeSandboxWeights,
@@ -59,5 +60,19 @@ describe("sandbox-store", () => {
     expect(store.draft.value.customKeyRatePercent).toBe(14);
     const totalW = store.draft.value.rows.reduce((s, r) => s + r.weightPercent, 0);
     expect(totalW).toBe(100);
+  });
+
+  it("maps bank_deposits to SBMM on bs without merging into LQDT on iis3", () => {
+    const rows = buildRowsFromAllocation(
+      {
+        money_market: 60, ofz_pd_ladder: 5, corporate_bonds: 10,
+        replacement_bonds: 5, gold: 5, index_equities: 0, bank_deposits: 15,
+      },
+      20_000_000,
+      16_000_000,
+    );
+    expect(rows.find((r) => r.secid === "LQDT")).toEqual({ secid: "LQDT", weightPercent: 60, account: "iis3" });
+    expect(rows.find((r) => r.secid === "SBMM")).toEqual({ secid: "SBMM", weightPercent: 15, account: "bs" });
+    expect(rows.find((r) => r.secid === "GLDRUB_TOM")).toEqual({ secid: "GLDRUB_TOM", weightPercent: 5, account: "bs" });
   });
 });

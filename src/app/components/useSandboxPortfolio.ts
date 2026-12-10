@@ -5,14 +5,74 @@
 
 import { computed, onMounted, ref, watch } from "vue";
 import { apiRequestJson } from "../api-client";
-import { useSandboxStore } from "../sandbox-store";
+import { SANDBOX_STORAGE_KEY, useSandboxStore, type SandboxDraftState } from "../sandbox-store";
 import { simulateSandboxPortfolio } from "@shared/sandbox-sim";
 import type {
   SandboxResolveResponse,
   SandboxSearchItem,
   SandboxSecuritySpec,
+  SandboxSimInput,
   SandboxSimResult,
 } from "@shared/sandbox-types";
+
+async function fetchResolveSpecs(secids: string[], forceRefresh: boolean): Promise<SandboxResolveResponse> {
+  const url = `/api/sandbox/resolve?secids=${encodeURIComponent(secids.join(","))}&refresh=${forceRefresh ? "1" : "0"}`;
+  return apiRequestJson<SandboxResolveResponse>(url, { timeoutMs: 12_000 });
+}
+
+async function fetchSearchItems(query: string): Promise<SandboxSearchItem[]> {
+  const res = await apiRequestJson<{ items: SandboxSearchItem[] }>(
+    `/api/sandbox/search?q=${encodeURIComponent(query)}`,
+    { timeoutMs: 8_000 },
+  );
+  return res.items;
+}
+
+async function fetchProfileCapital(): Promise<number | null> {
+  if (typeof localStorage !== "undefined" && localStorage.getItem(SANDBOX_STORAGE_KEY)) return null;
+  try {
+    const res = await apiRequestJson<{
+      source?: string;
+      locked?: boolean;
+      profile?: { capitalRub?: number };
+    }>("/api/profile", { timeoutMs: 3_000 });
+    if (res.locked || res.source === "fallback" || !res.profile) return null;
+    return typeof res.profile.capitalRub === "number" && res.profile.capitalRub > 0 ? res.profile.capitalRub : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildSandboxInput(
+  d: SandboxDraftState,
+  asOfDate: string,
+  spotUsdRub: number,
+  spotGoldRubPerGram: number,
+  effectiveKeyRate: number,
+  specs: Record<string, SandboxSecuritySpec>,
+): SandboxSimInput {
+  return {
+    asOfDate,
+    horizonYears: d.horizonYears,
+    capitalRub: d.capitalRub,
+    iisOpenYear: d.iisOpenYear,
+    reinvestMode: d.reinvestMode,
+    taxScaleMode: d.taxScaleMode,
+    macro: {
+      preset: d.macroPreset,
+      customFxCagrPercent: d.customFxCagrPercent,
+      customXauUsdCagrPercent: d.customXauUsdCagrPercent,
+      spotUsdRub,
+      spotGoldRubPerGram,
+      spotKeyRatePercent: effectiveKeyRate,
+      terminalKeyRatePercent: 8.0,
+      rateHalfLifeYears: 2.0,
+      inflationRubPercent: 4.4,
+    },
+    rows: d.rows,
+    specs,
+  };
+}
 
 export function useSandboxPortfolio() {
   const store = useSandboxStore();
@@ -25,7 +85,6 @@ export function useSandboxPortfolio() {
   const stale = ref(false);
   const loading = ref(false);
   const errorText = ref("");
-
   const searchResults = ref<SandboxSearchItem[]>([]);
   const searching = ref(false);
   let resolveSeq = 0;
@@ -35,13 +94,11 @@ export function useSandboxPortfolio() {
     const allIds = store.draft.value.rows.map((r) => r.secid).slice(0, 25);
     const needed = forceRefresh ? allIds : allIds.filter((id) => !specs.value[id]);
     if (needed.length === 0) return;
-
     const seq = ++resolveSeq;
     loading.value = true;
     errorText.value = "";
     try {
-      const url = `/api/sandbox/resolve?secids=${encodeURIComponent(needed.join(","))}&refresh=${forceRefresh ? "1" : "0"}`;
-      const res = await apiRequestJson<SandboxResolveResponse>(url, { timeoutMs: 12_000 });
+      const res = await fetchResolveSpecs(needed, forceRefresh);
       if (seq !== resolveSeq) return;
       specs.value = { ...specs.value, ...res.specs };
       asOfDate.value = res.asOfDate;
@@ -62,18 +119,12 @@ export function useSandboxPortfolio() {
 
   async function searchTickers(query: string): Promise<void> {
     const q = query.trim();
-    if (q.length < 2) {
-      searchResults.value = [];
-      return;
-    }
+    if (q.length < 2) { searchResults.value = []; return; }
     const seq = ++searchSeq;
     searching.value = true;
     try {
-      const res = await apiRequestJson<{ items: SandboxSearchItem[] }>(
-        `/api/sandbox/search?q=${encodeURIComponent(q)}`,
-        { timeoutMs: 8_000 },
-      );
-      if (seq === searchSeq) searchResults.value = res.items;
+      const items = await fetchSearchItems(q);
+      if (seq === searchSeq) searchResults.value = items;
     } catch {
       if (seq === searchSeq) searchResults.value = [];
     } finally {
@@ -81,80 +132,22 @@ export function useSandboxPortfolio() {
     }
   }
 
-  async function hydrateFromProfileIfDefault(): Promise<void> {
-    if (typeof localStorage !== "undefined" && localStorage.getItem("invest_sandbox_draft_v1")) return;
-    try {
-      const res = await apiRequestJson<{
-        source?: string;
-        locked?: boolean;
-        profile?: { capitalRub?: number; horizonYears?: number };
-      }>("/api/profile", { timeoutMs: 3_000 });
-      if (res.locked || res.source === "fallback" || !res.profile) return;
-      const patch: Record<string, number> = {};
-      if (typeof res.profile.capitalRub === "number" && res.profile.capitalRub > 0) {
-        patch.capitalRub = res.profile.capitalRub;
-      }
-      if (Object.keys(patch).length > 0) store.updateParams(patch);
-    } catch { /* silent fallback to neutral defaults */ }
-  }
-
   const missingSecids = computed(() =>
     store.draft.value.rows.map((r) => r.secid).filter((id) => knownMissing.value[id]),
   );
+  const effectiveKeyRate = computed(() => store.draft.value.customKeyRatePercent ?? spotKeyRatePercent.value);
+  const simResult = computed<SandboxSimResult>(() => simulateSandboxPortfolio(
+    buildSandboxInput(store.draft.value, asOfDate.value, spotUsdRub.value, spotGoldRubPerGram.value, effectiveKeyRate.value, specs.value),
+  ));
 
-  watch(
-    () => store.draft.value.rows.map((r) => r.secid).join(","),
-    () => { void resolveAll(false); },
-  );
-
+  watch(() => store.draft.value.rows.map((r) => r.secid).join(","), () => { void resolveAll(false); });
   onMounted(() => {
-    void hydrateFromProfileIfDefault();
+    void fetchProfileCapital().then((cap) => { if (cap !== null) store.updateParams({ capitalRub: cap }); });
     void resolveAll(false);
   });
 
-  const effectiveKeyRate = computed(() => store.draft.value.customKeyRatePercent ?? spotKeyRatePercent.value);
-
-  const simResult = computed<SandboxSimResult>(() => {
-    const d = store.draft.value;
-    return simulateSandboxPortfolio({
-      asOfDate: asOfDate.value,
-      horizonYears: d.horizonYears,
-      capitalRub: d.capitalRub,
-      iisOpenYear: d.iisOpenYear,
-      reinvestMode: d.reinvestMode,
-      taxScaleMode: d.taxScaleMode,
-      macro: {
-        preset: d.macroPreset,
-        customFxCagrPercent: d.customFxCagrPercent,
-        customXauUsdCagrPercent: d.customXauUsdCagrPercent,
-        spotUsdRub: spotUsdRub.value,
-        spotGoldRubPerGram: spotGoldRubPerGram.value,
-        spotKeyRatePercent: effectiveKeyRate.value,
-        terminalKeyRatePercent: 8.0,
-        rateHalfLifeYears: 2.0,
-        inflationRubPercent: 4.4,
-      },
-      rows: d.rows,
-      specs: specs.value,
-    });
-  });
-
   return {
-    ...store,
-    specs,
-    asOfDate,
-    spotUsdRub,
-    spotGoldRubPerGram,
-    spotKeyRatePercent,
-    effectiveKeyRate,
-    missingSecids,
-    stale,
-    loading,
-    errorText,
-    searchResults,
-    searching,
-    simResult,
-    resolveAll,
-    searchTickers,
+    ...store, specs, asOfDate, spotUsdRub, spotGoldRubPerGram, spotKeyRatePercent, effectiveKeyRate,
+    missingSecids, stale, loading, errorText, searchResults, searching, simResult, resolveAll, searchTickers,
   };
 }
