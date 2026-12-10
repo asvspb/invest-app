@@ -7,10 +7,12 @@
  */
 
 import { calcIis3TermStatus, IIS3_PROFIT_EXEMPTION_MAX_RUB, LDV_ANNUAL_EXEMPTION_RUB } from "./advisor-tax";
-import { forwardAverage } from "./portfolio-bond-mu";
+import { CORP_TARGET_SPREAD, forwardAverage, forwardRateAt, OFZ_TARGET_SPREAD } from "./portfolio-bond-mu";
+import { DEFAULT_MU_INPUTS } from "./portfolio-mu";
 import { applyProgressiveTax, applyProgressiveTax2027 } from "./tax";
 import type { InstrumentFlowOutput, SandboxCashEvent } from "./sandbox-instrument-flows";
 import type {
+  SandboxInstrumentKind,
   SandboxMacroConfig,
   SandboxReinvestMode,
   SandboxTaxScaleMode,
@@ -59,17 +61,36 @@ function collectBuckets(flows: InstrumentFlowOutput[], totalYears: number): Year
   return buckets;
 }
 
+function reinvestRateForEvent(
+  kind: SandboxInstrumentKind | undefined,
+  tYears: number,
+  horizonYears: number,
+  reinvestMode: SandboxReinvestMode,
+  macro: SandboxMacroConfig,
+): number {
+  const dt = Math.max(0, horizonYears - tYears);
+  if (dt <= 0 || reinvestMode === "none") return 0;
+  const spotKey = macro.spotKeyRatePercent / 100;
+  const termKey = macro.terminalKeyRatePercent / 100;
+  if (reinvestMode === "target_roll") {
+    const rAt = forwardRateAt(spotKey, termKey, macro.rateHalfLifeYears, tYears);
+    if (kind === "ofz") return Math.max(0, rAt + OFZ_TARGET_SPREAD);
+    if (kind === "corp_bond") {
+      return Math.max(0, rAt + CORP_TARGET_SPREAD - DEFAULT_MU_INPUTS.corpPdAnnual * DEFAULT_MU_INPUTS.lgd);
+    }
+  }
+  return forwardAverage(spotKey, termKey, macro.rateHalfLifeYears, tYears, horizonYears);
+}
+
 function processAnnualReinvest(
   buckets: YearBuckets[],
-  flowsLen: number,
+  kindByRow: SandboxInstrumentKind[],
   horizonYears: number,
   reinvestMode: SandboxReinvestMode,
   macro: SandboxMacroConfig,
   taxFn: (base: number) => number,
 ) {
-  const spotKey = macro.spotKeyRatePercent / 100;
-  const termKey = macro.terminalKeyRatePercent / 100;
-  const reinvestGainByRow = Array.from({ length: flowsLen }, () => 0);
+  const reinvestGainByRow = Array.from({ length: kindByRow.length }, () => 0);
   const netCashOutputs: Array<{ date: string; amountRub: number }> = [];
   const ledger: SandboxYearLedgerRow[] = [];
   let totalCashTax = 0;
@@ -89,9 +110,9 @@ function processAnnualReinvest(
     for (const ev of b.events) {
       const taxedAtSource = ev.kind === "dividend" || (ev.kind === "coupon" && ev.account === "bs");
       const netAmt = taxedAtSource ? ev.amountRub * (1 - ratio) : ev.amountRub;
-      if (reinvestMode === "fdm_curve") {
+      if (reinvestMode !== "none") {
         const dt = Math.max(0, horizonYears - ev.tYears);
-        const fwd = dt > 0 ? forwardAverage(spotKey, termKey, macro.rateHalfLifeYears, ev.tYears, horizonYears) : 0;
+        const fwd = reinvestRateForEvent(kindByRow[ev.rowIndex], ev.tYears, horizonYears, reinvestMode, macro);
         const growth = netAmt * (Math.pow(1 + fwd, dt) - 1);
         reinvestGainByRow[ev.rowIndex] = (reinvestGainByRow[ev.rowIndex] ?? 0) + growth;
         if (ev.account === "bs") reinvestBsProfit += growth;
@@ -153,7 +174,9 @@ export function runTaxLedger(
   const taxFn = taxScaleMode === "2027_363fz" ? applyProgressiveTax2027 : applyProgressiveTax;
   const iisTermStatus = calcIis3TermStatus(iisOpenYear, Number(asOfDate.slice(0, 4)) || 2026, horizonYears);
   const buckets = collectBuckets(flows, totalYears);
-  const annual = processAnnualReinvest(buckets, flows.length, horizonYears, reinvestMode, macro, taxFn);
+  const annual = processAnnualReinvest(
+    buckets, flows.map((f) => f.kind), horizonYears, reinvestMode, macro, taxFn,
+  );
 
   let bsSpotGoldExempt = 0;
   let bsLdvPool = 0;

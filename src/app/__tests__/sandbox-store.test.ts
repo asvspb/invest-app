@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { MAX_SANDBOX_ROWS, normalizeSandboxWeights, PLAN_V24_SANDBOX_ROWS, useSandboxStore } from "../sandbox-store";
+import {
+  defaultSandboxState,
+  MAX_SANDBOX_ROWS,
+  normalizeSandboxWeights,
+  PLAN_V24_SANDBOX_ROWS,
+  useSandboxStore,
+} from "../sandbox-store";
 
 describe("sandbox-store", () => {
-  it("PLAN_V24_SANDBOX_ROWS sums to 100% and sets GLDRUB_TOM on bs", () => {
+  it("PLAN_V24_SANDBOX_ROWS defaults to 5y, includes RU000A105SG2 (5%), sums to 100%, and sets GLDRUB_TOM on bs", () => {
+    expect(defaultSandboxState().horizonYears).toBe(5);
     const sum = PLAN_V24_SANDBOX_ROWS.reduce((s, r) => s + r.weightPercent, 0);
     expect(sum).toBe(100);
+    expect(PLAN_V24_SANDBOX_ROWS.find((r) => r.secid === "RU000A105SG2")?.weightPercent).toBe(5);
     const gld = PLAN_V24_SANDBOX_ROWS.find((r) => r.secid === "GLDRUB_TOM");
     expect(gld?.account).toBe("bs");
   });
@@ -30,5 +38,26 @@ describe("sandbox-store", () => {
     }
     expect(store.addTicker("OVER_LIMIT")).toBe("limit");
     store.applyPresetV24();
+  });
+
+  it("syncFromAdvisor transfers 30/30/30/5/5, target_roll, 14% key rate, and opens 5y horizon", () => {
+    const store = useSandboxStore();
+    store.syncFromAdvisor({
+      allocation: {
+        money_market: 30, ofz_pd_ladder: 30, corporate_bonds: 30,
+        replacement_bonds: 5, gold: 5, index_equities: 0, bank_deposits: 0,
+      },
+      capitalRub: 27_000_000,
+      iisRub: 25_000_000,
+      horizonYears: 4,
+      iisOpenYear: 2026,
+      reinvestMode: "target_roll",
+      keyRatePercent: 14,
+    });
+    expect(store.draft.value.horizonYears).toBe(5);
+    expect(store.draft.value.reinvestMode).toBe("target_roll");
+    expect(store.draft.value.customKeyRatePercent).toBe(14);
+    const totalW = store.draft.value.rows.reduce((s, r) => s + r.weightPercent, 0);
+    expect(totalW).toBe(100);
   });
 });

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { activateTab } from "../../ui/tabs";
 import { showToast } from "../../ui/toast";
+import { useSandboxStore } from "../sandbox-store";
 import AdvisorAudit from "./AdvisorAudit.vue";
 import AdvisorDeposit from "./AdvisorDeposit.vue";
 import AdvisorDonut from "./AdvisorDonut.vue";
@@ -61,6 +63,23 @@ async function handleApprove(): Promise<void> {
   if (policyMessage.value.startsWith("Политика ")) {
     showToast("Политика утверждена", "success");
   }
+}
+
+const { syncFromAdvisor, setPortfolioMode } = useSandboxStore();
+
+function openInSandbox(): void {
+  if (!inputs.value) return;
+  syncFromAdvisor({
+    allocation: allocation.value,
+    capitalRub: inputs.value.capitalRub,
+    iisRub: inputs.value.iisRub,
+    horizonYears: inputs.value.horizonYears,
+    iisOpenYear: Number(iisOpenYearRaw.value) || 2026,
+    reinvestMode: reinvestMode.value,
+    keyRatePercent: inputs.value.keyRatePercent,
+  });
+  setPortfolioMode("sandbox");
+  activateTab("portfolio");
 }
 
 function handleCopyReport(): void {
@@ -144,7 +163,12 @@ const TABS = computed(() => [
       <div class="adv-analytics">
         <p v-if="!inputs" class="form-error" role="alert">{{ errorText }}</p>
         <section v-if="summary && tax" class="adv-section adv-summary-sec">
-          <div class="adv-section-head"><h3>Итоги портфеля</h3></div>
+          <div class="adv-section-head">
+            <h3>Итоги портфеля</h3>
+            <button v-if="inputs" type="button" class="btn btn-secondary btn-sm" @click="openInSandbox">
+              Собрать в Конструкторе →
+            </button>
+          </div>
           <AdvisorSummary :summary="summary" :tax="tax" :projection="projection"
             :external-cushion-rub="inputs?.externalCushionRub"
             :external-cushion-note="cushionNote || undefined" />

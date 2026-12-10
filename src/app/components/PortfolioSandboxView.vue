@@ -18,6 +18,7 @@ const {
   spotUsdRub,
   spotGoldRubPerGram,
   spotKeyRatePercent,
+  effectiveKeyRate,
   missingSecids,
   stale,
   loading,
@@ -111,6 +112,7 @@ async function onTransferConfirm(): Promise<void> {
       :spot-usd-rub="spotUsdRub"
       :spot-gold-rub-per-gram="spotGoldRubPerGram"
       :spot-key-rate-percent="spotKeyRatePercent"
+      :effective-key-rate="effectiveKeyRate"
       @patch="updateParams"
     />
 

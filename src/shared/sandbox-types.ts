@@ -17,7 +17,7 @@ export type SandboxInstrumentKind =
 
 export type SandboxAccount = "iis3" | "bs";
 export type MacroPresetId = "hist_10y" | "hist_15y" | "hist_20y" | "ppp_parity" | "custom";
-export type SandboxReinvestMode = "fdm_curve" | "none";
+export type SandboxReinvestMode = "fdm_curve" | "target_roll" | "none";
 export type SandboxTaxScaleMode = "2026_13_15" | "2027_363fz";
 
 export interface SandboxMacroConfig {
@@ -132,6 +132,13 @@ export interface SandboxYearLedgerRow {
   reinvestBalanceEndRub: number;
 }
 
+export interface SandboxCheckpoint {
+  years: number;
+  netFinalRub: number;
+  nominalCagrNetPercent: number;
+  iisExempt: boolean;
+}
+
 export interface SandboxSimResult {
   asOfDate: string;
   endDate: string;
@@ -153,6 +160,11 @@ export interface SandboxSimResult {
   rows: SandboxRowResult[];
   yearlyLedger: SandboxYearLedgerRow[];
   warningsRu: string[];
+  checkpoints?: {
+    point3y: SandboxCheckpoint;
+    pointHorizon: SandboxCheckpoint;
+    point5y: SandboxCheckpoint;
+  };
 }
 
 export interface SandboxSearchItem {

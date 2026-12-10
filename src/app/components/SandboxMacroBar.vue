@@ -9,6 +9,7 @@ const props = defineProps<{
   spotUsdRub: number;
   spotGoldRubPerGram: number;
   spotKeyRatePercent: number;
+  effectiveKeyRate: number;
 }>();
 
 const emit = defineEmits<{
@@ -57,9 +58,23 @@ const numVal = (e: Event, fallback: number): number => {
         <span>Реинвест купонов</span>
         <select class="form-control form-select" :value="props.draft.reinvestMode"
           @change="emit('patch', { reinvestMode: ($event.target as HTMLSelectElement).value as SandboxReinvestMode })">
-          <option value="fdm_curve">В ФДМ по кривой КС ({{ props.spotKeyRatePercent }}% → 8%)</option>
+          <option value="fdm_curve">В ФДМ по кривой КС ({{ props.effectiveKeyRate }}% → 8%)</option>
+          <option value="target_roll">Ролловер в облигации (+1,0 / +1,5 п.п. к КС)</option>
           <option value="none">Без реинвеста (вывод / 0%)</option>
         </select>
+      </label>
+
+      <label class="sbx-field">
+        <span>Ключевая ставка КС, %</span>
+        <div class="input-with-btn">
+          <input type="number" class="form-control tabular-nums" min="1" max="40" step="0.25"
+            :value="props.effectiveKeyRate"
+            @change="emit('patch', { customKeyRatePercent: Math.min(40, Math.max(1, numVal($event, props.spotKeyRatePercent))) })">
+          <button v-if="props.draft.customKeyRatePercent !== null" type="button" class="btn btn-secondary btn-sm"
+            title="Сбросить к живой КС ЦБ" @click="emit('patch', { customKeyRatePercent: null })">
+            ЦБ ({{ props.spotKeyRatePercent }}%)
+          </button>
+        </div>
       </label>
 
       <label class="sbx-field">

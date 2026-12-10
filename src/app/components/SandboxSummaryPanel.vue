@@ -42,10 +42,18 @@ function confirmTransfer(): void {
       </div>
 
       <div class="pf-kpi-card">
-        <span class="pf-kpi-label">Итоговый капитал (чистыми)</span>
+        <span class="pf-kpi-label">Итоговый капитал ({{ props.sim.horizonYears }} л., чистыми)</span>
         <span class="pf-kpi-value tabular-nums">{{ money(props.sim.netFinalRub) }} ₽</span>
         <span class="pf-kpi-sub tabular-nums" :class="props.sim.netProfitRub >= 0 ? 'profit-positive' : 'profit-negative'">
-          Чистая прибыль: {{ props.sim.netProfitRub >= 0 ? "+" : "−" }}{{ money(Math.abs(props.sim.netProfitRub)) }} ₽ за {{ props.sim.horizonYears }} г.
+          Чистая прибыль: {{ props.sim.netProfitRub >= 0 ? "+" : "−" }}{{ money(Math.abs(props.sim.netProfitRub)) }} ₽
+        </span>
+        <span v-if="props.sim.checkpoints && props.sim.horizonYears !== 3" class="pf-kpi-sub tabular-nums">
+          3 г.: {{ money(props.sim.checkpoints.point3y.netFinalRub) }} ₽
+          ({{ props.sim.checkpoints.point3y.nominalCagrNetPercent.toFixed(2) }} %<template v-if="!props.sim.checkpoints.point3y.iisExempt">, досрочно ИИС</template>)
+        </span>
+        <span v-if="props.sim.checkpoints && props.sim.horizonYears !== 5" class="pf-kpi-sub tabular-nums">
+          5 лет: {{ money(props.sim.checkpoints.point5y.netFinalRub) }} ₽
+          ({{ props.sim.checkpoints.point5y.nominalCagrNetPercent.toFixed(2) }} %<template v-if="!props.sim.checkpoints.point5y.iisExempt">, досрочно ИИС</template>)
         </span>
       </div>
 

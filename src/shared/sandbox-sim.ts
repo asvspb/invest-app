@@ -8,7 +8,13 @@ import { calculateXirr, type CashflowPoint } from "./bond-xirr";
 import { addDaysIso, computeInstrumentFlows, type InstrumentFlowOutput } from "./sandbox-instrument-flows";
 import { buildMacroSummary } from "./sandbox-macro";
 import { runTaxLedger, type LedgerSimOutput } from "./sandbox-tax-ledger";
-import type { SandboxReinvestMode, SandboxRowResult, SandboxSimInput, SandboxSimResult } from "./sandbox-types";
+import type {
+  SandboxCheckpoint,
+  SandboxReinvestMode,
+  SandboxRowResult,
+  SandboxSimInput,
+  SandboxSimResult,
+} from "./sandbox-types";
 
 const DAYS_PER_YEAR = 365;
 
@@ -23,17 +29,11 @@ function buildRowResults(
     totalReinvestGain += reinvestGainGrossRub;
     const grossTotalEndRub = f.couponsAndDivsGrossRub + f.terminalProceedsGrossRub + reinvestGainGrossRub;
     return {
-      secid: f.secid,
-      shortName: f.shortName,
-      kind: f.kind,
-      account: f.account,
+      secid: f.secid, shortName: f.shortName, kind: f.kind, account: f.account,
       targetWeightPercent: f.targetWeightPercent,
       actualWeightPercent: safeCapital > 0 ? Number(((f.investedRub / safeCapital) * 100).toFixed(2)) : 0,
-      lots: f.lots,
-      quantity: f.quantity,
-      dirtyLotCostRub: f.dirtyLotCostRub,
-      investedRub: Math.round(f.investedRub),
-      uninvestedCashRub: Math.round(f.uninvestedCashRub),
+      lots: f.lots, quantity: f.quantity, dirtyLotCostRub: f.dirtyLotCostRub,
+      investedRub: Math.round(f.investedRub), uninvestedCashRub: Math.round(f.uninvestedCashRub),
       couponsAndDivsGrossRub: Math.round(f.couponsAndDivsGrossRub),
       terminalProceedsGrossRub: Math.round(f.terminalProceedsGrossRub),
       reinvestGainGrossRub: Math.round(reinvestGainGrossRub),
@@ -57,9 +57,7 @@ function computePortfolioXirr(
   if (investedRub <= 0) return null;
   const xirrFlows: CashflowPoint[] = [{ date: asOfDate, amount: -investedRub }];
   if (reinvestMode === "none") {
-    for (const ev of ledgerOut.netCashOutputs) {
-      xirrFlows.push({ date: ev.date, amount: ev.amountRub });
-    }
+    for (const ev of ledgerOut.netCashOutputs) xirrFlows.push({ date: ev.date, amount: ev.amountRub });
     const exitTotal = flows.reduce((s, f) => s + f.exitMarketValueRub, 0);
     const terminalNet = exitTotal - ledgerOut.incrementalTerminalTaxRub;
     if (terminalNet !== 0) xirrFlows.push({ date: endDate, amount: terminalNet });
@@ -70,8 +68,8 @@ function computePortfolioXirr(
   return raw !== null ? Number(raw.toFixed(2)) : null;
 }
 
-export function simulateSandboxPortfolio(input: SandboxSimInput): SandboxSimResult {
-  const safeH = Math.max(0.25, Math.min(20, Number.isFinite(input.horizonYears) ? input.horizonYears : 4));
+function runCoreSimulation(input: SandboxSimInput): Omit<SandboxSimResult, "checkpoints"> {
+  const safeH = Math.max(0.25, Math.min(20, Number.isFinite(input.horizonYears) ? input.horizonYears : 5));
   const safeCapital = Math.max(0, Number.isFinite(input.capitalRub) ? input.capitalRub : 0);
   const endDate = addDaysIso(input.asOfDate, safeH * DAYS_PER_YEAR);
   const macroSummary = buildMacroSummary(input.macro, safeH);
@@ -81,7 +79,7 @@ export function simulateSandboxPortfolio(input: SandboxSimInput): SandboxSimResu
     .filter((pair): pair is { row: typeof pair.row; spec: NonNullable<typeof pair.spec> } => pair.spec !== undefined);
 
   const flows = validPairs.map((pair, idx) =>
-    computeInstrumentFlows(idx, pair.row, pair.spec, safeCapital, input.asOfDate, endDate, safeH, input.macro),
+    computeInstrumentFlows(idx, pair.row, pair.spec, safeCapital, input.asOfDate, endDate, safeH, input.macro, input.reinvestMode),
   );
 
   const totalWeightPercent = input.rows.reduce((s, r) => s + Math.max(0, r.weightPercent), 0);
@@ -115,4 +113,23 @@ export function simulateSandboxPortfolio(input: SandboxSimInput): SandboxSimResu
     iisTermStatus: ledgerOut.iisTermStatus, rows, yearlyLedger: ledgerOut.yearlyLedger,
     warningsRu: ledgerOut.warningsRu,
   };
+}
+
+const toCheckpoint = (r: Omit<SandboxSimResult, "checkpoints">): SandboxCheckpoint => ({
+  years: r.horizonYears,
+  netFinalRub: r.netFinalRub,
+  nominalCagrNetPercent: r.nominalCagrNetPercent,
+  iisExempt: r.iisTermStatus.iisExempt,
+});
+
+export function simulateSandboxPortfolio(input: SandboxSimInput): SandboxSimResult {
+  const base = runCoreSimulation(input);
+  const pointHorizon = toCheckpoint(base);
+  const point3y = base.horizonYears === 3
+    ? pointHorizon
+    : toCheckpoint(runCoreSimulation({ ...input, horizonYears: 3 }));
+  const point5y = base.horizonYears === 5
+    ? pointHorizon
+    : toCheckpoint(runCoreSimulation({ ...input, horizonYears: 5 }));
+  return { ...base, checkpoints: { point3y, pointHorizon, point5y } };
 }

@@ -94,9 +94,6 @@ export function useSandboxPortfolio() {
       if (typeof res.profile.capitalRub === "number" && res.profile.capitalRub > 0) {
         patch.capitalRub = res.profile.capitalRub;
       }
-      if (typeof res.profile.horizonYears === "number" && res.profile.horizonYears >= 1) {
-        patch.horizonYears = res.profile.horizonYears;
-      }
       if (Object.keys(patch).length > 0) store.updateParams(patch);
     } catch { /* silent fallback to neutral defaults */ }
   }
@@ -115,6 +112,8 @@ export function useSandboxPortfolio() {
     void resolveAll(false);
   });
 
+  const effectiveKeyRate = computed(() => store.draft.value.customKeyRatePercent ?? spotKeyRatePercent.value);
+
   const simResult = computed<SandboxSimResult>(() => {
     const d = store.draft.value;
     return simulateSandboxPortfolio({
@@ -130,7 +129,7 @@ export function useSandboxPortfolio() {
         customXauUsdCagrPercent: d.customXauUsdCagrPercent,
         spotUsdRub: spotUsdRub.value,
         spotGoldRubPerGram: spotGoldRubPerGram.value,
-        spotKeyRatePercent: spotKeyRatePercent.value,
+        spotKeyRatePercent: effectiveKeyRate.value,
         terminalKeyRatePercent: 8.0,
         rateHalfLifeYears: 2.0,
         inflationRubPercent: 4.4,
@@ -147,6 +146,7 @@ export function useSandboxPortfolio() {
     spotUsdRub,
     spotGoldRubPerGram,
     spotKeyRatePercent,
+    effectiveKeyRate,
     missingSecids,
     stale,
     loading,

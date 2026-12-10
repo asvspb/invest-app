@@ -5,6 +5,7 @@
  */
 
 import { computed, ref } from "vue";
+import type { Allocation } from "@shared/advisor-types";
 import type {
   MacroPresetId,
   SandboxAccount,
@@ -22,6 +23,7 @@ export interface SandboxDraftState {
   iisOpenYear: number;
   reinvestMode: SandboxReinvestMode;
   taxScaleMode: SandboxTaxScaleMode;
+  customKeyRatePercent: number | null;
   macroPreset: MacroPresetId;
   customFxCagrPercent: number;
   customXauUsdCagrPercent: number;
@@ -33,17 +35,18 @@ export const PLAN_V24_SANDBOX_ROWS: readonly SandboxDraftRow[] = [
   { secid: "SU26242RMFS6", weightPercent: 5, account: "iis3" },
   { secid: "SU26239RMFS2", weightPercent: 5, account: "iis3" },
   { secid: "OBLG", weightPercent: 20, account: "iis3" },
-  { secid: "GOLD", weightPercent: 5, account: "iis3" },
+  { secid: "RU000A105SG2", weightPercent: 5, account: "iis3" },
   { secid: "GLDRUB_TOM", weightPercent: 5, account: "bs" },
 ];
 
 export function defaultSandboxState(): SandboxDraftState {
   return {
     capitalRub: 1_000_000,
-    horizonYears: 4,
+    horizonYears: 5,
     iisOpenYear: 2026,
     reinvestMode: "fdm_curve",
     taxScaleMode: "2026_13_15",
+    customKeyRatePercent: null,
     macroPreset: "hist_10y",
     customFxCagrPercent: 2.52,
     customXauUsdCagrPercent: 12.31,
@@ -70,6 +73,51 @@ export function normalizeSandboxWeights(rows: SandboxDraftRow[]): SandboxDraftRo
   return scaled;
 }
 
+export function buildRowsFromAllocation(
+  allocation: Allocation,
+  capitalRub: number,
+  iisRub: number,
+): SandboxDraftRow[] {
+  const bsBudgetPct = capitalRub > 0 ? Math.max(0, ((capitalRub - Math.max(0, iisRub)) / capitalRub) * 100) : 0;
+  let bsUsed = 0;
+  const rows: SandboxDraftRow[] = [];
+  const pushRow = (secid: string, weight: number, account: SandboxAccount): void => {
+    const w = Math.round(weight * 2) / 2;
+    if (w <= 0) return;
+    const prev = rows.find((r) => r.secid === secid);
+    if (prev) prev.weightPercent += w;
+    else rows.push({ secid, weightPercent: w, account });
+  };
+
+  if (allocation.money_market > 0) pushRow("LQDT", allocation.money_market, "iis3");
+  if (allocation.bank_deposits > 0) {
+    pushRow("LQDT", allocation.bank_deposits, "bs");
+    bsUsed += allocation.bank_deposits;
+  }
+  if (allocation.ofz_pd_ladder > 0) {
+    const half = Math.round((allocation.ofz_pd_ladder / 2) * 2) / 2;
+    pushRow("SU26242RMFS6", half, "iis3");
+    pushRow("SU26239RMFS2", allocation.ofz_pd_ladder - half, "iis3");
+  }
+  if (allocation.corporate_bonds > 0) pushRow("OBLG", allocation.corporate_bonds, "iis3");
+  if (allocation.replacement_bonds > 0) pushRow("RU000A105SG2", allocation.replacement_bonds, "iis3");
+  if (allocation.index_equities > 0) pushRow("SBMX", allocation.index_equities, "iis3");
+  if (allocation.gold > 0) {
+    const useSpot = bsBudgetPct - bsUsed >= allocation.gold - 0.5;
+    pushRow(useSpot ? "GLDRUB_TOM" : "GOLD", allocation.gold, useSpot ? "bs" : "iis3");
+    if (useSpot) bsUsed += allocation.gold;
+  }
+
+  for (const id of ["OBLG", "LQDT"]) {
+    const row = rows.find((r) => r.secid === id && r.account === "iis3");
+    if (row && bsUsed + row.weightPercent <= bsBudgetPct + 1) {
+      row.account = "bs";
+      bsUsed += row.weightPercent;
+    }
+  }
+  return rows;
+}
+
 function loadDraft(): SandboxDraftState {
   const def = defaultSandboxState();
   try {
@@ -82,8 +130,9 @@ function loadDraft(): SandboxDraftState {
       capitalRub: typeof parsed.capitalRub === "number" && parsed.capitalRub >= 0 ? parsed.capitalRub : def.capitalRub,
       horizonYears: typeof parsed.horizonYears === "number" && parsed.horizonYears >= 1 ? parsed.horizonYears : def.horizonYears,
       iisOpenYear: typeof parsed.iisOpenYear === "number" ? parsed.iisOpenYear : def.iisOpenYear,
-      reinvestMode: parsed.reinvestMode === "none" ? "none" : "fdm_curve",
+      reinvestMode: parsed.reinvestMode === "none" || parsed.reinvestMode === "target_roll" ? parsed.reinvestMode : "fdm_curve",
       taxScaleMode: parsed.taxScaleMode === "2027_363fz" ? "2027_363fz" : "2026_13_15",
+      customKeyRatePercent: typeof parsed.customKeyRatePercent === "number" ? parsed.customKeyRatePercent : null,
       macroPreset: parsed.macroPreset ?? "hist_10y",
       customFxCagrPercent: typeof parsed.customFxCagrPercent === "number" ? parsed.customFxCagrPercent : def.customFxCagrPercent,
       customXauUsdCagrPercent: typeof parsed.customXauUsdCagrPercent === "number" ? parsed.customXauUsdCagrPercent : def.customXauUsdCagrPercent,
@@ -112,18 +161,16 @@ function saveDraft(): void {
 export function useSandboxStore() {
   const secidSet = computed(() => new Set(draft.value.rows.map((r) => r.secid)));
 
-  function updateParams(patch: Partial<Omit<SandboxDraftState, "rows">>): void {
+  const updateParams = (patch: Partial<Omit<SandboxDraftState, "rows">>): void => {
     draft.value = { ...draft.value, ...patch };
     saveDraft();
-  }
+  };
 
   function addTicker(secidRaw: string, preferredAccount?: SandboxAccount): "added" | "exists" | "limit" {
     const secid = secidRaw.trim().toUpperCase();
-    if (!secid) return "exists";
-    if (draft.value.rows.some((r) => r.secid === secid)) return "exists";
+    if (!secid || draft.value.rows.some((r) => r.secid === secid)) return "exists";
     if (draft.value.rows.length >= MAX_SANDBOX_ROWS) return "limit";
-    const curSum = draft.value.rows.reduce((s, r) => s + r.weightPercent, 0);
-    const rem = Math.max(0, 100 - curSum);
+    const rem = Math.max(0, 100 - draft.value.rows.reduce((s, r) => s + r.weightPercent, 0));
     const weight = rem >= 1 && rem <= 25 ? Math.round(rem * 2) / 2 : 5;
     const account: SandboxAccount = preferredAccount ?? (secid === "GLDRUB_TOM" ? "bs" : "iis3");
     draft.value.rows = [...draft.value.rows, { secid, weightPercent: weight, account }];
@@ -131,43 +178,61 @@ export function useSandboxStore() {
     return "added";
   }
 
-  function removeTicker(secid: string): void {
+  const removeTicker = (secid: string): void => {
     draft.value.rows = draft.value.rows.filter((r) => r.secid !== secid);
     saveDraft();
-  }
+  };
 
-  function setRowWeight(secid: string, weightPercent: number): void {
+  const setRowWeight = (secid: string, weightPercent: number): void => {
     const clamped = Math.max(0, Math.min(100, Math.round(weightPercent * 2) / 2));
     draft.value.rows = draft.value.rows.map((r) => (r.secid === secid ? { ...r, weightPercent: clamped } : r));
     saveDraft();
-  }
+  };
 
-  function setRowAccount(secid: string, account: SandboxAccount): void {
+  const setRowAccount = (secid: string, account: SandboxAccount): void => {
     draft.value.rows = draft.value.rows.map((r) => (r.secid === secid ? { ...r, account } : r));
     saveDraft();
-  }
+  };
 
-  function applyPresetV24(): void {
+  const applyPresetV24 = (): void => {
     draft.value.rows = PLAN_V24_SANDBOX_ROWS.map((r) => ({ ...r }));
     saveDraft();
-  }
+  };
 
-  function normalizeWeights(): void {
+  const normalizeWeights = (): void => {
     draft.value.rows = normalizeSandboxWeights(draft.value.rows);
     saveDraft();
-  }
+  };
 
-  function clearRows(): void {
+  const clearRows = (): void => {
     draft.value.rows = [];
     saveDraft();
-  }
+  };
 
-  function setPortfolioMode(mode: "live" | "sandbox"): void {
-    portfolioMode.value = mode;
+  function syncFromAdvisor(params: {
+    allocation: Allocation;
+    capitalRub: number;
+    iisRub: number;
+    horizonYears: number;
+    iisOpenYear: number;
+    reinvestMode: SandboxReinvestMode;
+    keyRatePercent: number;
+  }): void {
+    draft.value = {
+      ...draft.value,
+      capitalRub: Math.max(0, params.capitalRub),
+      horizonYears: Math.max(5, Math.min(15, Math.round(params.horizonYears))),
+      iisOpenYear: params.iisOpenYear,
+      reinvestMode: params.reinvestMode,
+      customKeyRatePercent: params.keyRatePercent,
+      rows: buildRowsFromAllocation(params.allocation, params.capitalRub, params.iisRub),
+    };
+    saveDraft();
   }
 
   return {
-    draft, portfolioMode, secidSet, updateParams, addTicker, removeTicker,
-    setRowWeight, setRowAccount, applyPresetV24, normalizeWeights, clearRows, setPortfolioMode,
+    draft, portfolioMode, secidSet, updateParams, addTicker, removeTicker, setRowWeight, setRowAccount,
+    applyPresetV24, normalizeWeights, clearRows, syncFromAdvisor,
+    setPortfolioMode: (mode: "live" | "sandbox"): void => { portfolioMode.value = mode; },
   };
 }

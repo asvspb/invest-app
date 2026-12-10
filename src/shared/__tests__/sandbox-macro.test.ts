@@ -65,4 +65,48 @@ describe("sandbox-macro", () => {
     });
     expect(res.grossFinalRub).toBeGreaterThan(1_700_000);
   });
+
+  it("computes 3y/H/5y checkpoints and preserves target_roll > fdm_curve > none ordering", () => {
+    const baseSpecs = {
+      SU26242: {
+        secid: "SU26242", isin: null, shortName: "SU26242", kind: "ofz" as const, assetClass: "ofz_pd_ladder" as const,
+        boardId: "TQOB", lotSize: 1, currency: "RUB" as const, fxToRub: 1, cleanPriceRub: 850,
+        accruedIntRub: 0, dirtyLotCostRub: 850, faceValueNative: 1000, matDate: "2029-08-29",
+        offerDate: null, ytmPercent: 15.6,
+        couponsNative: [
+          { date: "2027-03-01", value: 44.88 }, { date: "2027-09-01", value: 44.88 },
+          { date: "2028-03-01", value: 44.88 }, { date: "2028-09-01", value: 44.88 },
+          { date: "2029-03-01", value: 44.88 }, { date: "2029-08-29", value: 44.88 },
+        ],
+        amortizationsNative: [], terPercent: 0, dividendYieldPercent: 0,
+        expectedTotalReturnPercent: null, ldvEligible: true, spotGoldArt217Exempt: false, iis3BrokerWarningRu: null,
+      },
+      OBLG: {
+        secid: "OBLG", isin: null, shortName: "OBLG", kind: "fund_other" as const, assetClass: "corporate_bonds" as const,
+        boardId: "TQTF", lotSize: 1, currency: "RUB" as const, fxToRub: 1, cleanPriceRub: 100,
+        accruedIntRub: 0, dirtyLotCostRub: 100, faceValueNative: 0, matDate: null,
+        offerDate: null, ytmPercent: null, couponsNative: [], amortizationsNative: [],
+        terPercent: 0.69, dividendYieldPercent: 0, expectedTotalReturnPercent: 13.0,
+        ldvEligible: true, spotGoldArt217Exempt: false, iis3BrokerWarningRu: null,
+      },
+    };
+    const common = {
+      asOfDate: "2026-12-10", horizonYears: 5, capitalRub: 1_000_000, iisOpenYear: 2026,
+      taxScaleMode: "2026_13_15" as const, macro: BASE_MACRO,
+      rows: [
+        { secid: "SU26242", weightPercent: 50, account: "iis3" as const },
+        { secid: "OBLG", weightPercent: 50, account: "iis3" as const },
+      ],
+      specs: baseSpecs,
+    };
+    const roll = simulateSandboxPortfolio({ ...common, reinvestMode: "target_roll" });
+    const fdm = simulateSandboxPortfolio({ ...common, reinvestMode: "fdm_curve" });
+    const none = simulateSandboxPortfolio({ ...common, reinvestMode: "none" });
+
+    expect(roll.checkpoints?.point3y.iisExempt).toBe(false);
+    expect(roll.checkpoints?.point5y.iisExempt).toBe(true);
+    expect(roll.checkpoints!.point5y.netFinalRub).toBeGreaterThan(roll.checkpoints!.point3y.netFinalRub);
+    expect(roll.netFinalRub).toBeGreaterThan(fdm.netFinalRub);
+    expect(fdm.netFinalRub).toBeGreaterThan(none.netFinalRub);
+  });
 });

@@ -5,12 +5,14 @@
 
 import { parseIsoDate, toIsoDate } from "./bond-dates";
 import { priceBondByYield } from "./bond-xirr";
-import { forwardAverage, forwardRateAt } from "./portfolio-bond-mu";
+import { effectiveCorporateMu, effectiveOfzLadderMu, forwardAverage, forwardRateAt } from "./portfolio-bond-mu";
+import { DEFAULT_MU_INPUTS } from "./portfolio-mu";
 import { fxMultiplierAt, goldRubMultiplierAt, resolveMacroRates } from "./sandbox-macro";
 import type {
   SandboxAccount,
   SandboxDraftRow,
   SandboxMacroConfig,
+  SandboxReinvestMode,
   SandboxSecuritySpec,
 } from "./sandbox-types";
 import type { BondCouponItem } from "./types";
@@ -191,6 +193,7 @@ function buildNonBondFlows(
   horizonYears: number,
   totalYears: number,
   macro: SandboxMacroConfig,
+  reinvestMode: SandboxReinvestMode,
 ): FlowMetrics {
   const { fxCagrPercent, xauUsdCagrPercent } = resolveMacroRates(macro);
   const spotKey = macro.spotKeyRatePercent / 100;
@@ -212,7 +215,14 @@ function buildNonBondFlows(
     return { couponsAndDivsGrossRub: 0, principalPaidInsideRub: 0, exitMarketValueRub: terminal, terminalProceedsGrossRub: terminal, capitalGainRub: terminal - investedRub, heldYearsForLdv: horizonYears, events: [] };
   }
   if (spec.kind === "fund_other") {
-    const rNet = ((spec.expectedTotalReturnPercent ?? 12) - spec.terPercent) / 100;
+    const curve = { spot: spotKey, terminal: termKey, halfLifeYears: macro.rateHalfLifeYears };
+    const reins = { mode: reinvestMode, yieldShiftPp: 0 };
+    const baseGross = spec.assetClass === "ofz_pd_ladder"
+      ? effectiveOfzLadderMu(DEFAULT_MU_INPUTS.ytmOfzLadder, horizonYears, curve, reins)
+      : spec.assetClass === "corporate_bonds"
+        ? effectiveCorporateMu(DEFAULT_MU_INPUTS.ytmCorpAa, DEFAULT_MU_INPUTS.corpPdAnnual * DEFAULT_MU_INPUTS.lgd, horizonYears, curve, reins)
+        : (spec.expectedTotalReturnPercent ?? 12) / 100;
+    const rNet = Math.max(-0.5, baseGross - spec.terPercent / 100);
     const terminal = investedRub * Math.pow(1 + rNet, horizonYears);
     return { couponsAndDivsGrossRub: 0, principalPaidInsideRub: 0, exitMarketValueRub: terminal, terminalProceedsGrossRub: terminal, capitalGainRub: terminal - investedRub, heldYearsForLdv: horizonYears, events: [] };
   }
@@ -249,6 +259,7 @@ export function computeInstrumentFlows(
   endDate: string,
   horizonYears: number,
   macro: SandboxMacroConfig,
+  reinvestMode: SandboxReinvestMode = "fdm_curve",
 ): InstrumentFlowOutput {
   const safeWeight = Math.max(0, row.weightPercent);
   const targetRub = Math.max(0, capitalRub) * (safeWeight / 100);
@@ -273,7 +284,7 @@ export function computeInstrumentFlows(
 
   const flowRes = isBondKind(spec.kind)
     ? buildBondFlows(rowIndex, row, spec, quantity, investedRub, asOfDate, endDate, horizonYears, totalYears, macro)
-    : buildNonBondFlows(rowIndex, row, spec, investedRub, asOfDate, horizonYears, totalYears, macro);
+    : buildNonBondFlows(rowIndex, row, spec, investedRub, asOfDate, horizonYears, totalYears, macro, reinvestMode);
 
   return {
     rowIndex, secid: spec.secid, shortName: spec.shortName, kind: spec.kind, account: row.account,
