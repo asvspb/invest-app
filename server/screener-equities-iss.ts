@@ -1,0 +1,199 @@
+/**
+ * @fileoverview Cached MOEX ISS loaders for Russian equities (TQBR), dividends and indices (Stage 2).
+ * Uses concurrency pool (limit 4), 60-min TTL cache, and stale fallback.
+ */
+
+import { fetchWithTimeout } from "./http";
+import { getCachedKeyRate } from "./key-rate-state";
+import { loadCached, type LoadedBoard } from "./screener-iss";
+import { cell, num, pickVolumeRub, readIssTable, txt } from "./screener-parse";
+import { SECTOR_WATCHLIST } from "../src/shared/sector-rules";
+import { EQUITY_PASSPORTS } from "../src/shared/screener-equity-registry";
+import type {
+  EquityDividendItem,
+  EquitySeriesPoint,
+  RawEquityCandidate,
+  RawIndexInput,
+} from "../src/shared/screener-types";
+
+const ISS_ROOT = "http://iss.moex.com/iss";
+const CONCURRENCY_LIMIT = 4;
+const HISTORY_CALENDAR_DAYS = 380;
+const PAGE_SIZE = 100;
+
+async function fetchJson(path: string): Promise<unknown> {
+  const resp = await fetchWithTimeout(`${ISS_ROOT}${path}`);
+  if (!resp.ok) throw new Error(`MOEX ISS HTTP ${resp.status}`);
+  return resp.json();
+}
+
+async function mapPool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  async function worker(): Promise<void> {
+    while (cursor < items.length) {
+      const idx = cursor;
+      cursor += 1;
+      results[idx] = await fn(items[idx]!);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
+  return results;
+}
+
+async function fetchSeries(engineMarketPath: string, secid: string): Promise<EquitySeriesPoint[]> {
+  const till = new Date().toLocaleDateString("sv-SE");
+  const from = new Date(Date.now() - HISTORY_CALENDAR_DAYS * 86_400_000).toLocaleDateString("sv-SE");
+  const points: EquitySeriesPoint[] = [];
+  for (let start = 0; start < 400; start += PAGE_SIZE) {
+    const raw = await fetchJson(
+      `/history/${engineMarketPath}/securities/${encodeURIComponent(secid)}.json`
+      + `?iss.meta=off&from=${from}&till=${till}&history.columns=TRADEDATE,CLOSE,VALUE&start=${start}`,
+    );
+    const tbl = readIssTable(raw, "history");
+    if (!tbl || tbl.rows.length === 0) break;
+    for (const row of tbl.rows) {
+      const date = txt(cell(row, tbl.columns, "TRADEDATE"));
+      const close = num(cell(row, tbl.columns, "CLOSE"));
+      const valueRub = num(cell(row, tbl.columns, "VALUE")) ?? undefined;
+      if (date && close !== null && close > 0) points.push({ date, close, valueRub });
+    }
+    if (tbl.rows.length < PAGE_SIZE) break;
+  }
+  return points.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+async function fetchDividends(secid: string): Promise<EquityDividendItem[]> {
+  const raw = await fetchJson(`/securities/${encodeURIComponent(secid)}/dividends.json?iss.meta=off`);
+  const tbl = readIssTable(raw, "dividends");
+  if (!tbl) return [];
+  const out: EquityDividendItem[] = [];
+  for (const row of tbl.rows) {
+    const date = txt(cell(row, tbl.columns, "registryclosedate"));
+    const value = num(cell(row, tbl.columns, "value"));
+    if (date && value !== null && value > 0) {
+      out.push({ registryCloseDate: date, value, currencyId: txt(cell(row, tbl.columns, "currencyid")) ?? undefined });
+    }
+  }
+  return out;
+}
+
+interface TqbrQuote {
+  secid: string;
+  isin: string | null;
+  shortName: string;
+  priceRub: number;
+  lotSize: number;
+  listLevel: number;
+  dailyVolumeRub: number;
+  bid: number | null;
+  ask: number | null;
+}
+
+function parseTqbrBoard(raw: unknown): TqbrQuote[] {
+  const secTbl = readIssTable(raw, "securities");
+  const mdTbl = readIssTable(raw, "marketdata");
+  if (!secTbl || !mdTbl) return [];
+  const mdMap = new Map<string, unknown[]>();
+  for (const r of mdTbl.rows) {
+    const id = txt(cell(r, mdTbl.columns, "SECID"));
+    if (id) mdMap.set(id, r);
+  }
+  const out: TqbrQuote[] = [];
+  for (const sec of secTbl.rows) {
+    const secid = txt(cell(sec, secTbl.columns, "SECID"));
+    if (!secid) continue;
+    const listLevel = num(cell(sec, secTbl.columns, "LISTLEVEL")) ?? 3;
+    if (!EQUITY_PASSPORTS[secid] && listLevel !== 1) continue;
+    const md = mdMap.get(secid) ?? [];
+    out.push({
+      secid,
+      isin: txt(cell(sec, secTbl.columns, "ISIN")),
+      shortName: txt(cell(sec, secTbl.columns, "SHORTNAME")) ?? secid,
+      priceRub: num(cell(md, mdTbl.columns, "LAST")) ?? num(cell(md, mdTbl.columns, "MARKETPRICE")) ?? num(cell(sec, secTbl.columns, "PREVPRICE")) ?? 0,
+      lotSize: num(cell(sec, secTbl.columns, "LOTSIZE")) ?? 1,
+      listLevel,
+      dailyVolumeRub: pickVolumeRub(md, mdTbl.columns),
+      bid: num(cell(md, mdTbl.columns, "BID")),
+      ask: num(cell(md, mdTbl.columns, "OFFER")),
+    });
+  }
+  return out;
+}
+
+export async function loadEquitiesBoard(
+  refresh: boolean,
+): Promise<LoadedBoard<{ rows: RawEquityCandidate[]; imoexSeries: EquitySeriesPoint[] }>> {
+  return loadCached("board:EQUITIES_STAGE2", async () => {
+    const [tqbrRaw, imoexSeries] = await Promise.all([
+      fetchJson("/engines/stock/markets/shares/boards/TQBR/securities.json?iss.meta=off&iss.only=securities,marketdata"),
+      fetchSeries("engines/stock/markets/index", "IMOEX"),
+    ]);
+    const quotes = parseTqbrBoard(tqbrRaw).filter((q) => EQUITY_PASSPORTS[q.secid] !== undefined);
+    const rows = await mapPool(quotes, CONCURRENCY_LIMIT, async (q): Promise<RawEquityCandidate> => {
+      const [history, dividends] = await Promise.all([
+        fetchSeries("engines/stock/markets/shares/boards/TQBR", q.secid).catch(() => []),
+        fetchDividends(q.secid).catch(() => []),
+      ]);
+      return { ...q, history, dividends };
+    });
+    return { rows, imoexSeries };
+  }, refresh);
+}
+
+const MACRO_INDEX_DEFS: ReadonlyArray<{ secid: string; nameRu: string; kind: RawIndexInput["kind"] }> = [
+  { secid: "MCFTR", nameRu: "IMOEX полной доходности (MCFTR)", kind: "macro" },
+  { secid: "RGBITR", nameRu: "ОФЗ полной доходности (RGBITR)", kind: "macro" },
+  { secid: "RUCBTRNS", nameRu: "Корпоративные бонды (RUCBTRNS)", kind: "macro" },
+];
+
+const SECTOR_NAMES_RU: Record<string, string> = {
+  MOEXEU: "Сектор: Электроэнергетика",
+  MOEXIT: "Сектор: IT",
+  MOEXOG: "Сектор: Нефть и газ",
+  MOEXMM: "Сектор: Металлы и добыча",
+  MOEXCN: "Сектор: Потребсектор",
+  MOEXFN: "Сектор: Финансы",
+};
+
+async function fetchRusfarRate(): Promise<number> {
+  try {
+    const raw = await fetchJson("/engines/stock/markets/index/securities/RUSFAR.json?iss.meta=off&iss.only=marketdata");
+    const md = readIssTable(raw, "marketdata");
+    const row = md?.rows[0] ?? [];
+    for (const k of ["CURRENTVALUE", "LASTVALUE", "LAST"]) {
+      const val = md ? num(cell(row, md.columns, k)) : null;
+      if (val !== null && val > 0) return val;
+    }
+  } catch {
+    // fallback to CBR key rate
+  }
+  return getCachedKeyRate();
+}
+
+export async function loadIndicesBoard(
+  refresh: boolean,
+): Promise<LoadedBoard<{ indices: RawIndexInput[]; imoexSeries: EquitySeriesPoint[]; rusfarAnnualPct: number }>> {
+  return loadCached("board:INDICES_STAGE2", async () => {
+    const targets: Array<{ secid: string; nameRu: string; kind: RawIndexInput["kind"] }> = [
+      ...MACRO_INDEX_DEFS,
+      ...SECTOR_WATCHLIST.map((s) => ({
+        secid: s.moexTicker,
+        nameRu: SECTOR_NAMES_RU[s.moexTicker] ?? s.moexTicker,
+        kind: "sector" as const,
+      })),
+    ];
+    const [imoexSeries, rusfarAnnualPct, loaded] = await Promise.all([
+      fetchSeries("engines/stock/markets/index", "IMOEX"),
+      fetchRusfarRate(),
+      mapPool(targets, CONCURRENCY_LIMIT, async (t): Promise<RawIndexInput> => ({
+        secid: t.secid,
+        nameRu: t.nameRu,
+        kind: t.kind,
+        series: await fetchSeries("engines/stock/markets/index", t.secid).catch(() => []),
+      })),
+    ]);
+    const bench: RawIndexInput = { secid: "RUSFAR", nameRu: "Ставка денежного рынка RUSFAR", kind: "benchmark", series: [] };
+    return { indices: [bench, ...loaded], imoexSeries, rusfarAnnualPct };
+  }, refresh);
+}

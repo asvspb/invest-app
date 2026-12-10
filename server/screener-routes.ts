@@ -4,12 +4,17 @@
 
 import type { Express, Request, Response } from "express";
 import { getCachedKeyRate } from "./key-rate-state";
-import { loadFundsBoard, loadGoldBoard, loadOfzBoard, loadReplacementBoard } from "./screener-iss";
-import { evaluateOfzCandidates, evaluateReplacementCandidates } from "../src/shared/screener-bonds";
+import { loadFundsBoard, loadGoldBoard, loadOfzBoard, loadReplacementBoard, loadTqcbBoard } from "./screener-iss";
+import { loadEquitiesBoard, loadIndicesBoard } from "./screener-equities-iss";
+import { evaluateCorpRubCandidates, evaluateOfzCandidates, evaluateReplacementCandidates } from "../src/shared/screener-bonds";
+import { evaluateEquityCandidates } from "../src/shared/screener-equities";
 import { evaluateFundCandidates, evaluateGoldCandidates } from "../src/shared/screener-funds-gold";
+import { evaluateIndexCandidates } from "../src/shared/screener-indices";
 import type { ScreenerEvalContext, ScreenerGroup } from "../src/shared/screener-types";
 
-const ALLOWED_GROUPS = new Set<ScreenerGroup>(["ofz", "funds", "replacement", "gold"]);
+const ALLOWED_GROUPS = new Set<ScreenerGroup>([
+  "ofz", "corp_bonds", "replacement", "funds", "gold", "equities", "indices",
+]);
 const DEFAULT_HORIZON = 4;
 
 function parseHorizon(raw: unknown): number {
@@ -52,6 +57,24 @@ export function registerScreenerRoutes(app: Express): void {
       if (group === "funds") {
         const board = await loadFundsBoard(refresh);
         res.json({ ...evaluateFundCandidates(board.data, ctx), stale: board.stale });
+        return;
+      }
+      if (group === "corp_bonds") {
+        const board = await loadTqcbBoard(refresh);
+        res.json({ ...evaluateCorpRubCandidates(board.data, ctx), stale: board.stale });
+        return;
+      }
+      if (group === "equities") {
+        const board = await loadEquitiesBoard(refresh);
+        res.json({ ...evaluateEquityCandidates(board.data.rows, board.data.imoexSeries, ctx), stale: board.stale });
+        return;
+      }
+      if (group === "indices") {
+        const board = await loadIndicesBoard(refresh);
+        res.json({
+          ...evaluateIndexCandidates(board.data.indices, { imoexSeries: board.data.imoexSeries, rusfarAnnualPct: board.data.rusfarAnnualPct }, ctx),
+          stale: board.stale,
+        });
         return;
       }
       const board = await loadGoldBoard(refresh);

@@ -161,6 +161,75 @@ function evaluateSingleReplacement(row: RawBondCandidate, ctx: ScreenerEvalConte
   };
 }
 
+const CORP_MIN_VOLUME_RUB = 10_000_000;
+const CORP_MAX_SPREAD_BPS = 50;
+const CORP_MAX_SPREAD_OVER_KR_PP = 6.0;
+const CORP_MAX_DAYS = 4.5 * 365.25;
+
+function evaluateSingleCorpRub(row: RawBondCandidate, ctx: ScreenerEvalContext): ScreenerItem {
+  const reasons: string[] = [];
+  if (row.pricePercent <= 0 || row.faceValue <= 0) reasons.push("Нет рыночной котировки");
+  if (row.bondType !== FIXED_COUPON) reasons.push("Не фиксированный купон (амортизация / флоатер)");
+  if (row.listLevel > 2) reasons.push("Уровень листинга ниже 2-го (3-й эшелон)");
+  if (isSubordinatedPattern(row.shortName, row.secid) || !row.matDate) {
+    reasons.push("Субординированный или бессрочный выпуск");
+  }
+  if (row.offerDate !== null && row.offerDate > ctx.asOfDate) reasons.push("Наличие оферты");
+  const issuer = resolveIssuerTier(row.shortName, row.secid);
+  if (!issuer) reasons.push("Эмитент вне подтверждённого тира AAA/AA");
+  const dtm = daysToMaturity(row.matDate, ctx.asOfDate);
+  if (dtm === null || dtm < MIN_DAYS_TO_MATURITY || dtm > CORP_MAX_DAYS) {
+    reasons.push("Срок до погашения вне окна 90 дн. – 4,5 г.");
+  }
+  if (row.yieldPercent <= 0 || row.yieldPercent - ctx.keyRatePercent > CORP_MAX_SPREAD_OVER_KR_PP) {
+    reasons.push("Аномальный кредитный спред к КС (> 600 б.п.)");
+  }
+  if (!row.marketClosed && row.dailyVolumeRub < CORP_MIN_VOLUME_RUB) {
+    reasons.push("Низкий дневной оборот (< 10 млн ₽)");
+  }
+  const spreadBps = computeSpreadBps(row.bid, row.ask);
+  if (spreadBps !== null && spreadBps > CORP_MAX_SPREAD_BPS) {
+    reasons.push("Широкий спред стакана (> 50 б.п.)");
+  }
+
+  const lotCostRub = row.pricePercent > 0 && row.faceValue > 0
+    ? Math.round((row.pricePercent / 100) * row.faceValue * row.lotSize)
+    : null;
+  const subCategoryRu = issuer ? `Корпорат ${issuer.tier}` : "Корпорат RUB";
+  if (reasons.length > 0 || !issuer) {
+    return {
+      secid: row.secid, isin: row.isin, shortName: row.shortName, group: "corp_bonds",
+      subCategoryRu, grade: "REJECT", score: 0, passedGates: false, rejectReasonsRu: reasons,
+      yieldOrTerPercent: row.yieldPercent > 0 ? row.yieldPercent : null,
+      durationYears: row.durationYears, maturityDate: row.matDate, lotCostRub,
+      dailyVolumeRub: row.dailyVolumeRub, spreadBps, currency: "RUB",
+      iis3Eligible: true, ldvEligible: true, breakdown: [],
+    };
+  }
+
+  const dur = row.durationYears ?? Math.max(0.25, (dtm ?? 365) / 365);
+  const creditPts = issuer.tier === "AAA" ? 35 : 24;
+  const prem = row.yieldPercent - ctx.keyRatePercent;
+  const ytmPts = clamp01((prem - 0.5) / 4) * 30;
+  const durPts = clamp01(1 - Math.abs(dur - 2.0) / 2.2) * 20;
+  const volPts = row.marketClosed ? 5 : clamp01(Math.log10(row.dailyVolumeRub / CORP_MIN_VOLUME_RUB) / Math.log10(20)) * 10;
+  const spPts = spreadBps === null ? 3 : clamp01((CORP_MAX_SPREAD_BPS - spreadBps) / 45) * 5;
+  const rawBreakdown: ScoreBreakdownItem[] = [
+    { key: "credit", labelRu: "Кредитный тир эмитента", points: creditPts, maxPoints: 35, actualRu: `${issuer.issuerRu} (${issuer.tier})`, provenance: "passport" },
+    { key: "ytm", labelRu: "Премия YTM к КС (до 600 б.п.)", points: ytmPts, maxPoints: 30, actualRu: `YTM ${row.yieldPercent.toFixed(2)} % (+${prem.toFixed(2)} п.п. к КС)`, provenance: "fact_iss" },
+    { key: "dur", labelRu: "Дюрация 1–3 года", points: durPts, maxPoints: 20, actualRu: `D = ${dur.toFixed(2)} г.`, provenance: "model" },
+    { key: "liq", labelRu: "Оборот и узость спреда", points: volPts + spPts, maxPoints: 15, actualRu: `${Math.round(row.dailyVolumeRub / 1e6)} млн ₽/д`, provenance: "fact_iss" },
+  ];
+  const { score, breakdown } = normalizeBreakdown(rawBreakdown);
+  return {
+    secid: row.secid, isin: row.isin, shortName: row.shortName, group: "corp_bonds",
+    subCategoryRu, grade: gradeForScore(true, score), score, passedGates: true,
+    rejectReasonsRu: [], yieldOrTerPercent: row.yieldPercent, durationYears: dur,
+    maturityDate: row.matDate, lotCostRub, dailyVolumeRub: row.dailyVolumeRub,
+    spreadBps, currency: "RUB", iis3Eligible: true, ldvEligible: true, breakdown,
+  };
+}
+
 export function evaluateOfzCandidates(rows: RawBondCandidate[], ctx: ScreenerEvalContext): ScreenerResponse {
   return buildScreenerResponse("ofz", rows.map((row) => evaluateSingleOfz(row, ctx)), ctx);
 }
@@ -168,4 +237,9 @@ export function evaluateOfzCandidates(rows: RawBondCandidate[], ctx: ScreenerEva
 export function evaluateReplacementCandidates(rows: RawBondCandidate[], ctx: ScreenerEvalContext): ScreenerResponse {
   const fxOnly = rows.filter((row) => REP_ALLOWED_FX.has(row.faceUnit));
   return buildScreenerResponse("replacement", fxOnly.map((row) => evaluateSingleReplacement(row, ctx)), ctx);
+}
+
+export function evaluateCorpRubCandidates(rows: RawBondCandidate[], ctx: ScreenerEvalContext): ScreenerResponse {
+  const rubOnly = rows.filter((row) => row.faceUnit === "SUR" || row.faceUnit === "RUB");
+  return buildScreenerResponse("corp_bonds", rubOnly.map((row) => evaluateSingleCorpRub(row, ctx)), ctx);
 }

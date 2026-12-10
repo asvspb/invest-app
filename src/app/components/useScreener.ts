@@ -4,9 +4,12 @@ import type { ScreenerCounts, ScreenerGroup, ScreenerItem, ScreenerResponse } fr
 
 export const SCREENER_GROUPS: ReadonlyArray<{ id: ScreenerGroup; label: string }> = [
   { id: "ofz", label: "ОФЗ" },
-  { id: "funds", label: "Фонды (БПИФ)" },
+  { id: "corp_bonds", label: "Корп. бонды" },
   { id: "replacement", label: "Замещающие" },
+  { id: "funds", label: "Фонды (БПИФ)" },
   { id: "gold", label: "Золото" },
+  { id: "equities", label: "Акции" },
+  { id: "indices", label: "Индексы" },
 ];
 
 export const FUND_SUBFILTERS = [

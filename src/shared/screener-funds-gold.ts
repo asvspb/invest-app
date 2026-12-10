@@ -169,11 +169,12 @@ export function evaluateGoldCandidates(
   const candidates: GoldCandidateInput[] = [];
   if (input.spot) {
     const spBps = computeSpreadBps(input.spot.bid, input.spot.ask);
+    const spotClosed = input.spot.dailyVolumeRub === 0 && input.spot.bid === null && input.spot.ask === null;
     candidates.push({
       secid: input.spot.secid, isin: null, shortName: input.spot.shortName,
       subCategoryRu: "Спот MOEX (CETS)", terPercent: 0,
       spreadPct: spBps !== null ? spBps / 100 : METALS_CHANNEL_DEFAULTS.exchangeFeePercent * 2,
-      spreadBps: spBps, dailyVolumeRub: input.spot.dailyVolumeRub,
+      spreadBps: spBps, dailyVolumeRub: spotClosed ? null : input.spot.dailyVolumeRub,
       lotCostRub: input.spot.priceRubPerGram > 0 ? Math.round(input.spot.priceRubPerGram * input.spot.lotSize) : null,
       iis3Eligible: true, ldvEligible: false, maturityDate: null,
       extraReasons: input.spot.priceRubPerGram <= 0 ? ["Нет рыночной котировки"] : [],
@@ -186,7 +187,7 @@ export function evaluateGoldCandidates(
     candidates.push({
       secid: f.secid, isin: f.isin, shortName: f.shortName, subCategoryRu: "Золотой БПИФ",
       terPercent: p.terPercent, spreadPct: spBps !== null ? spBps / 100 : 0.15,
-      spreadBps: spBps, dailyVolumeRub: f.dailyVolumeRub,
+      spreadBps: spBps, dailyVolumeRub: f.marketClosed ? null : f.dailyVolumeRub,
       lotCostRub: f.priceRub > 0 ? Number((f.priceRub * f.lotSize).toFixed(2)) : null,
       iis3Eligible: true, ldvEligible: p.ldvEligible, maturityDate: null,
       extraReasons: f.priceRub <= 0 ? ["Нет рыночной котировки"] : [],
@@ -205,7 +206,7 @@ export function evaluateGoldCandidates(
     candidates.push({
       secid: b.secid, isin: b.isin, shortName: b.shortName, subCategoryRu: "Золотая облигация",
       terPercent: 0, spreadPct: spBps !== null ? spBps / 100 : 0.30, spreadBps: spBps,
-      dailyVolumeRub: b.dailyVolumeRub,
+      dailyVolumeRub: b.marketClosed ? null : b.dailyVolumeRub,
       lotCostRub: b.pricePercent > 0 && faceRub > 0 ? Math.round((b.pricePercent / 100) * faceRub * b.lotSize) : null,
       iis3Eligible: true, ldvEligible: true, maturityDate: b.matDate,
       extraReasons,

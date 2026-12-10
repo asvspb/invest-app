@@ -3,7 +3,14 @@
  * Stage 1 covers ofz, funds, replacement, gold (Stage 2 extends with equities, indices, corp_bonds).
  */
 
-export type ScreenerGroup = "ofz" | "funds" | "replacement" | "gold";
+export type ScreenerGroup =
+  | "ofz"
+  | "corp_bonds"
+  | "replacement"
+  | "funds"
+  | "gold"
+  | "equities"
+  | "indices";
 
 export type ScreenerGrade = "A" | "B" | "C" | "REJECT";
 export type ProvenanceTag = "fact_iss" | "fact_cbr" | "passport" | "model";
@@ -41,6 +48,12 @@ export interface ScreenerItem {
   iis3Eligible: boolean;
   ldvEligible: boolean;
   breakdown: ScoreBreakdownItem[];
+  /** Stage 2 equity/index metrics (null/undefined for fixed-income/funds). */
+  rs6mPercent?: number | null;
+  maxDrawdown1yPercent?: number | null;
+  dividendYearsHit?: number | null;
+  sma200Ratio?: number | null;
+  regimeVerdictRu?: string | null;
 }
 
 export interface ScreenerCounts {
@@ -110,4 +123,38 @@ export interface ScreenerEvalContext {
   keyRatePercent: number;
   horizonYears: number;
   fxRates?: Record<string, number>;
+}
+
+export interface EquitySeriesPoint {
+  date: string;
+  close: number;
+  valueRub?: number;
+}
+
+export interface EquityDividendItem {
+  registryCloseDate: string;
+  value: number;
+  currencyId?: string;
+}
+
+export interface RawEquityCandidate {
+  secid: string;
+  isin: string | null;
+  shortName: string;
+  priceRub: number;
+  lotSize: number;
+  listLevel: number;
+  dailyVolumeRub: number;
+  bid: number | null;
+  ask: number | null;
+  history: EquitySeriesPoint[];
+  dividends: EquityDividendItem[];
+  adv60dRub?: number | null;
+}
+
+export interface RawIndexInput {
+  secid: string;
+  nameRu: string;
+  kind: "macro" | "sector" | "benchmark";
+  series: EquitySeriesPoint[];
 }

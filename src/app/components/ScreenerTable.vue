@@ -18,8 +18,25 @@ const GRADE_LABEL: Record<ScreenerItem["grade"], string> = {
   REJECT: "REJECT · Отсев",
 };
 
-const yieldColTitle = (g: ScreenerGroup): string =>
-  g === "funds" ? "TER, %" : g === "gold" ? "TCO / год, %" : "YTM, %";
+const yieldColTitle = (g: ScreenerGroup): string => {
+  if (g === "funds") return "TER, %";
+  if (g === "gold") return "TCO / год, %";
+  if (g === "equities") return "RS 6M";
+  if (g === "indices") return "6M аннуал.";
+  return "YTM, %";
+};
+
+const col5Title = (g: ScreenerGroup): string =>
+  g === "equities" ? "MaxDD 1Y" : g === "indices" ? "SMA-200" : "Лот, ₽";
+
+const col6Title = (g: ScreenerGroup): string =>
+  g === "equities" ? "Дивы (5 л.)" : g === "indices" ? "Режим" : "Оборот/день";
+
+const col7Title = (g: ScreenerGroup): string =>
+  g === "equities" ? "ADV/день" : g === "indices" ? "MaxDD 1Y" : "Спред";
+
+const fmtSignedPct = (v: number | null | undefined): string =>
+  v === null || v === undefined ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(1)} %`;
 
 const fmtVol = (v: number | null): string => {
   if (v === null) return "—";
@@ -38,9 +55,9 @@ const fmtVol = (v: number | null): string => {
           <th>Инструмент</th>
           <th>Категория</th>
           <th class="num">{{ yieldColTitle(props.group) }}</th>
-          <th class="num">Лот, ₽</th>
-          <th class="num">Оборот/день</th>
-          <th class="num">Спред</th>
+          <th class="num">{{ col5Title(props.group) }}</th>
+          <th class="num">{{ col6Title(props.group) }}</th>
+          <th class="num">{{ col7Title(props.group) }}</th>
           <th class="num">Балл</th>
         </tr>
       </thead>
@@ -63,11 +80,32 @@ const fmtVol = (v: number | null): string => {
           </td>
           <td>{{ item.subCategoryRu }}</td>
           <td class="num tabular-nums">
-            {{ item.yieldOrTerPercent !== null ? `${item.yieldOrTerPercent.toFixed(2)} %` : "—" }}
+            <template v-if="props.group === 'equities'">{{ fmtSignedPct(item.rs6mPercent) }}</template>
+            <template v-else>{{ item.yieldOrTerPercent !== null ? `${item.yieldOrTerPercent.toFixed(2)} %` : "—" }}</template>
           </td>
-          <td class="num tabular-nums">{{ item.lotCostRub !== null ? `${formatNumber(item.lotCostRub)} ₽` : "—" }}</td>
-          <td class="num tabular-nums">{{ fmtVol(item.dailyVolumeRub) }}</td>
-          <td class="num tabular-nums">{{ item.spreadBps !== null ? `${item.spreadBps} б.п.` : "—" }}</td>
+          <td class="num tabular-nums">
+            <template v-if="props.group === 'equities'">
+              {{ item.maxDrawdown1yPercent !== null && item.maxDrawdown1yPercent !== undefined ? `${item.maxDrawdown1yPercent.toFixed(1)} %` : "—" }}
+            </template>
+            <template v-else-if="props.group === 'indices'">
+              {{ item.sma200Ratio !== null && item.sma200Ratio !== undefined ? `×${item.sma200Ratio.toFixed(2)}` : "—" }}
+            </template>
+            <template v-else>{{ item.lotCostRub !== null ? `${formatNumber(item.lotCostRub)} ₽` : "—" }}</template>
+          </td>
+          <td class="num tabular-nums">
+            <template v-if="props.group === 'equities'">
+              {{ item.dividendYearsHit !== null && item.dividendYearsHit !== undefined ? `${item.dividendYearsHit}/5` : "—" }}
+            </template>
+            <template v-else-if="props.group === 'indices'">{{ item.regimeVerdictRu ?? "—" }}</template>
+            <template v-else>{{ fmtVol(item.dailyVolumeRub) }}</template>
+          </td>
+          <td class="num tabular-nums">
+            <template v-if="props.group === 'equities'">{{ fmtVol(item.dailyVolumeRub) }}</template>
+            <template v-else-if="props.group === 'indices'">
+              {{ item.maxDrawdown1yPercent !== null && item.maxDrawdown1yPercent !== undefined ? `${item.maxDrawdown1yPercent.toFixed(1)} %` : "—" }}
+            </template>
+            <template v-else>{{ item.spreadBps !== null ? `${item.spreadBps} б.п.` : "—" }}</template>
+          </td>
           <td class="num">
             <button type="button" class="btn btn-secondary btn-sm scr-score-btn tabular-nums" @click="emit('inspect', item)">
               {{ item.passedGates ? `${item.score} · Расчёт` : "Причины" }}
