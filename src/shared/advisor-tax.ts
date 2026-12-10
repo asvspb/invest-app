@@ -131,61 +131,77 @@ function splitIisContours(
   return { iisRubClamped, bsRub, iisShareOfSec };
 }
 
+function calcContourIncomes(
+  allocation: Allocation,
+  capitalRub: number,
+  mu: MuByClass,
+  iisShareOfSec: number,
+) {
+  let grossIncome = 0;
+  let iisGrossIncome = 0;
+  let ldvEligibleClasses = 0;
+  for (const id of ASSET_ORDER) {
+    const share = allocation[id] ?? 0;
+    if (share === 0) continue;
+    const assetIncome = ((capitalRub * share) / 100) * mu[id].muGross;
+    grossIncome += assetIncome;
+    if (id !== "bank_deposits") iisGrossIncome += assetIncome * iisShareOfSec;
+    if (id === "ofz_pd_ladder" || id === "corporate_bonds" || id === "index_equities") {
+      ldvEligibleClasses += 1;
+    }
+  }
+  return { grossIncome, iisGrossIncome, bsGrossIncome: grossIncome - iisGrossIncome, ldvEligibleClasses };
+}
+
+function buildIisTermFields(iisTerm: Iis3TermInput | undefined, iisRubClamped: number) {
+  if (!iisTerm) return { isEarlyClosure: false, fields: {} };
+  const baseYear = iisTerm.baseYear ?? Number(DEFAULT_MU_INPUTS.asOfDate.slice(0, 4));
+  const term = calcIis3TermStatus(iisTerm.openYear, baseYear, iisTerm.horizonYears);
+  const isEarlyClosure = iisRubClamped > 0 && !term.iisExempt;
+  return {
+    isEarlyClosure,
+    fields: {
+      iisOpenYear: term.openYear,
+      iisMinYears: term.minYears,
+      iisUnlockYear: term.unlockYear,
+      iisExempt: !isEarlyClosure,
+      iisWarningRu: isEarlyClosure
+        ? `Досрочное закрытие ИИС-3 (открыт в ${term.openYear}, мин. срок ${term.minYears} лет — льгота с ${term.unlockYear}): `
+          + `на горизонте ${iisTerm.horizonYears} г. (до ${term.closeYear}) освобождение 0 % НДФЛ не действует; `
+          + "ранее полученные вычеты на взнос подлежат возврату."
+        : null,
+    },
+  };
+}
+
 /** Единый налоговый расчёт портфеля: льгота вкладов агрегатная + прогрессивный НДФЛ.
- *  TD-30: опциональный iisRub — часть капитала на ИИС-3 (НДФЛ 0, льгота вкладов —
- *  только от БС-части; вклады на ИИС-3 не размещаются); параллельно считается гипотеза
- *  «весь капитал на БС». piRub — инфляция модели для реальной доходности. */
+ *  TD-30: опциональный iisRub — часть капитала на ИИС-3 (НДФЛ 0 при соблюдении срока);
+ *  параллельно считается гипотеза «весь капитал на БС». piRub — инфляция модели. */
 export function calcAdvisorTax(
   allocation: Allocation,
   capitalRub: number,
   maxKeyRateOfYearPercent: number,
   mu: MuByClass,
   iisRub = 0,
-  iisTerm?: Iis3TermInput,
   piRub = DEFAULT_MU_INPUTS.piRub,
+  iisTerm?: Iis3TermInput,
 ): AdvisorTaxResult {
   const depositShare = allocation.bank_deposits ?? 0;
-  const { iisRubClamped, bsRub: rawBsRub, iisShareOfSec } = splitIisContours(capitalRub, iisRub, depositShare);
-  const baseYear = iisTerm?.baseYear ?? Number(DEFAULT_MU_INPUTS.asOfDate.slice(0, 4));
-  const term = iisTerm ? calcIis3TermStatus(iisTerm.openYear, baseYear, iisTerm.horizonYears) : null;
-  const isEarlyClosure = term !== null && iisRubClamped > 0 && !term.iisExempt;
-  const effectiveIisShare = isEarlyClosure ? 0 : iisShareOfSec;
-  const bsRub = isEarlyClosure ? Math.max(capitalRub, 0) : rawBsRub;
-  let grossIncome = 0;
-  let iisGrossIncome = 0;
-  let ldvEligibleClasses = 0;
+  const { iisRubClamped, bsRub, iisShareOfSec } = splitIisContours(capitalRub, iisRub, depositShare);
+  const { isEarlyClosure, fields } = buildIisTermFields(iisTerm, iisRubClamped);
+  const { grossIncome, iisGrossIncome, bsGrossIncome, ldvEligibleClasses } =
+    calcContourIncomes(allocation, capitalRub, mu, iisShareOfSec);
 
-  for (const id of ASSET_ORDER) {
-    const share = allocation[id] ?? 0;
-    if (share === 0) continue;
-    const assetCapital = (capitalRub * share) / 100;
-    const assetIncome = assetCapital * mu[id].muGross;
-    grossIncome += assetIncome;
-    if (id !== "bank_deposits") {
-      iisGrossIncome += assetIncome * effectiveIisShare;
-    }
-    if (id === "ofz_pd_ladder" || id === "corporate_bonds" || id === "index_equities") {
-      ldvEligibleClasses += 1;
-    }
-  }
-  const bsGrossIncome = grossIncome - iisGrossIncome;
-
-  const depositIncome =
-    (capitalRub * depositShare / 100) * mu.bank_deposits.muGross;
-  const depositIncomeBS = depositIncome;
-  const depositExemption =
-    DEPOSIT_EXEMPTION_BASE_RUB * (maxKeyRateOfYearPercent / 100);
-
+  const depositIncome = ((capitalRub * depositShare) / 100) * mu.bank_deposits.muGross;
+  const depositExemption = DEPOSIT_EXEMPTION_BASE_RUB * (maxKeyRateOfYearPercent / 100);
   const taxOn = (gross: number, depositPart: number): number =>
-    // TD-25: две раздельные базы по НК. Основная (купоны и пр.) — шкала 13–22%;
-    // проценты по вкладам после вычета — пассивная база 13/15% (порог 2,4 млн).
-    applyProgressiveTax2027(gross - depositPart) +
-    applyProgressiveTax(Math.max(0, depositPart - depositExemption));
+    applyProgressiveTax2027(gross - depositPart)
+    + applyProgressiveTax(Math.max(0, depositPart - depositExemption));
 
-  const taxableBase =
-    bsGrossIncome - depositIncomeBS + Math.max(0, depositIncomeBS - depositExemption);
-  const taxAmount = taxOn(bsGrossIncome, depositIncomeBS);
   const taxIfAllOnRegular = taxOn(grossIncome, depositIncome);
+  const baseForTax = isEarlyClosure ? grossIncome : bsGrossIncome;
+  const taxableBase = baseForTax - depositIncome + Math.max(0, depositIncome - depositExemption);
+  const taxAmount = isEarlyClosure ? taxIfAllOnRegular : taxOn(bsGrossIncome, depositIncome);
   const netIncome = grossIncome - taxAmount;
 
   return {
@@ -194,15 +210,10 @@ export function calcAdvisorTax(
     depositExemptionRub: Math.round(depositExemption),
     taxableBaseRub: Math.round(taxableBase),
     taxAmountRub: Math.round(taxAmount),
-    effectiveRatePercent:
-      taxableBase > 0 ? Number(((taxAmount / taxableBase) * 100).toFixed(2)) : 0,
+    effectiveRatePercent: taxableBase > 0 ? Number(((taxAmount / taxableBase) * 100).toFixed(2)) : 0,
     netIncomeRub: Math.round(netIncome),
-    netYieldPercent:
-      capitalRub > 0 ? Number(((netIncome / capitalRub) * 100).toFixed(2)) : 0,
-    realNetYieldPercent: calcRealYieldPercent(
-      capitalRub > 0 ? (netIncome / capitalRub) * 100 : 0,
-      piRub,
-    ),
+    netYieldPercent: capitalRub > 0 ? Number(((netIncome / capitalRub) * 100).toFixed(2)) : 0,
+    realNetYieldPercent: calcRealYieldPercent(capitalRub > 0 ? (netIncome / capitalRub) * 100 : 0, piRub),
     inflationAssumptionPercent: Number((piRub * 100).toFixed(2)),
     ldvEligibleClasses,
     iis3DeadlineRu: IIS3_DEADLINE_RU,
@@ -211,18 +222,8 @@ export function calcAdvisorTax(
     iisGrossIncomeRub: Math.round(iisGrossIncome),
     bsGrossIncomeRub: Math.round(bsGrossIncome),
     taxIfAllOnRegularRub: Math.round(taxIfAllOnRegular),
-    taxSavedRub: Math.round(taxIfAllOnRegular - taxAmount),
-    ...(term ? {
-      iisOpenYear: term.openYear,
-      iisMinYears: term.minYears,
-      iisUnlockYear: term.unlockYear,
-      iisExempt: !isEarlyClosure,
-      iisWarningRu: isEarlyClosure
-        ? `Досрочное закрытие ИИС-3 (открыт в ${term.openYear}, мин. срок ${term.minYears} лет — льгота с ${term.unlockYear}): `
-          + `на горизонте ${iisTerm?.horizonYears ?? 0} г. (до ${term.closeYear}) освобождение 0 % НДФЛ не действует; `
-          + "ранее полученные вычеты на взнос подлежат возврату."
-        : null,
-    } : {}),
+    taxSavedRub: isEarlyClosure ? 0 : Math.round(taxIfAllOnRegular - taxAmount),
+    ...fields,
   };
 }
 

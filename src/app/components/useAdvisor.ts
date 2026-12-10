@@ -119,6 +119,7 @@ export function useAdvisor() {
           inputs.value.maxKeyRateOfYearPercent,
           mu.value,
           inputs.value.iisRub,
+          DEFAULT_MU_INPUTS.piRub,
           { openYear: iisOpenYear.value, horizonYears: inputs.value.horizonYears },
         )
       : null,

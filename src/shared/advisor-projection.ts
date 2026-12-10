@@ -39,6 +39,40 @@ export interface AdvisorProjectionInputs {
   baseYear?: number;
 }
 
+function stepContours(
+  safeYears: number,
+  iisStart: number,
+  bsStart: number,
+  gSecurities: number,
+  gDeposit: number,
+  bsDepositShare: number,
+  depExemption: number,
+  withdrawal: number,
+) {
+  let iisVal = iisStart;
+  let bsVal = bsStart;
+  let bsTaxTotal = 0;
+  let earlyWithdrawn = false;
+  for (let y = 1; y <= safeYears; y += 1) {
+    iisVal *= 1 + gSecurities;
+    const depY = bsVal * bsDepositShare * gDeposit;
+    const secY = bsVal * (1 - bsDepositShare) * gSecurities;
+    const taxY = applyProgressiveTax2027(Math.max(0, secY))
+      + applyProgressiveTax(Math.max(0, depY - depExemption));
+    bsTaxTotal += taxY;
+    const bsAfter = bsVal + depY + secY - taxY - withdrawal;
+    if (bsAfter < 0) {
+      const taken = Math.min(iisVal, -bsAfter);
+      iisVal -= taken;
+      if (taken > 0) earlyWithdrawn = true;
+      bsVal = 0;
+    } else {
+      bsVal = bsAfter;
+    }
+  }
+  return { iisVal, bsVal, bsTaxTotal, earlyWithdrawn };
+}
+
 function projectSingleTerm(
   input: AdvisorProjectionInputs,
   years: number,
@@ -59,41 +93,34 @@ function projectSingleTerm(
   );
   const safeCapital = Math.max(0, input.capitalRub);
   const depositShare = Math.max(0, input.allocation.bank_deposits ?? 0) / PERCENT_DIVISOR;
-  const securitiesCap = Math.max(0, safeCapital * (1 - depositShare));
-  const iisStart = Math.min(Math.max(0, input.iisRub), securitiesCap);
+  const secShare = Math.max(0, 1 - depositShare);
+  const gDeposit = muT.bank_deposits.muGross;
+  const gSecurities = secShare > 0 ? (gPort - depositShare * gDeposit) / secShare : 0;
+
+  const iisStart = Math.min(Math.max(0, input.iisRub), Math.max(0, safeCapital * secShare));
   const bsStart = Math.max(0, safeCapital - iisStart);
-
+  const bsDepositShare = bsStart > 0 ? Math.min(1, (safeCapital * depositShare) / bsStart) : 0;
   const term = calcIis3TermStatus(input.iisOpenYear, baseYear, safeYears);
-  const iisExempt = iisStart === 0 || term.iisExempt;
+  // shortcut: TD-43 — НДФЛ на БС удерживается ежегодно по 363-ФЗ без моделирования отложенной продажи паёв ФДМ/ЛДВ → docs/tech-debt.md
+  const depExemption = DEPOSIT_EXEMPTION_BASE_RUB * (input.maxKeyRateOfYearPercent / PERCENT_DIVISOR);
+  const { iisVal, bsVal, bsTaxTotal, earlyWithdrawn } = stepContours(
+    safeYears, iisStart, bsStart, gSecurities, gDeposit, bsDepositShare,
+    depExemption, Math.max(0, input.annualNetWithdrawalRub),
+  );
 
-  const iisGrossEnd = iisStart * Math.pow(1 + gPort, safeYears);
-  const iisProfit = Math.max(0, iisGrossEnd - iisStart);
+  const iisExempt = iisStart === 0 || (term.iisExempt && !earlyWithdrawn);
+  const iisProfit = Math.max(0, iisVal - iisStart);
   const iisCapExceeded = iisExempt && iisProfit > IIS3_PROFIT_EXEMPTION_MAX_RUB;
   const iisTaxable = iisExempt ? Math.max(0, iisProfit - IIS3_PROFIT_EXEMPTION_MAX_RUB) : iisProfit;
   const iisTax = applyProgressiveTax2027(iisTaxable);
-  const iisNetEnd = iisGrossEnd - iisTax;
-
-  // shortcut: TD-43 — НДФЛ на БС удерживается ежегодно по 363-ФЗ без моделирования отложенной продажи паёв ФДМ/ЛДВ → docs/tech-debt.md
-  let bsVal = bsStart;
-  let bsTaxTotal = 0;
-  const depExemption = DEPOSIT_EXEMPTION_BASE_RUB * (input.maxKeyRateOfYearPercent / PERCENT_DIVISOR);
-  const withdrawal = Math.max(0, input.annualNetWithdrawalRub);
-  for (let y = 1; y <= safeYears; y += 1) {
-    const grossY = bsVal * gPort;
-    const depY = bsVal * depositShare * muT.bank_deposits.muGross;
-    const mainY = grossY - depY;
-    const taxY = applyProgressiveTax2027(Math.max(0, mainY))
-      + applyProgressiveTax(Math.max(0, depY - depExemption));
-    bsTaxTotal += taxY;
-    bsVal = Math.max(0, bsVal + grossY - taxY - withdrawal);
-  }
-
-  const finalCapitalRub = Math.round(iisNetEnd + bsVal);
+  const finalCapitalRub = Math.round(Math.max(0, iisVal - iisTax) + bsVal);
   const effectiveCagrPercent = safeCapital > 0 && finalCapitalRub > 0
     ? (Math.pow(finalCapitalRub / safeCapital, 1 / safeYears) - 1) * PERCENT_DIVISOR
     : 0;
   const iisEarlyClosureWarningRu = iisStart > 0 && !iisExempt
-    ? `Досрочно (до ${term.closeYear} < ${term.unlockYear}): льгота ИИС-3 не действует, НДФЛ учтён`
+    ? (earlyWithdrawn && term.iisExempt
+      ? "Частичный вывод с ИИС-3 до срока: льгота аннулирована, НДФЛ учтён"
+      : `Досрочно (до ${term.closeYear} < ${term.unlockYear}): льгота ИИС-3 не действует, НДФЛ учтён`)
     : null;
 
   return {

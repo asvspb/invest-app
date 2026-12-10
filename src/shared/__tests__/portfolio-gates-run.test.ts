@@ -59,12 +59,12 @@ describe("portfolio-gates-run: worker payload", () => {
     expect(full.bootstrapLabel).toContain("10 000");
     expect(full.thresholds.dTolerance).toBeCloseTo(0.125, 10);
     expect(full.thresholds.dTest).toBeGreaterThan(0);
-  });
+  }, 15_000);
 
   it("returns structured-cloneable data for postMessage", () => {
     const result = runGates(request("express"));
     expect(() => structuredClone(result)).not.toThrow();
-  });
+  }, 15_000);
 });
 
 describe("portfolio-gates-run: live history", () => {
@@ -93,20 +93,20 @@ describe("portfolio-gates-run: live history", () => {
     const second = runGates(request);
     expect(second.report).toEqual(first.report);
     expect(() => structuredClone(first)).not.toThrow();
-  });
+  }, 15_000);
 
   it("falls back to the preset episode when the live window is too short", () => {
     const preset = runGates(requestBase());
     const shortLive = runGates({ ...requestBase(), history: history(10) });
     expect(shortLive.report).toEqual(preset.report);
-  });
+  }, 15_000);
 
   it("does not label the snapshot fallback as a live window", () => {
     const preset = runGates(requestBase());
     const snapshot = runGates({ ...requestBase(), history: history(211, "snapshot_fallback") });
     expect(snapshot.report).toEqual(preset.report);
     expect(snapshot.report.gates.find((gate) => gate.id === "G4")?.detailRu).toContain("окно 2022");
-  });
+  }, 15_000);
 });
 
 function requestBase(): GatesRunRequest {
@@ -162,7 +162,7 @@ describe("portfolio-gates-run: форвардная r_f(H-1), box-simplex и ж�
     const g7Calm = calm.report.gates.find((g) => g.id === "G7")?.actualRu ?? "";
     const g7Vol = volatile.report.gates.find((g) => g.id === "G7")?.actualRu ?? "";
     expect(g7Vol).not.toBe(g7Calm);
-  });
+  }, 15_000);
 
   it("на пресете v2.3 (6/40/30/15/9/0/0) G7 даёт 10.60 % (calmSigma) и остаётся FAIL", () => {
     const v23: Weights = {

@@ -51,7 +51,7 @@ const terminalBenefit = computed(() =>
       <div class="adv-kv-row">
         <dt>На ИИС-3</dt>
         <dd>{{ rub(props.tax.iisRub) }} — доход {{ rub(props.tax.iisGrossIncomeRub ?? 0) }},
-          НДФЛ 0 ₽</dd>
+          {{ props.tax.iisExempt === false ? "НДФЛ по 363-ФЗ (досрочное закрытие)" : "НДФЛ 0 ₽" }}</dd>
       </div>
       <div class="adv-kv-row">
         <dt>На обычном счёте</dt>

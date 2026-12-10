@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSET_ORDER, PLAN_V2_SHARES, calcPortfolioSummary } from "@shared/advisor-portfolio";
+import { ASSET_ORDER, PLAN_CAUTIOUS_SHARES, PLAN_V2_SHARES, calcPortfolioSummary } from "@shared/advisor-portfolio";
 import { simulateAdvisorProjection } from "@shared/advisor-projection";
 import { calcAdvisorTax, calcIis3MinYears } from "@shared/advisor-tax";
 import { effectiveBondRungMu } from "@shared/portfolio-bond-mu";
@@ -157,23 +157,88 @@ describe("ИИС-3: лестница сроков (5–10 лет) и досро�
     expect(pLarge.point5y.totalTaxRub).toBeGreaterThan(0);
   });
 
-  it("calcAdvisorTax с iisTerm снимает 0% льготу при досрочном закрытии", () => {
+  it("calcAdvisorTax с iisTerm снимает 0% льготу при досрочном закрытии без задвоения капитала", () => {
     const mu = buildExpectedReturns(muInputsFor({ horizonYears: 4, piRub: 0.044, keyRatePercent: 14 }));
-    const early = calcAdvisorTax(PLAN_V2_SHARES, 20_000_000, 16, mu, 20_000_000, {
+    const early = calcAdvisorTax(PLAN_V2_SHARES, 20_000_000, 16, mu, 20_000_000, 0.044, {
       openYear: 2026, horizonYears: 4, baseYear: 2026,
     });
     expect(early.iisExempt).toBe(false);
+    expect(early.iisRub).toBe(20_000_000);
+    expect(early.bsRub).toBe(0);
+    expect((early.iisRub ?? 0) + (early.bsRub ?? 0)).toBe(20_000_000);
+    expect(early.iisGrossIncomeRub).toBeGreaterThan(0);
+    expect(early.bsGrossIncomeRub).toBe(0);
     expect(early.taxSavedRub).toBe(0);
     expect(early.taxAmountRub).toBe(early.taxIfAllOnRegularRub);
     expect(early.iisWarningRu).toContain("2031");
 
-    const ok = calcAdvisorTax(PLAN_V2_SHARES, 20_000_000, 16, mu, 20_000_000, {
+    const ok = calcAdvisorTax(PLAN_V2_SHARES, 20_000_000, 16, mu, 20_000_000, 0.044, {
       openYear: 2026, horizonYears: 5, baseYear: 2026,
     });
     expect(ok.iisExempt).toBe(true);
     expect(ok.taxAmountRub).toBe(0);
     expect(ok.taxSavedRub).toBe(ok.taxIfAllOnRegularRub);
     expect(ok.iisWarningRu).toBeNull();
+  });
+
+  it("simulateAdvisorProjection: разделение вкладов БС/ИИС-3 и списание изъятий с ИИС-3 при bsStart = 0", () => {
+    const cautious = simulateAdvisorProjection({
+      allocation: PLAN_CAUTIOUS_SHARES,
+      capitalRub: 20_000_000,
+      horizonYears: 5,
+      iisRub: 17_000_000,
+      iisOpenYear: 2026,
+      maxKeyRateOfYearPercent: 16,
+      keyRatePercent: 14,
+      piRub: 0.044,
+      annualNetWithdrawalRub: 0,
+      reinvest: { mode: "fdm_curve", yieldShiftPp: 0 },
+      baseYear: 2026,
+    });
+    expect(cautious.point5y.totalTaxRub).toBe(156_146);
+    const cautiousSmall = simulateAdvisorProjection({
+      allocation: PLAN_CAUTIOUS_SHARES,
+      capitalRub: 5_000_000,
+      horizonYears: 5,
+      iisRub: 4_250_000,
+      iisOpenYear: 2026,
+      maxKeyRateOfYearPercent: 16,
+      keyRatePercent: 14,
+      piRub: 0.044,
+      annualNetWithdrawalRub: 0,
+      reinvest: { mode: "fdm_curve", yieldShiftPp: 0 },
+      baseYear: 2026,
+    });
+    expect(cautiousSmall.point5y.totalTaxRub).toBe(0);
+
+    const noWd = simulateAdvisorProjection({
+      allocation: PLAN_V2_SHARES,
+      capitalRub: 20_000_000,
+      horizonYears: 5,
+      iisRub: 20_000_000,
+      iisOpenYear: 2026,
+      maxKeyRateOfYearPercent: 16,
+      keyRatePercent: 14,
+      piRub: 0.044,
+      annualNetWithdrawalRub: 0,
+      reinvest: { mode: "fdm_curve", yieldShiftPp: 0 },
+      baseYear: 2026,
+    });
+    const withWd = simulateAdvisorProjection({
+      allocation: PLAN_V2_SHARES,
+      capitalRub: 20_000_000,
+      horizonYears: 5,
+      iisRub: 20_000_000,
+      iisOpenYear: 2026,
+      maxKeyRateOfYearPercent: 16,
+      keyRatePercent: 14,
+      piRub: 0.044,
+      annualNetWithdrawalRub: 1_500_000,
+      reinvest: { mode: "fdm_curve", yieldShiftPp: 0 },
+      baseYear: 2026,
+    });
+    expect(withWd.point5y.finalCapitalRub).toBeLessThan(noWd.point5y.finalCapitalRub);
+    expect(withWd.point5y.iisExempt).toBe(false);
   });
 
   it("инвариант TD-28 и План v2.4 (7/7 PASS) сохраняются при fdm_curve", () => {

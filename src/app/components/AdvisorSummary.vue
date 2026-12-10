@@ -37,13 +37,14 @@ const pct = (v: number): string => v.toFixed(2);
         <span class="adv-kpi-sub">
           CAGR {{ pct(props.projection.point3y.effectiveCagrPercent) }} %
           <template v-if="!props.projection.point3y.iisExempt"> · досрочно ИИС</template>
+          <template v-if="props.projection.point3y.iisCapExceeded"> · лимит 30 млн</template>
         </span>
         <span v-if="props.projection.pointHorizon.years !== 3 && props.projection.pointHorizon.years !== 5" class="adv-kpi-sub">
           {{ props.projection.pointHorizon.years }} г.: {{ rub(props.projection.pointHorizon.finalCapitalRub) }}
-          ({{ pct(props.projection.pointHorizon.effectiveCagrPercent) }} %<template v-if="!props.projection.pointHorizon.iisExempt">, досрочно ИИС</template>)
+          ({{ pct(props.projection.pointHorizon.effectiveCagrPercent) }} %<template v-if="!props.projection.pointHorizon.iisExempt">, досрочно ИИС</template><template v-if="props.projection.pointHorizon.iisCapExceeded">, лимит 30 млн</template>)
         </span>
         <span class="adv-kpi-sub">
-          5 лет: {{ rub(props.projection.point5y.finalCapitalRub) }} ({{ pct(props.projection.point5y.effectiveCagrPercent) }} %)
+          5 лет: {{ rub(props.projection.point5y.finalCapitalRub) }} ({{ pct(props.projection.point5y.effectiveCagrPercent) }} %<template v-if="!props.projection.point5y.iisExempt">, досрочно ИИС</template><template v-if="props.projection.point5y.iisCapExceeded">, лимит 30 млн</template>)
           <template v-if="props.projection.mode !== 'none'">
             · {{ props.projection.point5y.deltaVsNoReinvestRub >= 0 ? "+" : "" }}{{ rub(props.projection.point5y.deltaVsNoReinvestRub) }} к 0%
           </template>

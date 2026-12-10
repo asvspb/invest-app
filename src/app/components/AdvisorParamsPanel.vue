@@ -161,7 +161,7 @@ function onDecimal(event: Event): string {
             :value="yieldShiftPpRaw" @change="yieldShiftPpRaw = onSignedDecimal($event)">
           <div class="adv-presets" role="group" aria-label="Пресеты сдвига ставок">
             <button v-for="p in SHIFT_PRESETS" :key="p" type="button" class="adv-preset"
-              :class="{ 'adv-preset-active': Number(yieldShiftPpRaw) === p }"
+              :class="{ 'adv-preset-active': Number(yieldShiftPpRaw.replace(',', '.')) === p }"
               @click="yieldShiftPpRaw = String(p)">{{ p > 0 ? `+${p}` : p }} п.п.</button>
           </div>
         </div>

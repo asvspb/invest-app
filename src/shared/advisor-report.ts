@@ -20,6 +20,45 @@ import { IIS3_DEADLINE_RU, IIS3_MIN_YEARS } from "./advisor-tax";
 
 const rub = (v: number): string => `${Math.round(v).toLocaleString("ru-RU")} ₽`;
 
+function formatTaxSectionLines(
+  tax: AdvisorTaxResult,
+  projection?: AdvisorProjectionResult | null,
+): string[] {
+  const out = [
+    "4. НАЛОГОВЫЙ СЛОЙ (§10):",
+    `Версия правил: ${tax.taxRulesVersionRu}`,
+    `- Доход ${rub(tax.grossIncomeRub)}, база ${rub(tax.taxableBaseRub)}, НДФЛ ${rub(tax.taxAmountRub)}`,
+    `- Чистая доходность: ${tax.netYieldPercent}% годовых`,
+    `- Реальная чистая доходность: ${tax.realNetYieldPercent}% годовых`
+      + ` (при ИПЦ ${tax.inflationAssumptionPercent}% [модель]).`,
+    `- ЛДВ: классов-кандидатов ${tax.ldvEligibleClasses} (3 млн ₽/год владения; право после 3 лет с даты покупки — порог, до отметки 0 ₽)`,
+  ];
+  const minYears = tax.iisMinYears ?? IIS3_MIN_YEARS;
+  const openNote = tax.iisOpenYear ? `открытие в ${tax.iisOpenYear}` : `открытие до ${IIS3_DEADLINE_RU}`;
+  out.push(`- ИИС-3: ${openNote} на ${minYears} лет (льгота с ${tax.iisUnlockYear ?? 2031}), освобождение до 30 млн ₽`);
+  if (tax.iisWarningRu) out.push(`- ⚠️ ${tax.iisWarningRu}`);
+  if (projection) {
+    const p = projection.pointHorizon;
+    out.push(
+      `- Проекция капитала (${p.years} г., режим ${projection.mode}, сдвиг ${projection.yieldShiftPp} п.п.): `
+      + `${rub(p.finalCapitalRub)} (CAGR ${p.effectiveCagrPercent.toFixed(2)}%, налог ${rub(p.totalTaxRub)})`,
+    );
+  }
+  if (tax.iisRub !== undefined && tax.taxSavedRub !== undefined) {
+    const iisTaxLabel = tax.iisExempt === false ? "НДФЛ по 363-ФЗ (досрочное закрытие)" : "НДФЛ 0";
+    out.push(
+      `- Места учёта: ИИС-3 ${rub(tax.iisRub)} (доход ${rub(tax.iisGrossIncomeRub ?? 0)}, ${iisTaxLabel}),`
+      + ` обычный счёт ${rub(tax.bsRub ?? 0)} (доход ${rub(tax.bsGrossIncomeRub ?? 0)})`,
+    );
+    out.push(
+      `- Экономия ИИС-3: ${rub(tax.taxSavedRub)} ₽/год`
+      + ` (гипотеза «всё на БС»: ${rub(tax.taxIfAllOnRegularRub ?? 0)})`,
+    );
+  }
+  out.push("");
+  return out;
+}
+
 /** Текст заключения по структуре §16 (9 обязательных блоков). */
 export function buildAdvisorReport(
   inputs: AdvisorInputs,
@@ -61,37 +100,7 @@ export function buildAdvisorReport(
   lines.push(`Гос-экспозиция портфеля: ~${summary.stateExposurePercent}% (§13).`);
   lines.push("");
 
-  lines.push("4. НАЛОГОВЫЙ СЛОЙ (§10):");
-  lines.push(`Версия правил: ${tax.taxRulesVersionRu}`);
-  lines.push(`- Доход ${rub(tax.grossIncomeRub)}, база ${rub(tax.taxableBaseRub)}, НДФЛ ${rub(tax.taxAmountRub)}`);
-  lines.push(`- Чистая доходность: ${tax.netYieldPercent}% годовых`);
-  lines.push(
-    `- Реальная чистая доходность: ${tax.realNetYieldPercent}% годовых`
-    + ` (при ИПЦ ${tax.inflationAssumptionPercent}% [модель]).`,
-  );
-  lines.push(`- ЛДВ: классов-кандидатов ${tax.ldvEligibleClasses} (3 млн ₽/год владения; право после 3 лет с даты покупки — порог, до отметки 0 ₽)`);
-  const minYears = tax.iisMinYears ?? IIS3_MIN_YEARS;
-  const openNote = tax.iisOpenYear ? `открытие в ${tax.iisOpenYear}` : `открытие до ${IIS3_DEADLINE_RU}`;
-  lines.push(`- ИИС-3: ${openNote} на ${minYears} лет (льгота с ${tax.iisUnlockYear ?? 2031}), освобождение до 30 млн ₽`);
-  if (tax.iisWarningRu) lines.push(`- ⚠️ ${tax.iisWarningRu}`);
-  if (projection) {
-    const p = projection.pointHorizon;
-    lines.push(
-      `- Проекция капитала (${p.years} г., режим ${projection.mode}, сдвиг ${projection.yieldShiftPp} п.п.): `
-      + `${rub(p.finalCapitalRub)} (CAGR ${p.effectiveCagrPercent.toFixed(2)}%, налог ${rub(p.totalTaxRub)})`,
-    );
-  }
-  if (tax.iisRub !== undefined && tax.taxSavedRub !== undefined) {
-    lines.push(
-      `- Места учёта: ИИС-3 ${rub(tax.iisRub)} (доход ${rub(tax.iisGrossIncomeRub ?? 0)}, НДФЛ 0),`
-      + ` обычный счёт ${rub(tax.bsRub ?? 0)} (доход ${rub(tax.bsGrossIncomeRub ?? 0)})`,
-    );
-    lines.push(
-      `- Экономия ИИС-3: ${rub(tax.taxSavedRub)} ₽/год`
-      + ` (гипотеза «всё на БС»: ${rub(tax.taxIfAllOnRegularRub ?? 0)})`,
-    );
-  }
-  lines.push("");
+  lines.push(...formatTaxSectionLines(tax, projection));
 
   lines.push("5. СТРЕСС-ТЕСТИРОВАНИЕ И СТОП-СВЯЗКА (§7, §9):");
   lines.push(`- Худший сценарий: «${binding.worstScenarioTitleRu}», просадка ${binding.worstDrawdownPercent}%`);
@@ -116,7 +125,10 @@ export function buildAdvisorReport(
   lines.push("");
 
   lines.push("7. ШАГИ ИСПОЛНЕНИЯ [проверить]:");
-  lines.push(`- Открыть ИИС-3 до ${IIS3_DEADLINE_RU} (последний год)`);
+  const iisStep = tax.iisOpenYear
+    ? `Открыть ИИС-3 в ${tax.iisOpenYear} году (мин. срок ${tax.iisMinYears ?? IIS3_MIN_YEARS} лет, льгота с ${tax.iisUnlockYear})`
+    : `Открыть ИИС-3 до ${IIS3_DEADLINE_RU} (последний год)`;
+  lines.push(`- ${iisStep}`);
   lines.push("- ОФЗ — лимитными заявками; проверить комиссии брокера на замещающие и золото");
   lines.push("");
 
