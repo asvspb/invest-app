@@ -14,6 +14,7 @@ import type {
 } from "@shared/sandbox-types";
 
 const STORAGE_KEY = "invest_sandbox_draft_v1";
+export const MAX_SANDBOX_ROWS = 25;
 
 export interface SandboxDraftState {
   capitalRub: number;
@@ -116,10 +117,11 @@ export function useSandboxStore() {
     saveDraft();
   }
 
-  function addTicker(secidRaw: string, preferredAccount?: SandboxAccount): "added" | "exists" {
+  function addTicker(secidRaw: string, preferredAccount?: SandboxAccount): "added" | "exists" | "limit" {
     const secid = secidRaw.trim().toUpperCase();
     if (!secid) return "exists";
     if (draft.value.rows.some((r) => r.secid === secid)) return "exists";
+    if (draft.value.rows.length >= MAX_SANDBOX_ROWS) return "limit";
     const curSum = draft.value.rows.reduce((s, r) => s + r.weightPercent, 0);
     const rem = Math.max(0, 100 - curSum);
     const weight = rem >= 1 && rem <= 25 ? Math.round(rem * 2) / 2 : 5;

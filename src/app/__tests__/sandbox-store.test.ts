@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeSandboxWeights, PLAN_V24_SANDBOX_ROWS, useSandboxStore } from "../sandbox-store";
+import { MAX_SANDBOX_ROWS, normalizeSandboxWeights, PLAN_V24_SANDBOX_ROWS, useSandboxStore } from "../sandbox-store";
 
 describe("sandbox-store", () => {
   it("PLAN_V24_SANDBOX_ROWS sums to 100% and sets GLDRUB_TOM on bs", () => {
@@ -25,6 +25,10 @@ describe("sandbox-store", () => {
     expect(store.addTicker("GLDRUB_TOM")).toBe("added");
     expect(store.addTicker("GLDRUB_TOM")).toBe("exists");
     expect(store.draft.value.rows[0]?.account).toBe("bs");
+    for (let i = 1; i < MAX_SANDBOX_ROWS; i += 1) {
+      expect(store.addTicker(`T${i}`)).toBe("added");
+    }
+    expect(store.addTicker("OVER_LIMIT")).toBe("limit");
     store.applyPresetV24();
   });
 });

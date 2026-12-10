@@ -42,6 +42,10 @@ const transferError = ref("");
 
 function onAddTicker(secid: string): void {
   const status = addTicker(secid);
+  if (status === "limit") {
+    showToast("Достигнут лимит корзины (максимум 25 бумаг)", "error");
+    return;
+  }
   showToast(
     status === "added" ? `${secid} добавлен в конструктор` : `${secid} уже есть в конструкторе`,
     status === "added" ? "success" : "info",
@@ -62,7 +66,7 @@ async function onTransferConfirm(): Promise<void> {
       secid: row.secid,
       title: spec.shortName,
       quantity: row.quantity,
-      avgBuyPrice: Number(spec.cleanPriceRub.toFixed(2)),
+      avgBuyPrice: Number(spec.cleanPriceRub.toFixed(6)),
       faceValue: spec.faceValueNative > 0 ? spec.faceValueNative : null,
       buyDate: asOfDate.value,
       maturityDate: spec.matDate,

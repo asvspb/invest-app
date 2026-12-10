@@ -18,6 +18,7 @@ const emit = defineEmits<{
 const showLedger = ref(false);
 const confirmOpen = ref(false);
 const money = (n: number): string => formatNumber(Math.round(n));
+const unitPrice = (n: number): string => (n < 100 ? n.toFixed(4).replace(".", ",") : money(n));
 
 const transferableRows = computed<SandboxRowResult[]>(() =>
   props.sim.rows.filter((r) => r.lots > 0 && props.specs[r.secid] !== undefined),
@@ -114,7 +115,7 @@ function confirmTransfer(): void {
       <ul class="sbx-transfer-list">
         <li v-for="r in transferableRows" :key="r.secid" class="tabular-nums">
           <strong>{{ r.secid }}</strong> ({{ r.account === "iis3" ? "IIS3" : "BROKER" }}) —
-          {{ r.quantity }} шт. по цене ~{{ money(props.specs[r.secid]!.cleanPriceRub) }} ₽
+          {{ r.quantity }} шт. по цене ~{{ unitPrice(props.specs[r.secid]!.cleanPriceRub) }} ₽
         </li>
       </ul>
       <div class="pf-modal-actions">

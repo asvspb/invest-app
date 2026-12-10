@@ -47,6 +47,7 @@ function pickSearchItem(item: SandboxSearchItem): void {
 
 const simBySecid = computed(() => new Map(props.simRows.map((r) => [r.secid, r])));
 const isBalanced = computed(() => Math.abs(props.totalWeightPercent - 100) < 0.05);
+const fmtLotCost = (n: number): string => (n < 100 ? n.toFixed(4).replace(".", ",") : formatNumber(Math.round(n)));
 
 // LMB drag slider scrubbing (same UX pattern as AdvisorAllocationTable)
 const SCRUB_PX_PER_PCT = 3;
@@ -101,12 +102,13 @@ onUnmounted(() => {
       <div class="sbx-search-wrap">
         <input v-model="searchQuery" type="search" class="form-control sbx-search-input"
           placeholder="Добавить бумагу по тикеру или названию (LQDT, SU26242, SBER, GLDRUB_TOM)…"
-          @input="onSearchInput" @focus="showDropdown = true">
+          @input="onSearchInput" @focus="showDropdown = true"
+          @keydown.escape="showDropdown = false" @blur="showDropdown = false">
         <div v-if="showDropdown && searchQuery.trim().length >= 2" class="sbx-search-dd">
           <div v-if="props.searching" class="sbx-dd-empty">Поиск на MOEX ISS…</div>
           <div v-else-if="props.searchResults.length === 0" class="sbx-dd-empty">Ничего не найдено</div>
           <button v-for="item in props.searchResults" :key="item.secid" type="button"
-            class="sbx-dd-item" @click="pickSearchItem(item)">
+            class="sbx-dd-item" @mousedown.prevent="pickSearchItem(item)">
             <span class="mono">{{ item.secid }}</span>
             <span class="sbx-dd-name">{{ item.shortName }}</span>
             <span class="sbx-dd-grp">{{ item.groupRu }}</span>
@@ -184,7 +186,7 @@ onUnmounted(() => {
               </div>
             </td>
             <td class="num tabular-nums">
-              {{ props.specs[row.secid] ? formatNumber(Math.round(props.specs[row.secid]!.dirtyLotCostRub)) : "…" }}
+              {{ props.specs[row.secid] ? fmtLotCost(props.specs[row.secid]!.dirtyLotCostRub) : "…" }}
             </td>
             <td class="num tabular-nums">
               <template v-if="simBySecid.get(row.secid)">

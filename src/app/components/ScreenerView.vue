@@ -31,6 +31,10 @@ const sandboxSecids = computed(() => sandboxDraft.value.rows.map((r) => r.secid)
 
 function onAddSandbox(item: ScreenerItem): void {
   const res = addTicker(item.secid);
+  if (res === "limit") {
+    showToast("Достигнут лимит конструктора (максимум 25 бумаг)", "error");
+    return;
+  }
   showToast(
     res === "added" ? `${item.secid} добавлен в конструктор` : `${item.secid} уже в конструкторе`,
     res === "added" ? "success" : "info",
