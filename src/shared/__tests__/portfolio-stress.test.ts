@@ -98,9 +98,9 @@ function buildInputs(weights: Weights, dStop: number, dTest: number): GateInputs
 }
 
 describe("portfolio-stress: contour 1 (historical)", () => {
-  it("breaks plan v2 on the real 2008/2022 episodes (MDD > D_test)", () => {
+  it("keeps plan v2.4 within D_test on the real 2008/2014/2022 episodes", () => {
     const result = evalHistoricalDrawdown(plan);
-    expect(result.worstMdd).toBeGreaterThan(0.105);
+    expect(result.worstMdd).toBeLessThan(0.0691);
     expect(result.byEpisode).toHaveLength(3);
   });
 
@@ -118,12 +118,12 @@ describe("portfolio-stress: contour 1 (historical)", () => {
     expect(maxDrawdown(series)).toBeGreaterThan(maxDrawdown(shifted));
   });
 
-  it("computes peak-hit historical drawdowns for PLAN_V2 across 2022, 2008, 2014", () => {
+  it("computes peak-hit historical drawdowns for PLAN_V2 (v2.4) across 2022, 2008, 2014", () => {
     const res = evalHistoricalDrawdown(plan, HISTORICAL_EPISODES, [0.35]);
     const mdd = (id: string) => res.byEpisode.find((e) => e.id === id)?.worstMdd ?? 0;
-    expect(mdd("2022")).toBeCloseTo(0.1465, 3);
-    expect(mdd("2008")).toBeCloseTo(0.1065, 3);
-    expect(mdd("2014")).toBeCloseTo(0.0845, 3);
+    expect(mdd("2022")).toBeCloseTo(0.0433, 3);
+    expect(mdd("2008")).toBeCloseTo(0.0470, 3);
+    expect(mdd("2014")).toBeCloseTo(0.0303, 3);
   });
 });
 
@@ -165,8 +165,9 @@ describe("portfolio-stress: contour 3 (synthetic shocks)", () => {
 
     const result = runCalibratedStress(plan);
     const rate = result.scenarios.find((s) => s.id === "rate_plus_300");
-    expect(rate?.loss).toBeCloseTo(0.057543, 4);
-    expect(result.worstLoss).toBeCloseTo(0.106, 4);
+    expect(rate?.loss).toBeCloseTo(0.024331, 4);
+    expect(result.scenarios.find((s) => s.id === "correlation_crisis")?.loss).toBeCloseTo(0.041, 4);
+    expect(result.worstLoss).toBeCloseTo(0.042, 4);
   });
 });
 
@@ -174,17 +175,17 @@ describe("portfolio-stress: девальвационный хедж в реал�
   const lossOf = (weights: Weights, id: string): number =>
     runCalibratedStress(weights).scenarios.find((s) => s.id === id)?.loss ?? Number.NaN;
 
-  it("PLAN_V2 теряет при девальвации 1.86 % вместо 4.71 %", () => {
-    expect(lossOf(plan, "inflation_devaluation")).toBeCloseTo(0.0186, 4);
-    expect(runCalibratedStress(plan).worstLoss).toBeGreaterThan(0.105);
+  it("PLAN_V2 (v2.4) теряет при девальвации 4.20 %", () => {
+    expect(lossOf(plan, "inflation_devaluation")).toBeCloseTo(0.042, 4);
+    expect(runCalibratedStress(plan).worstLoss).toBeCloseTo(0.042, 4);
   });
 
-  it("100 % ОФЗ теряет 6.00 %, хедж PLAN_V2 гасит 4.14 п.п.", () => {
+  it("100 % ОФЗ теряет 6.00 %, хедж PLAN_V2 (v2.4) гасит 1.80 п.п.", () => {
     const allOfz = ZERO_WEIGHTS();
     allOfz.ofz_pd_ladder = 1;
     const ofzLoss = lossOf(allOfz, "inflation_devaluation");
     expect(ofzLoss).toBeCloseTo(0.06, 4);
-    expect(ofzLoss - lossOf(plan, "inflation_devaluation")).toBeCloseTo(0.0414, 4);
+    expect(ofzLoss - lossOf(plan, "inflation_devaluation")).toBeCloseTo(0.018, 4);
   });
 
   it("100 % ЗО даёт прибыль хеджа −10 %, портфельный worstLoss не отрицателен", () => {
@@ -198,7 +199,7 @@ describe("portfolio-stress: девальвационный хедж в реал�
   it("сценарий реинвестирования не затронут снятием per-class клампа", () => {
     const result = runCalibratedStress(plan);
     const reinv = result.scenarios.find((s) => s.id === "reinvestment_minus_400");
-    expect(reinv?.loss).toBeCloseTo(0.06 * 0.04 + 0.4 * 0.02, 6);
+    expect(reinv?.loss).toBeCloseTo(0.6 * 0.04 + 0.1 * 0.02, 6);
   });
 });
 
@@ -228,13 +229,13 @@ describe("portfolio-stress: contour 4 (reverse stress)", () => {
 });
 
 describe("portfolio-stress: gate aggregation G1–G8", () => {
-  it("gives plan v2 a hard FAIL with G8 always UNVERIFIED", () => {
-    const report = evaluateGates(buildInputs(plan, 0.125, 0.105));
+  it("gives plan v2.4 PASS on G1..G7 with G8 always UNVERIFIED", () => {
+    const report = evaluateGates(buildInputs(plan, 0.0891, 0.0691));
     const g3 = report.gates.find((g) => g.id === "G3");
     const g8 = report.gates.find((g) => g.id === "G8");
-    expect(g3?.status).toBe("FAIL");
+    expect(g3?.status).toBe("PASS");
     expect(g8?.status).toBe("UNVERIFIED");
-    expect(report.overallStatus).toBe("FAIL");
+    expect(report.overallStatus).toBe("UNVERIFIED");
     expect(report.disclaimerRu).toBe(GATE_DISCLAIMER_RU);
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSET_ORDER, PLAN_V2_SHARES } from "@shared/advisor-portfolio";
+import { ASSET_ORDER, PLAN_CAUTIOUS_SHARES, PLAN_V2_SHARES } from "@shared/advisor-portfolio";
 import { runGates, type GatesRunRequest } from "@shared/portfolio-gates-run";
 import { buildExpectedReturns, muInputsFor, muNetVector, riskFreeForwardNet } from "@shared/portfolio-mu";
 import { maxOverCappedSimplex } from "@shared/portfolio-projection";
@@ -164,19 +164,56 @@ describe("portfolio-gates-run: форвардная r_f(H-1), box-simplex и ж�
     expect(g7Vol).not.toBe(g7Calm);
   });
 
-  it("на пресете PLAN_V2 G7 даёт 10.60 % (calmSigma, без двойного стресса) и остаётся FAIL", () => {
-    const planWeights = Object.fromEntries(
-      ASSET_ORDER.map((id) => [id, (PLAN_V2_SHARES[id] ?? 0) / 100]),
-    ) as Weights;
+  it("на пресете v2.3 (6/40/30/15/9/0/0) G7 даёт 10.60 % (calmSigma) и остаётся FAIL", () => {
+    const v23: Weights = {
+      money_market: 0.06, ofz_pd_ladder: 0.4, corporate_bonds: 0.3,
+      replacement_bonds: 0.15, gold: 0.09, index_equities: 0, bank_deposits: 0,
+    };
     const res = runGates({
       mode: "express",
-      weights: planWeights,
+      weights: v23,
       profile: { ...profile, horizonYears: 4, expectedInflation: 0.044, annualNetWithdrawalRub: 0, dTolerance: 0.15, dBuffer: 0.02 },
       keyRatePercent: 14,
     });
     const g7 = res.report.gates.find((g) => g.id === "G7");
     expect(g7?.actualRu).toContain("10.60 %");
     expect(g7?.status).toBe("FAIL");
+  });
+
+  it("план v2.4 (60/10/20/5/5/0/0) проходит все 7 гейтов G1..G7 = PASS", () => {
+    const v24 = Object.fromEntries(ASSET_ORDER.map((id) => [id, (PLAN_V2_SHARES[id] ?? 0) / 100])) as Weights;
+    const res = runGates({
+      mode: "full",
+      weights: v24,
+      profile: { ...profile, horizonYears: 4, expectedInflation: 0.044, annualNetWithdrawalRub: 0, dTolerance: 0.15, dBuffer: 0.02 },
+      keyRatePercent: 14,
+    });
+    const g = (id: string) => res.report.gates.find((x) => x.id === id);
+    for (const id of ["G1", "G2", "G3", "G4", "G5", "G6", "G7"]) {
+      expect(g(id)?.status).toBe("PASS");
+    }
+    expect(g("G2")?.actualRu).toContain("10.55 %");
+    expect(g("G3")?.actualRu).toContain("4.70 %");
+    expect(g("G5")?.actualRu).toContain("4.20 %");
+    expect(g("G6")?.actualRu).toContain("2.93 σ");
+    expect(g("G7")?.actualRu).toContain("4.20 %");
+  });
+
+  it("PLAN_CAUTIOUS_SHARES (60/5/10/5/5/0/15) проходит G1..G7 = PASS и монотонен к v2.4", () => {
+    const cautious = Object.fromEntries(ASSET_ORDER.map((id) => [id, (PLAN_CAUTIOUS_SHARES[id] ?? 0) / 100])) as Weights;
+    const res = runGates({
+      mode: "express",
+      weights: cautious,
+      profile: { ...profile, horizonYears: 4, expectedInflation: 0.044, annualNetWithdrawalRub: 0, dTolerance: 0.15, dBuffer: 0.02 },
+      keyRatePercent: 14,
+    });
+    const g = (id: string) => res.report.gates.find((x) => x.id === id);
+    for (const id of ["G1", "G2", "G3", "G4", "G5", "G6", "G7"]) {
+      expect(g(id)?.status).toBe("PASS");
+    }
+    expect(g("G1")?.actualRu).toContain("D = 0.59");
+    expect(g("G2")?.actualRu).toContain("9.98 %");
+    expect(g("G3")?.actualRu).toContain("3.71 %");
   });
 
   it("INFEASIBLE: при r_req между maxOverCappedSimplex (13.56 %) и max(muNet) (13.62 %) цель недостижима", () => {

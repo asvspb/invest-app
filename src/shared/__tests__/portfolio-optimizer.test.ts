@@ -78,7 +78,7 @@ describe("portfolio-optimizer: ERC", () => {
       expect(value).toBeGreaterThanOrEqual((policy.low[i] ?? 0) - 1e-8);
       expect(value).toBeLessThanOrEqual((policy.high[i] ?? 1) + 1e-8);
     });
-    expect(weights.money_market).toBeCloseTo(0.5, 4);
+    expect(weights.money_market).toBeCloseTo(0.6, 4);
     expect(weights.bank_deposits).toBeCloseTo(0.15, 4);
     const rc = riskContributions(sigma, w);
     const freeRc = [rc[1]!, rc[2]!, rc[3]!, rc[4]!, rc[5]!];

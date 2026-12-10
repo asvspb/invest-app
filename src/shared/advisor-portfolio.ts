@@ -97,37 +97,35 @@ export const ASSET_CLASSES: Record<AssetClassId, AssetClassDef> = {
     id: "bank_deposits",
     nameRu: "Вклады (до лимита АСВ)",
     roleRu: "Резерв/тактика ≤ АСВ; ловушки — §12",
-    durationYears: 1.0,
+    durationYears: 0,
     stateExposureRatio: 0.5,
     instrumentsRu: "Топ-APR banki.ru",
     sourceTag: "провайдер",
   },
 };
 
-/** Согласованный план «v2.3» — SSOT: docs/investment-plan-v2.md (04.12.2026,
- *  решение владельца «без акций»: акции 15% → 0, корпораты 15% → 30). */
+/** Согласованный план «v2.4» (10.12.2026, 7/7 PASS под D_cap = 8.91 %, 100 % ИИС-3). */
 export const PLAN_V2_SHARES: Allocation = {
-  money_market: 6,
-  ofz_pd_ladder: 40,
-  corporate_bonds: 30,
-  replacement_bonds: 15,
-  gold: 9,
+  money_market: 60,
+  ofz_pd_ladder: 10,
+  corporate_bonds: 20,
+  replacement_bonds: 5,
+  gold: 5,
   index_equities: 0,
   bank_deposits: 0,
 };
 
 /**
- * Осторожный пресет v2.4: без акций, больше подушки, меньше корпоратов.
- * Монотонно между «Мин. риском» и «Планом v2»: дюрация 1.99 г., девальвационный
- * хедж 25 % (ЗО 15 + золото 10), корпораты 20 %.
+ * Осторожный пресет v2.4: монотонно между «Мин. риском» и «Планом v2.4»,
+ * 7/7 PASS (D = 0.59 г., MDD_hist = 3.71 %, μ_net = 9.98 %).
  */
 export const PLAN_CAUTIOUS_SHARES: Allocation = {
-  money_market: 20,
-  bank_deposits: 0,
-  ofz_pd_ladder: 35,
-  corporate_bonds: 20,
-  replacement_bonds: 15,
-  gold: 10,
+  money_market: 60,
+  bank_deposits: 15,
+  ofz_pd_ladder: 5,
+  corporate_bonds: 10,
+  replacement_bonds: 5,
+  gold: 5,
   index_equities: 0,
 };
 

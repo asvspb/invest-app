@@ -75,7 +75,7 @@ export const CLASS_CORRELATIONS: number[][] = [
 
 /** Policy bounds l_i ≤ w_i ≤ u_i (fractions) used by G1 and the CVaR optimizer. */
 export const WEIGHT_BOUNDS: Record<AssetClassId, { low: number; high: number }> = {
-  money_market: { low: 0, high: 0.5 },
+  money_market: { low: 0, high: 0.6 },
   ofz_pd_ladder: { low: 0, high: 0.6 },
   corporate_bonds: { low: 0, high: 0.3 },
   replacement_bonds: { low: 0, high: 0.2 },

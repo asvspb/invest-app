@@ -337,7 +337,10 @@ describe("TD-28: инвариант «витрина = движок» при К�
 
     const summary14 = calcPortfolioSummary(PLAN_V2_SHARES, 25_000_000, mu);
     expect(summary21.weightedYieldNet).toBeGreaterThan(summary14.weightedYieldNet);
-    // v2.3 (6/40/30/15/9/0, без акций): 12.3253 → 11.8851 [SSOT 04.12.2026]
-    expect(summary21.weightedYieldNet).toBeCloseTo(11.8851, 3);
+    // v2.4 (60/10/20/5/5/0/0): при КС 14% → 10.5487% (gross 12.1249%), при КС 21% → 12.5255%
+    expect(summary14.weightedYieldNet).toBeCloseTo(10.5487, 3);
+    expect(summary14.weightedYieldGross).toBeCloseTo(12.1249, 3);
+    expect(summary21.weightedYieldNet).toBeCloseTo(12.5255, 3);
+    expect(calcAdvisorTax(PLAN_V2_SHARES, 25_000_000, 16, mu, 10_000_000).iisRub).toBe(10_000_000);
   });
 });
