@@ -1,0 +1,110 @@
+/**
+ * @fileoverview Shared types for the two-stage instrument screener & reliability rating.
+ * Stage 1 covers ofz, funds, replacement, gold (Stage 2 extends with equities, indices, corp_bonds).
+ */
+
+export type ScreenerGroup = "ofz" | "funds" | "replacement" | "gold";
+
+export type ScreenerGrade = "A" | "B" | "C" | "REJECT";
+export type ProvenanceTag = "fact_iss" | "fact_cbr" | "passport" | "model";
+export type ScreenerCurrency = "RUB" | "USD" | "EUR" | "CNY";
+export type IssuerTier = "AAA" | "AA";
+
+export interface ScoreBreakdownItem {
+  key: string;
+  labelRu: string;
+  points: number;
+  maxPoints: number;
+  actualRu: string;
+  provenance: ProvenanceTag;
+}
+
+export interface ScreenerItem {
+  secid: string;
+  isin: string | null;
+  shortName: string;
+  group: ScreenerGroup;
+  subCategoryRu: string;
+  grade: ScreenerGrade;
+  score: number;
+  passedGates: boolean;
+  rejectReasonsRu: string[];
+  /** Bonds: YTM %, funds/gold: TER % (or null if N/A). */
+  yieldOrTerPercent: number | null;
+  durationYears: number | null;
+  maturityDate: string | null;
+  lotCostRub: number | null;
+  dailyVolumeRub: number | null;
+  /** Bid-ask spread in bps, or null when orderbook is closed/unavailable. */
+  spreadBps: number | null;
+  currency: ScreenerCurrency;
+  iis3Eligible: boolean;
+  ldvEligible: boolean;
+  breakdown: ScoreBreakdownItem[];
+}
+
+export interface ScreenerCounts {
+  total: number;
+  gradeA: number;
+  gradeB: number;
+  gradeC: number;
+  rejected: number;
+}
+
+export interface ScreenerResponse {
+  group: ScreenerGroup;
+  asOf: string;
+  stale: boolean;
+  keyRatePercent: number;
+  horizonYears: number;
+  counts: ScreenerCounts;
+  items: ScreenerItem[];
+}
+
+export interface RawBondCandidate {
+  secid: string;
+  isin: string | null;
+  shortName: string;
+  boardId: string;
+  bondType: string | null;
+  faceUnit: string;
+  faceValue: number;
+  pricePercent: number;
+  lotSize: number;
+  listLevel: number;
+  matDate: string | null;
+  offerDate: string | null;
+  yieldPercent: number;
+  durationYears: number | null;
+  dailyVolumeRub: number;
+  bid: number | null;
+  ask: number | null;
+}
+
+export interface RawFundCandidate {
+  secid: string;
+  isin: string | null;
+  shortName: string;
+  priceRub: number;
+  lotSize: number;
+  dailyVolumeRub: number;
+  bid: number | null;
+  ask: number | null;
+}
+
+export interface RawGoldSpot {
+  secid: string;
+  shortName: string;
+  priceRubPerGram: number;
+  lotSize: number;
+  dailyVolumeRub: number;
+  bid: number | null;
+  ask: number | null;
+}
+
+export interface ScreenerEvalContext {
+  asOfDate: string;
+  keyRatePercent: number;
+  horizonYears: number;
+  fxRates?: Record<string, number>;
+}

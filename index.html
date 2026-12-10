@@ -101,6 +101,12 @@
                     </svg>
                     <span class="nav-label">Рынок</span>
                 </button>
+                <button type="button" class="nav-item" role="tab" id="tab-screener" data-tab="screener"
+                    data-group="data" data-group-label="Данные" data-title="Рейтинг" title="Рейтинг"
+                    aria-selected="false" aria-controls="panel-screener">
+                    <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 3l2.6 5.3 5.9.9-4.2 4.1 1 5.9L12 16.5 6.7 19.2l1-5.9L3.5 9.2l5.9-.9z"></path></svg>
+                    <span class="nav-label">Рейтинг</span>
+                </button>
 
                 <button type="button" class="nav-item" role="tab" id="tab-chart" data-tab="chart"
                     data-group="data" data-group-label="Данные" data-title="График" title="График"
@@ -262,6 +268,8 @@
                     data-tab="market" data-layout="wide" hidden>
                     <div id="market-root"></div>
                 </section>
+                <section class="tab-panel" id="panel-screener" role="tabpanel" aria-labelledby="tab-screener"
+                    data-tab="screener" data-layout="wide" hidden><div id="screener-root"></div></section>
 
                 <section class="tab-panel" id="panel-book" role="tabpanel" aria-labelledby="tab-book"
                     data-tab="book" data-layout="wide" hidden>

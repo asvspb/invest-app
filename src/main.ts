@@ -9,6 +9,7 @@ import "./styles/modal.css";
 import "./styles/advisor.css";
 import "./styles/gates.css";
 import "./styles/portfolio.css";
+import "./styles/screener.css";
 import "./styles/ui-polish.css";
 
 import {
@@ -21,6 +22,7 @@ import {
   mountForecastBook,
   mountMarketDashboard,
   mountPortfolioView,
+  mountScreenerView,
   mountMetalsCalculator,
   mountRealestateCalculator,
   mountRetailCalculator,
@@ -45,6 +47,7 @@ function bootstrap(): void {
   mountForecastBook();
   mountSessionAuth();
   mountChartView();
+  mountScreenerView();
   initTabs();
   initTheme();
 }

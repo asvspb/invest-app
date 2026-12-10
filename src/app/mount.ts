@@ -125,6 +125,40 @@ export function mountChartView(): void {
   document.addEventListener("tab:changed", onTabChanged);
 }
 
+let screenerMounted = false;
+
+function mountScreener(): void {
+  if (screenerMounted) return;
+  const el = document.getElementById("screener-root");
+  if (!el) throw new Error("[vue] missing #screener-root");
+  screenerMounted = true;
+  void import("./components/ScreenerView.vue")
+    .then(({ default: ScreenerView }) => {
+      createApp(ScreenerView).mount(el);
+    })
+    .catch((err: unknown) => {
+      screenerMounted = false;
+      console.error("[vue] screener chunk failed:", err);
+      el.textContent = "Не удалось загрузить модуль рейтинга";
+    });
+}
+
+export function mountScreenerView(): void {
+  const panel = document.querySelector<HTMLElement>('.tab-panel[data-tab="screener"]');
+  if (panel?.classList.contains("active")) {
+    mountScreener();
+    return;
+  }
+  const onTabChanged = (event: Event): void => {
+    const detail = (event as CustomEvent<{ tab?: string }>).detail;
+    if (detail?.tab === "screener") {
+      document.removeEventListener("tab:changed", onTabChanged);
+      mountScreener();
+    }
+  };
+  document.addEventListener("tab:changed", onTabChanged);
+}
+
 /** Header widget: DATA_TOKEN → HttpOnly session (spec-write-session.md part 4). */
 export function mountSessionAuth(): void {
   const el = document.getElementById("auth-root");

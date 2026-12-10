@@ -1,0 +1,64 @@
+/**
+ * @fileoverview REST routes for the two-stage instrument screener (/api/screener).
+ */
+
+import type { Express, Request, Response } from "express";
+import { getCachedKeyRate } from "./key-rate-state";
+import { loadFundsBoard, loadGoldBoard, loadOfzBoard, loadReplacementBoard } from "./screener-iss";
+import { evaluateOfzCandidates, evaluateReplacementCandidates } from "../src/shared/screener-bonds";
+import { evaluateFundCandidates, evaluateGoldCandidates } from "../src/shared/screener-funds-gold";
+import type { ScreenerEvalContext, ScreenerGroup } from "../src/shared/screener-types";
+
+const ALLOWED_GROUPS = new Set<ScreenerGroup>(["ofz", "funds", "replacement", "gold"]);
+const DEFAULT_HORIZON = 4;
+
+function parseHorizon(raw: unknown): number {
+  const n = typeof raw === "string" ? Number(raw) : NaN;
+  if (!Number.isFinite(n)) return DEFAULT_HORIZON;
+  return Math.min(20, Math.max(1, Math.round(n)));
+}
+
+function mskToday(): string {
+  return new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
+}
+
+export function registerScreenerRoutes(app: Express): void {
+  app.get("/api/screener", async (req: Request, res: Response) => {
+    const groupRaw = typeof req.query.group === "string" ? req.query.group : "ofz";
+    if (!ALLOWED_GROUPS.has(groupRaw as ScreenerGroup)) {
+      res.status(400).json({ error: "Invalid group: expected ofz | funds | replacement | gold" });
+      return;
+    }
+    const group = groupRaw as ScreenerGroup;
+    const refresh = req.query.refresh === "1" || req.query.refresh === "true";
+    const ctx: ScreenerEvalContext = {
+      asOfDate: mskToday(),
+      keyRatePercent: getCachedKeyRate(),
+      horizonYears: parseHorizon(req.query.horizon),
+    };
+
+    try {
+      if (group === "ofz") {
+        const board = await loadOfzBoard(refresh);
+        res.json({ ...evaluateOfzCandidates(board.data, ctx), stale: board.stale });
+        return;
+      }
+      if (group === "replacement") {
+        const board = await loadReplacementBoard(refresh);
+        const out = evaluateReplacementCandidates(board.data.rows, { ...ctx, fxRates: board.data.fxRates });
+        res.json({ ...out, stale: board.stale });
+        return;
+      }
+      if (group === "funds") {
+        const board = await loadFundsBoard(refresh);
+        res.json({ ...evaluateFundCandidates(board.data, ctx), stale: board.stale });
+        return;
+      }
+      const board = await loadGoldBoard(refresh);
+      res.json({ ...evaluateGoldCandidates(board.data, ctx), stale: board.stale });
+    } catch (err) {
+      console.error(`Screener error (${group}):`, (err as Error).message);
+      res.status(503).json({ error: "MOEX ISS временно недоступен" });
+    }
+  });
+}
