@@ -115,6 +115,18 @@ const TABS = computed(() => [
 
     <div class="adv-grid">
       <div class="adv-params-card">
+        <section class="adv-params-sec" aria-label="Распределение по классам активов">
+          <div class="adv-alloc-head">
+            <h3>Распределение по классам активов</h3>
+            <div class="form-check">
+              <input id="adv-autobalance" type="checkbox" class="form-check-input"
+                v-model="autobalance" title="Авто-балансировка долей к 100%">
+              <label class="form-check-label" for="adv-autobalance">Авто-балансировка к 100%</label>
+            </div>
+          </div>
+          <AdvisorAllocationTable :allocation="allocation" :capital-rub="inputs?.capitalRub ?? 0"
+            :mu="mu" @share="handleShare" />
+        </section>
         <div class="adv-params-sec adv-donut-sec">
           <AdvisorDonut :allocation="allocation" />
         </div>
@@ -128,18 +140,6 @@ const TABS = computed(() => [
           v-model:preserve-mode="preserveMode" v-model:autobalance="autobalance"
           :rate-loading="rateLoading" :error-text="errorText"
           @refresh-rate="refreshRate" />
-        <section class="adv-params-sec" aria-label="Распределение по классам активов">
-          <div class="adv-alloc-head">
-            <h3>Распределение по классам активов</h3>
-            <div class="form-check">
-              <input id="adv-autobalance" type="checkbox" class="form-check-input"
-                v-model="autobalance" title="Авто-балансировка долей к 100%">
-              <label class="form-check-label" for="adv-autobalance">Авто-балансировка к 100%</label>
-            </div>
-          </div>
-          <AdvisorAllocationTable :allocation="allocation" :capital-rub="inputs?.capitalRub ?? 0"
-            :mu="mu" @share="handleShare" />
-        </section>
       </div>
 
       <div class="adv-analytics">
@@ -149,6 +149,10 @@ const TABS = computed(() => [
           <AdvisorSummary :summary="summary" :tax="tax" :projection="projection"
             :external-cushion-rub="inputs?.externalCushionRub"
             :external-cushion-note="cushionNote || undefined" />
+        </section>
+        <section v-if="binding" class="adv-section adv-summary-sec">
+          <div class="adv-section-head"><h3>Стоп-связка (§7)</h3></div>
+          <AdvisorStopBinding :binding="binding" @cut="handleCut" />
         </section>
         <div class="adv-tabs" role="tablist" aria-label="Разделы аналитики советника">
           <button v-for="tab in TABS" :key="tab.id" type="button" role="tab"
@@ -161,10 +165,6 @@ const TABS = computed(() => [
           :aria-labelledby="'adv-tab-' + activeTab" class="adv-tab-body">
 
           <template v-if="activeTab === 'overview'">
-            <section v-if="binding" class="adv-section">
-              <div class="adv-section-head"><h3>Стоп-связка (§7)</h3></div>
-              <AdvisorStopBinding :binding="binding" @cut="handleCut" />
-            </section>
             <AdvisorAudit v-if="audit" :audit="audit" />
           </template>
 
