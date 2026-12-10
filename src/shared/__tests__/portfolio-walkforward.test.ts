@@ -112,4 +112,52 @@ describe("deflatedSharpeRatio — поправка на M кандидатов",
   it("слишком мало наблюдений → 0", () => {
     expect(deflatedSharpeRatio(0.05, 1, 1)).toBe(0);
   });
+
+  it("excess Sharpe: портфель 11 % при money_market 16 % получает отрицательный Sharpe и DSR < 0.5", () => {
+    const days = WF_TRAIN_DAYS_MIN + 252;
+    const series = {} as Record<AssetClassId, number[]>;
+    for (const id of ASSET_ORDER) {
+      series[id] = Array.from({ length: days }, (_, t) => (
+        id === "money_market" ? 0.16 / 252 : 0.11 / 252 + (t % 2 === 0 ? 0.002 : -0.002)
+      ));
+    }
+    const ofzOnly: WalkCandidate = {
+      name: "ofz_11",
+      solve: () => Object.fromEntries(ASSET_ORDER.map((id) => [id, id === "ofz_pd_ladder" ? 1 : 0])) as Record<AssetClassId, number>,
+    };
+    const res = walkForwardOos(series, [ofzOnly]);
+    const stat = res.candidates[0]!;
+    expect(stat.sharpeAnnual).toBeLessThan(0);
+    expect(stat.deflatedSharpe).toBeLessThan(0.5);
+  });
+
+  it("эмпирические skew/kurt в DSR: тяжёлый левый хвост снижает DSR сильнее гауссового", () => {
+    const gauss = deflatedSharpeRatio(0.15, 252, 1, 0, 0, 3);
+    const fatTail = deflatedSharpeRatio(0.15, 252, 1, 0, -2.5, 18);
+    expect(fatTail).toBeLessThan(gauss);
+  });
+
+  it("календарный CAGR: 230 наблюдений за ровно 1.0 календарный год при росте 1.10 дают ~10 %", () => {
+    const train = 100;
+    const oosObs = 230;
+    const total = train + oosObs;
+    const dailyR = Math.pow(1.10, 1 / oosObs) - 1;
+    const series = {} as Record<AssetClassId, number[]>;
+    for (const id of ASSET_ORDER) {
+      series[id] = new Array<number>(total).fill(id === "ofz_pd_ladder" ? dailyR : 0);
+    }
+    const startMs = Date.parse("2024-01-01T00:00:00Z");
+    const endMs = Date.parse("2025-01-01T00:00:00Z");
+    const dates = Array.from({ length: total }, (_, i) => {
+      if (i < train - 1) return "2023-12-01";
+      const frac = (i - (train - 1)) / oosObs;
+      return new Date(startMs + frac * (endMs - startMs)).toISOString().slice(0, 10);
+    });
+    const ofzOnly: WalkCandidate = {
+      name: "ofz",
+      solve: () => Object.fromEntries(ASSET_ORDER.map((id) => [id, id === "ofz_pd_ladder" ? 1 : 0])) as Record<AssetClassId, number>,
+    };
+    const res = walkForwardOos(series, [ofzOnly], { trainDaysMin: train, stepDays: 50, dates });
+    expect(res.candidates[0]!.annualReturn).toBeCloseTo(0.10, 2);
+  });
 });

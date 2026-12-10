@@ -1,6 +1,6 @@
 /**
  * @fileoverview TD-29 / §7.4: GET /api/portfolio/walkforward — walk-forward OOS
- * of a priori candidates over the 5-year daily class history. Read-only.
+ * of a priori candidates over the aligned daily class history. Read-only.
  *
  * shortcut: кандидаты зафиксированы в коде (равные веса / ERC / HRP / план v2);
  * выбор параметров по in-sample Sharpe запрещён §7.4. UI-витрина не прикручена
@@ -8,35 +8,20 @@
  */
 
 import type { Express, Request, Response } from "express";
-import { readHistoryRows } from "./market-history";
-import { ASSET_ORDER } from "../src/shared/advisor-portfolio";
+import { readHistoryRows, type HistoryRow } from "./market-history";
+import { assembleHistoryMatrix, mskToday } from "./history-matrix";
+import { ASSET_ORDER, PLAN_V2_SHARES } from "../src/shared/advisor-portfolio";
 import type { AssetClassId } from "../src/shared/advisor-types";
 import { solveErc, solveHrp, type Bounds } from "../src/shared/portfolio-optimizer";
 import { WEIGHT_BOUNDS } from "../src/shared/portfolio-presets";
-import { PLAN_V2_SHARES } from "../src/shared/advisor-portfolio";
 import type { Matrix } from "../src/shared/portfolio-matrix";
-import { walkForwardOos, type WalkCandidate } from "../src/shared/portfolio-walkforward";
+import {
+  walkForwardOos,
+  type WalkCandidate,
+  type WalkForwardResult,
+} from "../src/shared/portfolio-walkforward";
 
-function dailyReturnsFromHistory(): Partial<Record<AssetClassId, number[]>> {
-  const rows = readHistoryRows()
-    .slice()
-    .sort((a, b) => (a.trade_date < b.trade_date ? -1 : 1));
-  const byId = new Map<string, number[]>();
-  const lastClose = new Map<string, number>();
-  for (const row of rows) {
-    const list = byId.get(row.series_id) ?? [];
-    const prev = lastClose.get(row.series_id);
-    if (prev !== undefined && prev > 0) list.push(row.close / prev - 1);
-    byId.set(row.series_id, list);
-    lastClose.set(row.series_id, row.close);
-  }
-  const series: Partial<Record<AssetClassId, number[]>> = {};
-  for (const id of ASSET_ORDER) {
-    const list = byId.get(id);
-    if (list && list.length > 0) series[id] = list;
-  }
-  return series;
-}
+const WALKFORWARD_DAYS = 2500;
 
 const equalWeights: WalkCandidate = {
   name: "equal",
@@ -73,16 +58,32 @@ const planCandidate: WalkCandidate = {
   },
 };
 
+const CANDIDATES: WalkCandidate[] = [
+  equalWeights,
+  ercCandidate,
+  hrpCandidate,
+  planCandidate,
+];
+
+/** Pure walk-forward builder over raw SQLite history rows (reuses common-date alignment). */
+export function buildWalkforwardFromRows(
+  rows: HistoryRow[],
+  today = mskToday(),
+): WalkForwardResult {
+  const matrix = assembleHistoryMatrix(rows, null, { today, days: WALKFORWARD_DAYS });
+  if (matrix.source !== "sqlite" || matrix.dates.length === 0) {
+    return walkForwardOos({}, CANDIDATES);
+  }
+  return walkForwardOos(matrix.returns, CANDIDATES, {
+    dates: matrix.dates,
+    riskFreeSeries: matrix.returns.money_market,
+  });
+}
+
 export function registerWalkforwardRoutes(app: Express): void {
   app.get("/api/portfolio/walkforward", (_req: Request, res: Response) => {
     try {
-      const result = walkForwardOos(dailyReturnsFromHistory(), [
-        equalWeights,
-        ercCandidate,
-        hrpCandidate,
-        planCandidate,
-      ]);
-      res.json(result);
+      res.json(buildWalkforwardFromRows(readHistoryRows(), mskToday()));
     } catch (error) {
       console.error("walkforward failed:", (error as Error).message);
       res.status(500).json({ error: "walkforward_failed" });

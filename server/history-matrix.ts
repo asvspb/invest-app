@@ -37,7 +37,7 @@ export interface HistoryOptions {
 
 const DEFAULT_DAYS = 1250;
 const MIN_DAYS = 60;
-const MAX_DAYS = 1250;
+const MAX_DAYS = 2500;
 const MIN_COMMON_DAYS = 60;
 const STALE_TRADING_DAYS = 5;
 const FALLBACK_EPISODE_ID = "2022";
@@ -155,7 +155,7 @@ export function assembleHistoryMatrix(
   };
 }
 
-function mskToday(): string {
+export function mskToday(): string {
   return new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
 }
 
