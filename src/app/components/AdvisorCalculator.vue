@@ -128,10 +128,7 @@ const TABS = computed(() => [
           v-model:preserve-mode="preserveMode" v-model:autobalance="autobalance"
           :rate-loading="rateLoading" :error-text="errorText"
           @refresh-rate="refreshRate" />
-      </div>
-
-      <div class="adv-analytics">
-        <section class="adv-alloc-sec" aria-label="Распределение по классам активов">
+        <section class="adv-params-sec" aria-label="Распределение по классам активов">
           <div class="adv-alloc-head">
             <h3>Распределение по классам активов</h3>
             <div class="form-check">
@@ -143,6 +140,9 @@ const TABS = computed(() => [
           <AdvisorAllocationTable :allocation="allocation" :capital-rub="inputs?.capitalRub ?? 0"
             :mu="mu" @share="handleShare" />
         </section>
+      </div>
+
+      <div class="adv-analytics">
         <p v-if="!inputs" class="form-error" role="alert">{{ errorText }}</p>
         <section v-if="summary && tax" class="adv-section adv-summary-sec">
           <div class="adv-section-head"><h3>Итоги портфеля</h3></div>
