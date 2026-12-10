@@ -87,13 +87,30 @@ describe("кейс 1: XIRR и денежный буфер (ИИС-3 vs брок�
     expect(rv.finalAmount).toBeCloseTo(13041.14, 1);
   });
 
-  it("buffer при ставке 0% не меняет итог", () => {
+  it("buffer при ставке 0% не меняет итог и даёт effectYieldPp = 0", () => {
     const r = calculateBondV2(case1(true, { mode: "buffer", reinvestRatePercent: 0, yieldShiftPp: 0 }));
     const rv = r.reinvest;
     expect(rv).toBeDefined();
     if (!rv) return;
     expect(rv.effectRub).toBeCloseTo(0, 6);
     expect(rv.finalAmount).toBeCloseTo(r.finalAmount, 6);
+    expect(rv.effectYieldPp).toBeCloseTo(0, 6);
+  });
+
+  it("buffer при ставке 8% и 14% даёт положительный effectYieldPp в CAGR-шкале", () => {
+    const r8 = calculateBondV2(case1(true, { mode: "buffer", reinvestRatePercent: 8, yieldShiftPp: 0 }));
+    expect(r8.reinvest?.effectRub ?? 0).toBeCloseTo(193.46, 1);
+    expect(r8.reinvest?.effectYieldPp ?? 0).toBeCloseTo(0.8389, 3);
+
+    const r14 = calculateBondV2(case1(true, { mode: "buffer", reinvestRatePercent: 14, yieldShiftPp: 0 }));
+    expect(r14.reinvest?.effectRub ?? 0).toBeCloseTo(340.24, 1);
+    expect(r14.reinvest?.effectYieldPp ?? 0).toBeCloseTo(1.4713, 3);
+  });
+
+  it("same_bond даёт положительный effectYieldPp в CAGR-шкале", () => {
+    const r = calculateBondV2(case1(true, { mode: "same_bond", reinvestRatePercent: 0, yieldShiftPp: 0 }));
+    expect(r.reinvest?.effectRub ?? 0).toBeCloseTo(240.22, 1);
+    expect(r.reinvest?.effectYieldPp ?? 0).toBeCloseTo(1.0407, 3);
   });
 
   it("нетто-купон брокера в реинвесте меньше ИИС-3", () => {

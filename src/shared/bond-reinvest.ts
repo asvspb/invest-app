@@ -90,6 +90,7 @@ function simulateBuffer(
   const netBufferGain = bufferInterestGross - bufferInterestTax;
   const finalAmount = base.finalAmount + netBufferGain;
   const effective = cagrPercent(base.totalInvested, finalAmount, base.holdingDays);
+  const baseCagr = cagrPercent(base.totalInvested, base.finalAmount, base.holdingDays);
   return {
     mode: "buffer",
     baseYtmPercent: null,
@@ -98,7 +99,7 @@ function simulateBuffer(
     extraCommissions: 0, extraTaxAmount: bufferInterestTax,
     endingCashBuffer: bufferPrincipal + netBufferGain, finalAmount,
     netProfit: finalAmount - base.totalInvested, effectRub: netBufferGain,
-    effectiveAnnualYieldPercent: effective, effectYieldPp: effective - base.annualYieldPercent,
+    effectiveAnnualYieldPercent: effective, effectYieldPp: effective - baseCagr,
     events: [],
   };
 }
@@ -199,6 +200,7 @@ function simulateSameBond(
   const finalAmount = state.cashBuffer + baseSellNet + (extraSellGross - extraSellCommission)
     - (totalTax - state.sumTaxC);
   const effective = cagrPercent(base.totalInvested, finalAmount, base.holdingDays);
+  const baseCagr = cagrPercent(base.totalInvested, base.finalAmount, base.holdingDays);
   return {
     mode: "same_bond",
     baseYtmPercent: solvedYtm, appliedRatePercent: scenarioYtm,
@@ -206,7 +208,7 @@ function simulateSameBond(
     bufferInterestGross: 0, extraCommissions: state.extraBuyCommission + extraSellCommission,
     extraTaxAmount: totalTax - base.taxAmount, endingCashBuffer: state.cashBuffer, finalAmount,
     netProfit: finalAmount - base.totalInvested, effectRub: finalAmount - base.finalAmount,
-    effectiveAnnualYieldPercent: effective, effectYieldPp: effective - base.annualYieldPercent,
+    effectiveAnnualYieldPercent: effective, effectYieldPp: effective - baseCagr,
     events: state.events,
   };
 }
