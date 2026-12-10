@@ -16,6 +16,7 @@ import { dot } from "@shared/portfolio-matrix";
 import {
   BOOTSTRAP_EPISODE_ID,
   HISTORICAL_EPISODES,
+  boundsVectors,
 } from "@shared/portfolio-presets";
 import { computeCovarianceSet } from "@shared/portfolio-stats";
 import type { OptimizerResult, Weights } from "@shared/portfolio-types";
@@ -65,6 +66,37 @@ describe("portfolio-optimizer: ERC", () => {
     for (const rc of riskContributions(sigma, weights)) {
       expect(rc).toBeCloseTo(1 / ASSET_ORDER.length, 2);
     }
+  });
+
+  it("preserves equal risk contributions among free classes under policy bounds", () => {
+    const sigma = stressCovariance();
+    const policy = boundsVectors();
+    const weights = solveErc(sigma, undefined, policy);
+    const w = vector(weights);
+    expect(w.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 8);
+    w.forEach((value, i) => {
+      expect(value).toBeGreaterThanOrEqual((policy.low[i] ?? 0) - 1e-8);
+      expect(value).toBeLessThanOrEqual((policy.high[i] ?? 1) + 1e-8);
+    });
+    expect(weights.money_market).toBeCloseTo(0.5, 4);
+    expect(weights.bank_deposits).toBeCloseTo(0.15, 4);
+    const rc = riskContributions(sigma, w);
+    const freeRc = [rc[1]!, rc[2]!, rc[3]!, rc[4]!, rc[5]!];
+    expect(Math.max(...freeRc) - Math.min(...freeRc)).toBeLessThan(1e-4);
+  });
+
+  it("preserves unequal risk-budget ratios among free classes under bounds", () => {
+    const sigma = diagonalSigma([0.01, 0.06, 0.05, 0.12, 0.2, 0.24, 0.01], 0.2);
+    const policy = boundsVectors();
+    const budgets = [0.05, 0.1, 0.2, 0.2, 0.2, 0.2, 0.05];
+    const weights = solveErc(sigma, budgets, policy);
+    const w = vector(weights);
+    const rc = riskContributions(sigma, w);
+    const freeRatios = [1, 2, 3, 4, 5]
+      .filter((i) => w[i]! > (policy.low[i] ?? 0) + 1e-6 && w[i]! < (policy.high[i] ?? 1) - 1e-6)
+      .map((i) => rc[i]! / budgets[i]!);
+    expect(freeRatios.length).toBeGreaterThanOrEqual(4);
+    expect(Math.max(...freeRatios) - Math.min(...freeRatios)).toBeLessThan(1e-3);
   });
 
   it("respects an explicit risk-budget vector", () => {

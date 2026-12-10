@@ -35,7 +35,8 @@ export {
   type ProjectionResult,
 } from "./portfolio-projection";
 
-const ERC_MAX_ITERS = 500; const ERC_TOL = 1e-12; const MIN_VARIANCE = 1e-18;
+export { solveErc } from "./portfolio-erc";
+import { solveErc } from "./portfolio-erc";
 
 export interface CvarSolution { weights: Weights; feasible: boolean; violations: string[]; cvar95: number; }
 
@@ -94,55 +95,7 @@ function normalize(vector: number[]): number[] {
   return vector.map((value) => Math.max(0, value) / sum);
 }
 
-function sumOf(vector: number[]): number {
-  return vector.reduce((acc, value) => acc + value, 0);
-}
-
-function projectOntoPolicy(vector: number[], bounds: Bounds): number[] {
-  return projectCappedSimplex(vector, bounds);
-}
-
-/**
- * ERC / risk budgeting via cyclical coordinate descent (Roncalli/Spinu):
- * minimizes ½ yᵀΣy − Σ b_i ln y_i, which is strictly convex and converges globally.
- * The previous fixed point y_i = b_i/(Σy)_i oscillated with period 2 on diagonal or
- * weakly correlated matrices and collapsed weights when (Σy)_i < 0.
- */
-export function solveErc(sigma: Matrix, riskBudgets?: number[], bounds?: Bounds): Weights {
-  const n = sigma.length;
-  const budgets = riskBudgets ?? new Array<number>(n).fill(1 / n);
-  const budgetSum = sumOf(budgets) || 1;
-  const b = budgets.map((value) => value / budgetSum);
-  const y = new Array<number>(n).fill(1);
-  let previous = normalize(y);
-  for (let iter = 0; iter < ERC_MAX_ITERS; iter += 1) {
-    for (let i = 0; i < n; i += 1) {
-      const budget = b[i] ?? 0;
-      if (budget <= 0) {
-        y[i] = 0;
-        continue;
-      }
-      const row = sigma[i] ?? [];
-      let a = 0;
-      for (let j = 0; j < n; j += 1) {
-        if (j !== i) a += (row[j] ?? 0) * (y[j] ?? 0);
-      }
-      const diagonal = Math.max(MIN_VARIANCE, row[i] ?? 0);
-      const root = Math.sqrt(a * a + 4 * diagonal * budget);
-      // (√(a²+4σb) − a) / 2σ; the first form avoids cancellation when a > 0.
-      const next = a >= 0
-        ? (2 * budget) / (a + root)
-        : (root - a) / (2 * diagonal);
-      y[i] = Math.max(MIN_VARIANCE, next);
-    }
-    const normalized = normalize(y);
-    const delta = Math.max(...normalized.map((value, i) => Math.abs(value - (previous[i] ?? 0))));
-    previous = normalized;
-    if (delta < ERC_TOL) break;
-  }
-  const vector = normalize(y);
-  return vectorToWeights(bounds ? projectOntoPolicy(vector, bounds) : vector);
-}
+const MIN_VARIANCE = 1e-18;
 
 function clusterVariance(indices: number[], sigma: Matrix): number {
   const inverse = indices.map((i) => 1 / Math.max(MIN_VARIANCE, sigma[i]?.[i] ?? 0));
@@ -209,7 +162,7 @@ export function solveHrp(sigma: Matrix, bounds?: Bounds): Weights {
   const weights = new Array<number>(n).fill(0);
   recursiveBisection(clusters[0] ?? [], sigma, 1, weights);
   const vector = normalize(weights);
-  return vectorToWeights(bounds ? projectOntoPolicy(vector, bounds) : vector);
+  return vectorToWeights(bounds ? projectCappedSimplex(vector, bounds) : vector);
 }
 
 /** Minimum-CVaR with Dykstra projection onto simplex ∩ box ∩ duration ∩ return. */
