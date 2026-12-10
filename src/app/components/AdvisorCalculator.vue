@@ -27,7 +27,7 @@ const {
 } = useAdvisor();
 
 const policyLabel = ref("v2.2");
-const activeTab = ref<"overview" | "gates" | "stress" | "tax">("overview");
+const activeTab = ref<"gates" | "stress" | "tax">("gates");
 
 /** Локальный UI-стейт активного пресета; сбрасывается при ручных правках долей. */
 const activePreset = ref<"v2" | "cautious" | "maxyield" | "minrisk" | null>("v2");
@@ -80,7 +80,6 @@ const verdictText = computed(() => {
   return "Гейты G1–G8: нет данных";
 });
 const TABS = computed(() => [
-  { id: "overview" as const, label: "Обзор" },
   { id: "gates" as const, label: canonicalReport.value
     ? `Гейты G1–G8 · ${canonicalReport.value.overallStatus}` : "Гейты G1–G8" },
   { id: "stress" as const, label: "Стресс и потолок" },
@@ -149,6 +148,7 @@ const TABS = computed(() => [
           <AdvisorSummary :summary="summary" :tax="tax" :projection="projection"
             :external-cushion-rub="inputs?.externalCushionRub"
             :external-cushion-note="cushionNote || undefined" />
+          <AdvisorAudit v-if="audit" :audit="audit" />
         </section>
         <section v-if="binding" class="adv-section adv-summary-sec">
           <div class="adv-section-head"><h3>Стоп-связка (§7)</h3></div>
@@ -164,11 +164,7 @@ const TABS = computed(() => [
         <div role="tabpanel" :id="'adv-panel-' + activeTab"
           :aria-labelledby="'adv-tab-' + activeTab" class="adv-tab-body">
 
-          <template v-if="activeTab === 'overview'">
-            <AdvisorAudit v-if="audit" :audit="audit" />
-          </template>
-
-          <template v-else-if="activeTab === 'gates'">
+          <template v-if="activeTab === 'gates'">
             <section class="adv-section">
               <div class="adv-section-head"><h3>Канонические гейты (G1–G8) и оптимизатор</h3></div>
               <AdvisorGatesPanel :report="canonicalReport" :options="optimizerOptions"
