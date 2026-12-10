@@ -124,13 +124,21 @@ function sanitizeHorizon(value: number): number {
   return Math.min(REALTY_MAX_YEARS, Math.max(MIN_HORIZON_YEARS, Math.floor(value)));
 }
 
-/** Налог аренды года: НПД 4% пока год не превысил лимит, иначе прогрессивный НДФЛ. */
-function rentTaxForYear(gross: number, regime: RentTaxRegime): number {
-  if (regime === "npd" && gross <= NPD_YEAR_LIMIT) return gross * NPD_RATE;
-  // shortcut: НДФЛ с gross без профвычета и без шкалы 18/20/22% сверх 5 млн ₽/год
-  // (applyProgressiveTax = 13/15) — для одного объекта аренда > 5 млн ₽/год редка
-  // → docs/tech-debt.md
-  return applyProgressiveTax(gross);
+/** Налог аренды года: НПД 4% пока год не превысил лимит; при превышении — помесячное срабатывание порога (422-ФЗ). */
+function rentTaxForYear(gross: number, regime: RentTaxRegime, monthlyForYear: number): number {
+  if (regime !== "npd") {
+    // shortcut: НДФЛ с gross без профвычета и без шкалы 18/20/22% сверх 5 млн ₽/год
+    // (applyProgressiveTax = 13/15) — для одного объекта аренда > 5 млн ₽/год редка
+    // → docs/tech-debt.md
+    return applyProgressiveTax(gross);
+  }
+  if (gross <= NPD_YEAR_LIMIT) return gross * NPD_RATE;
+  if (monthlyForYear <= 0) return applyProgressiveTax(gross);
+  const activeMonths = gross / monthlyForYear;
+  const npdMonths = Math.min(Math.floor(activeMonths), Math.floor(NPD_YEAR_LIMIT / monthlyForYear));
+  const npdGross = npdMonths * monthlyForYear;
+  const ndflGross = Math.max(0, gross - npdGross);
+  return npdGross * NPD_RATE + applyProgressiveTax(ndflGross);
 }
 
 function ldvYearsFor(category: HoldingCategory): number {
@@ -216,8 +224,9 @@ export function calculateRealestateInvestment(params: RealestateParams): Realest
   let rentTaxTotal = 0;
   let npdExceeded = false;
   for (let year = 1; year <= holdingYears; year++) {
-    const gross = monthlyRent * rentMonths * Math.pow(rentGrowthFactor, year - 1);
-    const tax = rentTaxForYear(gross, regime);
+    const monthlyForYear = monthlyRent * Math.pow(rentGrowthFactor, year - 1);
+    const gross = monthlyForYear * rentMonths;
+    const tax = rentTaxForYear(gross, regime, monthlyForYear);
     const net = gross - annualCosts - tax;
     if (regime === "npd" && gross > NPD_YEAR_LIMIT) npdExceeded = true;
     years.push({ year, gross, tax, net });

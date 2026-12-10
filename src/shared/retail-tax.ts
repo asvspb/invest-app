@@ -6,7 +6,7 @@
  * business income is taxed by the selected regime, not by deposit NDFL.
  */
 
-import { applyProgressiveTax } from "./tax";
+import { applyGeneralScaleTax } from "./tax";
 import type { RetailTaxResult, RetailTaxRegime } from "./types";
 
 // НПД (самозанятость) — ставка зависит от типа клиента.
@@ -75,8 +75,8 @@ export function calculateRetailTax(
     }
     case "osno": {
       base = Math.max(profit, 0);
-      tax = applyProgressiveTax(base);
-      note = "ОСНО, НДФЛ 13%/15%";
+      tax = applyGeneralScaleTax(base);
+      note = "ОСНО, НДФЛ 13–22%";
       break;
     }
   }

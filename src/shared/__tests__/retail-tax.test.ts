@@ -46,4 +46,13 @@ describe("calculateRetailTax — ОСНО (прогрессивный НДФЛ)"
   it("убыток не облагается", () => {
     expect(calculateRetailTax("osno", 500_000, 900_000, 0).taxAmount).toBe(0);
   });
+
+  it("шкала 13–22% (176-ФЗ): 2.4M / 5M / 10M / 25M", () => {
+    expect(calculateRetailTax("osno", 2_400_000, 0, 0).taxAmount).toBe(312_000);
+    expect(calculateRetailTax("osno", 5_000_000, 0, 0).taxAmount).toBe(702_000);
+    const r10 = calculateRetailTax("osno", 10_000_000, 0, 0);
+    expect(r10.taxAmount).toBe(1_602_000);
+    expect(r10.note).toContain("13–22%");
+    expect(calculateRetailTax("osno", 25_000_000, 0, 0).taxAmount).toBe(4_402_000);
+  });
 });

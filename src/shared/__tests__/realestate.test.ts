@@ -125,10 +125,10 @@ describe("кейс 4 — лимит НПД → автоматический НД
     horizonYears: 1,
   });
 
-  it("год свыше 2,4 млн ₽ считается по НДФЛ", () => {
+  it("год свыше 2,4 млн ₽ считается помесячно (9 мес НПД + 3 мес НДФЛ)", () => {
     expect(r.years[0]?.gross).toBe(3_000_000);
-    expect(r.years[0]?.tax).toBe(402_000);
-    expect(r.years[0]?.net).toBe(2_598_000);
+    expect(r.years[0]?.tax).toBe(187_500);
+    expect(r.years[0]?.net).toBe(2_812_500);
     expect(r.rentRegimeUsed).toBe("ndfl");
   });
 
@@ -136,7 +136,7 @@ describe("кейс 4 — лимит НПД → автоматический НД
     expect(r.saleTax.taxableIncome).toBe(0);
     expect(r.saleTax.taxAmount).toBe(0);
     expect(r.grossYieldPercent).toBeCloseTo(15, 4);
-    expect(r.netYieldPercent).toBeCloseTo(12.99, 4);
+    expect(r.netYieldPercent).toBeCloseTo(14.0625, 4);
   });
 });
 
@@ -201,5 +201,59 @@ describe("кейс 7 — edge: все потоки отрицательные �
     expect(r.sellPrice).toBeCloseTo(1_000_000, 2);
     expect(r.totalProfit).toBeLessThan(0);
     expect(Number.isNaN(r.irrPercent)).toBe(true);
+  });
+});
+
+describe("кейс 8 — помесячное срабатывание порога НПД 2,4 млн ₽ (422-ФЗ)", () => {
+  it("ровно 200 000 ₽/мес × 12 = 2 400 000 ₽/год → НПД 96 000 ₽", () => {
+    const r = calculateRealestateInvestment({
+      ...baseParams,
+      monthlyRent: 200_000,
+      vacancyMonthsPerYear: 0,
+      rentGrowthPercent: 0,
+      horizonYears: 1,
+      rentRegime: "npd",
+    });
+    expect(r.rentTaxTotal).toBe(96_000);
+    expect(r.rentRegimeUsed).toBe("npd");
+  });
+
+  it("200 001 ₽/мес × 12 = 2 400 012 ₽/год → 11 мес НПД + 1 мес НДФЛ = 114 000.57 ₽", () => {
+    const r = calculateRealestateInvestment({
+      ...baseParams,
+      monthlyRent: 200_001,
+      vacancyMonthsPerYear: 0,
+      rentGrowthPercent: 0,
+      horizonYears: 1,
+      rentRegime: "npd",
+    });
+    expect(r.rentTaxTotal).toBeCloseTo(114_000.57, 2);
+    expect(r.rentRegimeUsed).toBe("ndfl");
+  });
+
+  it("250 000 ₽/мес × 12 = 3 000 000 ₽/год → 9 мес НПД + 3 мес НДФЛ = 187 500 ₽", () => {
+    const r = calculateRealestateInvestment({
+      ...baseParams,
+      monthlyRent: 250_000,
+      vacancyMonthsPerYear: 0,
+      rentGrowthPercent: 0,
+      horizonYears: 1,
+      rentRegime: "npd",
+    });
+    expect(r.rentTaxTotal).toBe(187_500);
+    expect(r.rentRegimeUsed).toBe("ndfl");
+  });
+
+  it("1 активный месяц (vacancy=11) по 2 500 000 ₽ → весь доход под НДФЛ = 327 000 ₽", () => {
+    const r = calculateRealestateInvestment({
+      ...baseParams,
+      monthlyRent: 2_500_000,
+      vacancyMonthsPerYear: 11,
+      rentGrowthPercent: 0,
+      horizonYears: 1,
+      rentRegime: "npd",
+    });
+    expect(r.rentTaxTotal).toBe(327_000);
+    expect(r.rentRegimeUsed).toBe("ndfl");
   });
 });

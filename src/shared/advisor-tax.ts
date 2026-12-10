@@ -88,10 +88,25 @@ export function calcRealYieldPercent(nominalPercent: number, inflationFraction: 
   return Number((realFraction * 100).toFixed(2));
 }
 
+function splitIisContours(
+  capitalRub: number,
+  iisRub: number,
+  depositSharePct: number,
+): { iisRubClamped: number; bsRub: number; iisShareOfSec: number } {
+  const safeCapital = Math.max(capitalRub, 0);
+  const depositCapital = safeCapital * (Math.max(depositSharePct, 0) / 100);
+  const securitiesCapital = Math.max(0, safeCapital - depositCapital);
+  // Ст. 10.2-1 ФЗ № 39-ФЗ: банковские вклады не могут размещаться на ИИС-3.
+  const iisRubClamped = Math.min(Math.max(iisRub, 0), securitiesCapital);
+  const bsRub = safeCapital - iisRubClamped;
+  const iisShareOfSec = securitiesCapital > 0 ? iisRubClamped / securitiesCapital : 0;
+  return { iisRubClamped, bsRub, iisShareOfSec };
+}
+
 /** Единый налоговый расчёт портфеля: льгота вкладов агрегатная + прогрессивный НДФЛ.
  *  TD-30: опциональный iisRub — часть капитала на ИИС-3 (НДФЛ 0, льгота вкладов —
- *  только от БС-части); параллельно считается гипотеза «весь капитал на БС».
- *  piRub — инфляция модели для реальной доходности (дефолт — DEFAULT_MU_INPUTS). */
+ *  только от БС-части; вклады на ИИС-3 не размещаются); параллельно считается гипотеза
+ *  «весь капитал на БС». piRub — инфляция модели для реальной доходности. */
 export function calcAdvisorTax(
   allocation: Allocation,
   capitalRub: number,
@@ -100,9 +115,8 @@ export function calcAdvisorTax(
   iisRub = 0,
   piRub = DEFAULT_MU_INPUTS.piRub,
 ): AdvisorTaxResult {
-  // TD-30: клампинг вместо throw — инпут-ошибки не роняют экран.
-  const iisRubClamped = Math.min(Math.max(iisRub, 0), Math.max(capitalRub, 0));
-  const bsRub = capitalRub - iisRubClamped;
+  const depositShare = allocation.bank_deposits ?? 0;
+  const { iisRubClamped, bsRub, iisShareOfSec } = splitIisContours(capitalRub, iisRub, depositShare);
   let grossIncome = 0;
   let iisGrossIncome = 0;
   let ldvEligibleClasses = 0;
@@ -113,20 +127,18 @@ export function calcAdvisorTax(
     const assetCapital = (capitalRub * share) / 100;
     const assetIncome = assetCapital * mu[id].muGross;
     grossIncome += assetIncome;
-    // [модель]: одна аллокация — доля ИИС пропорциональна доле счёта в капитале.
-    iisGrossIncome += assetIncome * (iisRubClamped / capitalRub);
+    if (id !== "bank_deposits") {
+      iisGrossIncome += assetIncome * iisShareOfSec;
+    }
     if (id === "ofz_pd_ladder" || id === "corporate_bonds" || id === "index_equities") {
       ldvEligibleClasses += 1;
     }
   }
   const bsGrossIncome = grossIncome - iisGrossIncome;
 
-  const depositShare = allocation.bank_deposits ?? 0;
   const depositIncome =
     (capitalRub * depositShare / 100) * mu.bank_deposits.muGross;
-  // Льгота вкладов — только от БС-части вкладов (ИИС не облагается, льгота не нужна).
-  const depositIncomeBS =
-    (bsRub * depositShare / 100) * mu.bank_deposits.muGross;
+  const depositIncomeBS = depositIncome;
   const depositExemption =
     DEPOSIT_EXEMPTION_BASE_RUB * (maxKeyRateOfYearPercent / 100);
 

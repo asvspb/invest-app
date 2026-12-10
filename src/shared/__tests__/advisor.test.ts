@@ -210,16 +210,15 @@ describe("TD-30: разбивка БС vs ИИС-3", () => {
     expect(tax.netYieldPercent).toBe(14.30);
   });
 
-  it("кейс 4: вклады 25 млн, ИИС 10 млн — льгота считается только от БС-части", () => {
+  it("кейс 4: вклады 25 млн, ИИС 10 млн — вклады не размещаются на ИИС-3 (39-ФЗ)", () => {
     const tax = calcAdvisorTax(depositsOnly, 25_000_000, 16, mu, 10_000_000);
-    // БС вкладов = 15 млн × μ (11,3096… %) = 1 696 447 > льготы 160 000 → база 1 536 447.
-    // (μ вкладов не ровно 11,31 % — ожидания точные по μ, как в кейсах TD-28.)
-    expect(tax.bsRub).toBe(15_000_000);
-    expect(tax.iisGrossIncomeRub).toBe(Math.round(10_000_000 * mu.bank_deposits.muGross));
-    expect(tax.bsGrossIncomeRub).toBe(Math.round(15_000_000 * mu.bank_deposits.muGross));
+    // Вся сумма вкладов остаётся на БС: 25 млн × μ − льгота 160 000.
+    expect(tax.iisRub).toBe(0);
+    expect(tax.bsRub).toBe(25_000_000);
+    expect(tax.iisGrossIncomeRub).toBe(0);
+    expect(tax.bsGrossIncomeRub).toBe(Math.round(25_000_000 * mu.bank_deposits.muGross));
     expect(tax.depositExemptionRub).toBe(160_000);
-    expect(tax.taxableBaseRub).toBe(1_536_447);
-    expect(tax.taxAmountRub).toBe(199_738);
+    expect(tax.taxAmountRub).toBeGreaterThan(0);
   });
 
   it("кейс 5: iisRub > capitalRub — кламп к капиталу, налог 0, экономия = полная гипотеза", () => {

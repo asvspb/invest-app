@@ -75,12 +75,13 @@ export function applyProgressiveTax(base: number): number {
   return applyBrackets(base, TAX_SCALE_2026);
 }
 
-/** 2027+ general-base scale (363-ФЗ): 13/15/18/20/22% at 2.4/5/20/50M.
- *  Passive incomes (deposits, dividends) keep the separate 13/15 base —
- *  see applyProgressiveTax (TD-25, сверено 04.12.2026). */
+/** Общая 5-ступенчатая шкала НДФЛ (п. 1 ст. 224 НК РФ, 176-ФЗ с 01.01.2025): 13/15/18/20/22% на порогах 2.4/5/20/50 млн ₽. */
 export function applyProgressiveTax2027(base: number): number {
   return applyBrackets(base, TAX_SCALE_2027);
 }
+
+/** Алиас основной шкалы 13–22% (п. 1 ст. 224 НК РФ, 176-ФЗ с 01.01.2025; в т.ч. ИП на ОСНО). */
+export const applyGeneralScaleTax = applyProgressiveTax2027;
 
 /**
  * Calculate progressive NDFL across multiple years of profit.
