@@ -166,6 +166,52 @@ export interface WalkForwardOptions {
   riskFreeSeries?: number[];
 }
 
+function resolveAnnualization(
+  dates: string[] | undefined,
+  total: number,
+  train: number,
+  oosLen: number,
+): { years: number; obsPerYear: number } {
+  const fallback = { years: oosLen / ANNUALIZATION_DAYS, obsPerYear: ANNUALIZATION_DAYS };
+  if (!dates || dates.length < total) return fallback;
+  const alignedDates = dates.slice(dates.length - total);
+  const startMs = Date.parse(alignedDates[train - 1] ?? "");
+  const endMs = Date.parse(alignedDates[total - 1] ?? "");
+  const calendarDays = (endMs - startMs) / 86_400_000;
+  if (!Number.isFinite(calendarDays) || calendarDays <= 0) return fallback;
+  const years = calendarDays / 365.25;
+  return { years, obsPerYear: oosLen / years };
+}
+
+function buildCandidateStat(
+  name: string,
+  oos: number[],
+  rfOos: number[] | null,
+  years: number,
+  obsPerYear: number,
+): { stat: WalkForwardCandidateStat; srDaily: number; excess: number[] } {
+  const muOos = mean(oos);
+  const sdOos = stdev(oos, muOos);
+  const excess = rfOos ? oos.map((r, k) => r - (rfOos[k] ?? 0)) : oos;
+  const muExcess = mean(excess);
+  const sdExcess = stdev(excess, muExcess);
+  const srDaily = sdExcess > 0 ? muExcess / sdExcess : 0;
+  const grown = oos.reduce((acc, r) => acc * (1 + r), 1);
+  return {
+    stat: {
+      name,
+      oosObservations: oos.length,
+      annualReturn: grown > 0 ? Math.pow(grown, 1 / years) - 1 : -1,
+      annualVol: sdOos * Math.sqrt(obsPerYear),
+      sharpeAnnual: srDaily * Math.sqrt(obsPerYear),
+      maxDrawdown: maxDrawdown(oos),
+      deflatedSharpe: 0,
+    },
+    srDaily,
+    excess,
+  };
+}
+
 export function walkForwardOos(
   series: Partial<Record<AssetClassId, number[]>>,
   candidates: WalkCandidate[],
@@ -178,7 +224,6 @@ export function walkForwardOos(
   if (total <= train || candidates.length === 0) {
     return { steps: 0, trainDaysMin: train, stepDays: step, totalDays: total, candidates: [], noteRu: ONE_CRISIS_NOTE_RU };
   }
-  // Column-major daily returns aligned by tail.
   const cols = ASSET_ORDER.map((id) => {
     const rows = series[id];
     return rows ? rows.slice(rows.length - total) : new Array<number>(total).fill(0);
@@ -195,60 +240,28 @@ export function walkForwardOos(
     for (let ci = 0; ci < candidates.length; ci += 1) {
       const weights = candidates[ci]!.solve(mu, sigma);
       for (let i = t; i < next; i += 1) {
-        oosByCandidate[ci]!.push(dot(ASSET_ORDER.map((id) => weights[id] ?? 0),
-          cols.map((col) => col[i]!)));
+        oosByCandidate[ci]!.push(dot(ASSET_ORDER.map((id) => weights[id] ?? 0), cols.map((col) => col[i]!)));
       }
     }
     steps += 1;
   }
+
   const oosLen = total - train;
   const rawRf = opts.riskFreeSeries ?? series.money_market;
   const rfCol = rawRf && rawRf.length >= total ? rawRf.slice(rawRf.length - total) : null;
   const rfOos = rfCol ? rfCol.slice(train, train + oosLen) : null;
+  const { years, obsPerYear } = resolveAnnualization(opts.dates, total, train, oosLen);
 
-  let years = oosLen / ANNUALIZATION_DAYS;
-  let obsPerYear = ANNUALIZATION_DAYS;
-  if (opts.dates && opts.dates.length >= total) {
-    const alignedDates = opts.dates.slice(opts.dates.length - total);
-    const startMs = Date.parse(alignedDates[train - 1] ?? "");
-    const endMs = Date.parse(alignedDates[total - 1] ?? "");
-    const calendarDays = (endMs - startMs) / 86_400_000;
-    if (Number.isFinite(calendarDays) && calendarDays > 0) {
-      years = calendarDays / 365.25;
-      obsPerYear = oosLen / years;
-    }
-  }
-
-  const trialSharpes: number[] = [];
-  const excessByCandidate: number[][] = [];
-  const stats = oosByCandidate.map((oos, ci) => {
-    const muOos = mean(oos);
-    const sdOos = stdev(oos, muOos);
-    const excess = rfOos ? oos.map((r, k) => r - (rfOos[k] ?? 0)) : oos;
-    excessByCandidate.push(excess);
-    const muExcess = mean(excess);
-    const sdExcess = stdev(excess, muExcess);
-    const srDaily = sdExcess > 0 ? muExcess / sdExcess : 0;
-    trialSharpes.push(srDaily);
-    const grown = oos.reduce((acc, r) => acc * (1 + r), 1);
-    return {
-      name: candidates[ci]!.name,
-      oosObservations: oos.length,
-      annualReturn: grown > 0 ? Math.pow(grown, 1 / years) - 1 : -1,
-      annualVol: sdOos * Math.sqrt(obsPerYear),
-      sharpeAnnual: srDaily * Math.sqrt(obsPerYear),
-      maxDrawdown: maxDrawdown(oos),
-      deflatedSharpe: 0,
-    };
-  });
-  const n = stats[0]?.oosObservations ?? 0;
+  const built = oosByCandidate.map((oos, ci) =>
+    buildCandidateStat(candidates[ci]!.name, oos, rfOos, years, obsPerYear));
+  const n = built[0]?.stat.oosObservations ?? 0;
+  const trialSharpes = built.map((b) => b.srDaily);
   const varSr = trialSharpes.length >= 2
     ? trialSharpes.reduce((a, s) => a + (s - mean(trialSharpes)) ** 2, 0) / (trialSharpes.length - 1)
     : 0;
-  stats.forEach((row, ci) => {
-    const srDaily = trialSharpes[ci] ?? 0;
-    const moments = sampleMoments(excessByCandidate[ci] ?? []);
-    row.deflatedSharpe = Number(deflatedSharpeRatio(
+  built.forEach(({ stat, srDaily, excess }) => {
+    const moments = sampleMoments(excess);
+    stat.deflatedSharpe = Number(deflatedSharpeRatio(
       srDaily, n, candidates.length, varSr, moments.skew, moments.kurt,
     ).toFixed(4));
   });
@@ -257,7 +270,7 @@ export function walkForwardOos(
     trainDaysMin: train,
     stepDays: step,
     totalDays: total,
-    candidates: stats,
+    candidates: built.map((b) => b.stat),
     noteRu: ONE_CRISIS_NOTE_RU,
   };
 }

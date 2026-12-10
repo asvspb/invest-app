@@ -3,16 +3,25 @@ import { buildWalkforwardFromRows } from "../walkforward-routes";
 import type { HistoryRow } from "../market-history";
 import { STORED_SERIES_IDS } from "../market-history";
 
+const MOEX_ONLY_IDS = new Set(["ofz_pd_ladder", "corporate_bonds", "index_equities", "money_market"]);
+
 describe("walkforward-routes: выравнивание дат и bank_deposits", () => {
   it("выравнивает разнодлинные ряды по commonDates и не даёт ERC/HRP выродиться", () => {
     const rows: HistoryRow[] = [];
-    const totalDays = 360;
+    const totalCalendarDays = 400;
     const baseMs = Date.parse("2024-01-01T00:00:00Z");
-    for (let i = 0; i < totalDays; i += 1) {
+    let expectedCommonCloses = 0;
+
+    for (let i = 0; i < totalCalendarDays; i += 1) {
       const date = new Date(baseMs + i * 86_400_000).toISOString().slice(0, 10);
+      const isSat = i % 7 === 5;
+      let allPresent = true;
       for (const id of STORED_SERIES_IDS) {
-        // money_market короче на 15 первых дней; у разных классов разная динамика.
-        if (id === "money_market" && i < 15) continue;
+        // money_market короче на 15 первых дней; в субботу MOEX-рядов нет (только ЦБ: gold и replacement_bonds)
+        if ((id === "money_market" && i < 15) || (isSat && MOEX_ONLY_IDS.has(id))) {
+          allPresent = false;
+          continue;
+        }
         const drift = id === "money_market" ? 0.0004
           : id === "ofz_pd_ladder" ? 0.0005 + 0.002 * Math.sin(i * 0.3)
           : id === "corporate_bonds" ? 0.00055 + 0.0015 * Math.cos(i * 0.25)
@@ -22,15 +31,14 @@ describe("walkforward-routes: выравнивание дат и bank_deposits",
         const prev = rows.filter((r) => r.series_id === id).at(-1)?.close ?? 100;
         rows.push({ series_id: id, trade_date: date, close: prev * (1 + drift) });
       }
-      // Лишняя субботняя точка только у ЦБ-рядов (должна отсечься commonDates)
-      if (i % 7 === 5) {
-        const satDate = new Date(baseMs + (i + 0.5) * 86_400_000).toISOString().slice(0, 10);
-        rows.push({ series_id: "gold", trade_date: satDate, close: 101 });
-      }
+      if (allPresent) expectedCommonCloses += 1;
     }
 
-    const res = buildWalkforwardFromRows(rows, "2025-01-01");
+    const res = buildWalkforwardFromRows(rows, "2025-03-01");
     expect(res.steps).toBeGreaterThan(0);
+    expect(res.totalDays).toBeLessThan(totalCalendarDays);
+    expect(res.totalDays).toBe(expectedCommonCloses - 1);
+
     const erc = res.candidates.find((c) => c.name === "erc");
     const hrp = res.candidates.find((c) => c.name === "hrp");
     expect(erc).toBeDefined();
