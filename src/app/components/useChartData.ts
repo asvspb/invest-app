@@ -27,6 +27,8 @@ interface ChartResponse {
   cached?: boolean;
   stale?: boolean;
   source?: string;
+  /** Отставание от последнего ожидаемого торгового дня (в торговых днях). */
+  lagDays?: number;
 }
 
 async function fetchChart(
@@ -56,6 +58,8 @@ export function useChartData() {
   const source = ref("");
   const cached = ref(false);
   const stale = ref(false);
+  /** Отставание данных в торговых днях: 0 — за последний ожидаемый день. */
+  const lagDays = ref(0);
 
   let controller: AbortController | null = null;
   let requestSeq = 0;
@@ -67,6 +71,7 @@ export function useChartData() {
     source.value = resp.source ?? "";
     cached.value = resp.cached === true;
     stale.value = resp.stale === true;
+    lagDays.value = resp.lagDays ?? 0;
     if (resp.stale === true) {
       // Служебная информация: провайдер не ответил, показан кеш.
       console.info(`Chart ${ticker.value}: провайдер недоступен, показан кеш (${resp.source ?? "?"})`);
@@ -76,13 +81,16 @@ export function useChartData() {
     }
   }
 
-  /** Тихий повтор с принудительным обновлением: без него данные остались бы старыми. */
+  /**
+   * Тихий повтор без force: принудительное обновление обошло бы backoff сервера
+   * и снова долбило бы провайдера, у которого сейчас лимит частоты.
+   */
   function scheduleStaleRetry(): void {
     if (staleRetryDone) return;
     staleRetryDone = true;
     staleRetryTimer = setTimeout(() => {
       staleRetryTimer = null;
-      void refresh(true);
+      void refresh();
     }, STALE_RETRY_DELAY_MS);
   }
 
@@ -161,5 +169,5 @@ export function useChartData() {
     if (staleRetryTimer) clearTimeout(staleRetryTimer);
   });
 
-  return { ticker, tf, candles, loading, error, rsError, source, cached, stale, refresh, rsPoints };
+  return { ticker, tf, candles, loading, error, rsError, source, cached, stale, lagDays, refresh, rsPoints };
 }

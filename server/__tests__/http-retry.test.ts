@@ -15,16 +15,32 @@ describe("http: повторная попытка", () => {
     globalThis.fetch = realFetch;
   });
 
-  it("повторяет запрос после 429 и отдаёт успешный ответ", async () => {
+  it("на 429 не повторяет: лимит частоты только продлится от мгновенной попытки", async () => {
+    let calls = 0;
+    globalThis.fetch = vi.fn(async () => {
+      calls += 1;
+      return new Response("rate limited", { status: 429 });
+    }) as typeof fetch;
+
+    const resp = await fetchWithTimeout("https://limit-429.example/data", { retries: 1 });
+    expect(resp.status).toBe(429);
+    expect(calls).toBe(1);
+    // Хост ушёл в паузу: следующий запрос отбивается мгновенно, без обращения к сети.
+    expect(isHostCoolingDown("https://limit-429.example/data")).toBe(true);
+    await expect(fetchWithTimeout("https://limit-429.example/data")).rejects.toThrow(/cooling down/);
+    expect(calls).toBe(1);
+  });
+
+  it("повторяет запрос после 503", async () => {
     let calls = 0;
     globalThis.fetch = vi.fn(async () => {
       calls += 1;
       return calls === 1
-        ? new Response("rate limited", { status: 429 })
+        ? new Response("unavailable", { status: 503 })
         : new Response("ok", { status: 200 });
     }) as typeof fetch;
 
-    const resp = await fetchWithTimeout("https://retry-429.example/data", { retries: 1 });
+    const resp = await fetchWithTimeout("https://retry-503.example/data", { retries: 1 });
     expect(resp.status).toBe(200);
     expect(calls).toBe(2);
   });

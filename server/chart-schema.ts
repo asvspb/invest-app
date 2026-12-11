@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS chart_feed_meta (
   source TEXT NOT NULL,
   last_fetched_at TEXT NOT NULL,
   last_trade_date TEXT,
-  status TEXT NOT NULL
+  status TEXT NOT NULL,
+  history_complete INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS chart_drawings (
   id TEXT PRIMARY KEY,
@@ -43,4 +44,9 @@ CREATE INDEX IF NOT EXISTS idx_chart_drawings_ticker ON chart_drawings(ticker);
 /** Idempotent chart schema — called from initDb() and from tests. */
 export function applyChartSchema(db: Database.Database): void {
   db.exec(CHART_DDL);
+  // Миграция для баз, созданных до появления флага history_complete.
+  const columns = db.prepare("PRAGMA table_info(chart_feed_meta)").all() as Array<{ name: string }>;
+  if (!columns.some((c) => c.name === "history_complete")) {
+    db.exec("ALTER TABLE chart_feed_meta ADD COLUMN history_complete INTEGER NOT NULL DEFAULT 0");
+  }
 }

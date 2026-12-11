@@ -37,13 +37,20 @@ export function isSupportedTicker(ticker: string): boolean {
 /** TTL кеша: дневной ряд меняется раз в сутки. Клиент принудительно обновляет
  *  данные при открытии вкладки, поэтому фоновая частота держится низкой —
  *  внешние провайдеры (Yahoo) отвечают 429 на частые запросы. */
+/** Глубина истории, которую тянем один раз: хватает и для D, и для W/M/Y. */
+const BACKFILL_DAYS = 2000;
+/** Перекрытие хвоста: последний бар мог быть не закрыт — переписываем его. */
+const TAIL_OVERLAP_DAYS = 3;
 const FEED_TTL_MS = 60 * 60 * 1000;
 /** Когда хранилище отстаёт от ожидаемого дня — проверяем провайдера чаще. */
 const BEHIND_TTL_MS = 20 * 60 * 1000;
 /** После неудачи не дёргаем провайдера: внешние источники лимитируют частоту запросов. */
 const ERROR_BACKOFF_MS = 15 * 60 * 1000;
-/** MOEX публикует дневной бар вечером; до этого часа свежих баров не бывает. */
-const SESSION_PUBLISH_UTC_HOUR = 16;
+/** MOEX публикует дневной бар вечером МСК (16:00 UTC), CME/ICE — ночью (22:30 UTC). */
+const MOEX_CLOSE_MINUTES = 16 * 60;
+const US_FUTURES_CLOSE_MINUTES = 22 * 60 + 30;
+/** Крипта торгуется круглосуточно — выходных у неё нет. */
+const CRYPTO_TICKER = "btc.v";
 const DEFAULT_HISTORY_DAYS = 550;
 const MOEX_SOURCE = "moex_iss";
 const MS_PER_DAY = 86_400_000;
@@ -59,6 +66,10 @@ export interface ChartFeedResult {
   cached: boolean;
   stale: boolean;
   source: string;
+  /** Отставание от последнего ожидаемого торгового дня (в торговых днях). */
+  lagDays: number;
+  /** Момент последней попытки обновления у провайдера. */
+  lastFetchedAt: string | null;
 }
 
 function metaIsFresh(meta: FeedMeta | null, ttlMs: number): boolean {
@@ -72,14 +83,40 @@ function metaIsFresh(meta: FeedMeta | null, ttlMs: number): boolean {
 }
 
 /**
- * Последний рабочий день, бар за который провайдер уже должен был опубликовать.
- * До вечера (по UTC) свежим считается предыдущий день — сессия ещё не закрыта.
+ * Последний торговый день, бар за который провайдер уже должен был опубликовать.
+ * Часы закрытия разные: MOEX публикует вечером МСК, американские фьючерсы — ночью,
+ * крипта торгуется круглосуточно. До закрытия сессии свежим считается предыдущий день.
  */
-export function lastExpectedTradeDay(now: Date = new Date()): string {
+export function lastExpectedTradeDay(ticker: string, now: Date = new Date()): string {
+  const { closeMinutes, weekend } = sessionProfile(ticker);
   const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  if (now.getUTCHours() < SESSION_PUBLISH_UTC_HOUR) day.setUTCDate(day.getUTCDate() - 1);
-  while (day.getUTCDay() === 0 || day.getUTCDay() === 6) day.setUTCDate(day.getUTCDate() - 1);
+  if (now.getUTCHours() * 60 + now.getUTCMinutes() < closeMinutes) day.setUTCDate(day.getUTCDate() - 1);
+  if (weekend) {
+    while (day.getUTCDay() === 0 || day.getUTCDay() === 6) day.setUTCDate(day.getUTCDate() - 1);
+  }
   return day.toISOString().slice(0, 10);
+}
+
+/** Часы закрытия сессии (UTC) и признак выходных для каждого рынка. */
+function sessionProfile(ticker: string): { closeMinutes: number; weekend: boolean } {
+  if (ticker === CRYPTO_TICKER) return { closeMinutes: 0, weekend: false };
+  if (isExternalTicker(ticker)) return { closeMinutes: US_FUTURES_CLOSE_MINUTES, weekend: true };
+  return { closeMinutes: MOEX_CLOSE_MINUTES, weekend: true };
+}
+
+/** Отставание в торговых днях: 0 — данные за последний ожидаемый день. */
+export function tradeDayLag(ticker: string, lastTradeDate: string | null, now: Date = new Date()): number {
+  if (!lastTradeDate) return 0;
+  let lag = 0;
+  let cursor = lastTradeDate;
+  const expected = lastExpectedTradeDay(ticker, now);
+  while (cursor < expected && lag < 30) {
+    cursor = new Date(Date.parse(`${cursor}T00:00:00Z`) + MS_PER_DAY).toISOString().slice(0, 10);
+    const day = new Date(`${cursor}T00:00:00Z`).getUTCDay();
+    if (day === 0 || day === 6) continue;
+    lag += 1;
+  }
+  return lag;
 }
 
 /**
@@ -114,7 +151,11 @@ export function nextFetchFrom(
   if (!lastStored) return start;
   // The cache does not reach far enough back → backfill from the window start.
   if (!reachesWindow(firstStored, historyDays)) return start;
-  return incrementalFrom(lastStored, historyDays);
+  // Хвост с перекрытием: последний бар мог остаться незакрытым — переписываем его.
+  const overlap = new Date(Date.parse(`${lastStored}T00:00:00Z`) - TAIL_OVERLAP_DAYS * MS_PER_DAY)
+    .toISOString()
+    .slice(0, 10);
+  return overlap < start ? start : overlap;
 }
 
 async function fetchFresh(
@@ -133,42 +174,89 @@ async function fetchFresh(
  * Daily candles for a ticker, refreshed when the cache is stale.
  * Never throws: on provider failure the stored series is served with stale=true.
  */
-export async function loadChartSeries(
+/** Параллельные запросы по одному тикеру делят один сетевой вызов. */
+const inFlight = new Map<string, Promise<ChartFeedResult>>();
+
+/**
+ * Daily candles for a ticker, refreshed when the cache is stale.
+ * Never throws: on provider failure the stored series is served with stale=true.
+ */
+export function loadChartSeries(
   db: Database.Database,
   ticker: string,
-  options: { refresh?: boolean; historyDays?: number } = {},
+  options: { refresh?: boolean } = {},
 ): Promise<ChartFeedResult> {
-  // The cache accumulates history: a request for a longer window is served
-  // from it only once the stored series reaches that window.
-  const historyDays = Math.max(options.historyDays ?? DEFAULT_HISTORY_DAYS, DEFAULT_HISTORY_DAYS);
+  const key = `${ticker}:${options.refresh ? "force" : "auto"}`;
+  const running = inFlight.get(key);
+  if (running) return running;
+  const promise = loadChartSeriesInner(db, ticker, options);
+  inFlight.set(key, promise);
+  const release = (): void => { inFlight.delete(key); };
+  promise.then(release, release);
+  return promise;
+}
+
+async function loadChartSeriesInner(
+  db: Database.Database,
+  ticker: string,
+  options: { refresh?: boolean },
+): Promise<ChartFeedResult> {
   const meta = readFeedMeta(db, ticker);
   const stored = readDailyCandles(db, ticker);
   const firstTradeDate = readFirstTradeDate(db, ticker);
-  const cachedCovers = reachesWindow(firstTradeDate, historyDays);
   const lastTradeDate = readLastTradeDate(db, ticker);
+  // История догружается один раз на BACKFILL_DAYS: переключение D → W → M
+  // больше не тянет новый запрос. Флаг означает, что провайдер уже отдал всё.
+  const historyComplete = meta?.history_complete === 1;
+  const cachedCovers = historyComplete || reachesWindow(firstTradeDate, BACKFILL_DAYS);
   // Хранилище отстаёт от ожидаемого дня — провайдер, возможно, уже отдал новый бар.
-  const behind = lastTradeDate !== null && lastTradeDate < lastExpectedTradeDay();
+  const behind = lastTradeDate !== null && lastTradeDate < lastExpectedTradeDay(ticker);
   const ttl = behind ? BEHIND_TTL_MS : FEED_TTL_MS;
   if (!options.refresh && metaIsFresh(meta, ttl) && stored.length > 0 && cachedCovers) {
     // Кеш после неудачной попытки отдаём с признаком «устарело» (в UI не показывается).
-    return { points: stored, cached: true, stale: meta?.status === "error", source: meta?.source ?? "" };
+    return {
+      points: stored,
+      cached: true,
+      stale: meta?.status === "error",
+      source: meta?.source ?? "",
+      lagDays: tradeDayLag(ticker, lastTradeDate),
+      lastFetchedAt: meta?.last_fetched_at ?? null,
+    };
   }
   try {
-    const from = nextFetchFrom(firstTradeDate, lastTradeDate, historyDays);
+    const from = nextFetchFrom(firstTradeDate, lastTradeDate, BACKFILL_DAYS);
     const fresh = await fetchFresh(ticker, from);
     // Sort before writing: the provider's row order is not guaranteed, and the
     // last trade date must be derived from the store, not from the response.
     const candles = [...fresh.candles].sort((a, b) => a.date.localeCompare(b.date));
     writeDailyCandles(db, ticker, fresh.source, candles);
     const lastDate = readLastTradeDate(db, ticker) ?? lastTradeDate;
-    writeFeedMeta(db, ticker, fresh.source, lastDate, "ok");
+    // Провайдер не отдал ничего старше запрошенного начала — истории больше нет.
+    const firstFresh = candles[0]?.date ?? "";
+    const exhausted = firstFresh !== "" && firstFresh > from
+      && Date.parse(`${firstFresh}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > BACKFILL_GAP_DAYS * MS_PER_DAY;
+    writeFeedMeta(db, ticker, fresh.source, lastDate, "ok", new Date().toISOString(), historyComplete || exhausted);
     const merged = readDailyCandles(db, ticker);
-    return { points: merged, cached: false, stale: false, source: fresh.source };
+    return {
+      points: merged,
+      cached: false,
+      stale: false,
+      source: fresh.source,
+      lagDays: tradeDayLag(ticker, readLastTradeDate(db, ticker)),
+      lastFetchedAt: new Date().toISOString(),
+    };
   } catch (error) {
     console.error(`Chart feed ${ticker} failed:`, (error as Error).message);
     writeFeedMeta(db, ticker, meta?.source ?? "unknown", lastTradeDate, "error");
     if (stored.length > 0) {
-      return { points: stored, cached: true, stale: true, source: meta?.source ?? "" };
+      return {
+        points: stored,
+        cached: true,
+        stale: true,
+        source: meta?.source ?? "",
+        lagDays: tradeDayLag(ticker, lastTradeDate),
+        lastFetchedAt: meta?.last_fetched_at ?? null,
+      };
     }
     throw error;
   }

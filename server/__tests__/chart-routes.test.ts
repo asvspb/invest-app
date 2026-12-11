@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import express from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setYahooMinGapMs } from "../external-candles";
 import { applyChartSchema } from "../chart-schema";
 import { registerChartRoutes } from "../chartRoutes";
 
@@ -39,6 +40,7 @@ describe("chart-routes", () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    setYahooMinGapMs(0); // тесты не ждут паузу между запросами к Yahoo
     db = makeDb();
   });
 

@@ -45,7 +45,18 @@ input.tv-custom-input { flex: none; }
 
 .tv-custom-input { width: 7.5rem; height: 30px; }
 
-.tv-source { font-size: 0.78rem; color: var(--color-text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tv-source {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: baseline;
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Отставание данных: тихой сигнал без плашек и слова «устарело». */
+.tv-source-late { color: var(--color-warning); }
 
 /* ---------- Поповер «Индикаторы» ---------- */
 

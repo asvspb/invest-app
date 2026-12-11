@@ -34,12 +34,24 @@ export function isExternalTicker(ticker: string): boolean {
 }
 
 const STOOQ_URL = "https://stooq.com/q/d/l/?s=";
+/** Фронтенды Yahoo: лимиты у них раздельные, при 429 переключаемся на второй. */
+const YAHOO_HOSTS = ["query1.finance.yahoo.com", "query2.finance.yahoo.com"] as const;
+/** Минимальный интервал между любыми двумя запросами к Yahoo (квота по частоте).
+ *  Лимит Yahoo — по IP, поэтому пауза общая для обоих фронтендов. */
+let yahooMinGapMs = 10_000;
+
+/** Тестовый seam: в тестах пауза не нужна. */
+export function setYahooMinGapMs(ms: number): void {
+  yahooMinGapMs = Math.max(0, ms);
+}
 /** Yahoo и Stooq режут запросы с голым "Mozilla/5.0" — нужен полный UA браузера. */
 const EXTERNAL_UA =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
-const YAHOO_URL = "https://query1.finance.yahoo.com/v8/finance/chart/";
 const STOOQ_HEADER = "Date,Open,High,Low,Close";
 const MS_PER_DAY = 86_400_000;
+/** Индекс следующего фронтенда Yahoo (круговая ротация) и время ближайшего запроса. */
+let yahooHostIdx = 0;
+let yahooNextAllowedAt = 0;
 
 /** Stooq CSV → candles. Throws when the payload is not a valid CSV table. */
 export function parseStooqCsv(text: string): DailyCandle[] {
@@ -150,16 +162,38 @@ async function fetchStooq(spec: ExternalTickerSpec): Promise<DailyCandle[]> {
   return parseStooqCsv(await resp.text());
 }
 
+/** Ждёт не меньше YAHOO_MIN_GAP_MS между соседними запросами к Yahoo. */
+async function waitYahooGap(): Promise<void> {
+  const now = Date.now();
+  const wait = yahooNextAllowedAt - now;
+  if (wait > 0) await new Promise((resolve) => { setTimeout(resolve, wait); });
+  yahooNextAllowedAt = Date.now() + yahooMinGapMs;
+}
+
+/**
+ * Запрос к Yahoo с чередованием фронтендов: при 429 первого хоста пробуем второй
+ * (лимиты раздельные). Каждый ответ 429 оставляет хост в cooldown — мы его не трогаем.
+ */
 async function fetchYahoo(spec: ExternalTickerSpec, from: string | null): Promise<DailyCandle[]> {
-  const url = `${YAHOO_URL}${encodeURIComponent(spec.yahoo)}`
-    + `?interval=1d&period1=${yahooPeriod1(from)}&period2=${yahooPeriod2()}`;
-  if (isHostCoolingDown(url)) throw new Error(`yahoo: host cooling down`);
-  const resp = await fetchWithTimeout(url, {
-    headers: { "User-Agent": EXTERNAL_UA, Accept: "application/json" },
-    retries: 1,
-  });
-  if (!resp.ok) throw new Error(`yahoo: HTTP ${resp.status}`);
-  return parseYahooChart(await resp.json());
+  let lastError: Error = new Error("yahoo: all hosts cooling down");
+  for (let i = 0; i < YAHOO_HOSTS.length; i++) {
+    const host = YAHOO_HOSTS[(yahooHostIdx + i) % YAHOO_HOSTS.length]!;
+    const url = `https://${host}/v8/finance/chart/${encodeURIComponent(spec.yahoo)}`
+      + `?interval=1d&period1=${yahooPeriod1(from)}&period2=${yahooPeriod2()}`;
+    if (isHostCoolingDown(url)) continue;
+    await waitYahooGap();
+    const resp = await fetchWithTimeout(url, {
+      headers: { "User-Agent": EXTERNAL_UA, Accept: "application/json" },
+    });
+    if (resp.ok) {
+      yahooHostIdx = (yahooHostIdx + i + 1) % YAHOO_HOSTS.length;
+      return parseYahooChart(await resp.json());
+    }
+    lastError = new Error(`yahoo(${host}): HTTP ${resp.status}`);
+    // При лимите частоты второй хост ещё жив — пробуем его; прочие ошибки фатальны.
+    if (resp.status !== 429) break;
+  }
+  throw lastError;
 }
 
 export interface ExternalFetchResult {
@@ -182,6 +216,11 @@ export async function fetchExternalDaily(
     return { candles: await fetchYahoo(spec, from), source: "yahoo" };
   } catch (error) {
     yahooError = error as Error;
+  }
+  // При лимите частоты второй провайдер не поможет (Stooq с нашей сети отдаёт 403) —
+  // лишний запрос только тратит время.
+  if (/HTTP 429/.test(yahooError.message)) {
+    throw new Error(`external ${ticker}: yahoo failed (${yahooError.message}), stooq failed (skipped: rate limit)`);
   }
   try {
     return { candles: await fetchStooq(spec), source: "stooq" };

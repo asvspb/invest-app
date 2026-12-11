@@ -1,7 +1,8 @@
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setYahooMinGapMs } from "../external-candles";
 import { applyChartSchema } from "../chart-schema";
-import { lastExpectedTradeDay, loadChartSeries, nextFetchFrom } from "../chart-feed";
+import { lastExpectedTradeDay, loadChartSeries, nextFetchFrom, tradeDayLag } from "../chart-feed";
 import type { DailyCandle } from "../../src/shared/candles-aggregate";
 
 const MS_PER_DAY = 86_400_000;
@@ -31,8 +32,9 @@ describe("chart-feed: граница догрузки", () => {
     expect(nextFetchFrom(null, null, 30)).toBe(windowStart(30));
   });
 
-  it("кэш покрывает окно → догрузка с дня после последнего бара", () => {
-    expect(nextFetchFrom(windowStart(550), "2026-12-10", 550)).toBe("2026-12-11");
+  it("кэш покрывает окно → хвост с перекрытием (последний бар мог быть не закрыт)", () => {
+    // Перекрытие 3 дня: незакрытая свеча переписывается, дубли в SQLite не мешают.
+    expect(nextFetchFrom(windowStart(550), "2026-12-10", 550)).toBe("2026-12-07");
   });
 
   it("кэш не покрывает окно → догрузка с начала окна (backfill)", () => {
@@ -48,7 +50,7 @@ describe("chart-feed: граница догрузки", () => {
     const first = new Date(Date.now() - 550 * MS_PER_DAY + 3 * MS_PER_DAY)
       .toISOString()
       .slice(0, 10);
-    expect(nextFetchFrom(first, "2026-12-10", 550)).toBe("2026-12-11");
+    expect(nextFetchFrom(first, "2026-12-10", 550)).toBe("2026-12-07");
   });
 
   it("разрыв больше допустимого зазора → backfill", () => {
@@ -65,6 +67,7 @@ describe("chart-feed: last_trade_date берётся из хранилища", (
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    setYahooMinGapMs(0); // тесты не ждут паузу между запросами к Yahoo
     db = new Database(":memory:");
     applyChartSchema(db);
   });
@@ -101,8 +104,8 @@ describe("chart-feed: last_trade_date берётся из хранилища", (
     expect(stored.map((r) => r.trade_date)).toEqual(["2026-12-08", "2026-12-09", "2026-12-10"]);
   });
 
-  it("свежий кеш не покрывает более широкое окно → backfill, а не отдача короткого ряда", async () => {
-    // Первый ответ покрывает окно 550 (но не 1000), второй — оба.
+  it("история догружается один раз: смена окна не тянет новый запрос", async () => {
+    // Первый ответ — неполная история, второй — полная.
     const dates = (depth: number): string[] =>
       Array.from({ length: Math.floor(depth / 7) }, (_, k) =>
         new Date(Date.now() - (k * 7 + 1) * MS_PER_DAY).toISOString().slice(0, 10));
@@ -117,34 +120,47 @@ describe("chart-feed: last_trade_date берётся из хранилища", (
       return new Response(csv(dates(depth)), { status: 200 });
     }) as typeof fetch;
 
-    const first = await loadChartSeries(db, "xauusd", { historyDays: 550 });
+    const first = await loadChartSeries(db, "xauusd");
     expect(first.cached).toBe(false);
     expect(fetches).toBe(1);
 
-    const wider = await loadChartSeries(db, "xauusd", { historyDays: 1000 });
-    expect(wider.cached).toBe(false);
-    expect(fetches).toBe(2);
-    // После backfill то же окно снова отдаётся из кеша.
-    const again = await loadChartSeries(db, "xauusd", { historyDays: 1000 });
+    // Второй запрос отдаёт из кеша: история уже догружена на 2000 дней.
+    const again = await loadChartSeries(db, "xauusd");
     expect(again.cached).toBe(true);
-    expect(fetches).toBe(2);
+    expect(fetches).toBe(1);
   });
 });
 
 describe("chart-feed: ожидаемый торговый день", () => {
-  it("в выходные свежим считается пятница", () => {
+  it("MOEX: в выходные свежим считается пятница", () => {
     // Суббота 2026-12-12.
-    expect(lastExpectedTradeDay(new Date("2026-12-12T20:00:00Z"))).toBe("2026-12-11");
+    expect(lastExpectedTradeDay("IMOEX", new Date("2026-12-12T20:00:00Z"))).toBe("2026-12-11");
     // Воскресенье 2026-12-13.
-    expect(lastExpectedTradeDay(new Date("2026-12-13T20:00:00Z"))).toBe("2026-12-11");
+    expect(lastExpectedTradeDay("IMOEX", new Date("2026-12-13T20:00:00Z"))).toBe("2026-12-11");
   });
 
-  it("до закрытия сессии свежим считается предыдущий день", () => {
+  it("MOEX: до закрытия сессии свежим считается предыдущий день", () => {
     // Пятница 2026-12-11, 10:00 UTC — сессия ещё идёт, бара за 11-е ещё нет.
-    expect(lastExpectedTradeDay(new Date("2026-12-11T10:00:00Z"))).toBe("2026-12-10");
+    expect(lastExpectedTradeDay("IMOEX", new Date("2026-12-11T10:00:00Z"))).toBe("2026-12-10");
   });
 
-  it("после закрытия сессии — текущий день", () => {
-    expect(lastExpectedTradeDay(new Date("2026-12-11T20:00:00Z"))).toBe("2026-12-11");
+  it("MOEX: после закрытия сессии — текущий день", () => {
+    expect(lastExpectedTradeDay("IMOEX", new Date("2026-12-11T20:00:00Z"))).toBe("2026-12-11");
+  });
+
+  it("американские фьючерсы закрываются позже: в 20:00 UTC свежим считается вчера", () => {
+    // Золото: клиринг CME около 22:30 UTC.
+    expect(lastExpectedTradeDay("xauusd", new Date("2026-12-11T20:00:00Z"))).toBe("2026-12-10");
+    expect(lastExpectedTradeDay("xauusd", new Date("2026-12-11T23:00:00Z"))).toBe("2026-12-11");
+  });
+
+  it("крипта: выходных нет, свежим считается сегодня", () => {
+    // Суббота 2026-12-12: биткоин торговался.
+    expect(lastExpectedTradeDay("btc.v", new Date("2026-12-12T03:00:00Z"))).toBe("2026-12-12");
+  });
+
+  it("отставание считается в торговых днях", () => {
+    expect(tradeDayLag("IMOEX", "2026-12-11")).toBe(0);
+    expect(tradeDayLag("IMOEX", "2026-12-09")).toBe(2);
   });
 });

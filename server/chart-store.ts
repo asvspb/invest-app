@@ -13,6 +13,8 @@ export interface FeedMeta {
   last_fetched_at: string;
   last_trade_date: string | null;
   status: string;
+  /** Провайдер отдал всю доступную историю — дальше углублять нечего. */
+  history_complete: number;
 }
 
 export type FeedStatus = "ok" | "error";
@@ -66,8 +68,8 @@ export function readFirstTradeDate(db: Database.Database, ticker: string): strin
 export function readFeedMeta(db: Database.Database, ticker: string): FeedMeta | null {
   const row = db
     .prepare(
-      "SELECT ticker, source, last_fetched_at, last_trade_date, status FROM chart_feed_meta"
-      + " WHERE ticker = ?",
+      "SELECT ticker, source, last_fetched_at, last_trade_date, status, history_complete"
+      + " FROM chart_feed_meta WHERE ticker = ?",
     )
     .get(ticker) as FeedMeta | undefined;
   return row ?? null;
@@ -114,9 +116,11 @@ export function writeFeedMeta(
   lastTradeDate: string | null,
   status: FeedStatus,
   fetchedAt: string = new Date().toISOString(),
+  historyComplete: boolean = false,
 ): void {
   db.prepare(
     "INSERT OR REPLACE INTO chart_feed_meta"
-    + " (ticker, source, last_fetched_at, last_trade_date, status) VALUES (?, ?, ?, ?, ?)",
-  ).run(ticker, source, fetchedAt, lastTradeDate, status);
+    + " (ticker, source, last_fetched_at, last_trade_date, status, history_complete)"
+    + " VALUES (?, ?, ?, ?, ?, ?)",
+  ).run(ticker, source, fetchedAt, lastTradeDate, status, historyComplete ? 1 : 0);
 }

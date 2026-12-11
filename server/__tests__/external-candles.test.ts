@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
+import {setYahooMinGapMs, 
   EXTERNAL_TICKERS,
   fetchExternalDaily,
   isExternalTicker,
@@ -81,7 +81,10 @@ describe("external-candles: парсер Yahoo v8", () => {
 describe("external-candles: whitelist и fallback", () => {
   const realFetch = globalThis.fetch;
 
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    setYahooMinGapMs(0); // тесты не ждут паузу между запросами к Yahoo
+  });
   afterEach(() => { globalThis.fetch = realFetch; });
 
   it("whitelist содержит 8 тикеров плана", () => {
@@ -115,19 +118,33 @@ describe("external-candles: whitelist и fallback", () => {
     expect(result.candles[0]!.close).toBe(1.5);
   });
 
-  it("Yahoo недоступен → запасной Stooq", async () => {
+  it("Yahoo недоступен (не лимит) → запасной Stooq", async () => {
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (url.startsWith("https://stooq.com")) {
         return new Response("Date,Open,High,Low,Close\n2026-12-08,104,108,103,107", { status: 200 });
       }
-      return new Response("Too Many Requests", { status: 429 });
+      return new Response("Server Error", { status: 500 });
     }) as typeof fetch;
 
     const result = await fetchExternalDaily("xauusd", null);
     expect(result.source).toBe("stooq");
     expect(result.candles).toHaveLength(1);
     expect(result.candles[0]!.close).toBe(107);
+  });
+
+  it("Yahoo отдал 429 → Stooq не дёргаем (лимит частоты)", async () => {
+    const urls: string[] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      urls.push(url);
+      return new Response("Too Many Requests", { status: 429 });
+    }) as typeof fetch;
+
+    await expect(fetchExternalDaily("xauusd", null)).rejects.toThrow(/rate limit/);
+    expect(urls.some((u) => u.startsWith("https://stooq.com"))).toBe(false);
+    // Оба фронтенда Yahoo попробованы: лимиты у них раздельные.
+    expect(urls.filter((u) => u.includes("finance.yahoo.com")).length).toBe(2);
   });
 
   it("ошибка обоих источников пробрасывается наружу", async () => {

@@ -18,6 +18,8 @@ const props = defineProps<{
   source: string;
   cached: boolean;
   stale: boolean;
+    lagDays: number;
+  lastTradeDate: string;
   isFullscreen: boolean;
   /** Format error of the custom ticker input; rendered in the toast layer of the view. */
   customError: string;
@@ -36,11 +38,7 @@ const emit = defineEmits<{
 }>();
 
 const CUSTOM_ERROR_TEXT = "формат: SECID.TQBR, например SBER.TQBR";
-const SOURCE_LABELS: Record<string, string> = {
-  stooq: "Stooq",
-  yahoo: "Yahoo Finance",
-  moex_iss: "MOEX ISS",
-};
+const SOURCE_LABELS: Record<string, string> = { stooq: "Stooq", yahoo: "Yahoo Finance", moex_iss: "MOEX ISS" };
 
 const custom = ref("");
 const indicatorsOpen = ref(false);
@@ -54,13 +52,24 @@ const INDICATORS: Array<{ key: IndicatorKey; label: string; color: string }> = [
   { key: "showObv", label: "OBV", color: "var(--color-secondary)" },
 ];
 
+/** Пояснение в тултипе: последняя попытка и причина отставания. */
+const sourceTitle = computed((): string =>
+  [`Последний бар: ${props.lastTradeDate || "нет данных"}`]
+    .concat(props.lagDays >= 2 ? ["данные отстают: провайдер отвечает с задержкой или недоступен"] : [])
+    .join(" · "));
+
 const enabledCount = computed(
   (): number => INDICATORS.filter((item) => props[item.key]).length,
 );
 
-function sourceText(source: string, cached: boolean): string {
-  const name = SOURCE_LABELS[source] ?? source;
-  return name ? `${name}${cached ? " · кеш" : ""}` : "";
+function sourceText(source: string): string {
+  return SOURCE_LABELS[source] ?? source;
+}
+
+/** «по 10.12» — честнее, чем служебное слово «кеш». */
+function lastBarText(date: string): string {
+  const parts = date.split("-");
+  return parts[1] && parts[2] ? `по ${parts[2]}.${parts[1]}` : "";
 }
 
 function submitCustom(): void {
@@ -153,9 +162,11 @@ onUnmounted(() => {
     </div>
     <div class="tv-right">
       <!-- stale — служебный признак в data-атрибуте: в интерфейсе не показываем. -->
-      <span v-if="sourceText(source, cached)" class="tv-source" data-testid="chart-source"
-        :data-stale="stale ? 'true' : undefined">
-        <span class="tv-source-text">{{ sourceText(source, cached) }}</span>
+      <span v-if="sourceText(source)" class="tv-source" data-testid="chart-source"
+        :class="{ 'tv-source-late': lagDays >= 2 }" :data-stale="stale ? 'true' : undefined"
+        :title="sourceTitle">
+        <span class="tv-source-text">{{ sourceText(source) }}</span>
+        <span v-if="lastBarText(lastTradeDate)">{{ lastBarText(lastTradeDate) }}</span>
       </span>
       <button type="button" class="tv-rail-btn" :disabled="loading" aria-label="Обновить" title="Обновить"
         @click="emit('refresh')">

@@ -12,7 +12,7 @@ import { fetchWithTimeout } from "./http";
 import { parseCbrKeyRateHtml, parseCbrMetallXml, parseCbrXml } from "./cbr-parse";
 import { registerMoexRoutes } from "./moex";
 import { registerBondRoutes } from "./bonds";
-import { initDb } from "./db";
+import { getDb, initDb } from "./db";
 import { registerForecastRoutes } from "./forecastRoutes";
 import { startSnapshots } from "./snapshots";
 import { initSectorMonitor, registerSectorRoutes } from "./sectorRoutes";
@@ -29,6 +29,7 @@ import { registerPortfolioRebalanceRoutes } from "./portfolio-rebalance";
 import { registerPortfolioEventRoutes } from "./portfolio-events";
 import { registerPortfolioNavRoutes, startPortfolioNav } from "./portfolio-nav";
 import { startMarketHistory } from "./market-history";
+import { startChartExternalRefresh } from "./chart-scheduler";
 import { startAutoBackups } from "./backups";
 import { registerWalkforwardRoutes } from "./walkforward-routes";
 import { registerScreenerRoutes } from "./screener-routes";
@@ -249,6 +250,8 @@ app.listen(port, () => {
   startMarketHistory();
   startAutoBackups(APP_ROOT);
   startPortfolioNav();
+  // Фоновое обновление внешних котировок: квота провайдеров не выжигается.
+  startChartExternalRefresh(getDb());
   void initSectorMonitor().catch((e) => console.error("Sector monitor init failed:", e));
   console.log(`Investment calculator running at http://localhost:${port}`);
 });

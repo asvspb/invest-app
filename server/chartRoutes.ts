@@ -82,7 +82,6 @@ export function registerChartRoutes(app: Express, db?: Database.Database): void 
     try {
       const series = await loadChartSeries(database, ticker, {
         refresh: req.query.refresh === "true",
-        historyDays: days,
       });
       const points = sliceForTimeframe(series.points, days, tf);
       res.json({
@@ -92,6 +91,8 @@ export function registerChartRoutes(app: Express, db?: Database.Database): void 
         cached: series.cached,
         stale: series.stale,
         source: series.source,
+        lagDays: series.lagDays,
+        lastFetchedAt: series.lastFetchedAt,
       });
     } catch (err) {
       console.error(`Chart ${ticker} failed:`, (err as Error).message);

@@ -14,8 +14,7 @@ import { useChartRender } from "./useChartRender";
 const EMA_PERIOD = 20, SMA_FAST_PERIOD = 50, SMA_SLOW_PERIOD = 200;
 const DRAW_TOOL_LABELS = { trendline: "линия", channel: "канал", fib: "фибо" };
 
-const { ticker, tf, candles, loading, error, rsError, source, cached, stale, refresh, rsPoints } =
-  useChartData();
+const { ticker, tf, candles, loading, error, rsError, source, cached, stale, lagDays, refresh, rsPoints } = useChartData();
 
 const showEma20 = ref(true);
 const showSma50 = ref(false);
@@ -41,6 +40,8 @@ const overlays = computed((): Overlay[] => {
   return list.filter((item) => item.on);
 });
 
+/** Дата последнего бара ряда — её показываем рядом с источником. */
+const lastBarDate = computed(() => candles.value.at(-1)?.date ?? "");
 const obv = computed(() => calculateOBV(candles.value));
 const obvUnavailable = computed(() => showObv.value && !obv.value.hasVolume);
 const rsShown = computed(() => hasRsPane(ticker.value) && rsPoints.value.length > 0);
@@ -62,8 +63,9 @@ const activeIndex = computed((): number | null => {
   return (hoveredDate.value && dateIndex.value.get(hoveredDate.value)) || last;
 });
 
-/** Bumped on `theme:changed` so indicator colours in the legend follow the tokens. */
+/** Инкремент на `theme:changed`: цвета индикаторов в легенде идут из токенов. */
 const themeTick = ref(0);
+
 
 function legendValue(points: IndicatorPoint[] | RsPoint[], index: number): number | null {
   return points[index]?.value ?? null;
@@ -166,7 +168,8 @@ watch(chartInput, (input) => {
     <ChartToolbar v-model:ticker="ticker" v-model:tf="tf" v-model:show-ema20="showEma20"
       v-model:show-sma50="showSma50" v-model:show-sma200="showSma200" v-model:show-obv="showObv"
       v-model:is-fullscreen="isFullscreen" v-model:custom-error="customError" :loading="loading" :source="source"
-      :cached="cached" :stale="stale" @refresh="refresh(true)" />
+      :cached="cached" :stale="stale" :lag-days="lagDays" :last-trade-date="lastBarDate"
+      @refresh="refresh(true)" />
     <div class="tv-body">
       <div class="tv-stage">
         <ChartFloatingLegend :ticker="ticker" :loading="loading" :candle="legendCandle"
