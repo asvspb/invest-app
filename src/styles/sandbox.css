@@ -119,3 +119,11 @@
   font-size: 12px;
 }
 .scr-row-actions { display: inline-flex; align-items: center; gap: 6px; }
+
+.sbx-group-row td {
+  background: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.3rem 0.6rem;
+}

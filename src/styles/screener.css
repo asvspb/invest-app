@@ -81,6 +81,12 @@
 .scr-compact { width: 100%; table-layout: fixed; font-size: 0.8rem; }
 .scr-compact th, .scr-compact td { padding: 0.32rem 0.45rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scr-compact .scr-cat { font-size: 0.74rem; color: var(--color-text-secondary); }
+/* Многоточие — на самом тексте: на td оно не работает (текст лежит во вложенных блоках,
+   и overflow:hidden срезал последние символы по границе ячейки). */
+.scr-compact .scr-name,
+.scr-compact .scr-secid { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Колонка инструмента: ширину задаёт компонент — по самой длинной записи. */
+.scr-compact th:nth-child(2), .scr-compact td:nth-child(2) { width: var(--scr-instrument-col, auto); }
 .scr-compact .scr-add-col { width: 3rem; text-align: center; text-overflow: clip; }
 .scr-compact .scr-add-btn { padding: 0.05rem 0.45rem; line-height: 1.2; }
 .scr-compact th:first-child, .scr-compact td:first-child { width: 3rem; }
@@ -153,3 +159,29 @@
 .scr-dur-g { color: var(--color-success); font-weight: 600; }
 .scr-dur-y { color: var(--color-warning); font-weight: 600; }
 .scr-dur-r { color: var(--color-danger); font-weight: 600; }
+
+.scr-row-selected td,
+.scr-row-in-sandbox td {
+  background: color-mix(in srgb, var(--color-success) 10%, transparent);
+}
+.scr-row-selected td:first-child,
+.scr-row-in-sandbox td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-success);
+}
+
+.scr-table.scr-compact th,
+.scr-table.scr-compact td {
+  padding-left: 0.25rem;
+  padding-right: 0.25rem;
+  font-size: 0.74rem;
+}
+
+.scr-add-col {
+  width: auto !important;
+  white-space: nowrap;
+}
+.scr-add-col .scr-add-btn + .scr-add-btn {
+  margin-left: 4px;
+}
+
+

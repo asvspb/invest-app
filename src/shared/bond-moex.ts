@@ -28,6 +28,7 @@ export interface BondIssDetails {
   faceValue: number;
   /** ISS BONDTYPE (e.g. "Облигация с фиксированным (известным) купоном"). */
   bondType: string | null;
+  faceUnit?: string | null;
   /** Bonds per lot on the primary board (>= 1). */
   lotSize: number;
   pricePercent: number | null;
@@ -246,6 +247,7 @@ export function parseBondDetails(secRaw: unknown, bondizationRaw: unknown): Bond
     boardId: toText(cell(row, securities.columns, "BOARDID")),
     faceValue: toNumber(cell(row, securities.columns, "FACEVALUE")) ?? 0,
     bondType: toText(cell(row, securities.columns, "BONDTYPE")),
+    faceUnit: toText(cell(row, securities.columns, "FACEUNIT")),
     lotSize: Math.max(1, toNumber(cell(row, securities.columns, "LOTSIZE")) ?? 1),
     pricePercent: price,
     priceSource: source,

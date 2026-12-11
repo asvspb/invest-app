@@ -3,7 +3,7 @@
  * Dates + editable coupon schedule + MOEX ISS autoload. No DOM reads.
  */
 
-import { computed, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { calculateBondV2, type BondParamsV2, type BondResultV2 } from "@shared/bonds-v2";
 import { generateCouponSchedule } from "@shared/bond-schedule";
 import { addYearsIso, isIsoDate, parseDecimalInput } from "@shared/bond-dates";
@@ -16,7 +16,7 @@ import { useBondLadderStore } from "../bond-ladder-store";
 import { buildManualRungDraft } from "./bond-manual-draft";
 
 const DEFAULTS = {
-  quantity: "10",
+  quantity: "10000",
   faceValue: "1 000",
   buyPricePercent: "100",
   sellPricePercent: "100",
@@ -86,6 +86,20 @@ export function useBondCalculator() {
     return list;
   });
 
+  const isUnsupportedCurrency = computed(() => {
+    const bond = loadedBond.value;
+    if (!bond) return false;
+    if (bond.boardId === "TQOY") return true;
+    return !!bond.faceUnit && bond.faceUnit !== "SUR" && bond.faceUnit !== "RUB";
+  });
+
+  const assetClassLabel = computed(() => {
+    const bond = loadedBond.value;
+    if (!bond) return "";
+    if (isUnsupportedCurrency.value) return `Замещающая (${bond.faceUnit ?? "валюта"})`;
+    return bond.boardId === "TQOB" ? "ОФЗ" : "Корпоративная (RUB)";
+  });
+
   function applyBond(bond: BondIssDetails): void {
     faceValue.value = formatNumber(bond.faceValue);
     if (bond.pricePercent !== null) buyPricePercent.value = String(bond.pricePercent);
@@ -151,7 +165,10 @@ export function useBondCalculator() {
       if (strict) errorMessage.value = message;
       return null;
     };
-    const qty = parseInt(quantity.value, 10);
+    if (isUnsupportedCurrency.value) {
+      return fail(`Замещающая / валютная облигация (${loadedBond.value?.faceUnit ?? "валюта"}): калькулятор поддерживает только рублёвые ОФЗ и корпораты`);
+    }
+    const qty = parseFormattedNumber(quantity.value);
     if (isNaN(qty) || qty < 1) return fail("Количество облигаций должно быть целым числом не меньше 1");
 
     const face = parseFormattedNumber(faceValue.value);
@@ -197,7 +214,15 @@ export function useBondCalculator() {
       return fail(reinvestError.value || "Проверьте параметры реинвестирования");
     }
 
-    return {
+    function onOpenBondEvent(event: Event): void {
+    const secid = (event as CustomEvent<{ secid?: string }>).detail?.secid;
+    if (secid) void loadBond(secid);
+  }
+
+  onMounted(() => window.addEventListener("bond:open", onOpenBondEvent));
+  onUnmounted(() => window.removeEventListener("bond:open", onOpenBondEvent));
+
+  return {
       quantity: qty,
       faceValue: face,
       buyPricePercent: buyPrice,
@@ -261,6 +286,14 @@ export function useBondCalculator() {
     clearAutoload();
   }
 
+  function onOpenBondEvent(event: Event): void {
+    const secid = (event as CustomEvent<{ secid?: string }>).detail?.secid;
+    if (secid) void loadBond(secid);
+  }
+
+  onMounted(() => window.addEventListener("bond:open", onOpenBondEvent));
+  onUnmounted(() => window.removeEventListener("bond:open", onOpenBondEvent));
+
   return {
     quantity, faceValue, buyPricePercent, sellPricePercent, buyDate, sellDate,
     coupons, couponRate, couponsPerYear, buyNkd, sellNkd, brokerCommissionPercent, noTax,
@@ -269,6 +302,7 @@ export function useBondCalculator() {
     searchQuery, candidates, isSearching, isLoadingDetails, autoloadError, loadedBond, warnings,
     onAmountInput, onDecimalInput, searchBonds, loadBond, clearAutoload,
     addCoupon, updateCoupon, removeCoupon, generateCoupons,
+    isUnsupportedCurrency, assetClassLabel,
     calculate, recalculateSilent, openDetails, addToLadder, reset,
   };
 }

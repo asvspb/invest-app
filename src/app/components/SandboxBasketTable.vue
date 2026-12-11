@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from "vue";
 import { formatNumber } from "@shared/format";
+import { activateTab } from "../../ui/tabs";
 import type {
   SandboxAccount,
   SandboxDraftRow,
@@ -45,7 +46,50 @@ function pickSearchItem(item: SandboxSearchItem): void {
   showDropdown.value = false;
 }
 
+const BOND_CALC_CLASSES = new Set(["ofz_pd", "ofz_floater", "ofz_in", "corporate_bonds"]);
+const canOpenBondCalc = (secid: string): boolean => {
+  const spec = props.specs[secid];
+  return !!spec && spec.currency === "RUB" && BOND_CALC_CLASSES.has(spec.assetClass);
+};
+function openBondCalc(secid: string): void {
+  activateTab("bonds");
+  requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("bond:open", { detail: { secid } })));
+}
+
 const simBySecid = computed(() => new Map(props.simRows.map((r) => [r.secid, r])));
+
+const GROUP_ORDER: ReadonlyArray<{ key: string; label: string }> = [
+  { key: "money_market", label: "Денежный рынок" },
+  { key: "ofz_pd", label: "ОФЗ-ПД" },
+  { key: "ofz_floater", label: "ОФЗ-ПК (флоатеры)" },
+  { key: "ofz_in", label: "ОФЗ-ИН" },
+  { key: "corporate_bonds", label: "Корп. облигации" },
+  { key: "replacement_bonds", label: "Замещающие" },
+  { key: "gold", label: "Золото" },
+  { key: "equities", label: "Акции" },
+];
+
+const groupedRows = computed(() => {
+  const buckets = new Map<string, SandboxDraftRow[]>();
+  for (const row of props.draftRows) {
+    const cls = props.specs[row.secid]?.assetClass ?? "other";
+    const list = buckets.get(cls);
+    if (list) list.push(row);
+    else buckets.set(cls, [row]);
+  }
+  const out: Array<{ key: string; label: string; rows: SandboxDraftRow[]; totalWeight: number }> = [];
+  for (const g of GROUP_ORDER) {
+    const rows = buckets.get(g.key);
+    if (rows && rows.length > 0) {
+      out.push({ key: g.key, label: g.label, rows, totalWeight: rows.reduce((s, r) => s + r.weightPercent, 0) });
+      buckets.delete(g.key);
+    }
+  }
+  for (const [key, rows] of buckets) {
+    out.push({ key, label: "Прочее", rows, totalWeight: rows.reduce((s, r) => s + r.weightPercent, 0) });
+  }
+  return out;
+});
 const isBalanced = computed(() => Math.abs(props.totalWeightPercent - 100) < 0.05);
 const fmtLotCost = (n: number): string => (n < 100 ? n.toFixed(4).replace(".", ",") : formatNumber(Math.round(n)));
 
@@ -154,7 +198,11 @@ onUnmounted(() => {
           <tr v-if="props.draftRows.length === 0">
             <td colspan="9" class="data-empty">Корзина пуста — добавьте бумаги через поиск, «Эталон v2.4» или из вкладки «Рейтинг».</td>
           </tr>
-          <tr v-for="row in props.draftRows" :key="row.secid">
+          <template v-for="group in groupedRows" :key="group.key">
+            <tr class="sbx-group-row">
+              <td colspan="9">{{ group.label }} · <strong>{{ group.totalWeight.toFixed(1) }} %</strong></td>
+            </tr>
+            <tr v-for="row in group.rows" :key="row.secid">
             <td>
               <div class="sbx-sec-name">{{ props.specs[row.secid]?.shortName ?? row.secid }}</div>
               <div class="sbx-sec-meta mono">
@@ -205,10 +253,13 @@ onUnmounted(() => {
               <template v-else>—</template>
             </td>
             <td class="num">
+              <button v-if="canOpenBondCalc(row.secid)" type="button" class="btn btn-secondary btn-sm"
+                title="Открыть в калькуляторе облигаций" @click="openBondCalc(row.secid)">↗</button>
               <button type="button" class="btn btn-secondary btn-sm" title="Удалить из корзины"
                 @click="emit('remove', row.secid)">✕</button>
             </td>
           </tr>
+          </template>
         </tbody>
       </table>
     </div>

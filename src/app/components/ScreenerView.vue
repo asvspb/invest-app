@@ -149,6 +149,7 @@ function openSandboxTab(): void {
 
     <section class="data-section">
       <ScreenerTable :items="visibleItems" :group="activeGroup" :sandbox-secids="sandboxSecids"
+        :selected-secid="selectedItem?.secid ?? null"
         :net-scenarios="netScenarios" :tax-mode="taxMode"
         :sort-key="sortKey" :sort-dir="sortDir"
         @inspect="openDetails" @add-sandbox="onAddSandbox" @remove-sandbox="onRemoveSandbox" @sort="setSort" />

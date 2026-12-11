@@ -22,6 +22,7 @@ const {
   searchQuery, candidates, isSearching, isLoadingDetails, autoloadError, loadedBond, warnings,
   onAmountInput, onDecimalInput, searchBonds, loadBond, clearAutoload,
   addCoupon, removeCoupon, generateCoupons,
+  isUnsupportedCurrency, assetClassLabel,
   calculate, recalculateSilent, openDetails, addToLadder, reset,
 } = useBondCalculator();
 
@@ -225,7 +226,7 @@ onUnmounted(() => {
           <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>
 
           <div class="button-group">
-            <button type="button" class="btn btn-primary" @click="calculate">Рассчитать</button>
+            <button type="button" class="btn btn-primary" :disabled="isUnsupportedCurrency" @click="calculate">Рассчитать</button>
             <button type="button" class="btn btn-secondary" @click="onAddToLadder">
               Добавить в лестницу
             </button>
@@ -239,6 +240,12 @@ onUnmounted(() => {
       </div>
 
       <div class="calc-result">
+        <div v-if="assetClassLabel" style="text-align: center; margin-bottom: 0.75rem;">
+          <p class="field-hint">Класс актива: <strong>{{ assetClassLabel }}</strong></p>
+          <p v-if="isUnsupportedCurrency" class="form-error" role="alert">
+            Замещающая / валютная облигация: расчёт в рублёвом калькуляторе недоступен.
+          </p>
+        </div>
         <BondResultPanel :result="result" @open-details="openDetails" />
         <BondPortfolioHandoff v-if="loadedBond && result" :bond="loadedBond"
           :quantity="Number(quantity)" :price-percent="Number(buyPricePercent)"
