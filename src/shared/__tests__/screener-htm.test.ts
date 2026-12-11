@@ -117,4 +117,12 @@ describe("screener-stage1: режим «До погашения (HtM)»", () => 
     expect(item.breakdown.reduce((s, b) => s + b.points, 0)).toBe(item.score);
     expect(item.breakdown.some((b) => b.key === "credit_htm")).toBe(true);
   });
+  it("22. Категория флоатера маркируется как ОФЗ-ПК, а не ОФЗ-ПД", () => {
+    const res = evaluateOfzCandidates(
+      [makeOfz({ secid: "SU29020RMFS3", bondType: "Облигация с переменным купоном" })],
+      CTX,
+    );
+    expect(res.items[0]!.subCategoryRu).toBe("ОФЗ-ПК (флоатер)");
+    expect(res.items[0]!.passedGates).toBe(false);
+  });
 });

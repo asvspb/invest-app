@@ -23,6 +23,15 @@ import type {
 } from "./screener-types";
 
 const FIXED_COUPON = "Облигация с фиксированным (известным) купоном";
+/** Подкатегория ОФЗ по типу бумаги: ПД / ПК / ИН / прочее (не ПД). */
+function ofzSubCategoryRu(row: RawBondCandidate): string {
+  const bt = row.bondType ?? "";
+  if (bt === FIXED_COUPON) return "ОФЗ-ПД";
+  if (bt.includes("плавающим") || bt.includes("плавающей") || bt.includes("переменным")) return "ОФЗ-ПК (флоатер)";
+  if (bt.includes("индексируемым")) return "ОФЗ-ИН (линкер)";
+  if (bt.includes("амортизац")) return "ОФЗ-АД (амортизация)";
+  return bt === "" ? "ОФЗ" : "ОФЗ (прочий тип)";
+}
 const MIN_DAYS_TO_MATURITY = 90;
 
 const OFZ_MIN_VOLUME_RUB = 20_000_000;
@@ -68,7 +77,7 @@ function evaluateSingleOfz(row: RawBondCandidate, ctx: ScreenerEvalContext): Scr
   if (!passed) {
     return {
       secid: row.secid, isin: row.isin, shortName: row.shortName, group: "ofz",
-      subCategoryRu: "ОФЗ-ПД", grade: "REJECT", score: 0, passedGates: false,
+      subCategoryRu: ofzSubCategoryRu(row), grade: "REJECT", score: 0, passedGates: false,
       rejectReasonsRu: reasons, yieldOrTerPercent: row.yieldPercent > 0 ? row.yieldPercent : null,
       durationYears: row.durationYears, maturityDate: effMat, lotCostRub,
       dailyVolumeRub: row.dailyVolumeRub, spreadBps, currency: "RUB",
@@ -97,7 +106,7 @@ function evaluateSingleOfz(row: RawBondCandidate, ctx: ScreenerEvalContext): Scr
   const { score, breakdown } = normalizeBreakdown(rawBreakdown);
   return {
     secid: row.secid, isin: row.isin, shortName: row.shortName, group: "ofz",
-    subCategoryRu: "ОФЗ-ПД", grade: gradeForScore(true, score), score, passedGates: true,
+    subCategoryRu: ofzSubCategoryRu(row), grade: gradeForScore(true, score), score, passedGates: true,
     rejectReasonsRu: [], yieldOrTerPercent: row.yieldPercent, durationYears: dur,
     maturityDate: effMat, lotCostRub, dailyVolumeRub: row.dailyVolumeRub,
     spreadBps, currency: "RUB", iis3Eligible: true, ldvEligible: true, breakdown,
