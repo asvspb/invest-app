@@ -149,3 +149,7 @@
 .scr-rot-st-unknown { background: var(--color-divider); color: var(--color-text-muted); }
 .scr-rot-actual { font-size: 0.82rem; font-weight: 600; color: var(--color-text-primary); }
 .scr-rot-rule { font-size: 0.72rem; color: var(--color-text-muted); }
+
+.scr-dur-g { color: var(--color-success); font-weight: 600; }
+.scr-dur-y { color: var(--color-warning); font-weight: 600; }
+.scr-dur-r { color: var(--color-danger); font-weight: 600; }

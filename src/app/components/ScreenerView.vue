@@ -12,6 +12,8 @@ import { BOND_SCREENER_GROUPS, FUND_SUBFILTERS, SCREENER_GROUPS, useScreener } f
 const {
   activeGroup,
   strategyMode,
+  taxMode,
+  netScenarios,
   horizonYears,
   showRejected,
   fundFilter,
@@ -27,6 +29,7 @@ const {
   setGroup,
   setHorizon,
   setStrategyMode,
+  setTaxMode,
   refreshAll,
   openDetails,
   closeDetails,
@@ -102,6 +105,15 @@ function openSandboxTab(): void {
         </button>
       </div>
 
+      <div v-if="BOND_SCREENER_GROUPS.has(activeGroup)" class="adv-presets" role="group" aria-label="Налоговый режим">
+        <button type="button" class="adv-preset" :class="{ 'adv-preset-active': taxMode === 'standard' }"
+          :aria-pressed="taxMode === 'standard'" @click="setTaxMode('standard')">Стандарт</button>
+        <button type="button" class="adv-preset" :class="{ 'adv-preset-active': taxMode === 'ldv' }"
+          :aria-pressed="taxMode === 'ldv'" @click="setTaxMode('ldv')">ЛДВ</button>
+        <button type="button" class="adv-preset" :class="{ 'adv-preset-active': taxMode === 'iis3' }"
+          :aria-pressed="taxMode === 'iis3'" @click="setTaxMode('iis3')">ИИС-3</button>
+      </div>
+
       <label v-if="activeGroup === 'ofz' || activeGroup === 'gold'" class="scr-horizon">
         <span>Горизонт H (лет):</span>
         <input type="number" class="form-control scr-horizon-input" min="1" max="15"
@@ -137,6 +149,7 @@ function openSandboxTab(): void {
 
     <section class="data-section">
       <ScreenerTable :items="visibleItems" :group="activeGroup" :sandbox-secids="sandboxSecids"
+        :net-scenarios="netScenarios" :tax-mode="taxMode"
         :sort-key="sortKey" :sort-dir="sortDir"
         @inspect="openDetails" @add-sandbox="onAddSandbox" @remove-sandbox="onRemoveSandbox" @sort="setSort" />
     </section>

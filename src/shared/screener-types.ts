@@ -52,6 +52,11 @@ export interface ScreenerItem {
   couponValueRub?: number | null;
   couponPerYear?: number | null;
   couponRatePercent?: number | null;
+  /** Дата следующего купона, НКД в ₽, цена % и номинал (для расчёта нетто-доходности в таблице). */
+  pricePercent?: number | null;
+  faceValue?: number | null;
+  nextCouponDate?: string | null;
+  nkdRub?: number | null;
   /** Stage 2 equity/index metrics (null/undefined for fixed-income/funds). */
   rs6mPercent?: number | null;
   maxDrawdown1yPercent?: number | null;
@@ -103,6 +108,8 @@ export interface RawBondCandidate {
   couponPeriodDays?: number | null;
   /** Фиксированная купонная ставка, % годовых (ISS COUPONPERCENT или расчёт). */
   couponRatePercent?: number | null;
+  nextCouponDate?: string | null;
+  nkdRub?: number | null;
   yieldPercent: number;
   durationYears: number | null;
   dailyVolumeRub: number;

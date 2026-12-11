@@ -133,6 +133,8 @@ export function parseBondsFromIss(
       couponValueRub,
       couponPeriodDays,
       couponRatePercent,
+      nextCouponDate: iso(cell(sec, secTbl.columns, "NEXTCOUPON")),
+      nkdRub: num(cell(sec, secTbl.columns, "ACCRUEDINT")),
       yieldPercent,
       durationYears: durDays !== null && durDays > 0 ? Number((durDays / DAYS_PER_YEAR).toFixed(2)) : null,
       dailyVolumeRub: pickVolumeRub(md, mdTbl.columns, fxRate, isFxBoard),

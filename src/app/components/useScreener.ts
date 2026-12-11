@@ -1,6 +1,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { apiRequestJson } from "../api-client";
 import type { ScreenerCounts, ScreenerGroup, ScreenerItem, ScreenerResponse, ScreenerStrategyMode } from "@shared/screener-types";
+import { netScenario, type NetScenarioResult, type ScreenerTaxMode } from "@shared/bond-net-scenarios";
 
 export const SCREENER_GROUPS: ReadonlyArray<{ id: ScreenerGroup; label: string }> = [
   { id: "ofz", label: "ОФЗ" },
@@ -23,8 +24,21 @@ export const FUND_SUBFILTERS = [
 const API_TIMEOUT_MS = 25_000;
 const STRATEGY_MODE_STORAGE_KEY = "screener-strategy-mode";
 const STRATEGY_MODES: ReadonlySet<string> = new Set(["active", "htm"]);
+const TAX_MODE_STORAGE_KEY = "screener-tax-mode";
+const TAX_MODES: ReadonlySet<string> = new Set(["standard", "ldv", "iis3"]);
+const DEFAULT_KEY_RATE_PERCENT = 14;
 
 export const BOND_SCREENER_GROUPS: ReadonlySet<ScreenerGroup> = new Set(["ofz", "corp_bonds", "replacement"]);
+const RUB_BOND_GROUPS: ReadonlySet<ScreenerGroup> = new Set(["ofz", "corp_bonds"]);
+
+function loadTaxMode(): ScreenerTaxMode {
+  try {
+    const raw = localStorage.getItem(TAX_MODE_STORAGE_KEY);
+    return raw !== null && TAX_MODES.has(raw) ? (raw as ScreenerTaxMode) : "standard";
+  } catch {
+    return "standard";
+  }
+}
 
 function loadStrategyMode(): ScreenerStrategyMode {
   try {
@@ -64,12 +78,18 @@ function countGrades(items: ScreenerItem[]): ScreenerCounts {
 
 export type ScreenerSortKey =
   | "default" | "score" | "yield" | "maturity" | "lot" | "volume" | "spread"
-  | "coupon" | "rate";
+  | "coupon" | "rate" | "period" | "simple" | "effective" | "duration";
 
 /** Ключи, для которых первый клик сортирует по убыванию. */
-const SORT_DESC_FIRST = new Set<ScreenerSortKey>(["score", "yield", "volume", "spread", "lot", "coupon", "rate"]);
+const SORT_DESC_FIRST = new Set<ScreenerSortKey>([
+  "score", "yield", "volume", "spread", "lot", "coupon", "rate", "period", "simple", "effective",
+]);
 
-function sortValue(item: ScreenerItem, key: ScreenerSortKey): number | string | null {
+function sortValue(
+  item: ScreenerItem,
+  key: ScreenerSortKey,
+  scenarios: ReadonlyMap<string, NetScenarioResult | null>,
+): number | string | null {
   switch (key) {
     case "score": return item.score;
     case "yield":
@@ -80,6 +100,10 @@ function sortValue(item: ScreenerItem, key: ScreenerSortKey): number | string | 
     case "spread": return item.spreadBps;
     case "coupon": return item.couponValueRub ?? null;
     case "rate": return item.couponRatePercent ?? null;
+    case "period": return scenarios.get(item.secid)?.periodYieldPercent ?? null;
+    case "simple": return scenarios.get(item.secid)?.simpleAnnualPercent ?? null;
+    case "effective": return scenarios.get(item.secid)?.effectiveAnnualPercent ?? null;
+    case "duration": return item.durationYears;
     default: return null;
   }
 }
@@ -87,6 +111,7 @@ function sortValue(item: ScreenerItem, key: ScreenerSortKey): number | string | 
 export function useScreener() {
   const activeGroup = ref<ScreenerGroup>("ofz");
   const strategyMode = ref<ScreenerStrategyMode>(loadStrategyMode());
+  const taxMode = ref<ScreenerTaxMode>(loadTaxMode());
   const sortKey = ref<ScreenerSortKey>("default");
   const sortDir = ref<1 | -1>(1);
   const horizonYears = ref(4);
@@ -129,8 +154,8 @@ export function useScreener() {
     if (key === "default") return items;
     const dir = sortDir.value;
     return [...items].sort((a, b) => {
-      const va = sortValue(a, key);
-      const vb = sortValue(b, key);
+      const va = sortValue(a, key, netScenarios.value);
+      const vb = sortValue(b, key, netScenarios.value);
       if (va === null && vb === null) return 0;
       if (va === null) return 1; // пустые значения — всегда в конце
       if (vb === null) return -1;
@@ -148,7 +173,35 @@ export function useScreener() {
     sortDir.value = SORT_DESC_FIRST.has(key) ? -1 : 1;
   }
 
+  const netScenarios = computed((): Map<string, NetScenarioResult | null> => {
+    const map = new Map<string, NetScenarioResult | null>();
+    if (!RUB_BOND_GROUPS.has(activeGroup.value)) return map;
+    const keyRate = data.value?.keyRatePercent ?? DEFAULT_KEY_RATE_PERCENT;
+    const buyDate = new Date().toISOString().slice(0, 10);
+    for (const item of data.value?.items ?? []) {
+      map.set(
+        item.secid,
+        netScenario({
+          pricePercent: item.pricePercent ?? 0,
+          faceValue: item.faceValue ?? 1000,
+          couponRub: item.couponValueRub ?? 0,
+          couponsPerYear: item.couponPerYear ?? 2,
+          nextCouponDate: item.nextCouponDate,
+          maturityDate: item.maturityDate,
+          buyDate,
+          nkdRub: item.nkdRub,
+          keyRatePercent: keyRate,
+          taxMode: taxMode.value,
+        }),
+      );
+    }
+    return map;
+  });
+
   watch(activeGroup, () => void load(false));
+  watch(taxMode, (mode) => {
+    try { localStorage.setItem(TAX_MODE_STORAGE_KEY, mode); } catch { /* ignore */ }
+  });
   watch(strategyMode, (mode) => {
     try {
       localStorage.setItem(STRATEGY_MODE_STORAGE_KEY, mode);
@@ -169,6 +222,9 @@ export function useScreener() {
     setSort,
     strategyMode,
     setStrategyMode: (mode: ScreenerStrategyMode) => { strategyMode.value = mode; },
+    taxMode,
+    setTaxMode: (mode: ScreenerTaxMode) => { taxMode.value = mode; },
+    netScenarios,
     horizonYears,
     showRejected,
     fundFilter,

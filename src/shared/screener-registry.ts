@@ -114,13 +114,19 @@ export function resolveIssuerTier(
 export const clamp01 = (v: number): number => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
 
 /** Купонные поля для ScreenerItem (таблица рейтинга бондов). */
-export function couponFields(row: RawBondCandidate): Pick<ScreenerItem, "couponValueRub" | "couponPerYear" | "couponRatePercent"> {
+export function couponFields(
+  row: RawBondCandidate,
+): Pick<ScreenerItem, "couponValueRub" | "couponPerYear" | "couponRatePercent" | "pricePercent" | "faceValue" | "nextCouponDate" | "nkdRub"> {
   const perYear = row.couponPeriodDays != null && row.couponPeriodDays > 0
     ? Number((365 / row.couponPeriodDays).toFixed(1)) : null;
   return {
     couponValueRub: row.couponValueRub ?? null,
     couponPerYear: perYear,
     couponRatePercent: row.couponRatePercent ?? null,
+    pricePercent: row.pricePercent ?? null,
+    faceValue: row.faceValue ?? null,
+    nextCouponDate: row.nextCouponDate ?? null,
+    nkdRub: row.nkdRub ?? null,
   };
 }
 

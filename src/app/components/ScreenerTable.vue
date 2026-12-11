@@ -2,12 +2,15 @@
 import { computed } from "vue";
 import { formatNumber } from "@shared/format";
 import type { ScreenerGroup, ScreenerItem } from "@shared/screener-types";
+import type { NetScenarioResult, ScreenerTaxMode } from "@shared/bond-net-scenarios";
 import type { ScreenerSortKey } from "./useScreener";
 
 const props = defineProps<{
   items: ScreenerItem[];
   group: ScreenerGroup;
   sandboxSecids?: string[];
+  netScenarios?: ReadonlyMap<string, NetScenarioResult | null>;
+  taxMode?: ScreenerTaxMode;
   sortKey?: ScreenerSortKey;
   sortDir?: 1 | -1;
 }>();
@@ -21,7 +24,28 @@ const emit = defineEmits<{
 
 const BOND_GROUPS: ReadonlySet<ScreenerGroup> = new Set(["ofz", "corp_bonds", "replacement"]);
 const isBond = computed(() => BOND_GROUPS.has(props.group));
-const columnCount = computed(() => (isBond.value ? 12 : 7));
+const columnCount = computed(() => (isBond.value ? 15 : 7));
+
+const TAX_LABEL: Record<ScreenerTaxMode, string> = { standard: "Стандарт (13%)", ldv: "ЛДВ (≥3 л.)", iis3: "ИИС-3 (0%)" };
+const taxLabel = computed(() => TAX_LABEL[props.taxMode ?? "standard"]);
+const isReplacement = computed(() => props.group === "replacement");
+
+const durationCutoffs = computed(() => {
+  const vals = props.items.map((x) => x.durationYears).filter((v): v is number => v !== null).sort((a, b) => a - b);
+  if (vals.length < 3) return null;
+  return { q1: vals[Math.floor(vals.length / 3)]!, q2: vals[Math.floor((2 * vals.length) / 3)]! };
+});
+
+function durationClass(d: number | null): string {
+  if (d === null || !durationCutoffs.value) return "";
+  if (d <= durationCutoffs.value.q1) return "scr-dur-g";
+  if (d <= durationCutoffs.value.q2) return "scr-dur-y";
+  return "scr-dur-r";
+}
+
+function fmtPct(v: number | null | undefined): string {
+  return v !== null && v !== undefined && Number.isFinite(v) ? v.toFixed(2) : "—";
+}
 
 const inSandbox = (secid: string): boolean => props.sandboxSecids?.includes(secid) ?? false;
 
@@ -100,9 +124,12 @@ const fmtVol = (v: number | null): string => {
         <template v-if="isBond">
           <th class="num scr-sortable" @click="emit('sort', 'coupon')" title="Размер купона, ₽ на одну выплату">Купон ₽{{ arrow("coupon") }}</th>
           <th class="num" title="Количество выплат в год">Вып./год</th>
-          <th class="num scr-sortable" @click="emit('sort', 'rate')" title="Фиксированная купонная ставка, % годовых">Ставка %{{ arrow("rate") }}</th>
+          <th class="num scr-sortable" @click="emit('sort', 'period')" :title="`Суммарная нетто-доходность к погашению с реинвестом купонов под КС ЦБ; налог: ${taxLabel}`">Дох. период{{ arrow("period") }}</th>
+          <th class="num scr-sortable" @click="emit('sort', 'simple')" title="Доходность за период ÷ срок в годах, без сложного процента; завышает на длинных сроках">Год. прост.{{ arrow("simple") }}</th>
+          <th class="num scr-sortable" @click="emit('sort', 'effective')" title="Годизация по сложному проценту: (итог/вложено)^(365/дней)−1; корректно для сравнения с YTM">Год. эфф.{{ arrow("effective") }}</th>
+          <th class="num scr-sortable" @click="emit('sort', 'duration')" title="Чувствительность цены к ставкам (лет): изменение цены ≈ −дюрация × Δставки; цвет — ранжирование в текущем списке">Дюрация, г.{{ arrow("duration") }}</th>
         </template>
-        <th class="num scr-sortable" @click="emit('sort', 'yield')">{{ yieldColTitle(props.group) }}{{ arrow("yield") }}</th>
+        <th class="num scr-sortable" @click="emit('sort', 'yield')" :title="isBond ? 'Брутто-доходность к погашению от MOEX, без налога и реинвеста' : undefined">{{ yieldColTitle(props.group) }}{{ arrow("yield") }}</th>
         <th v-if="isBond" class="num scr-sortable" @click="emit('sort', 'lot')">{{ col5Title(props.group) }}{{ arrow("lot") }}</th>
         <th v-else class="num">{{ col5Title(props.group) }}</th>
         <th class="num" :class="{ 'scr-sortable': col6Key !== null }" @click="col6Key !== null && emit('sort', col6Key)">{{ col6Title(props.group) }}{{ col6Key !== null ? arrow(col6Key) : "" }}</th>
@@ -130,9 +157,12 @@ const fmtVol = (v: number | null): string => {
         <template v-if="isBond">
           <td class="num tabular-nums">{{ fmtCoupon(item.couponValueRub) }}</td>
           <td class="num tabular-nums">{{ item.couponPerYear !== null && item.couponPerYear !== undefined ? item.couponPerYear : "—" }}</td>
-          <td class="num tabular-nums">{{ fmtCoupon(item.couponRatePercent) }}</td>
+          <td class="num tabular-nums" :title="isReplacement ? 'не считается: купоны в валюте' : `Суммарная нетто-доходность к погашению с реинвестом купонов под КС ЦБ; налог: ${taxLabel}`">{{ fmtPct(netScenarios?.get(item.secid)?.periodYieldPercent) }}</td>
+          <td class="num tabular-nums" :title="isReplacement ? 'не считается: купоны в валюте' : 'Доходность за период ÷ срок в годах, без сложного процента; завышает на длинных сроках'">{{ fmtPct(netScenarios?.get(item.secid)?.simpleAnnualPercent) }}</td>
+          <td class="num tabular-nums" :title="isReplacement ? 'не считается: купоны в валюте' : 'Годизация по сложному проценту: (итог/вложено)^(365/дней)−1; корректно для сравнения с YTM'">{{ fmtPct(netScenarios?.get(item.secid)?.effectiveAnnualPercent) }}</td>
+          <td class="num tabular-nums" :class="durationClass(item.durationYears)" title="Чувствительность цены к ставкам (лет): изменение цены ≈ −дюрация × Δставки; цвет — ранжирование в текущем списке">{{ item.durationYears !== null ? item.durationYears.toFixed(1) : "—" }}</td>
         </template>
-        <td class="num tabular-nums">
+        <td class="num tabular-nums" :title="isBond ? 'Брутто-доходность к погашению от MOEX, без налога и реинвеста' : undefined">
           <template v-if="props.group === 'equities'">{{ fmtSignedPct(item.rs6mPercent) }}</template>
           <template v-else>{{ item.yieldOrTerPercent !== null ? item.yieldOrTerPercent.toFixed(2) : "—" }}</template>
         </td>
