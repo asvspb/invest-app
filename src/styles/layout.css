@@ -237,28 +237,26 @@
 }
 
 /* ---------- Full-bleed (только data-layout="fullbleed" — «График»); после мобильного @media. ---------- */
-/* Высоту задаёт родитель: `flex: none` на .app-main (main-ось горизонтальная) замораживал ширину. */
-.app-workspace:has(.tab-panel[data-layout="fullbleed"].active) {
-  height: calc(100dvh - var(--topbar-height));
+html:has(.tab-panel[data-layout="fullbleed"].active) {
+  scrollbar-gutter: auto;
   overflow: hidden;
 }
+.app-workspace:has(.tab-panel[data-layout="fullbleed"].active) {
+  height: 100dvh;
+  overflow: hidden;
+}
+.app-workspace:has(.tab-panel[data-layout="fullbleed"].active) > .topbar { flex-shrink: 0; }
 .app-main:has(> .tab-panel[data-layout="fullbleed"].active) {
   padding: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
-.tab-panel[data-layout="fullbleed"].active {
+.tab-panel[data-layout="fullbleed"].active,
+.tab-panel[data-layout="fullbleed"].active > #chart-root {
   max-width: none;
   min-height: 0;
   flex: 1 1 0px;
-  display: flex;
-  flex-direction: column;
-}
-
-.tab-panel[data-layout="fullbleed"].active > #chart-root {
-  flex: 1 1 0px;
-  min-height: 0;
   display: flex;
   flex-direction: column;
 }
