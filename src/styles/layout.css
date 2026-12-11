@@ -237,8 +237,7 @@
 }
 
 /* ---------- Full-bleed (только data-layout="fullbleed" — «График»); после мобильного @media. ---------- */
-/* Высоту задаёт вертикальный родитель: у .app-main main-ось горизонтальная,
-   `flex: none` на нём заморозил бы ширину документа. */
+/* Высоту задаёт родитель: `flex: none` на .app-main (main-ось горизонтальная) замораживал ширину. */
 .app-workspace:has(.tab-panel[data-layout="fullbleed"].active) {
   height: calc(100dvh - var(--topbar-height));
   overflow: hidden;
