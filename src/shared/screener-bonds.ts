@@ -22,7 +22,7 @@ import type {
   ScreenerResponse,
 } from "./screener-types";
 
-const FIXED_COUPON = "Облигация с фиксированным (известным) купоном";
+export const FIXED_COUPON = "Облигация с фиксированным (известным) купоном";
 /** Подкатегория ОФЗ по типу бумаги: ПД / ПК / ИН / прочее (не ПД). */
 function ofzSubCategoryRu(row: RawBondCandidate): string {
   const btRaw = row.bondType ?? "";

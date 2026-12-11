@@ -4,6 +4,7 @@ import { activateTab } from "../../ui/tabs";
 import { showToast } from "../../ui/toast";
 import { useSandboxStore } from "../sandbox-store";
 import type { ScreenerItem } from "@shared/screener-types";
+import ScreenerRotationCard from "./ScreenerRotationCard.vue";
 import ScreenerScoreDrawer from "./ScreenerScoreDrawer.vue";
 import ScreenerTable from "./ScreenerTable.vue";
 import { BOND_SCREENER_GROUPS, FUND_SUBFILTERS, SCREENER_GROUPS, useScreener } from "./useScreener";
@@ -131,6 +132,8 @@ function openSandboxTab(): void {
     </div>
 
     <p v-if="errorText" class="form-error" role="alert">{{ errorText }}</p>
+
+    <ScreenerRotationCard v-if="activeGroup === 'indices' && data?.rotationSignals" :signals="data.rotationSignals" />
 
     <section class="data-section">
       <ScreenerTable :items="visibleItems" :group="activeGroup" :sandbox-secids="sandboxSecids"

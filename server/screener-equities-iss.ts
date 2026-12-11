@@ -5,13 +5,14 @@
 
 import { fetchWithTimeout } from "./http";
 import { getCachedKeyRate } from "./key-rate-state";
-import { loadCached, type LoadedBoard } from "./screener-iss";
+import { loadCached, loadOfzBoard, type LoadedBoard } from "./screener-iss";
 import { cell, num, pickVolumeRub, readIssTable, txt } from "./screener-parse";
 import { SECTOR_WATCHLIST } from "../src/shared/sector-rules";
 import { EQUITY_PASSPORTS } from "../src/shared/screener-equity-registry";
 import type {
   EquityDividendItem,
   EquitySeriesPoint,
+  RawBondCandidate,
   RawEquityCandidate,
   RawIndexInput,
 } from "../src/shared/screener-types";
@@ -168,24 +169,41 @@ const SECTOR_NAMES_RU: Record<string, string> = {
   MOEXFN: "Сектор: Финансы",
 };
 
-async function fetchRusfarRate(): Promise<number> {
+async function fetchRusfarRate(): Promise<{ rate: number; fallbackUsed: boolean }> {
   try {
     const raw = await fetchJson("/engines/stock/markets/index/securities/RUSFAR.json?iss.meta=off&iss.only=marketdata");
     const md = readIssTable(raw, "marketdata");
     const row = md?.rows[0] ?? [];
     for (const k of ["CURRENTVALUE", "LASTVALUE", "LAST"]) {
       const val = md ? num(cell(row, md.columns, k)) : null;
-      if (val !== null && val > 0) return val;
+      if (val !== null && val > 0) return { rate: val, fallbackUsed: false };
     }
-  } catch {
-    // fallback to CBR key rate
+  } catch (err) {
+    console.warn("fetchRusfarRate failed, using CBR key rate:", (err as Error).message);
   }
-  return getCachedKeyRate();
+  return { rate: getCachedKeyRate(), fallbackUsed: true };
+}
+
+async function loadOfzSafe(refresh: boolean): Promise<{ rows: RawBondCandidate[]; stale: boolean }> {
+  try {
+    const res = await loadOfzBoard(refresh);
+    return { rows: res.data, stale: res.stale };
+  } catch (err) {
+    console.warn("loadIndicesBoard: OFZ board unavailable:", (err as Error).message);
+    return { rows: [], stale: true };
+  }
 }
 
 export async function loadIndicesBoard(
   refresh: boolean,
-): Promise<LoadedBoard<{ indices: RawIndexInput[]; imoexSeries: EquitySeriesPoint[]; rusfarAnnualPct: number }>> {
+): Promise<LoadedBoard<{
+  indices: RawIndexInput[];
+  imoexSeries: EquitySeriesPoint[];
+  rusfarAnnualPct: number;
+  rusfarFallbackUsed: boolean;
+  ofzRows: RawBondCandidate[];
+  ofzStale: boolean;
+}>> {
   return loadCached("board:INDICES_STAGE2", async () => {
     const targets: Array<{ secid: string; nameRu: string; kind: RawIndexInput["kind"] }> = [
       ...MACRO_INDEX_DEFS,
@@ -195,9 +213,10 @@ export async function loadIndicesBoard(
         kind: "sector" as const,
       })),
     ];
-    const [imoexSeries, rusfarAnnualPct, loaded] = await Promise.all([
+    const [imoexSeries, rusfar, ofz, loaded] = await Promise.all([
       fetchSeries("engines/stock/markets/index", "IMOEX"),
       fetchRusfarRate(),
+      loadOfzSafe(refresh),
       mapPool(targets, CONCURRENCY_LIMIT, async (t): Promise<RawIndexInput> => ({
         secid: t.secid,
         nameRu: t.nameRu,
@@ -206,6 +225,13 @@ export async function loadIndicesBoard(
       })),
     ]);
     const bench: RawIndexInput = { secid: "RUSFAR", nameRu: "Ставка денежного рынка RUSFAR", kind: "benchmark", series: [] };
-    return { indices: [bench, ...loaded], imoexSeries, rusfarAnnualPct };
+    return {
+      indices: [bench, ...loaded],
+      imoexSeries,
+      rusfarAnnualPct: rusfar.rate,
+      rusfarFallbackUsed: rusfar.fallbackUsed,
+      ofzRows: ofz.rows,
+      ofzStale: ofz.stale,
+    };
   }, refresh, EQUITY_TTL_MS);
 }

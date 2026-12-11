@@ -10,6 +10,7 @@ import { evaluateCorpRubCandidates, evaluateOfzCandidates, evaluateReplacementCa
 import { evaluateEquityCandidates } from "../src/shared/screener-equities";
 import { evaluateFundCandidates, evaluateGoldCandidates } from "../src/shared/screener-funds-gold";
 import { evaluateIndexCandidates } from "../src/shared/screener-indices";
+import { computeOfz3to5yYtm, evaluateRotationSignals } from "../src/shared/regime-signals";
 import type { ScreenerEvalContext, ScreenerGroup, ScreenerStrategyMode } from "../src/shared/screener-types";
 
 const ALLOWED_GROUPS = new Set<ScreenerGroup>([
@@ -73,9 +74,21 @@ export function registerScreenerRoutes(app: Express): void {
       }
       if (group === "indices") {
         const board = await loadIndicesBoard(refresh);
+        const ofz = computeOfz3to5yYtm(board.data.ofzRows, ctx.asOfDate);
+        const mcftrSeries = board.data.indices.find((i) => i.secid === "MCFTR")?.series ?? [];
+        const rotationSignals = evaluateRotationSignals({
+          keyRatePercent: ctx.keyRatePercent,
+          rusfarAnnualPct: board.data.rusfarAnnualPct,
+          rusfarFallbackUsed: board.data.rusfarFallbackUsed,
+          ytmOfz3to5y: ofz.ytmPercent,
+          ofzSampleCount: ofz.sampleCount,
+          imoexSeries: board.data.imoexSeries,
+          mcftrSeries,
+        });
         res.json({
           ...evaluateIndexCandidates(board.data.indices, { imoexSeries: board.data.imoexSeries, rusfarAnnualPct: board.data.rusfarAnnualPct }, ctx),
-          stale: board.stale,
+          rotationSignals,
+          stale: board.stale || board.data.ofzStale,
         });
         return;
       }

@@ -72,6 +72,7 @@ export interface ScreenerResponse {
   horizonYears: number;
   counts: ScreenerCounts;
   items: ScreenerItem[];
+  rotationSignals?: RotationSignalsResult;
 }
 
 export interface RawBondCandidate {
@@ -167,4 +168,29 @@ export interface RawIndexInput {
   nameRu: string;
   kind: "macro" | "sector" | "benchmark";
   series: EquitySeriesPoint[];
+}
+
+export type RotationSignalStatus = "red" | "yellow" | "green" | "unknown";
+export type RotationVerdict = "HOLD_CASH" | "ROTATE_TO_BONDS" | "ROTATE_TO_EQUITIES";
+export type RotationIndicatorId = "key_rate" | "yield_curve" | "equity_trend" | "equity_vs_cash";
+
+export interface RotationIndicator {
+  id: RotationIndicatorId;
+  labelRu: string;
+  status: RotationSignalStatus;
+  value: number | null;
+  actualRu: string;
+  ruleRu: string;
+}
+
+export interface RotationSignalsResult {
+  verdict: RotationVerdict;
+  verdictLabelRu: string;
+  fdmTargetRangeRu: string;
+  equityTargetRangeRu: string;
+  summaryRu: string;
+  dCapReminderRu: string | null;
+  rusfarFallbackUsed: boolean;
+  ofzSampleCount: number;
+  indicators: RotationIndicator[];
 }

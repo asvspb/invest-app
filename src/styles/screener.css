@@ -111,3 +111,41 @@
 .scr-sortable:hover {
   color: var(--accent, #1976d2);
 }
+
+/* Радар перекладки капитала (ФДМ -> Облигации -> Акции) */
+.scr-rot-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.scr-rot-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.scr-rot-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.scr-rot-verdict {
+  font-size: 0.85rem; font-weight: 700; padding: 3px 10px; border-radius: 6px;
+}
+.scr-rot-hold_cash { background: rgba(245, 158, 11, 0.14); color: var(--color-warning-text, #b26a00); }
+.scr-rot-rotate_to_bonds { background: rgba(37, 99, 235, 0.12); color: var(--color-primary, #1d4ed8); }
+.scr-rot-rotate_to_equities { background: rgba(46, 125, 50, 0.14); color: var(--color-success, #2e7d32); }
+.scr-rot-summary { margin: 6px 0 0; font-size: 0.84rem; color: var(--color-text-secondary); }
+.scr-rot-dcap { margin: 4px 0 0; font-size: 0.8rem; color: var(--color-warning-text, #b26a00); font-weight: 500; }
+.scr-rot-targets { display: flex; gap: 14px; font-size: 0.84rem; align-items: center; flex-wrap: wrap; }
+.scr-rot-sample { font-size: 0.76rem; color: var(--color-text-muted); }
+.scr-rot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.scr-rot-item {
+  border: 1px solid var(--color-divider); border-radius: 8px; padding: 8px 10px;
+  background: var(--color-surface-hover); display: flex; flex-direction: column; gap: 4px;
+}
+.scr-rot-item-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.scr-rot-label { font-size: 0.78rem; font-weight: 600; color: var(--color-text-primary); }
+.scr-rot-badge { font-size: 0.7rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+.scr-rot-st-red { background: rgba(198, 40, 40, 0.14); color: var(--color-danger, #c62828); }
+.scr-rot-st-yellow { background: rgba(245, 158, 11, 0.16); color: var(--color-warning-text, #b26a00); }
+.scr-rot-st-green { background: rgba(46, 125, 50, 0.16); color: var(--color-success, #2e7d32); }
+.scr-rot-st-unknown { background: var(--color-divider); color: var(--color-text-muted); }
+.scr-rot-actual { font-size: 0.82rem; font-weight: 600; color: var(--color-text-primary); }
+.scr-rot-rule { font-size: 0.72rem; color: var(--color-text-muted); }
