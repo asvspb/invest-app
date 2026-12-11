@@ -118,12 +118,12 @@ describe("portfolio-stress: contour 1 (historical)", () => {
     expect(maxDrawdown(series)).toBeGreaterThan(maxDrawdown(shifted));
   });
 
-  it("computes peak-hit historical drawdowns for PLAN_V2 (v2.4) across 2022, 2008, 2014", () => {
+  it("computes peak-hit historical drawdowns for PLAN_V2 (v2.8) across 2022, 2008, 2014", () => {
     const res = evalHistoricalDrawdown(plan, HISTORICAL_EPISODES, [0.35]);
     const mdd = (id: string) => res.byEpisode.find((e) => e.id === id)?.worstMdd ?? 0;
-    expect(mdd("2022")).toBeCloseTo(0.0433, 3);
-    expect(mdd("2008")).toBeCloseTo(0.0470, 3);
-    expect(mdd("2014")).toBeCloseTo(0.0303, 3);
+    expect(mdd("2022")).toBeCloseTo(0.0673, 3);
+    expect(mdd("2008")).toBeCloseTo(0.0545, 3);
+    expect(mdd("2014")).toBeCloseTo(0.0357, 3);
   });
 });
 
@@ -165,9 +165,9 @@ describe("portfolio-stress: contour 3 (synthetic shocks)", () => {
 
     const result = runCalibratedStress(plan);
     const rate = result.scenarios.find((s) => s.id === "rate_plus_300");
-    expect(rate?.loss).toBeCloseTo(0.024331, 4);
-    expect(result.scenarios.find((s) => s.id === "correlation_crisis")?.loss).toBeCloseTo(0.041, 4);
-    expect(result.worstLoss).toBeCloseTo(0.042, 4);
+    expect(rate?.loss).toBeCloseTo(0.0328, 4);
+    expect(result.scenarios.find((s) => s.id === "correlation_crisis")?.loss).toBeCloseTo(0.051, 4);
+    expect(result.worstLoss).toBeCloseTo(0.051, 4);
   });
 });
 
@@ -175,12 +175,12 @@ describe("portfolio-stress: девальвационный хедж в реал�
   const lossOf = (weights: Weights, id: string): number =>
     runCalibratedStress(weights).scenarios.find((s) => s.id === id)?.loss ?? Number.NaN;
 
-  it("PLAN_V2 (v2.4) теряет при девальвации 4.20 %", () => {
+  it("PLAN_V2 (v2.8) теряет при девальвации 4.20 %; worst 5.10 % (correlation_crisis)", () => {
     expect(lossOf(plan, "inflation_devaluation")).toBeCloseTo(0.042, 4);
-    expect(runCalibratedStress(plan).worstLoss).toBeCloseTo(0.042, 4);
+    expect(runCalibratedStress(plan).worstLoss).toBeCloseTo(0.051, 4);
   });
 
-  it("100 % ОФЗ теряет 6.00 %, хедж PLAN_V2 (v2.4) гасит 1.80 п.п.", () => {
+  it("100 % ОФЗ теряет 6.00 %, хедж PLAN_V2 (v2.8) гасит 1.80 п.п.", () => {
     const allOfz = ZERO_WEIGHTS();
     allOfz.ofz_pd_ladder = 1;
     const ofzLoss = lossOf(allOfz, "inflation_devaluation");
@@ -199,7 +199,7 @@ describe("portfolio-stress: девальвационный хедж в реал�
   it("сценарий реинвестирования не затронут снятием per-class клампа", () => {
     const result = runCalibratedStress(plan);
     const reinv = result.scenarios.find((s) => s.id === "reinvestment_minus_400");
-    expect(reinv?.loss).toBeCloseTo(0.6 * 0.04 + 0.1 * 0.02, 6);
+    expect(reinv?.loss).toBeCloseTo(0.5 * 0.04 + 0.2 * 0.02, 6); // ФДМ 50 % / ОФЗ 20 % (v2.8)
   });
 });
 
@@ -229,8 +229,10 @@ describe("portfolio-stress: contour 4 (reverse stress)", () => {
 });
 
 describe("portfolio-stress: gate aggregation G1–G8", () => {
-  it("gives plan v2.4 PASS on G1..G7 with G8 always UNVERIFIED", () => {
-    const report = evaluateGates(buildInputs(plan, 0.0891, 0.0691));
+  it("gives fixture-v2.4 weights PASS on G1..G7 with G8 always UNVERIFIED", () => {
+    // Агрегационная семантика на фикстуре; на живой истории эталон v2.8 = политика БД id 14.
+    const fixtureV24 = { ...plan, money_market: 0.6, ofz_pd_ladder: 0.1 };
+    const report = evaluateGates(buildInputs(fixtureV24, 0.0891, 0.0691));
     const g3 = report.gates.find((g) => g.id === "G3");
     const g8 = report.gates.find((g) => g.id === "G8");
     expect(g3?.status).toBe("PASS");

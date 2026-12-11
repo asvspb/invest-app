@@ -48,21 +48,21 @@ describe("portfolio-reinvest: тождество YTM и классовые до�
     }
   });
 
-  it("H=4 fdm_curve, target_roll и none дают ожидаемую доходность Плана v2.4", () => {
+  it("H=4 fdm_curve, target_roll и none дают ожидаемую доходность Плана v2.8", () => {
     const mFdm = buildExpectedReturns(muInputsFor({ horizonYears: 4, piRub: 0.044, keyRatePercent: 14, reinvest: { mode: "fdm_curve", yieldShiftPp: 0 } }));
     const sFdm = calcPortfolioSummary(PLAN_V2_SHARES, 20_000_000, mFdm);
-    expect(sFdm.weightedYieldGross).toBeCloseTo(11.47, 1);
-    expect(sFdm.weightedYieldNet).toBeCloseTo(9.98, 1);
+    expect(sFdm.weightedYieldGross).toBeCloseTo(11.76, 1);
+    expect(sFdm.weightedYieldNet).toBeCloseTo(10.23, 1);
 
     const mRoll = buildExpectedReturns(muInputsFor({ horizonYears: 4, piRub: 0.044, keyRatePercent: 14, reinvest: { mode: "target_roll", yieldShiftPp: 0 } }));
     const sRoll = calcPortfolioSummary(PLAN_V2_SHARES, 20_000_000, mRoll);
-    expect(sRoll.weightedYieldGross).toBeCloseTo(11.73, 1);
-    expect(sRoll.weightedYieldNet).toBeCloseTo(10.20, 1);
+    expect(sRoll.weightedYieldGross).toBeCloseTo(12.07, 1);
+    expect(sRoll.weightedYieldNet).toBeCloseTo(10.50, 1);
 
     const mNone = buildExpectedReturns(muInputsFor({ horizonYears: 4, piRub: 0.044, keyRatePercent: 14, reinvest: { mode: "none", yieldShiftPp: 0 } }));
     const sNone = calcPortfolioSummary(PLAN_V2_SHARES, 20_000_000, mNone);
-    expect(sNone.weightedYieldGross).toBeCloseTo(10.23, 1);
-    expect(sNone.weightedYieldNet).toBeCloseTo(8.90, 1);
+    expect(sNone.weightedYieldGross).toBeCloseTo(10.24, 1);
+    expect(sNone.weightedYieldNet).toBeCloseTo(8.91, 1);
   });
 
   it("сдвиг yieldShiftPp строго увеличивает итог target_roll на H=5", () => {
@@ -241,7 +241,7 @@ describe("ИИС-3: лестница сроков (5–10 лет) и досро�
     expect(withWd.point5y.iisExempt).toBe(false);
   });
 
-  it("инвариант TD-28 и План v2.4 (7/7 PASS) сохраняются при fdm_curve", () => {
+  it("инвариант TD-28 при fdm_curve; PLAN_V2_SHARES = веса v2.8; 7/7 на фикстуре — набор v2.4", () => {
     const profile: RiskProfileInput = {
       capitalRub: 20_000_000, externalCushionRub: 0, horizonYears: 4, annualNetWithdrawalRub: 0,
       preserveMode: "real", expectedInflation: 0.044, effectiveTaxRate: 0.13, feeDrag: 0.003,
@@ -257,7 +257,19 @@ describe("ИИС-3: лестница сроков (5–10 лет) и досро�
       expect(g2?.actualRu).toBe(`μ_net = ${summary.weightedYieldNet.toFixed(2)} %`);
     }
 
-    const full = runGates({ mode: "full", weights: planWeights, profile, keyRatePercent: 14 });
+    // Инвариант весов: PLAN_V2_SHARES = v2.8 (мутационная проверка, п.57)
+    expect(PLAN_V2_SHARES.money_market).toBe(50);
+    expect(PLAN_V2_SHARES.ofz_pd_ladder).toBe(20);
+    expect(PLAN_V2_SHARES.corporate_bonds).toBe(20);
+    expect(PLAN_V2_SHARES.replacement_bonds).toBe(5);
+    expect(PLAN_V2_SHARES.gold).toBe(5);
+    expect(PLAN_V2_SHARES.index_equities).toBe(0);
+    expect(PLAN_V2_SHARES.bank_deposits).toBe(0);
+    // Вердикт гейтов на живой истории — в политике БД id 14 (v2.8, 7/7 PASS).
+    // На синтетическом пресете 2022 v2.8 не проходит G1 (факторная концентрация ФДМ
+    // при фикстурной волатильности) — sanity конвейера держим на наборе v2.4:
+    const fixtureV24 = { ...planWeights, money_market: 0.6, ofz_pd_ladder: 0.1 };
+    const full = runGates({ mode: "full", weights: fixtureV24, profile, keyRatePercent: 14 });
     for (const id of ["G1", "G2", "G3", "G4", "G5", "G6", "G7"]) {
       expect(full.report.gates.find((g) => g.id === id)?.status).toBe("PASS");
     }

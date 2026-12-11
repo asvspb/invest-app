@@ -104,10 +104,10 @@ export const ASSET_CLASSES: Record<AssetClassId, AssetClassDef> = {
   },
 };
 
-/** Согласованный план «v2.4» (10.12.2026, 7/7 PASS под D_cap = 8.91 %, 100 % ИИС-3). */
+/** Эталон владельца «v2.8» (11.12.2026, активная политика id 14 в БД; runGates full: G1–G7 PASS, μ_net 10,23 %). */
 export const PLAN_V2_SHARES: Allocation = {
-  money_market: 60,
-  ofz_pd_ladder: 10,
+  money_market: 50,
+  ofz_pd_ladder: 20,
   corporate_bonds: 20,
   replacement_bonds: 5,
   gold: 5,

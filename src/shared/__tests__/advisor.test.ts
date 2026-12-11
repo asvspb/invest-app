@@ -339,9 +339,9 @@ describe("TD-28: инвариант «витрина = движок» при К�
 
     const summary14 = calcPortfolioSummary(PLAN_V2_SHARES, 25_000_000, mu);
     expect(summary21.weightedYieldNet).toBeGreaterThan(summary14.weightedYieldNet);
-    // v2.4 (fdm_curve): при КС 14% → 9.980% (gross 11.471%), при КС 21% → 12.015%
-    expect(summary14.weightedYieldNet).toBeCloseTo(9.98, 2);
-    expect(summary14.weightedYieldGross).toBeCloseTo(11.471, 2);
+    // v2.8 (fdm_curve): при КС 14% → 10.231% (gross 11.760%), при КС 21% → 12.214%
+    expect(summary14.weightedYieldNet).toBeCloseTo(10.23, 2);
+    expect(summary14.weightedYieldGross).toBeCloseTo(11.76, 2);
     expect(summary21.weightedYieldNet).toBeGreaterThan(12.0);
     expect(calcAdvisorTax(PLAN_V2_SHARES, 25_000_000, 16, mu, 10_000_000).iisRub).toBe(10_000_000);
   });

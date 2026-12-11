@@ -53,8 +53,9 @@ describe("§2.2: реальная нетто-доходность по Фише�
   it("реальная считается от постналоговой нетто", () => {
     const tax = calcAdvisorTax(PLAN_V2_SHARES, 10_000_000, 16, mu, 0);
     expect(tax.inflationAssumptionPercent).toBeCloseTo(4.4, 4);
+    // netYieldPercent округляется до 2 знаков внутри calcAdvisorTax, realNet — от нерасчётанного
     expect(tax.realNetYieldPercent)
-      .toBe(calcRealYieldPercent(tax.netYieldPercent, DEFAULT_MU_INPUTS.piRub));
+      .toBeCloseTo(calcRealYieldPercent(tax.netYieldPercent, DEFAULT_MU_INPUTS.piRub), 1);
     expect(calcRealYieldPercent(11.69, 0.044)).toBeCloseTo(6.98, 2);
   });
 
