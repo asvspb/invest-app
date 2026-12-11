@@ -148,7 +148,7 @@ const fmtVol = (v: number | null): string => {
         <td class="scr-add-col">
           <button v-if="props.group !== 'indices' && item.passedGates" type="button"
             class="btn btn-secondary btn-sm scr-add-btn"
-            :title="inSandbox ? 'Уже в конструкторе' : `Добавить ${item.secid} в конструктор`"
+            :title="inSandbox(item.secid) ? 'Уже в конструкторе' : `Добавить ${item.secid} в конструктор`"
             @click="emit('addSandbox', item)">
             {{ inSandbox(item.secid) ? "✓" : "+" }}
           </button>
