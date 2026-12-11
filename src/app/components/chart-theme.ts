@@ -17,9 +17,13 @@ interface ChartTheme {
   rsColor: string;
 }
 
+/** CSS token of the root (empty → transparent), e.g. for drawing colours. */
+export function readToken(name: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "transparent";
+}
+
 function readChartTheme(): ChartTheme {
-  const cs = getComputedStyle(document.documentElement);
-  const read = (name: string): string => cs.getPropertyValue(name).trim() || "transparent";
+  const read = readToken;
   return {
     textColor: read("--color-text-muted"),
     gridColor: read("--color-divider"),

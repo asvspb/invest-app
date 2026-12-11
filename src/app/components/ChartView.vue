@@ -7,6 +7,7 @@ import SkeletonBlock from "./ui/SkeletonBlock.vue";
 import { hasRsPane } from "./chart-tickers";
 import { useChartData } from "./useChartData";
 import { useChartRender } from "./useChartRender";
+import { useChartDrawings } from "./useChartDrawings";
 
 const EMA_PERIOD = 20;
 const SMA_FAST_PERIOD = 50;
@@ -21,7 +22,9 @@ const showSma200 = ref(true);
 const showObv = ref(false);
 
 const chartEl = ref<HTMLDivElement | null>(null);
-const { height, mount, render, applyTheme } = useChartRender(chartEl);
+const { height, api, mount, render, applyTheme } = useChartRender(chartEl);
+const barDates = computed(() => candles.value.map((c) => c.date));
+const drawings = useChartDrawings({ api, el: chartEl, ticker, barDates });
 
 /** Enabled overlays in legend order. */
 type Overlay = { label: string; points: IndicatorPoint[] };
@@ -64,15 +67,21 @@ const legend = computed(() => {
 const signedPct = (value: number): string =>
   (value > 0 ? "+" : value < 0 ? "−" : "") + formatDecimal(Math.abs(value)) + " %";
 
+/** One handler for mount and `theme:changed`: chart + drawing colours come from tokens. */
+function applyAllTheme(): void {
+  applyTheme();
+  drawings.applyDrawingTheme();
+}
+
 onMounted(() => {
   mount();
-  applyTheme();
+  applyAllTheme();
   render(chartInput.value);
-  document.addEventListener("theme:changed", applyTheme);
+  document.addEventListener("theme:changed", applyAllTheme);
 });
 
 onUnmounted(() => {
-  document.removeEventListener("theme:changed", applyTheme);
+  document.removeEventListener("theme:changed", applyAllTheme);
 });
 
 // Тема — после render: панели OBV/RS создаются внутри и нужно красить новые серии.
@@ -91,7 +100,9 @@ watch(chartInput, (input) => {
       </div>
       <ChartToolbar v-model:ticker="ticker" v-model:tf="tf" v-model:show-ema20="showEma20"
         v-model:show-sma50="showSma50" v-model:show-sma200="showSma200" v-model:show-obv="showObv"
-        :loading="loading" :source="source" :cached="cached" :stale="stale" @refresh="refresh(true)" />
+                :loading="loading" :source="source" :cached="cached" :stale="stale" v-model:tool="drawings.tool.value"
+        :has-selection="drawings.selectedId.value !== null" :drawing-error="drawings.error.value"
+        @delete-selected="drawings.removeSelected()" @refresh="refresh(true)" />
     </div>
 
     <section class="data-section">

@@ -200,3 +200,5 @@
 }
 
 .chart-note { margin: 0.5rem 0; }
+
+.chart-hint { margin: 0; font-size: 0.8rem; color: var(--color-text-muted); text-align: right; }

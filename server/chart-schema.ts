@@ -1,6 +1,7 @@
 /**
  * @fileoverview SQLite schema for the chart feed (plan-charts-v2 §2, Этап 1):
- * daily candles + per-ticker feed metadata (last fetch, last trade date, status).
+ * daily candles + per-ticker feed metadata (last fetch, last trade date, status)
+ * + user drawings on the chart (plan-charts-v2, Этап 3).
  */
 
 import type Database from "better-sqlite3";
@@ -26,6 +27,17 @@ CREATE TABLE IF NOT EXISTS chart_feed_meta (
   last_trade_date TEXT,
   status TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS chart_drawings (
+  id TEXT PRIMARY KEY,
+  ticker TEXT NOT NULL,
+  tool_type TEXT NOT NULL,
+  points_json TEXT NOT NULL,
+  style_json TEXT,
+  scale_mode TEXT NOT NULL DEFAULT 'linear',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chart_drawings_ticker ON chart_drawings(ticker);
 `;
 
 /** Idempotent chart schema — called from initDb() and from tests. */

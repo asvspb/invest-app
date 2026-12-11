@@ -3,7 +3,7 @@
  * pane 0 — candles + overlay lines (EMA/SMA), then optional OBV and RS panes.
  */
 
-import { onUnmounted, ref, type Ref } from "vue";
+import { onUnmounted, ref, shallowRef, type Ref } from "vue";
 import {
   CandlestickSeries,
   LineSeries,
@@ -40,8 +40,15 @@ function toValues(points: RsPoint[]): LineData[] {
   return points.map((p) => ({ time: p.date as Time, value: p.value }));
 }
 
+export interface ChartRenderApi {
+  chart: IChartApi;
+  series: ISeriesApi<"Candlestick">;
+}
+
 export function useChartRender(el: Ref<HTMLDivElement | null>) {
   const height = ref(MAIN_HEIGHT);
+  /** Non-null after mount: the single chart and its candle series (pane 0). */
+  const api = shallowRef<ChartRenderApi | null>(null);
   let chart: IChartApi | null = null;
   let candleSeries: ISeriesApi<"Candlestick"> | null = null;
   let overlays: ChartSeries[] = [];
@@ -92,6 +99,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     if (!el.value || chart) return;
     chart = createChart(el.value, { autoSize: true, height: height.value });
     candleSeries = chart.addSeries(CandlestickSeries, { borderVisible: false });
+    api.value = { chart, series: candleSeries };
   }
 
   /** Re-reads the CSS tokens: call on mount and on `theme:changed`. */
@@ -100,6 +108,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   }
 
   function dispose(): void {
+    api.value = null;
     chart?.remove();
     chart = null;
     candleSeries = null;
@@ -109,5 +118,5 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
 
   onUnmounted(dispose);
 
-  return { height, mount, render, applyTheme };
+  return { height, api, mount, render, applyTheme };
 }

@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
+import type { ChartDrawingTool } from "@shared/chart-geometry";
 import {
   CHART_TICKER_GROUPS,
   CHART_TIMEFRAME_OPTIONS,
   normalizeCustomTicker,
 } from "./chart-tickers";
 
-defineProps<{
+const props = defineProps<{
   ticker: string;
   tf: ChartTimeframe;
   showSma50: boolean;
@@ -18,6 +19,10 @@ defineProps<{
   source: string;
   cached: boolean;
   stale: boolean;
+  /** Active drawing tool; null = navigation/selection mode. */
+  tool: ChartDrawingTool | null;
+  hasSelection: boolean;
+  drawingError: string;
 }>();
 
 const emit = defineEmits<{
@@ -27,6 +32,8 @@ const emit = defineEmits<{
   "update:showSma200": [value: boolean];
   "update:showEma20": [value: boolean];
   "update:showObv": [value: boolean];
+  "update:tool": [value: ChartDrawingTool | null];
+  deleteSelected: [];
   refresh: [];
 }>();
 
@@ -38,6 +45,19 @@ const SOURCE_LABELS: Record<string, string> = {
   yahoo: "Yahoo Finance",
   moex_iss: "MOEX ISS",
 };
+
+const DRAWING_TOOLS: Array<{ value: ChartDrawingTool; label: string }> = [
+  { value: "trendline", label: "Линия" },
+  { value: "channel", label: "Канал" },
+  { value: "fib", label: "Фибо" },
+];
+
+const DRAWING_POINTS_TEXT: Record<string, string> = { trendline: "2", channel: "3", fib: "2" };
+
+const drawingHint = computed((): string => {
+  if (props.tool) return `кликните по графику: ${DRAWING_POINTS_TEXT[props.tool] ?? ""} точки`;
+  return props.hasSelection ? "перетащите точки · Delete — удалить · Esc — снять выделение" : "";
+});
 
 function sourceText(source: string, cached: boolean): string {
   const name = SOURCE_LABELS[source] ?? source;
@@ -91,11 +111,21 @@ function submitCustom(): void {
         <button type="button" class="data-seg-btn" :class="{ 'data-seg-active': showObv }"
           :aria-pressed="showObv" @click="emit('update:showObv', !showObv)">OBV</button>
       </div>
+      <div class="data-seg-group" role="group" aria-label="Разметка">
+        <button v-for="item in DRAWING_TOOLS" :key="item.value" type="button" class="data-seg-btn"
+          :class="{ 'data-seg-active': tool === item.value }" :aria-pressed="tool === item.value"
+          @click="emit('update:tool', tool === item.value ? null : item.value)">{{ item.label }}</button>
+        <button type="button" class="data-seg-btn" :disabled="!hasSelection" aria-label="Удалить фигуру"
+          @click="emit('deleteSelected')">Удалить</button>
+      </div>
       <button type="button" class="btn btn-secondary btn-sm" :disabled="loading" @click="emit('refresh')">
         Обновить</button>
     </div>
 
     <p v-if="customError" class="form-error chart-custom-error" role="alert">{{ customError }}</p>
+    <!-- Строка постоянной высоты: появление подсказки не сдвигает холст под курсором. -->
+    <p class="chart-hint" data-testid="chart-drawing-hint">{{ drawingHint || "\u00a0" }}</p>
+    <p v-if="drawingError" class="form-error chart-note" role="alert">{{ drawingError }}</p>
     <p v-if="sourceText(source, cached)" class="chart-source" data-testid="chart-source">
       {{ sourceText(source, cached) }}
       <span v-if="stale" class="chart-stale-badge" title="Провайдер недоступен — показан кеш">устарело</span>
