@@ -1,0 +1,222 @@
+/* Вкладка «График»: рабочая область в стиле TradingView (spec-chart-tradingview-ux).
+   Full-bleed-правила контейнера — в layout.css; здесь только внутренняя раскладка. */
+
+.tv-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+/* CSS-псевдофуллскрин: надёжнее Browser Fullscreen API (iframe, политика браузера). */
+.tv-shell.tv-fullscreen { position: fixed; inset: 0; z-index: 400; width: 100vw; height: 100dvh; }
+
+/* ---------- Top bar ---------- */
+
+.tv-topbar {
+  min-height: 44px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.75rem;
+  border-bottom: 1px solid var(--color-divider);
+  background: var(--color-surface);
+  position: relative;
+  /* Без overflow-x: иначе обрежется поповер «Индикаторы». */
+}
+
+.tv-left,
+.tv-right { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; min-width: 0; }
+
+.tv-right { margin-left: auto; gap: 0.4rem; flex-shrink: 0; }
+
+.tv-sep { width: 1px; height: 20px; background: var(--color-divider); flex-shrink: 0; }
+
+.tv-ticker { width: 10.5rem; }
+
+.tv-custom { display: flex; gap: 0.25rem; align-items: center; }
+
+.tv-custom-input { width: 7.5rem; height: 30px; }
+
+.tv-source { font-size: 0.78rem; color: var(--color-text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.tv-stale {
+  padding: 0.05rem 0.4rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--color-warning);
+  background: var(--color-warning-light);
+  border: 1px solid var(--color-warning-border);
+}
+
+/* ---------- Поповер «Индикаторы» ---------- */
+
+.tv-indwrap { position: relative; }
+
+.tv-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  min-width: 190px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+}
+
+.tv-popover-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.5rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.85rem;
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.tv-popover-item:hover { background: var(--color-surface-hover); }
+
+.tv-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+/* ---------- Body / stage / rail ---------- */
+
+.tv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 44px; grid-template-rows: minmax(0, 1fr); }
+
+.tv-stage { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+
+.tv-canvas { flex: 1; min-height: 0; width: 100%; }
+
+.tv-rail {
+  width: 44px;
+  border-left: 1px solid var(--color-divider);
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 0;
+  gap: 4px;
+}
+
+.tv-rail-btn {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  padding: 0;
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+}
+
+.tv-rail-btn:hover { background: var(--color-surface-hover); color: var(--color-text-primary); }
+
+.tv-rail-btn[aria-pressed="true"] { background: var(--color-primary-light); color: var(--color-primary); border-color: var(--color-primary-border); }
+
+.tv-rail-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+.tv-rail-btn.tv-delete:not(:disabled):hover { color: var(--color-danger); background: var(--color-danger-light); }
+
+.tv-rail-sep { width: 20px; height: 1px; background: var(--color-divider); margin: 2px 0; }
+
+/* ---------- Floating legend ---------- */
+
+.tv-legend {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  right: 76px; /* не налезать на правую ценовую шкалу */
+  z-index: 5;
+  pointer-events: none;
+}
+
+.tv-legend-plate {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.7rem;
+  align-items: baseline;
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-surface) 84%, transparent);
+  backdrop-filter: blur(4px);
+  font-size: 0.8rem;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-legend-ticker { font-weight: 600; }
+
+.tv-muted { color: var(--color-text-muted); font-size: 0.75rem; }
+
+.tv-legend-pair { white-space: nowrap; }
+
+/* ---------- Toast layer ---------- */
+
+.tv-toast-layer {
+  position: absolute;
+  bottom: 34px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 96px);
+  pointer-events: none;
+}
+
+.tv-toast {
+  padding: 0.2rem 0.6rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.78rem;
+  background: color-mix(in srgb, var(--color-surface) 90%, transparent);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.tv-toast-error { pointer-events: auto; white-space: normal; color: var(--color-danger); background: var(--color-danger-light); border-color: var(--color-danger-border); }
+
+@media (max-width: 1024px) {
+  .tv-topbar { flex-wrap: wrap; gap: 0.35rem 0.5rem; }
+}
+
+@media (max-width: 768px) {
+  .tv-source-text { display: none; }
+  .tv-legend { right: 64px; }
+}
+
+@media (max-width: 639px) {
+  .tv-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 44px; }
+  .tv-rail {
+    width: 100%;
+    height: 44px;
+    flex-direction: row;
+    justify-content: center;
+    border-left: none;
+    border-top: 1px solid var(--color-divider);
+    padding: 0 8px;
+  }
+  .tv-rail-sep { width: 1px; height: 20px; margin: 0 2px; }
+}

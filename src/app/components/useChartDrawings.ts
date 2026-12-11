@@ -8,26 +8,19 @@ import { computed, onMounted, onUnmounted, ref, watch, type ComputedRef, type Re
 import { apiFetchRaw } from "../api-client";
 import {
   DRAWING_TOOL_POINTS,
-  logicalToDate,
   type ChartDrawing,
   type ChartDrawingTool,
   type DrawingPoint,
 } from "@shared/chart-geometry";
-import { readToken } from "./chart-theme";
 import { DrawingsPrimitive } from "./chart-primitives";
+import {
+  ERROR_TEXT,
+  applyDrawingColors,
+  inMainPlot,
+  localPoint,
+  pointFromEvent,
+} from "./chart-drawing-helpers";
 import type { ChartRenderApi } from "./useChartRender";
-
-const ERROR_TEXT = {
-  load: "не удалось загрузить разметку",
-  save: "не удалось сохранить разметку — нужен доступ на запись",
-} as const;
-const TOKENS = {
-  line: "--color-fetch",
-  handle: "--color-warning",
-  text: "--color-text-muted",
-  fillRgb: "--color-fetch-rgb",
-};
-const FILL_ALPHA = 0.12;
 const BLOCKED_KEYS = new Set(["INPUT", "TEXTAREA", "SELECT"]);
 
 export interface DrawingComposableInput {
@@ -49,28 +42,11 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
   let dragging: { id: string; index: number } | null = null;
   let savedPoints: DrawingPoint[] = [];
 
-  const readDrawingColors = (): void => {
-    primitive.colors = {
-      line: readToken(TOKENS.line),
-      selected: readToken(TOKENS.handle),
-      handle: readToken(TOKENS.handle),
-      text: readToken(TOKENS.text),
-      fill: `rgba(${readToken(TOKENS.fillRgb)}, ${FILL_ALPHA})`,
-    };
-    primitive.requestRedraw();
-  };
+  const readDrawingColors = (): void => applyDrawingColors(primitive);
 
   function toPoint(event: PointerEvent): DrawingPoint | null {
-    const current = api.value;
-    const box = el.value?.getBoundingClientRect();
-    if (!current || !box) return null;
-    const x = event.clientX - box.left;
-    const y = event.clientY - box.top;
-    const logical = current.chart.timeScale().coordinateToLogical(x);
-    const price = current.series.coordinateToPrice(y);
-    if (logical === null || price === null || price <= 0) return null;
-    const time = logicalToDate(barDates.value, logical);
-    return time ? { time, price } : null;
+    const local = localPoint(event, el.value);
+    return local ? pointFromEvent(api.value, local, barDates.value) : null;
   }
 
   /** Saved drawings + the live preview of the shape being created (id ""). */
@@ -156,11 +132,8 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
     setScrollLock(true);
   }
 
-  /** Drawings live in pane 0 only: a click in the RS/OBV pane must not place a point. */
-  function inMainPane(y: number): boolean {
-    const pane = api.value?.chart.panes()[0]?.getHTMLElement();
-    return y >= 0 && y <= (pane?.getBoundingClientRect().height ?? 0);
-  }
+  /** Drawings live in the main plot: no points from the RS/OBV pane or the price scale. */
+  const insidePlot = (x: number, y: number): boolean => inMainPlot(api.value, el.value, x, y);
 
   function onPointerDown(event: PointerEvent): void {
     if (event.button !== 0) return; // right/middle button: browser menu, no drawing
@@ -168,7 +141,7 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
     if (!box) return;
     const x = event.clientX - box.left;
     const y = event.clientY - box.top;
-    if (!inMainPane(y)) return;
+    if (!insidePlot(x, y)) return;
     if (tool.value) {
       place(event);
       return;
@@ -188,7 +161,8 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
     const current = dragging;
     if (!current || !point) return;
     // A drag must not pull the anchor into the RS/OBV pane.
-    if (el.value && !inMainPane(event.clientY - el.value.getBoundingClientRect().top)) return;
+    if (el.value && !insidePlot(event.clientX - el.value.getBoundingClientRect().left,
+      event.clientY - el.value.getBoundingClientRect().top)) return;
     drawings.value = drawings.value.map((d) =>
       d.id === current.id ? { ...d, points: d.points.map((p, i) => (i === current.index ? point : p)) } : d);
   }
@@ -233,6 +207,8 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
   function onKeydown(event: KeyboardEvent): void {
     if (BLOCKED_KEYS.has((document.activeElement?.tagName ?? ""))) return;
     if (event.key === "Escape") {
+      if (!hasActiveInteraction()) return; // let the next handler act (e.g. exit fullscreen)
+      event.stopImmediatePropagation();
       cancelDrag();
       resetInteraction();
       selectedId.value = null;
@@ -240,6 +216,11 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
       event.preventDefault();
       void removeSelected();
     }
+  }
+
+  /** True while a tool, a selection or a drag is active — Escape belongs to drawings then. */
+  function hasActiveInteraction(): boolean {
+    return dragging !== null || tool.value !== null || selectedId.value !== null;
   }
 
   function syncPrimitive(): void {
@@ -281,5 +262,9 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
     api.value?.series.detachPrimitive(primitive);
   });
 
-  return { tool, selectedId, error, load, removeSelected, applyDrawingTheme: readDrawingColors };
+  return {
+    tool, selectedId, error, draft, load, removeSelected, hasActiveInteraction,
+    requestRedraw: () => primitive.requestRedraw(),
+    applyDrawingTheme: readDrawingColors,
+  };
 }

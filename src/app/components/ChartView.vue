@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { calculateEMA, calculateOBV, calculateSMA, type IndicatorPoint } from "@shared/indicators";
-import { formatDecimal } from "@shared/format";
+import { DRAWING_TOOL_POINTS } from "@shared/chart-geometry";
+import { calculateEMA, calculateOBV, calculateSMA, type IndicatorPoint, type RsPoint } from "@shared/indicators";
+import ChartFloatingLegend, { type LegendIndicator } from "./ChartFloatingLegend.vue";
 import ChartToolbar from "./ChartToolbar.vue";
-import SkeletonBlock from "./ui/SkeletonBlock.vue";
+import ChartToolRail from "./ChartToolRail.vue";
 import { hasRsPane } from "./chart-tickers";
+import { overlayColor, lowerColor } from "./chart-theme";
 import { useChartData } from "./useChartData";
-import { useChartRender } from "./useChartRender";
 import { useChartDrawings } from "./useChartDrawings";
+import { useChartRender } from "./useChartRender";
 
-const EMA_PERIOD = 20;
-const SMA_FAST_PERIOD = 50;
-const SMA_SLOW_PERIOD = 200;
+const EMA_PERIOD = 20, SMA_FAST_PERIOD = 50, SMA_SLOW_PERIOD = 200;
+const DRAW_TOOL_LABELS = { trendline: "линия", channel: "канал", fib: "фибо" };
 
 const { ticker, tf, candles, loading, error, rsError, source, cached, stale, refresh, rsPoints } =
   useChartData();
@@ -20,15 +21,16 @@ const showEma20 = ref(true);
 const showSma50 = ref(false);
 const showSma200 = ref(true);
 const showObv = ref(false);
+const isFullscreen = ref(false), customError = ref("");
 
 const chartEl = ref<HTMLDivElement | null>(null);
-const { height, api, mount, render, applyTheme } = useChartRender(chartEl);
+const { hoveredDate, api, mount, render, applyTheme, fit } = useChartRender(chartEl);
 const barDates = computed(() => candles.value.map((c) => c.date));
 const drawings = useChartDrawings({ api, el: chartEl, ticker, barDates });
+const { tool, selectedId, draft } = drawings;
 
 /** Enabled overlays in legend order. */
 type Overlay = { label: string; points: IndicatorPoint[] };
-
 // Без generic-вызова computed<T>(…): в <script setup> тип-аргумент съедается компилятором SFC.
 const overlays = computed((): Overlay[] => {
   const list = [
@@ -41,6 +43,7 @@ const overlays = computed((): Overlay[] => {
 
 const obv = computed(() => calculateOBV(candles.value));
 const obvUnavailable = computed(() => showObv.value && !obv.value.hasVolume);
+const rsShown = computed(() => hasRsPane(ticker.value) && rsPoints.value.length > 0);
 
 const chartInput = computed(() => ({
   candles: candles.value,
@@ -49,28 +52,89 @@ const chartInput = computed(() => ({
   rs: hasRsPane(ticker.value) ? rsPoints.value : null,
 }));
 
-const legend = computed(() => {
-  const first = candles.value[0];
-  const last = candles.value.at(-1);
-  if (!first || !last) return null;
-  return {
-    last,
-    chgPct: (last.close / first.close - 1) * 100,
-    values: overlays.value.map((item) => ({
-      label: item.label,
-      value: item.points.at(-1)?.value ?? null,
-    })),
-  };
+// O(1) lookups for the legend: bar date → index, RS date → value; RS pane only for IMOEX/RGBI.
+const dateIndex = computed(() => new Map(candles.value.map((c, i) => [c.date, i])));
+/** RS values keyed by date. */
+const rsByDate = computed(() => new Map(rsPoints.value.map((p: RsPoint) => [p.date, p.value])));
+const activeIndex = computed((): number | null => {
+  const last = candles.value.length - 1;
+  if (last < 0) return null;
+  return (hoveredDate.value && dateIndex.value.get(hoveredDate.value)) || last;
 });
 
-// Знак ставим сами, число берём по модулю — иначе «−-14.58 %» (двойной минус).
-const signedPct = (value: number): string =>
-  (value > 0 ? "+" : value < 0 ? "−" : "") + formatDecimal(Math.abs(value)) + " %";
+/** Bumped on `theme:changed` so indicator colours in the legend follow the tokens. */
+const themeTick = ref(0);
 
-/** One handler for mount and `theme:changed`: chart + drawing colours come from tokens. */
+function legendValue(points: IndicatorPoint[] | RsPoint[], index: number): number | null {
+  return points[index]?.value ?? null;
+}
+
+const legendIndicators = computed((): LegendIndicator[] => {
+  void themeTick.value;
+  const index = activeIndex.value;
+  if (index === null) return [];
+  const list = overlays.value.map((item, i) => ({
+    label: item.label, value: legendValue(item.points, index), color: overlayColor(i),
+  }));
+  if (chartInput.value.obv) {
+    list.push({ label: "OBV", value: legendValue(chartInput.value.obv, index), color: lowerColor("obv") });
+  }
+  const date = candles.value[index]?.date ?? "";
+  if (rsShown.value) list.push({ label: "RS", value: rsByDate.value.get(date) ?? null, color: lowerColor("rs") });
+  return list;
+});
+
+const legendCandle = computed(() => {
+  const index = activeIndex.value;
+  const candle = index === null ? undefined : candles.value[index];
+  if (!candle) return null;
+  const prevClose = index > 0 ? candles.value[index - 1]?.close : undefined;
+  return { ...candle, chgPct: prevClose ? (candle.close / prevClose - 1) * 100 : null };
+});
+
+interface Toast { id: string; text: string; error: boolean }
+
+const toasts = computed((): Toast[] => {
+  const list: Toast[] = [];
+  if (tool.value) {
+    const arity = DRAWING_TOOL_POINTS[tool.value];
+    list.push({ id: "draft", error: false,
+      text: `${DRAW_TOOL_LABELS[tool.value]}: кликните по графику — точка ${draft.value.length + 1} из ${arity}` });
+  } else if (selectedId.value !== null) {
+    list.push({ id: "selected", error: false, text: "Перетащите точки · Del — удалить · Esc — снять выделение" });
+  }
+  if (obvUnavailable.value) list.push({ id: "obv", error: false, text: "Нет данных об объёме для данного инструмента" });
+  if (rsShown.value) list.push({ id: "rs", error: false, text: "Относительная сила «акции/облигации», старт = 100" });
+  for (const [id, text] of [["custom", customError.value], ["error", error.value], ["rs", rsError.value], ["drawing", drawings.error.value]] as const) {
+    if (text) list.push({ id, text, error: true });
+  }
+  return list;
+});
+/** Mount + `theme:changed`: chart and drawing colours come from tokens. */
 function applyAllTheme(): void {
   applyTheme();
   drawings.applyDrawingTheme();
+  themeTick.value++;
+}
+
+/** The tab was display:none at mount (zero-width canvas) → refit in the next frame. */
+function onTabChanged(event: Event): void {
+  if ((event as CustomEvent<{ tab: string }>).detail?.tab === "chart") afterLayout();
+}
+
+function afterLayout(): void {
+  requestAnimationFrame(() => {
+    fit();
+    drawings.requestRedraw();
+  });
+}
+
+/** Registered after the drawing handler, which consumes Escape while it has an interaction. */
+function onFullscreenEscape(event: KeyboardEvent): void {
+  // The toolbar popover closes first; it is still in the DOM at this moment.
+  if (event.key === "Escape" && isFullscreen.value && !document.querySelector(".tv-popover")) {
+    isFullscreen.value = false;
+  }
 }
 
 onMounted(() => {
@@ -78,11 +142,17 @@ onMounted(() => {
   applyAllTheme();
   render(chartInput.value);
   document.addEventListener("theme:changed", applyAllTheme);
+  document.addEventListener("tab:changed", onTabChanged);
+  window.addEventListener("keydown", onFullscreenEscape);
 });
 
 onUnmounted(() => {
   document.removeEventListener("theme:changed", applyAllTheme);
+  document.removeEventListener("tab:changed", onTabChanged);
+  window.removeEventListener("keydown", onFullscreenEscape);
 });
+
+watch(isFullscreen, afterLayout);
 
 // Тема — после render: панели OBV/RS создаются внутри и нужно красить новые серии.
 watch(chartInput, (input) => {
@@ -92,45 +162,24 @@ watch(chartInput, (input) => {
 </script>
 
 <template>
-  <div class="data-workspace">
-    <div class="data-header">
-      <div>
-        <h2 class="data-title">График</h2>
-        <p class="data-meta">свечи D/W/M/Y · EMA 20 · SMA 50/200 · OBV · IMOEX / RGBI</p>
+  <div class="tv-shell" :class="{ 'tv-fullscreen': isFullscreen }">
+    <ChartToolbar v-model:ticker="ticker" v-model:tf="tf" v-model:show-ema20="showEma20"
+      v-model:show-sma50="showSma50" v-model:show-sma200="showSma200" v-model:show-obv="showObv"
+      v-model:is-fullscreen="isFullscreen" v-model:custom-error="customError" :loading="loading" :source="source"
+      :cached="cached" :stale="stale" @refresh="refresh(true)" />
+    <div class="tv-body">
+      <div class="tv-stage">
+        <ChartFloatingLegend :ticker="ticker" :loading="loading" :candle="legendCandle"
+          :indicators="legendIndicators" />
+        <div ref="chartEl" class="tv-canvas"></div>
+        <div class="tv-toast-layer" data-testid="chart-drawing-hint">
+          <div v-for="item in toasts" :key="item.id" class="tv-toast"
+            :class="{ 'tv-toast-error': item.error }" :role="item.error ? 'alert' : undefined">
+            {{ item.text }}</div>
+        </div>
       </div>
-      <ChartToolbar v-model:ticker="ticker" v-model:tf="tf" v-model:show-ema20="showEma20"
-        v-model:show-sma50="showSma50" v-model:show-sma200="showSma200" v-model:show-obv="showObv"
-                :loading="loading" :source="source" :cached="cached" :stale="stale" v-model:tool="drawings.tool.value"
-        :has-selection="drawings.selectedId.value !== null" :drawing-error="drawings.error.value"
-        @delete-selected="drawings.removeSelected()" @refresh="refresh(true)" />
+      <ChartToolRail v-model:tool="tool" :has-selection="selectedId !== null"
+        @delete-selected="drawings.removeSelected()" />
     </div>
-
-    <section class="data-section">
-      <div v-if="legend" class="chart-legend" data-testid="chart-legend">
-        <span>
-          <span class="chart-legend-strong">{{ ticker }} {{ formatDecimal(legend.last.close) }}</span>
-          <span class="chart-legend-date"> · {{ legend.last.date }}</span>
-        </span>
-        <span :class="legend.chgPct > 0 ? 'num-pos' : legend.chgPct < 0 ? 'num-neg' : ''">
-          {{ signedPct(legend.chgPct) }} за период
-        </span>
-        <span v-for="item in legend.values" :key="item.label">
-          {{ item.label }} {{ item.value === null ? "—" : formatDecimal(item.value) }}
-        </span>
-      </div>
-      <!-- Канвас всегда в DOM: createChart падает на null при скрытии через v-if. -->
-      <div v-else-if="loading" class="chart-legend">
-        <SkeletonBlock variant="table" :rows="2" />
-      </div>
-      <p v-else class="data-empty">—</p>
-
-      <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-      <div ref="chartEl" class="chart-canvas" :style="{ height: `${height}px` }"></div>
-      <p v-if="obvUnavailable" class="data-empty chart-note" role="status">
-        Нет данных об объёме для данного инструмента</p>
-      <p v-if="rsError" class="form-error chart-note" role="alert">{{ rsError }}</p>
-      <p v-else-if="hasRsPane(ticker) && rsPoints.length > 0" class="data-empty chart-note">
-        Относительная сила «акции/облигации» (IMOEX к RGBI, старт = 100)</p>
-    </section>
   </div>
 </template>

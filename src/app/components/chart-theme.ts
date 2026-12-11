@@ -12,9 +12,26 @@ interface ChartTheme {
   borderColor: string;
   upColor: string;
   downColor: string;
-  overlayColors: string[];
   obvColor: string;
   rsColor: string;
+  surfaceSubtle: string;
+}
+
+export type LowerPaneKind = "obv" | "rs";
+
+export interface LowerSeries {
+  kind: LowerPaneKind;
+  series: ChartSeries;
+}
+
+/** Token of an overlay line by its index (0 = EMA, 1 = SMA 50, 2 = SMA 200) — for legend dots. */
+export function overlayColor(index: number): string {
+  const tokens = ["--color-primary", "--color-fetch", "--color-warning"];
+  return readToken(tokens[index % tokens.length] ?? "--color-text-muted");
+}
+
+export function lowerColor(kind: LowerPaneKind): string {
+  return readToken(kind === "obv" ? "--color-secondary" : "--color-fetch");
 }
 
 /** CSS token of the root (empty → transparent), e.g. for drawing colours. */
@@ -30,9 +47,9 @@ function readChartTheme(): ChartTheme {
     borderColor: read("--color-border"),
     upColor: read("--color-success"),
     downColor: read("--color-danger"),
-    overlayColors: [read("--color-primary"), read("--color-fetch"), read("--color-warning")],
     obvColor: read("--color-secondary"),
-    rsColor: read("--color-fetch"),
+    rsColor: read("--color-secondary"),
+    surfaceSubtle: read("--color-surface-subtle"),
   };
 }
 
@@ -44,6 +61,11 @@ function axesOptions(t: ChartTheme) {
     rightPriceScale: { borderColor: t.borderColor, mode: PriceScaleMode.Normal },
     leftPriceScale: { mode: PriceScaleMode.Normal },
     timeScale: { borderColor: t.borderColor },
+    // Crosshair lines and axis label plates from tokens: readable in both themes.
+    crosshair: {
+      vertLine: { color: t.borderColor, labelBackgroundColor: t.surfaceSubtle },
+      horzLine: { color: t.borderColor, labelBackgroundColor: t.surfaceSubtle },
+    },
   };
 }
 
@@ -51,7 +73,8 @@ export function applyChartTheme(
   chart: IChartApi,
   candle: ChartSeries | null,
   overlays: ChartSeries[],
-  lower: ChartSeries[],
+  /** Lower panes with an explicit kind: RS must not get the OBV format/colour when OBV is off. */
+  lower: LowerSeries[],
 ): void {
   const t = readChartTheme();
   chart.applyOptions(axesOptions(t));
@@ -60,14 +83,14 @@ export function applyChartTheme(
     borderVisible: false,
   });
   overlays.forEach((series, i) => series.applyOptions({
-    color: t.overlayColors[i % t.overlayColors.length] ?? t.textColor,
+    color: overlayColor(i),
     lineWidth: 2,
     priceLineVisible: false,
   }));
-  lower.forEach((series, i) => series.applyOptions({
-    // Pane 1 is OBV (k/M/b suffixes on the axis); the RS line is a plain 100-based index.
-    priceFormat: i === 0 ? { type: "volume" } : { type: "price", precision: 1, minMove: 0.1 },
-    color: i === 0 ? t.obvColor : t.rsColor,
+  lower.forEach(({ kind, series }) => series.applyOptions({
+    // OBV axis uses k/M/b suffixes; the RS line is a plain 100-based index.
+    priceFormat: kind === "obv" ? { type: "volume" } : { type: "price", precision: 1, minMove: 0.1 },
+    color: lowerColor(kind),
     lineWidth: 2,
     priceLineVisible: false,
   }));

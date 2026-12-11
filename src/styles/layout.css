@@ -235,3 +235,31 @@
     display: none;
   }
 }
+
+/* ---------- Full-bleed (только вкладки с data-layout="fullbleed" — «График») ---------- */
+/* После мобильного @media, чтобы padding: 0 не был перебит. calc/wide вкладки не затронуты. */
+.app-main:has(> .tab-panel[data-layout="fullbleed"].active) {
+  padding: 0;
+  flex: none; /* иначе flex-basis 0% у родителя авто-высоты перебивает height */
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--topbar-height));
+  min-height: 0;
+  overflow: hidden;
+}
+
+.tab-panel[data-layout="fullbleed"].active {
+  max-width: none;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.tab-panel[data-layout="fullbleed"].active > #chart-root {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+

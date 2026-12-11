@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
-import type { ChartDrawingTool } from "@shared/chart-geometry";
 import {
   CHART_TICKER_GROUPS,
   CHART_TIMEFRAME_OPTIONS,
@@ -19,10 +18,9 @@ const props = defineProps<{
   source: string;
   cached: boolean;
   stale: boolean;
-  /** Active drawing tool; null = navigation/selection mode. */
-  tool: ChartDrawingTool | null;
-  hasSelection: boolean;
-  drawingError: string;
+  isFullscreen: boolean;
+  /** Format error of the custom ticker input; rendered in the toast layer of the view. */
+  customError: string;
 }>();
 
 const emit = defineEmits<{
@@ -32,54 +30,95 @@ const emit = defineEmits<{
   "update:showSma200": [value: boolean];
   "update:showEma20": [value: boolean];
   "update:showObv": [value: boolean];
-  "update:tool": [value: ChartDrawingTool | null];
-  deleteSelected: [];
+  "update:customError": [value: string];
+  "update:isFullscreen": [value: boolean];
   refresh: [];
 }>();
 
-const custom = ref("");
-const customError = ref("");
-
+const CUSTOM_ERROR_TEXT = "формат: SECID.TQBR, например SBER.TQBR";
 const SOURCE_LABELS: Record<string, string> = {
   stooq: "Stooq",
   yahoo: "Yahoo Finance",
   moex_iss: "MOEX ISS",
 };
 
-const DRAWING_TOOLS: Array<{ value: ChartDrawingTool; label: string }> = [
-  { value: "trendline", label: "Линия" },
-  { value: "channel", label: "Канал" },
-  { value: "fib", label: "Фибо" },
+const custom = ref("");
+const indicatorsOpen = ref(false);
+
+type IndicatorKey = "showEma20" | "showSma50" | "showSma200" | "showObv";
+/** Popover rows in legend order; colours are the chart tokens of `chart-theme.ts`. */
+const INDICATORS: Array<{ key: IndicatorKey; label: string; color: string }> = [
+  { key: "showEma20", label: "EMA 20", color: "var(--color-primary)" },
+  { key: "showSma50", label: "SMA 50", color: "var(--color-fetch)" },
+  { key: "showSma200", label: "SMA 200", color: "var(--color-warning)" },
+  { key: "showObv", label: "OBV", color: "var(--color-secondary)" },
 ];
 
-const DRAWING_POINTS_TEXT: Record<string, string> = { trendline: "2", channel: "3", fib: "2" };
-
-const drawingHint = computed((): string => {
-  if (props.tool) return `кликните по графику: ${DRAWING_POINTS_TEXT[props.tool] ?? ""} точки`;
-  return props.hasSelection ? "перетащите точки · Delete — удалить · Esc — снять выделение" : "";
-});
+const enabledCount = computed(
+  (): number => INDICATORS.filter((item) => props[item.key]).length,
+);
 
 function sourceText(source: string, cached: boolean): string {
   const name = SOURCE_LABELS[source] ?? source;
-  if (!name) return "";
-  return `Источник: ${name}${cached ? " · из кеша" : ""}`;
+  return name ? `${name}${cached ? " · кеш" : ""}` : "";
 }
 
 function submitCustom(): void {
   const value = normalizeCustomTicker(custom.value);
   if (!value) {
-    customError.value = "формат: SECID.TQBR, например SBER.TQBR";
+    emit("update:customError", CUSTOM_ERROR_TEXT);
     return;
   }
-  customError.value = "";
+  emit("update:customError", "");
   emit("update:ticker", value);
 }
+
+const TOGGLE_EVENTS = {
+  showEma20: "update:showEma20",
+  showSma50: "update:showSma50",
+  showSma200: "update:showSma200",
+  showObv: "update:showObv",
+} as const;
+
+function toggle(item: { key: IndicatorKey }): void {
+  const next = !props[item.key];
+  if (item.key === "showEma20") emit(TOGGLE_EVENTS.showEma20, next);
+  else if (item.key === "showSma50") emit(TOGGLE_EVENTS.showSma50, next);
+  else if (item.key === "showSma200") emit(TOGGLE_EVENTS.showSma200, next);
+  else emit(TOGGLE_EVENTS.showObv, next);
+}
+
+function closeOnOutside(event: PointerEvent): void {
+  if (!(event.target instanceof Element) || !event.target.closest(".tv-indwrap")) indicatorsOpen.value = false;
+}
+
+/** While the popover is open, Escape closes only it (the view's handlers stay silent). */
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key !== "Escape" || !indicatorsOpen.value) return;
+  event.stopImmediatePropagation();
+  indicatorsOpen.value = false;
+}
+
+watch(indicatorsOpen, (open) => {
+  if (open) {
+    document.addEventListener("pointerdown", closeOnOutside, true);
+    window.addEventListener("keydown", onKeydown);
+  } else {
+    document.removeEventListener("pointerdown", closeOnOutside, true);
+    window.removeEventListener("keydown", onKeydown);
+  }
+});
+
+onUnmounted(() => {
+  document.removeEventListener("pointerdown", closeOnOutside, true);
+  window.removeEventListener("keydown", onKeydown);
+});
 </script>
 
 <template>
-  <div class="chart-toolbar">
-    <div class="data-actions">
-      <select class="form-select chart-ticker" :value="ticker" aria-label="Инструмент"
+  <div class="tv-topbar">
+    <div class="tv-left">
+      <select class="form-select tv-ticker" :value="ticker" aria-label="Инструмент"
         @change="emit('update:ticker', ($event.target as HTMLSelectElement).value)">
         <optgroup v-for="group in CHART_TICKER_GROUPS" :key="group.label" :label="group.label">
           <option v-for="item in group.items" :key="item.value" :value="item.value">{{ item.label }}</option>
@@ -87,48 +126,52 @@ function submitCustom(): void {
         <option v-if="!CHART_TICKER_GROUPS.some((g) => g.items.some((i) => i.value === ticker))"
           :value="ticker">{{ ticker }}</option>
       </select>
-      <form class="chart-custom" @submit.prevent="submitCustom">
-        <input class="form-control chart-custom-input" v-model="custom" spellcheck="false"
-          placeholder="SBER.TQBR" aria-label="Своя акция MOEX" @input="customError = ''" />
-        <button type="submit" class="btn btn-secondary btn-sm">Открыть</button>
+      <form class="tv-custom" @submit.prevent="submitCustom">
+        <input class="form-control tv-custom-input" v-model="custom" spellcheck="false" placeholder="SBER.TQBR"
+          aria-label="Своя акция MOEX" @input="emit('update:customError', '')" />
+        <button type="submit" class="btn btn-secondary btn-sm" aria-label="Открыть свой тикер">→</button>
       </form>
-    </div>
-
-    <div class="data-actions">
+      <span class="tv-sep" aria-hidden="true"></span>
       <div class="data-seg-group" role="group" aria-label="Период свечей">
         <button v-for="option in CHART_TIMEFRAME_OPTIONS" :key="option.value" type="button"
           class="data-seg-btn" :class="{ 'data-seg-active': tf === option.value }"
           :aria-pressed="tf === option.value" @click="emit('update:tf', option.value)">
           {{ option.label }}</button>
       </div>
-      <div class="data-seg-group" role="group" aria-label="Индикаторы">
-        <button type="button" class="data-seg-btn" :class="{ 'data-seg-active': showEma20 }"
-          :aria-pressed="showEma20" @click="emit('update:showEma20', !showEma20)">EMA 20</button>
-        <button type="button" class="data-seg-btn" :class="{ 'data-seg-active': showSma50 }"
-          :aria-pressed="showSma50" @click="emit('update:showSma50', !showSma50)">SMA 50</button>
-        <button type="button" class="data-seg-btn" :class="{ 'data-seg-active': showSma200 }"
-          :aria-pressed="showSma200" @click="emit('update:showSma200', !showSma200)">SMA 200</button>
-        <button type="button" class="data-seg-btn" :class="{ 'data-seg-active': showObv }"
-          :aria-pressed="showObv" @click="emit('update:showObv', !showObv)">OBV</button>
+      <span class="tv-sep" aria-hidden="true"></span>
+      <div class="tv-indwrap">
+        <button type="button" class="btn btn-secondary btn-sm" :aria-expanded="indicatorsOpen"
+          aria-haspopup="true" data-testid="chart-indicators-toggle"
+          @click="indicatorsOpen = !indicatorsOpen">Индикаторы · {{ enabledCount }} ▾</button>
+        <div v-if="indicatorsOpen" class="tv-popover" role="group" aria-label="Индикаторы">
+          <label v-for="item in INDICATORS" :key="item.key" class="tv-popover-item">
+            <input type="checkbox" :checked="props[item.key]" @change="toggle(item)" />
+            <span class="tv-dot" :style="{ background: item.color }" aria-hidden="true"></span>
+            {{ item.label }}</label>
+        </div>
       </div>
-      <div class="data-seg-group" role="group" aria-label="Разметка">
-        <button v-for="item in DRAWING_TOOLS" :key="item.value" type="button" class="data-seg-btn"
-          :class="{ 'data-seg-active': tool === item.value }" :aria-pressed="tool === item.value"
-          @click="emit('update:tool', tool === item.value ? null : item.value)">{{ item.label }}</button>
-        <button type="button" class="data-seg-btn" :disabled="!hasSelection" aria-label="Удалить фигуру"
-          @click="emit('deleteSelected')">Удалить</button>
-      </div>
-      <button type="button" class="btn btn-secondary btn-sm" :disabled="loading" @click="emit('refresh')">
-        Обновить</button>
     </div>
-
-    <p v-if="customError" class="form-error chart-custom-error" role="alert">{{ customError }}</p>
-    <!-- Строка постоянной высоты: появление подсказки не сдвигает холст под курсором. -->
-    <p class="chart-hint" data-testid="chart-drawing-hint">{{ drawingHint || "\u00a0" }}</p>
-    <p v-if="drawingError" class="form-error chart-note" role="alert">{{ drawingError }}</p>
-    <p v-if="sourceText(source, cached)" class="chart-source" data-testid="chart-source">
-      {{ sourceText(source, cached) }}
-      <span v-if="stale" class="chart-stale-badge" title="Провайдер недоступен — показан кеш">устарело</span>
-    </p>
+    <div class="tv-right">
+      <span v-if="sourceText(source, cached)" class="tv-source" data-testid="chart-source">
+        <span class="tv-source-text">{{ sourceText(source, cached) }}</span>
+        <span v-if="stale" class="tv-stale" title="Провайдер недоступен — показан кеш">устарело</span>
+      </span>
+      <button type="button" class="tv-rail-btn" :disabled="loading" aria-label="Обновить" title="Обновить"
+        @click="emit('refresh')">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
+      </button>
+      <button type="button" class="tv-rail-btn" :aria-pressed="isFullscreen"
+        :aria-label="isFullscreen ? 'Свернуть' : 'Во весь экран'" :title="isFullscreen ? 'Свернуть' : 'Во весь экран'"
+        @click="emit('update:isFullscreen', !isFullscreen)">
+        <svg v-if="!isFullscreen" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5" /></svg>
+        <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 8h5V3M21 8h-5V3M3 16h5v5M21 16h-5v5" /></svg>
+      </button>
+    </div>
   </div>
 </template>
