@@ -56,9 +56,25 @@
 
 .scr-name { font-weight: 600; color: var(--color-text-primary); }
 .scr-secid { font-size: 0.74rem; color: var(--color-text-muted); }
-.scr-reject-inline { margin-top: 0.2rem; font-size: 0.76rem; color: var(--color-danger); }
 .scr-row-reject { opacity: 0.78; }
-.scr-score-btn { white-space: nowrap; }
+
+/* Грейд-чип как кнопка: ховер — расшифровка (title), клик — расчёт/причины */
+.scr-grade-btn {
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.78rem;
+  min-width: 1.7rem;
+  text-align: center;
+}
+.scr-grade-btn:hover { filter: brightness(0.96); }
+
+/* Компактная таблица: помещается без горизонтального скролла */
+.scr-compact { width: 100%; table-layout: fixed; font-size: 0.8rem; }
+.scr-compact th, .scr-compact td { padding: 0.32rem 0.45rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scr-compact .scr-cat { font-size: 0.74rem; color: var(--color-text-secondary); }
+.scr-compact .scr-add-col { width: 2.2rem; text-align: center; }
+.scr-compact .scr-add-btn { padding: 0.05rem 0.45rem; line-height: 1.2; }
+.scr-compact th:first-child, .scr-compact td:first-child { width: 3rem; }
 
 .scr-drawer { display: flex; flex-direction: column; gap: 1rem; }
 .scr-drawer-status { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
