@@ -1,17 +1,37 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { formatNumber } from "@shared/format";
 import type { ScreenerGroup, ScreenerItem } from "@shared/screener-types";
+import type { ScreenerSortKey } from "./useScreener";
 
 const props = defineProps<{
   items: ScreenerItem[];
   group: ScreenerGroup;
   sandboxSecids?: string[];
+  sortKey?: ScreenerSortKey;
+  sortDir?: 1 | -1;
 }>();
 
 const emit = defineEmits<{
   inspect: [item: ScreenerItem];
   addSandbox: [item: ScreenerItem];
+  sort: [key: ScreenerSortKey];
 }>();
+
+const BOND_GROUPS: ReadonlySet<ScreenerGroup> = new Set(["ofz", "corp_bonds", "replacement"]);
+const isBond = computed(() => BOND_GROUPS.has(props.group));
+const columnCount = computed(() => (isBond.value ? 9 : 8));
+
+const fmtMaturity = (v: string | null): string => {
+  if (!v) return "—";
+  const [y, m, d] = v.split("-");
+  return d && m && y ? `${d}.${m}.${y}` : v;
+};
+
+const arrow = (key: ScreenerSortKey): string => {
+  if (props.sortKey !== key) return "";
+  return props.sortDir === 1 ? " ↑" : " ↓";
+};
 
 const inSandbox = (secid: string): boolean => props.sandboxSecids?.includes(secid) ?? false;
 
@@ -39,6 +59,14 @@ const col6Title = (g: ScreenerGroup): string =>
 const col7Title = (g: ScreenerGroup): string =>
   g === "equities" ? "ADV/день" : g === "indices" ? "MaxDD 1Y" : "Спред";
 
+/** Ключ сортировки колонки 6/7: null — не сортируется. */
+const col6Key = computed<ScreenerSortKey | null>(() =>
+  isBond.value ? "volume" : null,
+);
+const col7Key = computed<ScreenerSortKey | null>(() =>
+  props.group === "equities" ? "volume" : isBond.value ? "spread" : null,
+);
+
 const fmtSignedPct = (v: number | null | undefined): string =>
   v === null || v === undefined ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(1)} %`;
 
@@ -55,19 +83,21 @@ const fmtVol = (v: number | null): string => {
     <table class="data-table scr-table">
       <thead>
         <tr>
-          <th>Грейд</th>
+          <th @click="emit('sort', 'score')" class="scr-sortable">Грейд{{ arrow("score") }}</th>
           <th>Инструмент</th>
           <th>Категория</th>
-          <th class="num">{{ yieldColTitle(props.group) }}</th>
-          <th class="num">{{ col5Title(props.group) }}</th>
-          <th class="num">{{ col6Title(props.group) }}</th>
-          <th class="num">{{ col7Title(props.group) }}</th>
-          <th class="num">Балл</th>
+          <th v-if="isBond" @click="emit('sort', 'maturity')" class="scr-sortable">Погашение{{ arrow("maturity") }}</th>
+          <th class="num scr-sortable" @click="emit('sort', 'yield')">{{ yieldColTitle(props.group) }}{{ arrow("yield") }}</th>
+          <th v-if="isBond" class="num scr-sortable" @click="emit('sort', 'lot')">{{ col5Title(props.group) }}{{ arrow("lot") }}</th>
+          <th v-else class="num">{{ col5Title(props.group) }}</th>
+          <th class="num" :class="{ 'scr-sortable': col6Key !== null }" @click="col6Key !== null && emit('sort', col6Key)">{{ col6Title(props.group) }}{{ col6Key !== null ? arrow(col6Key) : "" }}</th>
+          <th class="num" :class="{ 'scr-sortable': col7Key !== null }" @click="col7Key !== null && emit('sort', col7Key)">{{ col7Title(props.group) }}{{ col7Key !== null ? arrow(col7Key) : "" }}</th>
+          <th></th>
         </tr>
       </thead>
       <tbody>
         <tr v-if="props.items.length === 0">
-          <td colspan="8" class="data-empty">Нет инструментов, прошедших жёсткое сито в выбранной категории.</td>
+          <td :colspan="columnCount" class="data-empty">Нет инструментов, прошедших жёсткое сито в выбранной категории.</td>
         </tr>
         <tr v-for="item in props.items" :key="item.secid" :class="{ 'scr-row-reject': !item.passedGates }">
           <td>
@@ -83,6 +113,7 @@ const fmtVol = (v: number | null): string => {
             </div>
           </td>
           <td>{{ item.subCategoryRu }}</td>
+          <td v-if="isBond" class="tabular-nums">{{ fmtMaturity(item.maturityDate) }}</td>
           <td class="num tabular-nums">
             <template v-if="props.group === 'equities'">{{ fmtSignedPct(item.rs6mPercent) }}</template>
             <template v-else>{{ item.yieldOrTerPercent !== null ? `${item.yieldOrTerPercent.toFixed(2)} %` : "—" }}</template>

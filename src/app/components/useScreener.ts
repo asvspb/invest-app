@@ -47,8 +47,29 @@ function countGrades(items: ScreenerItem[]): ScreenerCounts {
   };
 }
 
+export type ScreenerSortKey =
+  | "default" | "score" | "yield" | "maturity" | "lot" | "volume" | "spread";
+
+/** Ключи, для которых первый клик сортирует по убыванию. */
+const SORT_DESC_FIRST = new Set<ScreenerSortKey>(["score", "yield", "volume", "spread", "lot"]);
+
+function sortValue(item: ScreenerItem, key: ScreenerSortKey): number | string | null {
+  switch (key) {
+    case "score": return item.score;
+    case "yield":
+      return item.rs6mPercent ?? item.yieldOrTerPercent;
+    case "maturity": return item.maturityDate;
+    case "lot": return item.lotCostRub;
+    case "volume": return item.dailyVolumeRub;
+    case "spread": return item.spreadBps;
+    default: return null;
+  }
+}
+
 export function useScreener() {
   const activeGroup = ref<ScreenerGroup>("ofz");
+  const sortKey = ref<ScreenerSortKey>("default");
+  const sortDir = ref<1 | -1>(1);
   const horizonYears = ref(4);
   const showRejected = ref(false);
   const fundFilter = ref<string>("all");
@@ -81,9 +102,32 @@ export function useScreener() {
   });
 
   const summaryCounts = computed<ScreenerCounts>(() => countGrades(scopedItems.value));
-  const visibleItems = computed<ScreenerItem[]>(() =>
-    showRejected.value ? scopedItems.value : scopedItems.value.filter((item) => item.passedGates),
-  );
+  const visibleItems = computed<ScreenerItem[]>(() => {
+    const items = showRejected.value
+      ? scopedItems.value
+      : scopedItems.value.filter((item) => item.passedGates);
+    const key = sortKey.value;
+    if (key === "default") return items;
+    const dir = sortDir.value;
+    return [...items].sort((a, b) => {
+      const va = sortValue(a, key);
+      const vb = sortValue(b, key);
+      if (va === null && vb === null) return 0;
+      if (va === null) return 1; // пустые значения — всегда в конце
+      if (vb === null) return -1;
+      const cmp = typeof va === "string" ? va.localeCompare(vb as string) : (va as number) - (vb as number);
+      return cmp * dir;
+    });
+  });
+
+  function setSort(key: ScreenerSortKey): void {
+    if (sortKey.value === key) {
+      sortDir.value = (sortDir.value * -1) as 1 | -1;
+      return;
+    }
+    sortKey.value = key;
+    sortDir.value = SORT_DESC_FIRST.has(key) ? -1 : 1;
+  }
 
   watch(activeGroup, () => void load(false));
   watch(horizonYears, () => {
@@ -93,6 +137,9 @@ export function useScreener() {
 
   return {
     activeGroup,
+    sortKey,
+    sortDir,
+    setSort,
     horizonYears,
     showRejected,
     fundFilter,

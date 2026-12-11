@@ -19,6 +19,9 @@ const {
   summaryCounts,
   visibleItems,
   selectedItem,
+  sortKey,
+  sortDir,
+  setSort,
   setGroup,
   setHorizon,
   refreshAll,
@@ -112,7 +115,8 @@ function openSandboxTab(): void {
 
     <section class="data-section">
       <ScreenerTable :items="visibleItems" :group="activeGroup" :sandbox-secids="sandboxSecids"
-        @inspect="openDetails" @add-sandbox="onAddSandbox" />
+        :sort-key="sortKey" :sort-dir="sortDir"
+        @inspect="openDetails" @add-sandbox="onAddSandbox" @sort="setSort" />
     </section>
 
     <ScreenerScoreDrawer :item="selectedItem"

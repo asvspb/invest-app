@@ -76,3 +76,13 @@
 .scr-kv > div { display: flex; justify-content: space-between; gap: 0.75rem; border-bottom: 1px solid var(--color-divider); padding-bottom: 0.25rem; }
 .scr-kv dt { color: var(--color-text-secondary); }
 .scr-kv dd { margin: 0; color: var(--color-text-primary); font-weight: 600; }
+
+/* Сортируемые заголовки таблицы скринера */
+.scr-sortable {
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+.scr-sortable:hover {
+  color: var(--accent, #1976d2);
+}
