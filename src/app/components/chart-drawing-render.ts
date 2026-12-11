@@ -33,7 +33,7 @@ export interface ShapeVisual {
 
 const LINE_WIDTH = 2;
 const HANDLE_RADIUS = 5;
-const COLLAPSED_MARKER_RADIUS = 6;
+export const COLLAPSED_MARKER_RADIUS = 6;
 const FULL_CIRCLE = Math.PI * 2;
 
 /** Distance from a point to a segment — used for both hit tests and tests. */

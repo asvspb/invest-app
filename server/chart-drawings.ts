@@ -114,12 +114,22 @@ export function validateDrawingPatch(tool: ChartDrawingTool, body: unknown): Dra
   };
 }
 
+/** Points from the stored JSON; a corrupted row yields an empty list instead of a 500. */
+function parsePointsJson(json: string): DrawingPoint[] {
+  try {
+    return parsePoints(JSON.parse(json)) ?? [];
+  } catch (error) {
+    console.error("Chart drawing points_json is corrupted:", (error as Error).message);
+    return [];
+  }
+}
+
 function toDrawing(row: DrawingRow): ChartDrawing {
   return {
     id: row.id,
     ticker: row.ticker,
     tool_type: row.tool_type as ChartDrawingTool,
-    points: parsePoints(JSON.parse(row.points_json)) ?? [],
+    points: parsePointsJson(row.points_json),
     style_json: row.style_json,
     scale_mode: row.scale_mode as "linear",
     created_at: row.created_at,

@@ -112,6 +112,14 @@ describe("chart-drawings: CRUD", () => {
     expect((await call("PATCH", `/api/chart/drawings/${id}`, { style_json: "{}" })).status).toBe(200);
   });
 
+  it("битый points_json в БД не роняет GET", async () => {
+    const id = await create();
+    db.prepare("UPDATE chart_drawings SET points_json = ? WHERE id = ?").run("{not json", id);
+    const res = await call("GET", "/api/chart/drawings?ticker=IMOEX");
+    expect(res.status).toBe(200);
+    expect((res.body?.drawings as Array<{ points: unknown[] }>)[0]?.points).toEqual([]);
+  });
+
   it("лимит 100 рисунков на тикер", async () => {
     for (let i = 0; i < 100; i += 1) {
       await create({ ...DRAWING, points: [{ time: "2026-10-01", price: 2500 + i }, { time: "2026-12-01", price: 2200 }] });

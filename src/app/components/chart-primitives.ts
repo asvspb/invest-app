@@ -13,8 +13,16 @@ import type {
   SeriesAttachedParameter,
   Time,
 } from "lightweight-charts";
-import { fractionalLogical, isCollapsedDrawing, type DrawingPoint, type XY } from "@shared/chart-geometry";
 import {
+  channelLines,
+  fibLevels,
+  fractionalLogical,
+  isCollapsedDrawing,
+  type DrawingPoint,
+  type XY,
+} from "@shared/chart-geometry";
+import {
+  COLLAPSED_MARKER_RADIUS,
   distanceToSegment,
   drawShape,
   type DrawingColors,
@@ -145,26 +153,44 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     return id ? { cursorStyle: "pointer", externalId: id, zOrder: "top" } : null;
   }
 
-  /** Anchor under the cursor: `{ id, index }` within HIT_RADIUS, selected shape first. */
+  /**
+   * Anchor under the cursor within HIT_RADIUS. Only the selected shape has
+   * handles: a scroll gesture next to an unselected shape must not start a drag.
+   */
   hitHandle(x: number, y: number): { id: string; index: number } | null {
-    const ordered = [...this.visuals].sort(
-      (a, b) => Number(b.id === this.selectedId) - Number(a.id === this.selectedId),
-    );
-    for (const visual of ordered) {
-      if (visual.collapsed) continue;
-      const index = visual.xy.findIndex((p) => Math.hypot(p.x - x, p.y - y) <= HIT_RADIUS);
-      if (index >= 0) return { id: visual.id, index };
-    }
-    return null;
+    if (this.selectedId === null) return null;
+    const visual = this.visuals.find((v) => v.id === this.selectedId);
+    if (!visual || visual.collapsed) return null;
+    const index = visual.xy.findIndex((p) => Math.hypot(p.x - x, p.y - y) <= HIT_RADIUS);
+    return index >= 0 ? { id: visual.id, index } : null;
   }
 
-  /** Shape whose line is under the cursor (drawings only, never the preview). */
+  /** Hit on one shape: base line, parallel channel line, fib levels or the collapsed marker. */
+  private hitsShape(visual: ShapeVisual, shape: ShapeInput | undefined, x: number, y: number): boolean {
+    const [a, b, c] = visual.xy;
+    if (!a || !b) return false;
+    if (visual.collapsed) return Math.hypot(a.x - x, a.y - y) <= COLLAPSED_MARKER_RADIUS + LINE_HIT_TOLERANCE;
+    if (distanceToSegment(x, y, a, b) <= LINE_HIT_TOLERANCE) return true;
+    if (visual.tool === "channel" && c) {
+      const [s0, s1] = channelLines(a, b, c).shifted;
+      return distanceToSegment(x, y, s0, s1) <= LINE_HIT_TOLERANCE;
+    }
+    if (visual.tool === "fib" && shape && this.param) {
+      // Levels are horizontal full-width lines: only the y matters.
+      const [p1, p2] = shape.points;
+      if (!p1 || !p2) return false;
+      return fibLevels(p1, p2).some(
+        (level) => Math.abs((this.param?.series.priceToCoordinate(level.price) ?? NaN) - y) <= LINE_HIT_TOLERANCE,
+      );
+    }
+    return false;
+  }
+
+  /** Shape under the cursor (drawings only, never the preview). */
   hitShape(x: number, y: number): string | null {
     for (const visual of this.visuals) {
-      const [a, b] = visual.xy;
-      if (visual.id !== "" && a && b && distanceToSegment(x, y, a, b) <= LINE_HIT_TOLERANCE) {
-        return visual.id;
-      }
+      if (visual.id === "") continue;
+      if (this.hitsShape(visual, this.shapesList.find((s) => s.id === visual.id), x, y)) return visual.id;
     }
     return null;
   }

@@ -85,7 +85,8 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
   async function load(): Promise<void> {
     error.value = "";
     const current = ticker.value;
-    const res = await apiFetchRaw<{ drawings: ChartDrawing[] }>(`/api/chart/drawings?ticker=${current}`);
+    const res = await apiFetchRaw<{ drawings: ChartDrawing[] }>(
+      `/api/chart/drawings?ticker=${encodeURIComponent(current)}`);
     if (current !== ticker.value) return; // superseded
     if (!res.ok || !res.body) {
       console.error("Chart drawings load failed:", res.status);
@@ -104,6 +105,8 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
   async function create(points: DrawingPoint[]): Promise<void> {
     const kind = tool.value;
     if (!kind) return;
+    const currentTicker = ticker.value;
+    error.value = "";
     resetInteraction();
     const res = await apiFetchRaw<ChartDrawing>("/api/chart/drawings", {
       method: "POST",
@@ -115,6 +118,7 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
       error.value = ERROR_TEXT.save;
       return;
     }
+    if (currentTicker !== ticker.value) return; // the user switched the ticker meanwhile
     drawings.value = [...drawings.value, res.body];
     selectedId.value = res.body.id;
   }
@@ -129,6 +133,17 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
     else draft.value = points;
   }
 
+  /** Ends a drag without saving (pointercancel / Escape / unmount) and unlocks scrolling. */
+  function cancelDrag(): void {
+    const current = dragging;
+    dragging = null;
+    setScrollLock(false);
+    if (current) {
+      drawings.value = drawings.value.map((d) =>
+        d.id === current.id ? { ...d, points: savedPoints } : d);
+    }
+  }
+
   function setScrollLock(locked: boolean): void {
     api.value?.chart.applyOptions({ handleScroll: !locked, handleScale: !locked });
   }
@@ -141,15 +156,23 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
     setScrollLock(true);
   }
 
+  /** Drawings live in pane 0 only: a click in the RS/OBV pane must not place a point. */
+  function inMainPane(y: number): boolean {
+    const pane = api.value?.chart.panes()[0]?.getHTMLElement();
+    return y >= 0 && y <= (pane?.getBoundingClientRect().height ?? 0);
+  }
+
   function onPointerDown(event: PointerEvent): void {
-    if (tool.value) {
-      place(event);
-      return;
-    }
+    if (event.button !== 0) return; // right/middle button: browser menu, no drawing
     const box = el.value?.getBoundingClientRect();
     if (!box) return;
     const x = event.clientX - box.left;
     const y = event.clientY - box.top;
+    if (!inMainPane(y)) return;
+    if (tool.value) {
+      place(event);
+      return;
+    }
     const handle = primitive.hitHandle(x, y);
     if (handle) {
       selectedId.value = handle.id;
@@ -164,6 +187,8 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
     if (tool.value) cursor.value = point;
     const current = dragging;
     if (!current || !point) return;
+    // A drag must not pull the anchor into the RS/OBV pane.
+    if (el.value && !inMainPane(event.clientY - el.value.getBoundingClientRect().top)) return;
     drawings.value = drawings.value.map((d) =>
       d.id === current.id ? { ...d, points: d.points.map((p, i) => (i === current.index ? point : p)) } : d);
   }
@@ -173,6 +198,7 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
     if (!current) return;
     dragging = null;
     setScrollLock(false);
+    error.value = "";
     const drawing = drawings.value.find((d) => d.id === current.id);
     if (!drawing) return;
     const res = await apiFetchRaw<ChartDrawing>(`/api/chart/drawings/${current.id}`, {
@@ -193,6 +219,7 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
   async function removeSelected(): Promise<void> {
     const id = selectedId.value;
     if (!id) return;
+    error.value = "";
     const res = await apiFetchRaw<null>(`/api/chart/drawings/${id}`, { method: "DELETE" });
     if (!res.ok && res.status !== 404) {
       console.error("Chart drawing delete failed:", res.status);
@@ -206,6 +233,7 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
   function onKeydown(event: KeyboardEvent): void {
     if (BLOCKED_KEYS.has((document.activeElement?.tagName ?? ""))) return;
     if (event.key === "Escape") {
+      cancelDrag();
       resetInteraction();
       selectedId.value = null;
     } else if ((event.key === "Delete" || event.key === "Backspace") && selectedId.value) {
@@ -239,6 +267,7 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
     el.value?.addEventListener("pointerdown", onPointerDown, true);
     el.value?.addEventListener("pointermove", onPointerMove, true);
     window.addEventListener("pointerup", onPointerUp, true);
+    window.addEventListener("pointercancel", cancelDrag, true);
     window.addEventListener("keydown", onKeydown);
     void load();
   });
@@ -246,7 +275,9 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
     el.value?.removeEventListener("pointerdown", onPointerDown, true);
     el.value?.removeEventListener("pointermove", onPointerMove, true);
     window.removeEventListener("pointerup", onPointerUp, true);
+    window.removeEventListener("pointercancel", cancelDrag, true);
     window.removeEventListener("keydown", onKeydown);
+    cancelDrag();
     api.value?.series.detachPrimitive(primitive);
   });
 
