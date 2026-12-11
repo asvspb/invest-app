@@ -72,7 +72,7 @@
 .scr-compact { width: 100%; table-layout: fixed; font-size: 0.8rem; }
 .scr-compact th, .scr-compact td { padding: 0.32rem 0.45rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scr-compact .scr-cat { font-size: 0.74rem; color: var(--color-text-secondary); }
-.scr-compact .scr-add-col { width: 2.2rem; text-align: center; }
+.scr-compact .scr-add-col { width: 3rem; text-align: center; text-overflow: clip; }
 .scr-compact .scr-add-btn { padding: 0.05rem 0.45rem; line-height: 1.2; }
 .scr-compact th:first-child, .scr-compact td:first-child { width: 3rem; }
 
