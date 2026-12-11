@@ -15,6 +15,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   inspect: [item: ScreenerItem];
   addSandbox: [item: ScreenerItem];
+  removeSandbox: [item: ScreenerItem];
   sort: [key: ScreenerSortKey];
 }>();
 
@@ -147,9 +148,9 @@ const fmtVol = (v: number | null): string => {
         </td>
         <td class="scr-add-col">
           <button v-if="props.group !== 'indices' && item.passedGates" type="button"
-            class="btn btn-secondary btn-sm scr-add-btn"
-            :title="inSandbox(item.secid) ? 'Уже в конструкторе' : `Добавить ${item.secid} в конструктор`"
-            @click="emit('addSandbox', item)">
+            class="btn btn-sm scr-add-btn" :class="inSandbox(item.secid) ? 'scr-add-btn-in' : 'btn-secondary'"
+            :title="inSandbox(item.secid) ? `Уже в конструкторе — клик уберёт ${item.secid}` : `Добавить ${item.secid} в конструктор`"
+            @click="inSandbox(item.secid) ? emit('removeSandbox', item) : emit('addSandbox', item)">
             {{ inSandbox(item.secid) ? "✓" : "+" }}
           </button>
         </td>

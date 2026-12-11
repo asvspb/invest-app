@@ -31,8 +31,13 @@ const {
   closeDetails,
 } = useScreener();
 
-const { draft: sandboxDraft, secidSet, addTicker, setPortfolioMode } = useSandboxStore();
+const { draft: sandboxDraft, secidSet, addTicker, removeTicker, setPortfolioMode } = useSandboxStore();
 const sandboxSecids = computed(() => sandboxDraft.value.rows.map((r) => r.secid));
+
+function onRemoveSandbox(item: ScreenerItem): void {
+  removeTicker(item.secid);
+  showToast(`${item.secid} убран из конструктора`, "info");
+}
 
 function onAddSandbox(item: ScreenerItem): void {
   const res = addTicker(item.secid);
@@ -130,7 +135,7 @@ function openSandboxTab(): void {
     <section class="data-section">
       <ScreenerTable :items="visibleItems" :group="activeGroup" :sandbox-secids="sandboxSecids"
         :sort-key="sortKey" :sort-dir="sortDir"
-        @inspect="openDetails" @add-sandbox="onAddSandbox" @sort="setSort" />
+        @inspect="openDetails" @add-sandbox="onAddSandbox" @remove-sandbox="onRemoveSandbox" @sort="setSort" />
     </section>
 
     <ScreenerScoreDrawer :item="selectedItem"

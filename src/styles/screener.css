@@ -68,6 +68,15 @@
 }
 .scr-grade-btn:hover { filter: brightness(0.96); }
 
+/* Кнопка «уже в конструкторе»: зелёная, клик убирает бумагу */
+.scr-add-btn-in {
+  color: var(--color-success);
+  background: var(--color-success-light);
+  border: 1px solid var(--color-success-border);
+  font-weight: 700;
+}
+.scr-add-btn-in:hover { filter: brightness(0.94); }
+
 /* Компактная таблица: помещается без горизонтального скролла */
 .scr-compact { width: 100%; table-layout: fixed; font-size: 0.8rem; }
 .scr-compact th, .scr-compact td { padding: 0.32rem 0.45rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
