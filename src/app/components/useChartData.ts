@@ -9,6 +9,8 @@ import type { ChartTimeframe } from "@shared/candles-aggregate";
 import { hasRsPane, rsPeer } from "./chart-tickers";
 
 const FETCH_TIMEOUT_MS = 8_000;
+/** Пауза перед тихим повтором: провайдер был недоступен, данные могли устареть. */
+const STALE_RETRY_DELAY_MS = 20_000;
 
 /** Calendar days of daily history to request: enough bars for SMA-200 on every tf. */
 const DAYS_BY_TF: Record<ChartTimeframe, number> = { D: 550, W: 1500, M: 2000, Y: 2000 };
@@ -57,12 +59,31 @@ export function useChartData() {
 
   let controller: AbortController | null = null;
   let requestSeq = 0;
+  let staleRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  let staleRetryDone = false;
 
   function applyResponse(resp: ChartResponse, seq: number): void {
     if (seq !== requestSeq) return; // superseded by a newer request
     source.value = resp.source ?? "";
     cached.value = resp.cached === true;
     stale.value = resp.stale === true;
+    if (resp.stale === true) {
+      // Служебная информация: провайдер не ответил, показан кеш.
+      console.info(`Chart ${ticker.value}: провайдер недоступен, показан кеш (${resp.source ?? "?"})`);
+      scheduleStaleRetry();
+    } else {
+      staleRetryDone = false;
+    }
+  }
+
+  /** Тихий повтор с принудительным обновлением: без него данные остались бы старыми. */
+  function scheduleStaleRetry(): void {
+    if (staleRetryDone) return;
+    staleRetryDone = true;
+    staleRetryTimer = setTimeout(() => {
+      staleRetryTimer = null;
+      void refresh(true);
+    }, STALE_RETRY_DELAY_MS);
   }
 
   function applyResult(
@@ -122,14 +143,22 @@ export function useChartData() {
   });
 
   watch([ticker, tf], () => {
+    staleRetryDone = false;
+    if (staleRetryTimer) {
+      clearTimeout(staleRetryTimer);
+      staleRetryTimer = null;
+    }
     void refresh();
   });
   onMounted(() => {
+    // Без принудительного обновления: сервер сам решает, отстают ли данные
+    // (провайдеры лимитируют частоту запросов — лишний запрос = 429).
     void refresh();
   });
   onUnmounted(() => {
     requestSeq += 1;
     controller?.abort();
+    if (staleRetryTimer) clearTimeout(staleRetryTimer);
   });
 
   return { ticker, tf, candles, loading, error, rsError, source, cached, stale, refresh, rsPoints };

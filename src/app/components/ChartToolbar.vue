@@ -152,9 +152,10 @@ onUnmounted(() => {
       </div>
     </div>
     <div class="tv-right">
-      <span v-if="sourceText(source, cached)" class="tv-source" data-testid="chart-source">
+      <!-- stale — служебный признак в data-атрибуте: в интерфейсе не показываем. -->
+      <span v-if="sourceText(source, cached)" class="tv-source" data-testid="chart-source"
+        :data-stale="stale ? 'true' : undefined">
         <span class="tv-source-text">{{ sourceText(source, cached) }}</span>
-        <span v-if="stale" class="tv-stale" title="Провайдер недоступен — показан кеш">устарело</span>
       </span>
       <button type="button" class="tv-rail-btn" :disabled="loading" aria-label="Обновить" title="Обновить"
         @click="emit('refresh')">

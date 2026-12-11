@@ -34,7 +34,16 @@ export function isSupportedTicker(ticker: string): boolean {
   return isExternalTicker(ticker) || isMoexTicker(ticker);
 }
 
+/** TTL кеша: дневной ряд меняется раз в сутки. Клиент принудительно обновляет
+ *  данные при открытии вкладки, поэтому фоновая частота держится низкой —
+ *  внешние провайдеры (Yahoo) отвечают 429 на частые запросы. */
 const FEED_TTL_MS = 60 * 60 * 1000;
+/** Когда хранилище отстаёт от ожидаемого дня — проверяем провайдера чаще. */
+const BEHIND_TTL_MS = 20 * 60 * 1000;
+/** После неудачи не дёргаем провайдера: внешние источники лимитируют частоту запросов. */
+const ERROR_BACKOFF_MS = 15 * 60 * 1000;
+/** MOEX публикует дневной бар вечером; до этого часа свежих баров не бывает. */
+const SESSION_PUBLISH_UTC_HOUR = 16;
 const DEFAULT_HISTORY_DAYS = 550;
 const MOEX_SOURCE = "moex_iss";
 const MS_PER_DAY = 86_400_000;
@@ -52,11 +61,25 @@ export interface ChartFeedResult {
   source: string;
 }
 
-function metaIsFresh(meta: FeedMeta | null): boolean {
-  if (!meta || meta.status !== "ok") return false;
+function metaIsFresh(meta: FeedMeta | null, ttlMs: number): boolean {
+  if (!meta) return false;
   const fetched = Date.parse(meta.last_fetched_at);
   if (Number.isNaN(fetched)) return false;
-  return Date.now() - fetched < FEED_TTL_MS;
+  const age = Date.now() - fetched;
+  // После неудачи — откат, иначе каждый запрос клиента снова долбит провайдера.
+  if (meta.status === "error") return age < ERROR_BACKOFF_MS;
+  return age < ttlMs;
+}
+
+/**
+ * Последний рабочий день, бар за который провайдер уже должен был опубликовать.
+ * До вечера (по UTC) свежим считается предыдущий день — сессия ещё не закрыта.
+ */
+export function lastExpectedTradeDay(now: Date = new Date()): string {
+  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  if (now.getUTCHours() < SESSION_PUBLISH_UTC_HOUR) day.setUTCDate(day.getUTCDate() - 1);
+  while (day.getUTCDay() === 0 || day.getUTCDay() === 6) day.setUTCDate(day.getUTCDate() - 1);
+  return day.toISOString().slice(0, 10);
 }
 
 /**
@@ -122,10 +145,14 @@ export async function loadChartSeries(
   const stored = readDailyCandles(db, ticker);
   const firstTradeDate = readFirstTradeDate(db, ticker);
   const cachedCovers = reachesWindow(firstTradeDate, historyDays);
-  if (!options.refresh && metaIsFresh(meta) && stored.length > 0 && cachedCovers) {
-    return { points: stored, cached: true, stale: false, source: meta?.source ?? "" };
-  }
   const lastTradeDate = readLastTradeDate(db, ticker);
+  // Хранилище отстаёт от ожидаемого дня — провайдер, возможно, уже отдал новый бар.
+  const behind = lastTradeDate !== null && lastTradeDate < lastExpectedTradeDay();
+  const ttl = behind ? BEHIND_TTL_MS : FEED_TTL_MS;
+  if (!options.refresh && metaIsFresh(meta, ttl) && stored.length > 0 && cachedCovers) {
+    // Кеш после неудачной попытки отдаём с признаком «устарело» (в UI не показывается).
+    return { points: stored, cached: true, stale: meta?.status === "error", source: meta?.source ?? "" };
+  }
   try {
     const from = nextFetchFrom(firstTradeDate, lastTradeDate, historyDays);
     const fresh = await fetchFresh(ticker, from);

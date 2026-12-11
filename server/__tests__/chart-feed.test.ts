@@ -1,13 +1,29 @@
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyChartSchema } from "../chart-schema";
-import { loadChartSeries, nextFetchFrom } from "../chart-feed";
+import { lastExpectedTradeDay, loadChartSeries, nextFetchFrom } from "../chart-feed";
 import type { DailyCandle } from "../../src/shared/candles-aggregate";
 
 const MS_PER_DAY = 86_400_000;
 
 function windowStart(historyDays: number): string {
   return new Date(Date.now() - historyDays * MS_PER_DAY).toISOString().slice(0, 10);
+}
+
+function yahooJson(dates: string[]): string {
+  return JSON.stringify({
+    chart: {
+      result: [{
+        timestamp: dates.map((d) => Math.floor(Date.parse(`${d}T00:00:00Z`) / 1000)),
+        indicators: {
+          quote: [{
+            open: dates.map(() => 1), high: dates.map(() => 1),
+            low: dates.map(() => 1), close: dates.map(() => 1), volume: dates.map(() => 1),
+          }],
+        },
+      }],
+    },
+  });
 }
 
 describe("chart-feed: граница догрузки", () => {
@@ -64,10 +80,16 @@ describe("chart-feed: last_trade_date берётся из хранилища", (
       { date: "2026-12-08", open: 1, high: 1, low: 1, close: 1 },
       { date: "2026-12-09", open: 2, high: 2, low: 2, close: 2 },
     ];
-    globalThis.fetch = vi.fn(async () => new Response(
-      ["Date,Open,High,Low,Close", ...rows.map((r) => `${r.date},${r.open},${r.high},${r.low},${r.close}`)].join("\n"),
-      { status: 200 },
-    )) as typeof fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("yahoo")) {
+        return new Response(yahooJson(rows.map((r) => r.date)), { status: 200 });
+      }
+      return new Response(
+        ["Date,Open,High,Low,Close", ...rows.map((r) => `${r.date},${r.open},${r.high},${r.low},${r.close}`)].join("\n"),
+        { status: 200 },
+      );
+    }) as typeof fetch;
 
     await loadChartSeries(db, "xauusd", { refresh: true });
     const meta = db.prepare("SELECT last_trade_date FROM chart_feed_meta WHERE ticker = ?")
@@ -81,28 +103,48 @@ describe("chart-feed: last_trade_date берётся из хранилища", (
 
   it("свежий кеш не покрывает более широкое окно → backfill, а не отдача короткого ряда", async () => {
     // Первый ответ покрывает окно 550 (но не 1000), второй — оба.
-    const csv = (depth: number): string => [
-      "Date,Open,High,Low,Close",
-      ...Array.from({ length: Math.floor(depth / 7) }, (_, k) =>
-        `${new Date(Date.now() - (k * 7 + 1) * MS_PER_DAY).toISOString().slice(0, 10)},1,1,1,1`),
-    ].join("\n");
-    const urls: string[] = [];
+    const dates = (depth: number): string[] =>
+      Array.from({ length: Math.floor(depth / 7) }, (_, k) =>
+        new Date(Date.now() - (k * 7 + 1) * MS_PER_DAY).toISOString().slice(0, 10));
+    const csv = (list: string[]): string =>
+      ["Date,Open,High,Low,Close", ...list.map((d) => `${d},1,1,1,1`)].join("\n");
+    let fetches = 0;
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      urls.push(String(input));
-      return new Response(csv(urls.length === 1 ? 540 : 1030), { status: 200 });
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const depth = fetches === 0 ? 540 : 1030;
+      fetches += 1;
+      if (url.includes("yahoo")) return new Response(yahooJson(dates(depth)), { status: 200 });
+      return new Response(csv(dates(depth)), { status: 200 });
     }) as typeof fetch;
 
     const first = await loadChartSeries(db, "xauusd", { historyDays: 550 });
     expect(first.cached).toBe(false);
-    expect(urls).toHaveLength(1);
+    expect(fetches).toBe(1);
 
     const wider = await loadChartSeries(db, "xauusd", { historyDays: 1000 });
     expect(wider.cached).toBe(false);
-    expect(urls).toHaveLength(2);
+    expect(fetches).toBe(2);
     // После backfill то же окно снова отдаётся из кеша.
     const again = await loadChartSeries(db, "xauusd", { historyDays: 1000 });
     expect(again.cached).toBe(true);
-    expect(urls).toHaveLength(2);
+    expect(fetches).toBe(2);
   });
 });
 
+describe("chart-feed: ожидаемый торговый день", () => {
+  it("в выходные свежим считается пятница", () => {
+    // Суббота 2026-12-12.
+    expect(lastExpectedTradeDay(new Date("2026-12-12T20:00:00Z"))).toBe("2026-12-11");
+    // Воскресенье 2026-12-13.
+    expect(lastExpectedTradeDay(new Date("2026-12-13T20:00:00Z"))).toBe("2026-12-11");
+  });
+
+  it("до закрытия сессии свежим считается предыдущий день", () => {
+    // Пятница 2026-12-11, 10:00 UTC — сессия ещё идёт, бара за 11-е ещё нет.
+    expect(lastExpectedTradeDay(new Date("2026-12-11T10:00:00Z"))).toBe("2026-12-10");
+  });
+
+  it("после закрытия сессии — текущий день", () => {
+    expect(lastExpectedTradeDay(new Date("2026-12-11T20:00:00Z"))).toBe("2026-12-11");
+  });
+});

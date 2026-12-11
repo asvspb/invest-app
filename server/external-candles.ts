@@ -1,9 +1,11 @@
 /**
- * @fileoverview External daily candles: Stooq CSV with automatic Yahoo Finance v8
+ * @fileoverview External daily candles: Yahoo Finance v8 with automatic Stooq CSV
  * fallback (plan-charts-v2 §2, Этап 1). Whitelisted tickers only.
  *
- * Stooq serves plain CSV; Yahoo returns a JSON chart envelope. Both are parsed
+ * Yahoo returns a JSON chart envelope, Stooq serves plain CSV. Both are parsed
  * defensively: an HTTP 200 with a rate-limit text must never reach the cache.
+ * Yahoo — основной источник: Stooq с нашей сети отдаёт 403/HTML-челлендж,
+ * а Yahoo лимитирует частоту запросов, поэтому лишних обращений к нему нет.
  */
 
 import { fetchWithTimeout, isHostCoolingDown } from "./http";
@@ -32,6 +34,9 @@ export function isExternalTicker(ticker: string): boolean {
 }
 
 const STOOQ_URL = "https://stooq.com/q/d/l/?s=";
+/** Yahoo и Stooq режут запросы с голым "Mozilla/5.0" — нужен полный UA браузера. */
+const EXTERNAL_UA =
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const YAHOO_URL = "https://query1.finance.yahoo.com/v8/finance/chart/";
 const STOOQ_HEADER = "Date,Open,High,Low,Close";
 const MS_PER_DAY = 86_400_000;
@@ -137,7 +142,10 @@ export function yahooPeriod2(): number {
 async function fetchStooq(spec: ExternalTickerSpec): Promise<DailyCandle[]> {
   const url = `${STOOQ_URL}${spec.stooq}&i=d`;
   if (isHostCoolingDown(url)) throw new Error(`stooq: host cooling down`);
-  const resp = await fetchWithTimeout(url);
+  const resp = await fetchWithTimeout(url, {
+    headers: { "User-Agent": EXTERNAL_UA, Accept: "text/csv,*/*" },
+    retries: 1,
+  });
   if (!resp.ok) throw new Error(`stooq: HTTP ${resp.status}`);
   return parseStooqCsv(await resp.text());
 }
@@ -146,7 +154,10 @@ async function fetchYahoo(spec: ExternalTickerSpec, from: string | null): Promis
   const url = `${YAHOO_URL}${encodeURIComponent(spec.yahoo)}`
     + `?interval=1d&period1=${yahooPeriod1(from)}&period2=${yahooPeriod2()}`;
   if (isHostCoolingDown(url)) throw new Error(`yahoo: host cooling down`);
-  const resp = await fetchWithTimeout(url);
+  const resp = await fetchWithTimeout(url, {
+    headers: { "User-Agent": EXTERNAL_UA, Accept: "application/json" },
+    retries: 1,
+  });
   if (!resp.ok) throw new Error(`yahoo: HTTP ${resp.status}`);
   return parseYahooChart(await resp.json());
 }
@@ -166,15 +177,17 @@ export async function fetchExternalDaily(
 ): Promise<ExternalFetchResult> {
   const spec = EXTERNAL_TICKERS[ticker];
   if (!spec) throw new Error(`unknown external ticker ${ticker}`);
-  let stooqError: Error | null = null;
-  try {
-    return { candles: await fetchStooq(spec), source: "stooq" };
-  } catch (error) {
-    stooqError = error as Error;
-  }
+  let yahooError: Error | null = null;
   try {
     return { candles: await fetchYahoo(spec, from), source: "yahoo" };
-  } catch (yahooError) {
-    throw new Error(`external ${ticker}: stooq failed (${stooqError.message}), yahoo failed (${(yahooError as Error).message})`);
+  } catch (error) {
+    yahooError = error as Error;
+  }
+  try {
+    return { candles: await fetchStooq(spec), source: "stooq" };
+  } catch (stooqError) {
+    throw new Error(
+      `external ${ticker}: yahoo failed (${yahooError.message}), stooq failed (${(stooqError as Error).message})`,
+    );
   }
 }

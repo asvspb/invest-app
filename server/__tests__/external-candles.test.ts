@@ -92,25 +92,42 @@ describe("external-candles: whitelist и fallback", () => {
     expect(isExternalTicker("IMOEX")).toBe(false);
   });
 
-  it("Stooq 403 → fallback на Yahoo", async () => {
+  it("Yahoo отдаёт данные", async () => {
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.startsWith("https://stooq.com")) return new Response("Forbidden", { status: 403 });
-      const json = {
-        chart: {
-          result: [{
-            timestamp: [1_767_225_600],
-            indicators: { quote: [{ open: [1], high: [2], low: [0.5], close: [1.5], volume: [7] }] },
-          }],
-        },
-      };
-      return new Response(JSON.stringify(json), { status: 200 });
+      if (url.startsWith("https://query1.finance.yahoo.com")) {
+        const json = {
+          chart: {
+            result: [{
+              timestamp: [1_767_225_600],
+              indicators: { quote: [{ open: [1], high: [2], low: [0.5], close: [1.5], volume: [7] }] },
+            }],
+          },
+        };
+        return new Response(JSON.stringify(json), { status: 200 });
+      }
+      return new Response("Forbidden", { status: 403 });
     }) as typeof fetch;
 
     const result = await fetchExternalDaily("xauusd", null);
     expect(result.source).toBe("yahoo");
     expect(result.candles).toHaveLength(1);
     expect(result.candles[0]!.close).toBe(1.5);
+  });
+
+  it("Yahoo недоступен → запасной Stooq", async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith("https://stooq.com")) {
+        return new Response("Date,Open,High,Low,Close\n2026-12-08,104,108,103,107", { status: 200 });
+      }
+      return new Response("Too Many Requests", { status: 429 });
+    }) as typeof fetch;
+
+    const result = await fetchExternalDaily("xauusd", null);
+    expect(result.source).toBe("stooq");
+    expect(result.candles).toHaveLength(1);
+    expect(result.candles[0]!.close).toBe(107);
   });
 
   it("ошибка обоих источников пробрасывается наружу", async () => {
