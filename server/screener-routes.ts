@@ -10,7 +10,7 @@ import { evaluateCorpRubCandidates, evaluateOfzCandidates, evaluateReplacementCa
 import { evaluateEquityCandidates } from "../src/shared/screener-equities";
 import { evaluateFundCandidates, evaluateGoldCandidates } from "../src/shared/screener-funds-gold";
 import { evaluateIndexCandidates } from "../src/shared/screener-indices";
-import type { ScreenerEvalContext, ScreenerGroup } from "../src/shared/screener-types";
+import type { ScreenerEvalContext, ScreenerGroup, ScreenerStrategyMode } from "../src/shared/screener-types";
 
 const ALLOWED_GROUPS = new Set<ScreenerGroup>([
   "ofz", "corp_bonds", "replacement", "funds", "gold", "equities", "indices",
@@ -36,10 +36,12 @@ export function registerScreenerRoutes(app: Express): void {
     }
     const group = groupRaw as ScreenerGroup;
     const refresh = req.query.refresh === "1" || req.query.refresh === "true";
+    const strategyMode: ScreenerStrategyMode = req.query.mode === "htm" ? "htm" : "active";
     const ctx: ScreenerEvalContext = {
       asOfDate: mskToday(),
       keyRatePercent: getCachedKeyRate(),
       horizonYears: parseHorizon(req.query.horizon),
+      strategyMode,
     };
 
     try {

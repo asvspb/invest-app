@@ -97,10 +97,14 @@ export function parseBondsFromIss(
       ?? 0;
     const durDays = num(cell(md, mdTbl.columns, "DURATION"))
       ?? num(cell(sec, secTbl.columns, "DURATION"));
+    const callOfferDate = iso(cell(sec, secTbl.columns, "CALLOPTIONDATE"));
+    const putOfferDate = iso(cell(sec, secTbl.columns, "PUTOPTIONDATE"));
     const offerDate = ["OFFERDATE", "PUTOPTIONDATE", "CALLOPTIONDATE"]
       .map((k) => iso(cell(sec, secTbl.columns, k)))
       .filter((d): d is string => d !== null)
       .sort()[0] ?? null;
+    const lastTradeDate = iso(cell(sec, secTbl.columns, "PREVDATE"))
+      ?? iso(cell(md, mdTbl.columns, "LASTBTRADE"));
 
     out.push({
       secid,
@@ -115,6 +119,9 @@ export function parseBondsFromIss(
       listLevel: num(cell(sec, secTbl.columns, "LISTLEVEL")) ?? 3,
       matDate: iso(cell(sec, secTbl.columns, "MATDATE")),
       offerDate,
+      callOfferDate,
+      putOfferDate,
+      lastTradeDate,
       yieldPercent,
       durationYears: durDays !== null && durDays > 0 ? Number((durDays / DAYS_PER_YEAR).toFixed(2)) : null,
       dailyVolumeRub: pickVolumeRub(md, mdTbl.columns, fxRate, isFxBoard),

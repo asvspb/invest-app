@@ -12,6 +12,7 @@ import {
   normalizeBreakdown,
   resolveIssuerTier,
 } from "./screener-registry";
+import { htmCreditBreakdown, htmEffectiveMaturity, htmGateReasons, htmOfzBreakdown, isHtm } from "./screener-htm";
 import type {
   RawBondCandidate,
   ScoreBreakdownItem,
@@ -36,18 +37,23 @@ const REP_ALLOWED_FX = new Set(["USD", "EUR", "CNY"]);
 
 function evaluateSingleOfz(row: RawBondCandidate, ctx: ScreenerEvalContext): ScreenerItem {
   const reasons: string[] = [];
+  const htm = isHtm(ctx);
   if (row.pricePercent <= 0 || row.faceValue <= 0) reasons.push("Нет рыночной котировки");
   if (row.bondType !== FIXED_COUPON) {
     reasons.push("Плавающий/индексируемый купон или амортизация (не ОФЗ-ПД)");
   }
-  if (row.offerDate !== null && row.offerDate > ctx.asOfDate) reasons.push("Наличие оферты");
-  const dtm = daysToMaturity(row.matDate, ctx.asOfDate);
-  if (dtm === null || dtm < MIN_DAYS_TO_MATURITY) reasons.push("До погашения менее 90 дней");
+  if (htm) {
+    reasons.push(...htmGateReasons(row, ctx));
+  } else {
+    if (row.offerDate !== null && row.offerDate > ctx.asOfDate) reasons.push("Наличие оферты");
+    const dtmA = daysToMaturity(row.matDate, ctx.asOfDate);
+    if (dtmA === null || dtmA < MIN_DAYS_TO_MATURITY) reasons.push("До погашения менее 90 дней");
+    if (!row.marketClosed && row.dailyVolumeRub < OFZ_MIN_VOLUME_RUB) {
+      reasons.push("Низкий дневной оборот (< 20 млн ₽)");
+    }
+  }
   if (row.yieldPercent <= 0 || row.yieldPercent > OFZ_MAX_YIELD) {
     reasons.push("Некорректная или нерыночная доходность YTM");
-  }
-  if (!row.marketClosed && row.dailyVolumeRub < OFZ_MIN_VOLUME_RUB) {
-    reasons.push("Низкий дневной оборот (< 20 млн ₽)");
   }
   const spreadBps = computeSpreadBps(row.bid, row.ask);
   if (spreadBps !== null && spreadBps > OFZ_MAX_SPREAD_BPS) {
@@ -57,18 +63,20 @@ function evaluateSingleOfz(row: RawBondCandidate, ctx: ScreenerEvalContext): Scr
   const lotCostRub = row.pricePercent > 0 && row.faceValue > 0
     ? Math.round((row.pricePercent / 100) * row.faceValue * row.lotSize)
     : null;
+  const effMat = htm ? htmEffectiveMaturity(row) : row.matDate;
   const passed = reasons.length === 0;
   if (!passed) {
     return {
       secid: row.secid, isin: row.isin, shortName: row.shortName, group: "ofz",
       subCategoryRu: "ОФЗ-ПД", grade: "REJECT", score: 0, passedGates: false,
       rejectReasonsRu: reasons, yieldOrTerPercent: row.yieldPercent > 0 ? row.yieldPercent : null,
-      durationYears: row.durationYears, maturityDate: row.matDate, lotCostRub,
+      durationYears: row.durationYears, maturityDate: effMat, lotCostRub,
       dailyVolumeRub: row.dailyVolumeRub, spreadBps, currency: "RUB",
       iis3Eligible: true, ldvEligible: true, breakdown: [],
     };
   }
 
+  const dtm = daysToMaturity(effMat, ctx.asOfDate);
   const dur = row.durationYears ?? Math.max(0.25, (dtm ?? 365) / 365);
   const targetDur = Math.min(Math.max(1, ctx.horizonYears), 4.5);
   const ytmPts = clamp01((row.yieldPercent - (ctx.keyRatePercent - 3)) / 5) * 40;
@@ -79,7 +87,9 @@ function evaluateSingleOfz(row: RawBondCandidate, ctx: ScreenerEvalContext): Scr
   const durPts = clamp01(1 - Math.abs(dur - targetDur) / 4) * 20;
   const discPts = clamp01((100 - row.pricePercent) / 25) * 10;
 
-  const rawBreakdown: ScoreBreakdownItem[] = [
+  const rawBreakdown: ScoreBreakdownItem[] = htm
+    ? htmOfzBreakdown(row, ctx, spreadBps)
+    : [
     { key: "ytm", labelRu: "Премия YTM к КС ЦБ", points: ytmPts, maxPoints: 40, actualRu: `YTM ${row.yieldPercent.toFixed(2)} % (КС ${ctx.keyRatePercent.toFixed(1)} %)`, provenance: "fact_iss" },
     { key: "liq", labelRu: "Ликвидность и узость спреда", points: volPts + spPts, maxPoints: 30, actualRu: `${Math.round(row.dailyVolumeRub / 1e6)} млн ₽/д · спред ${spreadBps !== null ? `${spreadBps} б.п.` : "стакан закрыт"}`, provenance: "fact_iss" },
     { key: "dur_disc", labelRu: "Дюрация к горизонту H и дисконт", points: durPts + discPts, maxPoints: 30, actualRu: `D = ${dur.toFixed(2)} г. (цель ${targetDur.toFixed(1)}) · цена ${row.pricePercent.toFixed(1)} %`, provenance: "model" },
@@ -89,28 +99,33 @@ function evaluateSingleOfz(row: RawBondCandidate, ctx: ScreenerEvalContext): Scr
     secid: row.secid, isin: row.isin, shortName: row.shortName, group: "ofz",
     subCategoryRu: "ОФЗ-ПД", grade: gradeForScore(true, score), score, passedGates: true,
     rejectReasonsRu: [], yieldOrTerPercent: row.yieldPercent, durationYears: dur,
-    maturityDate: row.matDate, lotCostRub, dailyVolumeRub: row.dailyVolumeRub,
+    maturityDate: effMat, lotCostRub, dailyVolumeRub: row.dailyVolumeRub,
     spreadBps, currency: "RUB", iis3Eligible: true, ldvEligible: true, breakdown,
   };
 }
 
 function evaluateSingleReplacement(row: RawBondCandidate, ctx: ScreenerEvalContext): ScreenerItem {
   const reasons: string[] = [];
+  const htm = isHtm(ctx);
   if (row.pricePercent <= 0 || row.faceValue <= 0) reasons.push("Нет рыночной котировки");
   if (row.listLevel > 2) reasons.push("Уровень листинга ниже 2-го (3-й эшелон)");
   if (isSubordinatedPattern(row.shortName, row.secid) || !row.matDate) {
     reasons.push("Субординированный или бессрочный выпуск");
   }
-  if (row.offerDate !== null && row.offerDate > ctx.asOfDate) reasons.push("Наличие оферты");
+  if (htm) {
+    reasons.push(...htmGateReasons(row, ctx));
+  } else {
+    if (row.offerDate !== null && row.offerDate > ctx.asOfDate) reasons.push("Наличие оферты");
+    const dtmA = daysToMaturity(row.matDate, ctx.asOfDate);
+    if (dtmA === null || dtmA < MIN_DAYS_TO_MATURITY) reasons.push("До погашения менее 90 дней");
+    if (!row.marketClosed && row.dailyVolumeRub < REP_MIN_VOLUME_RUB) {
+      reasons.push("Низкий дневной оборот (< 5 млн ₽)");
+    }
+  }
   const issuer = resolveIssuerTier(row.shortName, row.secid);
   if (!issuer) reasons.push("Эмитент вне подтверждённого тира AAA/AA экспортёров");
-  const dtm = daysToMaturity(row.matDate, ctx.asOfDate);
-  if (dtm === null || dtm < MIN_DAYS_TO_MATURITY) reasons.push("До погашения менее 90 дней");
   if (row.yieldPercent < REP_MIN_YIELD || row.yieldPercent > REP_MAX_YIELD) {
     reasons.push("Аномальная валютная YTM (вне коридора 1–15 %)");
-  }
-  if (!row.marketClosed && row.dailyVolumeRub < REP_MIN_VOLUME_RUB) {
-    reasons.push("Низкий дневной оборот (< 5 млн ₽)");
   }
   const spreadBps = computeSpreadBps(row.bid, row.ask);
   if (spreadBps !== null && spreadBps > REP_MAX_SPREAD_BPS) {
@@ -124,13 +139,14 @@ function evaluateSingleReplacement(row: RawBondCandidate, ctx: ScreenerEvalConte
     ? Math.round((row.pricePercent / 100) * row.faceValue * fxRate * row.lotSize)
     : null;
   const subCategoryRu = `Замещающая ${currency}`;
+  const effMat = htm ? htmEffectiveMaturity(row) : row.matDate;
   const passed = reasons.length === 0;
   if (!passed) {
     return {
       secid: row.secid, isin: row.isin, shortName: row.shortName, group: "replacement",
       subCategoryRu, grade: "REJECT", score: 0, passedGates: false, rejectReasonsRu: reasons,
       yieldOrTerPercent: row.yieldPercent > 0 ? row.yieldPercent : null,
-      durationYears: row.durationYears, maturityDate: row.matDate, lotCostRub,
+      durationYears: row.durationYears, maturityDate: effMat, lotCostRub,
       dailyVolumeRub: row.dailyVolumeRub, spreadBps, currency,
       iis3Eligible: true, ldvEligible: true, breakdown: [],
     };
@@ -144,7 +160,9 @@ function evaluateSingleReplacement(row: RawBondCandidate, ctx: ScreenerEvalConte
     : clamp01(Math.log10(row.dailyVolumeRub / REP_MIN_VOLUME_RUB) / Math.log10(20)) * 10;
   const spPts = spreadBps === null ? 3 : clamp01((REP_MAX_SPREAD_BPS - spreadBps) / 70) * 5;
 
-  const rawBreakdown: ScoreBreakdownItem[] = [
+  const rawBreakdown: ScoreBreakdownItem[] = htm
+    ? htmCreditBreakdown(row, ctx, spreadBps, issuer?.tier ?? "AA", 3, 7, REP_MAX_SPREAD_BPS)
+    : [
     { key: "credit", labelRu: "Кредитный тир эмитента", points: creditPts, maxPoints: 35, actualRu: `${issuer?.issuerRu} (${issuer?.tier})`, provenance: "passport" },
     { key: "ytm", labelRu: "Валютная YTM в здоровом коридоре", points: ytmPts, maxPoints: 30, actualRu: `${row.yieldPercent.toFixed(2)} % в ${currency}`, provenance: "fact_iss" },
     { key: "lot", labelRu: "Гранулярность лота под гейт G8", points: lotPts, maxPoints: 20, actualRu: `Лот ≈ ${lotCostRub?.toLocaleString("ru-RU") ?? "—"} ₽`, provenance: "fact_cbr" },
@@ -155,7 +173,7 @@ function evaluateSingleReplacement(row: RawBondCandidate, ctx: ScreenerEvalConte
     secid: row.secid, isin: row.isin, shortName: row.shortName, group: "replacement",
     subCategoryRu, grade: gradeForScore(true, score), score, passedGates: true,
     rejectReasonsRu: [], yieldOrTerPercent: row.yieldPercent,
-    durationYears: row.durationYears, maturityDate: row.matDate, lotCostRub,
+    durationYears: row.durationYears, maturityDate: effMat, lotCostRub,
     dailyVolumeRub: row.dailyVolumeRub, spreadBps, currency,
     iis3Eligible: true, ldvEligible: true, breakdown,
   };
@@ -168,24 +186,29 @@ const CORP_MAX_DAYS = 4.5 * 365.25;
 
 function evaluateSingleCorpRub(row: RawBondCandidate, ctx: ScreenerEvalContext): ScreenerItem {
   const reasons: string[] = [];
+  const htm = isHtm(ctx);
   if (row.pricePercent <= 0 || row.faceValue <= 0) reasons.push("Нет рыночной котировки");
   if (row.bondType !== FIXED_COUPON) reasons.push("Не фиксированный купон (амортизация / флоатер)");
   if (row.listLevel > 2) reasons.push("Уровень листинга ниже 2-го (3-й эшелон)");
   if (isSubordinatedPattern(row.shortName, row.secid) || !row.matDate) {
     reasons.push("Субординированный или бессрочный выпуск");
   }
-  if (row.offerDate !== null && row.offerDate > ctx.asOfDate) reasons.push("Наличие оферты");
+  if (htm) {
+    reasons.push(...htmGateReasons(row, ctx));
+  } else {
+    if (row.offerDate !== null && row.offerDate > ctx.asOfDate) reasons.push("Наличие оферты");
+    const dtmA = daysToMaturity(row.matDate, ctx.asOfDate);
+    if (dtmA === null || dtmA < MIN_DAYS_TO_MATURITY || dtmA > CORP_MAX_DAYS) {
+      reasons.push("Срок до погашения вне окна 90 дн. – 4,5 г.");
+    }
+    if (!row.marketClosed && row.dailyVolumeRub < CORP_MIN_VOLUME_RUB) {
+      reasons.push("Низкий дневной оборот (< 10 млн ₽)");
+    }
+  }
   const issuer = resolveIssuerTier(row.shortName, row.secid);
   if (!issuer) reasons.push("Эмитент вне подтверждённого тира AAA/AA");
-  const dtm = daysToMaturity(row.matDate, ctx.asOfDate);
-  if (dtm === null || dtm < MIN_DAYS_TO_MATURITY || dtm > CORP_MAX_DAYS) {
-    reasons.push("Срок до погашения вне окна 90 дн. – 4,5 г.");
-  }
   if (row.yieldPercent <= 0 || row.yieldPercent - ctx.keyRatePercent > CORP_MAX_SPREAD_OVER_KR_PP) {
     reasons.push("Аномальный кредитный спред к КС (> 600 б.п.)");
-  }
-  if (!row.marketClosed && row.dailyVolumeRub < CORP_MIN_VOLUME_RUB) {
-    reasons.push("Низкий дневной оборот (< 10 млн ₽)");
   }
   const spreadBps = computeSpreadBps(row.bid, row.ask);
   if (spreadBps !== null && spreadBps > CORP_MAX_SPREAD_BPS) {
@@ -196,25 +219,28 @@ function evaluateSingleCorpRub(row: RawBondCandidate, ctx: ScreenerEvalContext):
     ? Math.round((row.pricePercent / 100) * row.faceValue * row.lotSize)
     : null;
   const subCategoryRu = issuer ? `Корпорат ${issuer.tier}` : "Корпорат RUB";
+  const effMat = htm ? htmEffectiveMaturity(row) : row.matDate;
   if (reasons.length > 0 || !issuer) {
     return {
       secid: row.secid, isin: row.isin, shortName: row.shortName, group: "corp_bonds",
       subCategoryRu, grade: "REJECT", score: 0, passedGates: false, rejectReasonsRu: reasons,
       yieldOrTerPercent: row.yieldPercent > 0 ? row.yieldPercent : null,
-      durationYears: row.durationYears, maturityDate: row.matDate, lotCostRub,
+      durationYears: row.durationYears, maturityDate: effMat, lotCostRub,
       dailyVolumeRub: row.dailyVolumeRub, spreadBps, currency: "RUB",
       iis3Eligible: true, ldvEligible: true, breakdown: [],
     };
   }
 
-  const dur = row.durationYears ?? Math.max(0.25, (dtm ?? 365) / 365);
+  const dur = row.durationYears ?? Math.max(0.25, (daysToMaturity(effMat, ctx.asOfDate) ?? 365) / 365);
   const creditPts = issuer.tier === "AAA" ? 35 : 24;
   const prem = row.yieldPercent - ctx.keyRatePercent;
   const ytmPts = clamp01((prem - 0.5) / 4) * 30;
   const durPts = clamp01(1 - Math.abs(dur - 2.0) / 2.2) * 20;
   const volPts = row.marketClosed ? 5 : clamp01(Math.log10(row.dailyVolumeRub / CORP_MIN_VOLUME_RUB) / Math.log10(20)) * 10;
   const spPts = spreadBps === null ? 3 : clamp01((CORP_MAX_SPREAD_BPS - spreadBps) / 45) * 5;
-  const rawBreakdown: ScoreBreakdownItem[] = [
+  const rawBreakdown: ScoreBreakdownItem[] = htm
+    ? htmCreditBreakdown(row, ctx, spreadBps, issuer.tier, ctx.keyRatePercent + 0.5, 4, CORP_MAX_SPREAD_BPS)
+    : [
     { key: "credit", labelRu: "Кредитный тир эмитента", points: creditPts, maxPoints: 35, actualRu: `${issuer.issuerRu} (${issuer.tier})`, provenance: "passport" },
     { key: "ytm", labelRu: "Премия YTM к КС (до 600 б.п.)", points: ytmPts, maxPoints: 30, actualRu: `YTM ${row.yieldPercent.toFixed(2)} % (+${prem.toFixed(2)} п.п. к КС)`, provenance: "fact_iss" },
     { key: "dur", labelRu: "Дюрация 1–3 года", points: durPts, maxPoints: 20, actualRu: `D = ${dur.toFixed(2)} г.`, provenance: "model" },
@@ -225,7 +251,7 @@ function evaluateSingleCorpRub(row: RawBondCandidate, ctx: ScreenerEvalContext):
     secid: row.secid, isin: row.isin, shortName: row.shortName, group: "corp_bonds",
     subCategoryRu, grade: gradeForScore(true, score), score, passedGates: true,
     rejectReasonsRu: [], yieldOrTerPercent: row.yieldPercent, durationYears: dur,
-    maturityDate: row.matDate, lotCostRub, dailyVolumeRub: row.dailyVolumeRub,
+    maturityDate: effMat, lotCostRub, dailyVolumeRub: row.dailyVolumeRub,
     spreadBps, currency: "RUB", iis3Eligible: true, ldvEligible: true, breakdown,
   };
 }

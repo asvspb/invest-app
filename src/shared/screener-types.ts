@@ -87,6 +87,12 @@ export interface RawBondCandidate {
   listLevel: number;
   matDate: string | null;
   offerDate: string | null;
+  /** Колл-оферта эмитента (REJECT в HtM). Отдельно от offerDate (активный режим). */
+  callOfferDate?: string | null;
+  /** Пут-оферта владельца (допустима в HtM, эффективное погашение). */
+  putOfferDate?: string | null;
+  /** Дата последней сделки (свежесть котировки в HtM). */
+  lastTradeDate?: string | null;
   yieldPercent: number;
   durationYears: number | null;
   dailyVolumeRub: number;
@@ -118,11 +124,15 @@ export interface RawGoldSpot {
   marketClosed?: boolean;
 }
 
+/** Стратегия отбора: «Активная» (дефолт) или «Держу до погашения (HtM)». */
+export type ScreenerStrategyMode = "active" | "htm";
+
 export interface ScreenerEvalContext {
   asOfDate: string;
   keyRatePercent: number;
   horizonYears: number;
   fxRates?: Record<string, number>;
+  strategyMode?: ScreenerStrategyMode;
 }
 
 export interface EquitySeriesPoint {

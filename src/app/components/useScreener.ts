@@ -1,6 +1,6 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { apiRequestJson } from "../api-client";
-import type { ScreenerCounts, ScreenerGroup, ScreenerItem, ScreenerResponse } from "@shared/screener-types";
+import type { ScreenerCounts, ScreenerGroup, ScreenerItem, ScreenerResponse, ScreenerStrategyMode } from "@shared/screener-types";
 
 export const SCREENER_GROUPS: ReadonlyArray<{ id: ScreenerGroup; label: string }> = [
   { id: "ofz", label: "ОФЗ" },
@@ -21,15 +21,30 @@ export const FUND_SUBFILTERS = [
 ] as const;
 
 const API_TIMEOUT_MS = 25_000;
+const STRATEGY_MODE_STORAGE_KEY = "screener-strategy-mode";
+const STRATEGY_MODES: ReadonlySet<string> = new Set(["active", "htm"]);
+
+export const BOND_SCREENER_GROUPS: ReadonlySet<ScreenerGroup> = new Set(["ofz", "corp_bonds", "replacement"]);
+
+function loadStrategyMode(): ScreenerStrategyMode {
+  try {
+    const raw = localStorage.getItem(STRATEGY_MODE_STORAGE_KEY);
+    return raw !== null && STRATEGY_MODES.has(raw) ? (raw as ScreenerStrategyMode) : "active";
+  } catch {
+    return "active";
+  }
+}
 
 async function fetchScreenerData(
   group: ScreenerGroup,
   horizon: number,
   refresh: boolean,
+  mode: ScreenerStrategyMode,
 ): Promise<ScreenerResponse> {
   const qs = new URLSearchParams({
     group,
     horizon: String(horizon),
+    mode,
     ...(refresh ? { refresh: "1" } : {}),
   });
   return apiRequestJson<ScreenerResponse>(`/api/screener?${qs.toString()}`, {
@@ -68,6 +83,7 @@ function sortValue(item: ScreenerItem, key: ScreenerSortKey): number | string | 
 
 export function useScreener() {
   const activeGroup = ref<ScreenerGroup>("ofz");
+  const strategyMode = ref<ScreenerStrategyMode>(loadStrategyMode());
   const sortKey = ref<ScreenerSortKey>("default");
   const sortDir = ref<1 | -1>(1);
   const horizonYears = ref(4);
@@ -84,7 +100,7 @@ export function useScreener() {
     loading.value = true;
     errorText.value = "";
     try {
-      const resp = await fetchScreenerData(activeGroup.value, horizonYears.value, refresh);
+      const resp = await fetchScreenerData(activeGroup.value, horizonYears.value, refresh, strategyMode.value);
       if (seq !== reqSeq) return;
       data.value = resp;
     } catch (err) {
@@ -130,6 +146,14 @@ export function useScreener() {
   }
 
   watch(activeGroup, () => void load(false));
+  watch(strategyMode, (mode) => {
+    try {
+      localStorage.setItem(STRATEGY_MODE_STORAGE_KEY, mode);
+    } catch {
+      // localStorage недоступен (приватный режим) — режим просто не сохранится
+    }
+    if (BOND_SCREENER_GROUPS.has(activeGroup.value)) void load(false);
+  });
   watch(horizonYears, () => {
     if (activeGroup.value === "ofz" || activeGroup.value === "gold") void load(false);
   });
@@ -140,6 +164,8 @@ export function useScreener() {
     sortKey,
     sortDir,
     setSort,
+    strategyMode,
+    setStrategyMode: (mode: ScreenerStrategyMode) => { strategyMode.value = mode; },
     horizonYears,
     showRejected,
     fundFilter,

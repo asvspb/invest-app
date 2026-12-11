@@ -6,10 +6,11 @@ import { useSandboxStore } from "../sandbox-store";
 import type { ScreenerItem } from "@shared/screener-types";
 import ScreenerScoreDrawer from "./ScreenerScoreDrawer.vue";
 import ScreenerTable from "./ScreenerTable.vue";
-import { FUND_SUBFILTERS, SCREENER_GROUPS, useScreener } from "./useScreener";
+import { BOND_SCREENER_GROUPS, FUND_SUBFILTERS, SCREENER_GROUPS, useScreener } from "./useScreener";
 
 const {
   activeGroup,
+  strategyMode,
   horizonYears,
   showRejected,
   fundFilter,
@@ -24,6 +25,7 @@ const {
   setSort,
   setGroup,
   setHorizon,
+  setStrategyMode,
   refreshAll,
   openDetails,
   closeDetails,
@@ -79,6 +81,18 @@ function openSandboxTab(): void {
           class="adv-preset" :class="{ 'adv-preset-active': activeGroup === g.id }"
           :aria-selected="activeGroup === g.id" @click="setGroup(g.id)">
           {{ g.label }}
+        </button>
+      </div>
+
+      <div v-if="BOND_SCREENER_GROUPS.has(activeGroup)" class="adv-presets" role="group" aria-label="Стратегия отбора">
+        <button type="button" class="adv-preset" :class="{ 'adv-preset-active': strategyMode === 'active' }"
+          aria-pressed="strategyMode === 'active'" @click="setStrategyMode('active')">
+          Активная
+        </button>
+        <button type="button" class="adv-preset" :class="{ 'adv-preset-active': strategyMode === 'htm' }"
+          aria-pressed="strategyMode === 'htm'" title="Держу до погашения: вход по спреду и свежести котировки, без гейта оборота"
+          @click="setStrategyMode('htm')">
+          До погашения (HtM)
         </button>
       </div>
 
