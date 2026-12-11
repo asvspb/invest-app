@@ -1,6 +1,6 @@
-# План развития вкладки «График» (v2): внешние котировки (Stooq), индикаторы и рисование
+# План развития вкладки «График» (v2): внешние котировки, индикаторы и рисование
 
-> Статус: **утверждены архитектурные решения (11.12.2026)**, ожидает внешнего ревью / реализации.
+> Статус: **обновлён после параноид-ревью (11.12.2026)**, разбит на 3 этапа.
 > Базовый документ: `docs/plan-charts.md`, реестр источников: `docs/data-sources.md`.
 
 ---
@@ -8,42 +8,49 @@
 ## 1. Утверждённые требования
 
 1. **Источники и тикеры (единый селектор):**
-   - **Stooq** (без ключа, CSV): `xauusd` (золото), `xagusd` (серебро), `xptusd` (платина), `hg.f` (медь), `cb.f` (Brent), `cl.f` (WTI), `dx.f` (DXY), `btc.v` (BTC).
-   - **MOEX ISS** (уже есть): `IMOEX`, `RGBI`, а также акции `TQBR`.
-2. **Таймфреймы:** переключение `D / W / M / Y` прямо на панели графика (как в TradingView), без внутридневных интервалов.
-3. **Единая разметка:** рисунки (уровни Фибоначчи, каналы, трендовые линии) привязываются к инструменту (`ticker`), а не к одному таймфрейму, и корректно отображаются при переключении `D / W / M / Y`.
-4. **Индикаторы:** мувинги (`SMA`, `EMA`) и `OBV` (с явной обработкой отсутствия объёмов на спотовых тикерах вроде `xauusd`).
-5. **Инструменты рисования:** нативный **Primitives API** `lightweight-charts` v5 (без сторонних зависимостей; сторонние пакеты вроде `lightweight-charts-line-tools` — только как резерв).
+   - **Внешние (Stooq + автоматический fallback Yahoo Finance v8):**
+     - Золото: `xauusd` / `GC=F`
+     - Серебро: `xagusd` / `SI=F`
+     - Платина: `xptusd` / `PL=F`
+     - Медь: `hg.f` / `HG=F`
+     - Нефть Brent: `cb.f` / `BZ=F`
+     - Нефть WTI: `cl.f` / `CL=F`
+     - Индекс доллара: `dx.f` / `DX-Y.NYB`
+     - Биткоин: `btc.v` / `BTC-USD`
+   - **MOEX ISS:** `IMOEX`, `RGBI`, а также акции `TQBR`.
+2. **Таймфреймы:** загрузка только дневных свечей (`D`), единая чистая агрегация `D → W / M / Y` в `src/shared/` (ISO-понедельник для `W`, `YYYY-MM-01` для `M`, `YYYY-01-01` для `Y`). Переключение `D / W / M / Y` на панели графика.
+3. **Индикаторы:** `SMA`, `EMA`, `OBV` (`{ points, hasVolume }`, проверка доли баров с `volume > 0` ≥ 80 %). Для `IMOEX` (где `VOLUME = null`, но есть `VALUE`) — явно скрывать OBV или помечать «по обороту ₽» (по умолчанию скрываем OBV при отсутствии `VOLUME`).
+4. **Инструменты рисования:** нативный **Primitives API** (`ISeriesPrimitive`) `lightweight-charts` v5 (трендовая линия, канал, уровни Фибоначчи).
+5. **Единая разметка и шкала:**
+   - Рисунки привязываются к `ticker` (не к таймфрейму) и проецируются через дробный логический индекс (`fractional logical`) в `src/shared/chart-geometry.ts`.
+   - `scaleMode: "linear"` зафиксирован для v2 (без переключения в `log`).
 
 ---
 
-## 2. Архитектура и Blast Radius
+## 2. Декомпозиция на 3 этапа
 
-### Бэкенд (`server/`)
-- `server/stooq.ts` (новый, `< 300` строк):
-  - Запрос `https://stooq.com/q/d/l/?s={symbol}&i={d|w|m|y}` через `fetchWithTimeout` (`AbortController`).
-  - Строгий серверный whitelist тикеров.
-  - Парсинг CSV `Date,Open,High,Low,Close[,Volume]`; если `Volume` отсутствует или `0`/`NaN`, поле `volume` остаётся `undefined`.
-  - TTL-кеш (1–6 ч) + fallback в SQLite (`stale: true` при недоступности/rate-limit Stooq).
-- `server/db.ts`:
-  - Новая таблица `chart_drawings`: `id TEXT PRIMARY KEY`, `ticker TEXT NOT NULL`, `tool_type TEXT NOT NULL` (`trendline` | `channel` | `fib`), `points_json TEXT NOT NULL` (`[{ time, price }]`), `style_json TEXT`, `created_at TEXT`.
-  - Кеш внешних свечей в SQLite (для stale-fallback).
-- `server/chartRoutes.ts`:
-  - Расширение `GET /api/chart` поддержкой тикеров Stooq, акций `TQBR` и таймфреймов `d / w / m / y` (агрегация дневных свечей MOEX ISS на сервере).
-  - CRUD `/api/chart/drawings` (`GET`, `POST`, `DELETE`) с защитой `requireWriteAccess`.
+### Этап 1: Данные, инкрементальный кеш и `GET /api/chart`
+- **БД (`server/db.ts`):**
+  - `chart_candles_daily(ticker, source, trade_date, open, high, low, close, volume, PRIMARY KEY (ticker, trade_date))`
+  - `chart_feed_meta(ticker PRIMARY KEY, source, last_fetched_at, last_trade_date, status)`
+- **Провайдер (`server/external-candles.ts`):**
+  - Whitelist тикеров, `fetchWithTimeout`, `isHostCoolingDown` (`server/http.ts`).
+  - Stooq (`i=d`) со строгой проверкой заголовка `Date,Open,High,Low,Close` и `rows.length > 0` (защита от HTTP 200 `Exceeded the daily hits limit`).
+  - Автоматический fallback на Yahoo Finance v8 chart JSON при 403/429/ошибке Stooq.
+  - Запрет записи пустого батча в SQLite; stale-fallback при недоступности обоих.
+- **Агрегация (`src/shared/candles-aggregate.ts` + тесты):**
+  - Чистая функция `aggregateDailyCandles(daily, timeframe: "D" | "W" | "M" | "Y")`.
+- **API (`server/chartRoutes.ts`):**
+  - Инкрементальная догрузка от `last_trade_date` для MOEX ISS (`IMOEX`, `RGBI`, `TQBR` с `VOLUME`) и внешних тикеров.
+  - `GET /api/chart?ticker=...&tf=D|W|M|Y`.
 
-### Чистая логика (`src/shared/`)
-- `src/shared/indicators.ts`: `calculateSMA`, `calculateEMA`, `calculateOBV` (`{ points, hasVolume }`).
-- `src/shared/__tests__/indicators.test.ts`: юнит-тесты, включая кейс без объёмов (`hasVolume === false`).
+### Этап 2: Индикаторы и рефактор `ChartView.vue` (LWC v5 panes)
+- `src/shared/indicators.ts` + тесты: `calculateSMA`, `calculateEMA`, `calculateOBV` (доля `volume > 0` ≥ 80 %).
+- Фикс `null → 0` в `ChartView.vue` (whitespace `{ time }` или фильтрация `null`).
+- Переход на встроенные `panes` `lightweight-charts` v5 (вместо 3 отдельных `createChart`).
+- Выделение `ChartToolbar.vue` (селектор тикеров, `D/W/M/Y`, индикаторы), скрытие панели RS на внешних тикерах и акциях `TQBR`.
 
-### Фронтенд (`src/app/components/`)
-- `src/app/components/useChartData.ts`: выбор источника/тикера, переключение `D / W / M / Y`, загрузка/сохранение разметки.
-- `src/app/components/ChartView.vue`: панель таймфреймов, переключатели индикаторов (SMA/EMA/OBV, скрытие панели OBV при `hasVolume === false`), панель инструментов рисования.
-- `src/app/components/chart-drawings.ts` (новый, `< 300` строк): примитивы `ISeriesPrimitive` для `lightweight-charts` v5 (трендовая линия, канал, уровни Фибоначчи) с проекцией точек `(time, price)` на бары любого таймфрейма.
-
----
-
-## 3. Ключевые риски
-1. **Rate-limit / капча Stooq** → митигация через whitelist, TTL-кеш и stale-fallback в SQLite.
-2. **Отсутствие объёмов на споте (`xauusd` и др.)** → флаг `hasVolume` и скрытие панели OBV в UI.
-3. **Проекция разметки между `D / W / M / Y`** → привязка к ближайшему бару по дате/времени (`time`) при рендере примитива.
+### Этап 3: Разметка, `chart-geometry.ts` и Primitives API
+- **БД и API:** таблица `chart_drawings` (+ `updated_at`, индекс `idx_chart_drawings_ticker`, валидация точек/типов/лимита 100 на тикер), `GET/POST/PATCH/DELETE /api/chart/drawings` с `requireWriteAccess`, на фронте — через `src/app/api-client.ts`.
+- **Геометрия (`src/shared/chart-geometry.ts` + тесты):** дробный `logical` (бинарный поиск + линейная интерполяция/экстраполяция), обработка схлопывания (`|x2 - x1| < 2px`), 3-я точка канала в `(time, price)`, Фибоначчи в price-space.
+- **UI (`chart-primitives.ts`, `useChartDrawings.ts`):** `ISeriesPrimitive` с `useMediaCoordinateSpace` (HiDPI); подэтап 3а — создание кликами + удаление (`POST/DELETE`), подэтап 3б — drag-редактирование ручек (`PATCH` + блокировка `handleScroll/handleScale`).

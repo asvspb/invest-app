@@ -1,116 +1,101 @@
 /**
- * @fileoverview Daily OHLC chart data for IMOEX/RGBI via MOEX ISS (paginated, 1h cache).
+ * @fileoverview Daily OHLC chart data: MOEX ISS (IMOEX/RGBI/TQBR shares) and
+ * external tickers (Stooq → Yahoo fallback), cached in SQLite with an
+ * incremental load from the stored last trade date.
+ *
+ * GET /api/chart?ticker=...&tf=D|W|M|Y[&days=N][&refresh=true]
  */
 
+import type Database from "better-sqlite3";
 import type { Express, Request, Response } from "express";
-import { fetchWithTimeout, isRecord } from "./http";
+import { getDb } from "./db";
+import { aggregateForTimeframe, isSupportedTicker, loadChartSeries } from "./chart-feed";
+import { bucketKey, CHART_TIMEFRAMES, type ChartTimeframe, type DailyCandle } from "../src/shared/candles-aggregate";
 
-interface CandlePoint {
-  date: string;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-}
-
-const ISS_HISTORY = "http://iss.moex.com/iss/history/engines/stock/markets/index/securities";
-const CHART_TICKERS = ["IMOEX", "RGBI"] as const;
-type ChartTicker = (typeof CHART_TICKERS)[number];
-const PAGE_SIZE = 100;
 const DEFAULT_DAYS = 550;
 const MIN_DAYS = 30;
 const MAX_DAYS = 2000;
-const TTL_MS = 60 * 60 * 1000;
+const MS_PER_DAY = 86_400_000;
 
-const cache = new Map<string, { points: CandlePoint[]; ts: number }>();
-
-const isTicker = (value: unknown): value is ChartTicker =>
-  typeof value === "string" && (CHART_TICKERS as readonly string[]).includes(value);
-
-function parsePage(raw: unknown): CandlePoint[] {
-  if (!isRecord(raw) || !isRecord(raw.history)) return [];
-  const { columns, data } = raw.history;
-  if (!Array.isArray(columns) || !Array.isArray(data)) return [];
-  const idx = {
-    date: columns.indexOf("TRADEDATE"),
-    open: columns.indexOf("OPEN"),
-    high: columns.indexOf("HIGH"),
-    low: columns.indexOf("LOW"),
-    close: columns.indexOf("CLOSE"),
-  };
-  if (Object.values(idx).some((i) => i < 0)) return [];
-
-  const points: CandlePoint[] = [];
-  for (const row of data) {
-    if (!Array.isArray(row)) continue;
-    const date = row[idx.date];
-    const open = row[idx.open];
-    const high = row[idx.high];
-    const low = row[idx.low];
-    const close = row[idx.close];
-    if (
-      typeof date === "string"
-      && typeof open === "number" && typeof high === "number"
-      && typeof low === "number" && typeof close === "number"
-    ) {
-      points.push({ date, open, high, low, close });
-    }
-  }
-  return points;
+function isTimeframe(value: unknown): value is ChartTimeframe {
+  return typeof value === "string" && (CHART_TIMEFRAMES as readonly string[]).includes(value);
 }
 
-async function loadSeries(ticker: ChartTicker, days: number): Promise<CandlePoint[]> {
-  const cacheKey = `${ticker}:${days}`;
-  const till = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
-  const from = new Date(Date.now() - days * 86_400_000).toLocaleDateString("sv-SE", {
-    timeZone: "Europe/Moscow",
-  });
-  const points: CandlePoint[] = [];
-  for (let start = 0; ; start += PAGE_SIZE) {
-    const url =
-      `${ISS_HISTORY}/${ticker}.json?from=${from}&till=${till}`
-      + `&history.columns=TRADEDATE,OPEN,HIGH,LOW,CLOSE&iss.meta=off&start=${start}`;
-    const resp = await fetchWithTimeout(url);
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const page = parsePage(await resp.json());
-    points.push(...page);
-    if (page.length < PAGE_SIZE) break;
-  }
-  points.sort((a, b) => a.date.localeCompare(b.date));
-  cache.set(cacheKey, { points, ts: Date.now() });
-  return points;
+function clampDays(raw: unknown): number {
+  const parsed = Number(raw ?? DEFAULT_DAYS);
+  if (!Number.isFinite(parsed)) return DEFAULT_DAYS;
+  return Math.min(MAX_DAYS, Math.max(MIN_DAYS, Math.round(parsed)));
 }
 
-export function registerChartRoutes(app: Express): void {
+/** Start of the requested window (calendar days back from the last candle). */
+function cutoffDate(lastDate: string, days: number): string {
+  return new Date(Date.parse(`${lastDate}T00:00:00Z`) - days * MS_PER_DAY)
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** Keep the last `days` calendar days of the daily series (legacy window). */
+function sliceByDays(points: DailyCandle[], days: number): DailyCandle[] {
+  const last = points[points.length - 1];
+  if (!last) return points;
+  const cutoff = cutoffDate(last.date, days);
+  return points.filter((point) => point.date >= cutoff);
+}
+
+/**
+ * Bars for the requested timeframe. Daily bars are cut by the window; on W/M/Y
+ * the series is aggregated first and the window is aligned to the bucket
+ * start, so the leftmost bar is never a partial week/month/year.
+ */
+function sliceForTimeframe(
+  points: DailyCandle[],
+  days: number,
+  tf: ChartTimeframe,
+): DailyCandle[] {
+  if (tf === "D") return sliceByDays(points, days);
+  const last = points[points.length - 1];
+  const first = points[0];
+  if (!last || !first) return [];
+  const cutoff = cutoffDate(last.date, days);
+  const cutoffBucket = bucketKey(cutoff, tf) ?? cutoff;
+  return aggregateForTimeframe(points, tf)
+    // A bucket that starts before the stored data is incomplete — drop it.
+    .filter((bar) => bar.date >= first.date && bar.date >= cutoffBucket);
+}
+
+export function registerChartRoutes(app: Express, db?: Database.Database): void {
   app.get("/api/chart", async (req: Request, res: Response) => {
-    const ticker = req.query.ticker ?? "IMOEX";
-    if (!isTicker(ticker)) {
-      res.status(400).json({ error: `ticker must be one of: ${CHART_TICKERS.join(", ")}` });
+    const ticker = String(req.query.ticker ?? "IMOEX");
+    if (!isSupportedTicker(ticker)) {
+      res.status(400).json({ error: "unsupported ticker", ticker });
       return;
     }
-    const rawDays = Number(req.query.days ?? DEFAULT_DAYS);
-    const days = Number.isFinite(rawDays)
-      ? Math.min(MAX_DAYS, Math.max(MIN_DAYS, Math.round(rawDays)))
-      : DEFAULT_DAYS;
+    const rawTf = req.query.tf ?? "D";
+    if (!isTimeframe(rawTf)) {
+      res.status(400).json({ error: `tf must be one of: ${CHART_TIMEFRAMES.join(", ")}` });
+      return;
+    }
+    const tf: ChartTimeframe = rawTf;
+    const days = clampDays(req.query.days);
+    const database = db ?? getDb();
 
-    // days is part of the key: a short smoke request must not poison the 550-day cache.
-    const cacheKey = `${ticker}:${days}`;
-    const cached = cache.get(cacheKey);
-    const fresh = cached !== undefined && Date.now() - cached.ts < TTL_MS;
     try {
-      if (req.query.refresh === "true" || !fresh) {
-        const points = await loadSeries(ticker, days);
-        res.json({ ticker, points, cached: false });
-        return;
-      }
-      res.json({ ticker, points: cached.points, cached: true });
+      const series = await loadChartSeries(database, ticker, {
+        refresh: req.query.refresh === "true",
+        historyDays: days,
+      });
+      const points = sliceForTimeframe(series.points, days, tf);
+      res.json({
+        ticker,
+        tf,
+        points,
+        cached: series.cached,
+        stale: series.stale,
+        source: series.source,
+      });
     } catch (err) {
       console.error(`Chart ${ticker} failed:`, (err as Error).message);
-      if (cached) {
-        res.json({ ticker, points: cached.points, cached: true, stale: true });
-      } else {
-        res.status(502).json({ error: "chart data unavailable" });
-      }
+      res.status(502).json({ error: "chart data unavailable" });
     }
   });
 }
