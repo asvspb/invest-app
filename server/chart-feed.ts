@@ -68,21 +68,29 @@ function metaIsFresh(meta: FeedMeta | null): boolean {
  * days after the window start (weekends, holidays). The gap tolerance keeps a
  * covered window from being re-downloaded in full on every TTL expiry.
  */
+/** Start of the requested history window (calendar days back from today). */
+function windowStart(historyDays: number): string {
+  return new Date(Date.now() - historyDays * MS_PER_DAY).toISOString().slice(0, 10);
+}
+
+/** True when the first stored candle reaches the window start (gap tolerance). */
+function reachesWindow(firstStored: string | null, historyDays: number): boolean {
+  if (!firstStored) return false;
+  const gapStart = new Date(Date.parse(`${windowStart(historyDays)}T00:00:00Z`) + BACKFILL_GAP_DAYS * MS_PER_DAY)
+    .toISOString()
+    .slice(0, 10);
+  return firstStored <= gapStart;
+}
+
 export function nextFetchFrom(
   firstStored: string | null,
   lastStored: string | null,
   historyDays: number,
 ): string {
-  const windowStart = new Date(Date.now() - historyDays * MS_PER_DAY)
-    .toISOString()
-    .slice(0, 10);
-  if (!lastStored) return windowStart;
+  const start = windowStart(historyDays);
+  if (!lastStored) return start;
   // The cache does not reach far enough back → backfill from the window start.
-  if (!firstStored) return windowStart;
-  const gapStart = new Date(Date.parse(`${windowStart}T00:00:00Z`) + BACKFILL_GAP_DAYS * MS_PER_DAY)
-    .toISOString()
-    .slice(0, 10);
-  if (firstStored > gapStart) return windowStart;
+  if (!reachesWindow(firstStored, historyDays)) return start;
   return incrementalFrom(lastStored, historyDays);
 }
 
@@ -107,16 +115,17 @@ export async function loadChartSeries(
   ticker: string,
   options: { refresh?: boolean; historyDays?: number } = {},
 ): Promise<ChartFeedResult> {
-  // The cache always accumulates at least the default window, so a later
-  // request for a longer history is served from the stored series.
+  // The cache accumulates history: a request for a longer window is served
+  // from it only once the stored series reaches that window.
   const historyDays = Math.max(options.historyDays ?? DEFAULT_HISTORY_DAYS, DEFAULT_HISTORY_DAYS);
   const meta = readFeedMeta(db, ticker);
   const stored = readDailyCandles(db, ticker);
-  if (!options.refresh && metaIsFresh(meta) && stored.length > 0) {
+  const firstTradeDate = readFirstTradeDate(db, ticker);
+  const cachedCovers = reachesWindow(firstTradeDate, historyDays);
+  if (!options.refresh && metaIsFresh(meta) && stored.length > 0 && cachedCovers) {
     return { points: stored, cached: true, stale: false, source: meta?.source ?? "" };
   }
   const lastTradeDate = readLastTradeDate(db, ticker);
-  const firstTradeDate = readFirstTradeDate(db, ticker);
   try {
     const from = nextFetchFrom(firstTradeDate, lastTradeDate, historyDays);
     const fresh = await fetchFresh(ticker, from);

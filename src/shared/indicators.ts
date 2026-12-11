@@ -1,5 +1,6 @@
 /**
- * @fileoverview Chart indicators — pure functions (no DOM): SMA by close, index relative strength.
+ * @fileoverview Chart indicators — pure functions (no DOM): SMA/EMA by close, OBV,
+ * index relative strength.
  */
 
 export interface Candle {
@@ -8,6 +9,8 @@ export interface Candle {
   high: number;
   low: number;
   close: number;
+  /** Absent when the source has no volume (MOEX indices, some external feeds). */
+  volume?: number;
 }
 
 export interface IndicatorPoint {
@@ -54,4 +57,60 @@ export function relativeStrength(a: Candle[], b: Candle[]): RsPoint[] {
     date: pair.date,
     value: (PERCENT * (pair.a / base.a)) / (pair.b / base.b),
   }));
+}
+
+/** SMA under the spec name; `sma` stays for existing callers. */
+export const calculateSMA = sma;
+
+/**
+ * Exponential moving average of close, seeded with the SMA of the first
+ * `period` bars; points before the seed are null.
+ */
+export function calculateEMA(candles: Candle[], period: number): IndicatorPoint[] {
+  if (period <= 0) return candles.map((c) => ({ date: c.date, value: null }));
+  const k = 2 / (period + 1);
+  const seedPoints = sma(candles, period);
+  let previous: number | null = null;
+  return candles.map((candle, i) => {
+    const seeded = seedPoints[i]?.value ?? null;
+    if (previous === null) {
+      previous = seeded;
+      return { date: candle.date, value: seeded };
+    }
+    previous = candle.close * k + previous * (1 - k);
+    return { date: candle.date, value: previous };
+  });
+}
+
+export interface ObvResult {
+  points: RsPoint[];
+  /** false = the series has no usable volume (below the coverage threshold). */
+  hasVolume: boolean;
+}
+
+/** A bar counts as "with volume" only when a positive number is present. */
+const OBV_MIN_VOLUME_SHARE = 0.8;
+
+function volumeCoverage(candles: Candle[]): number {
+  if (candles.length === 0) return 0;
+  const withVolume = candles.filter((c) => typeof c.volume === "number" && c.volume > 0).length;
+  return withVolume / candles.length;
+}
+
+/**
+ * Classic On-Balance Volume: close up → +volume, down → −volume, unchanged → 0.
+ * The first bar only sets the reference close (value 0).
+ */
+export function calculateOBV(candles: Candle[]): ObvResult {
+  if (volumeCoverage(candles) < OBV_MIN_VOLUME_SHARE) return { points: [], hasVolume: false };
+  let previousClose: number | null = null;
+  let obv = 0;
+  const points: RsPoint[] = [];
+  for (const candle of candles) {
+    if (previousClose !== null && candle.close > previousClose) obv += candle.volume ?? 0;
+    else if (previousClose !== null && candle.close < previousClose) obv -= candle.volume ?? 0;
+    previousClose = candle.close;
+    points.push({ date: candle.date, value: obv });
+  }
+  return { points, hasVolume: true };
 }

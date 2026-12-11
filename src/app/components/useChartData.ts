@@ -1,85 +1,136 @@
 /**
- * @fileoverview Chart data loading (IMOEX + RGBI, 550 days) and view slicing by period.
+ * @fileoverview Chart data loading: one selected series per timeframe (+ the RS peer
+ * for IMOEX/RGBI only) via GET /api/chart.
  */
 
-import { computed, onMounted, ref } from "vue";
-import type { Candle } from "@shared/indicators";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { relativeStrength, type Candle } from "@shared/indicators";
+import type { ChartTimeframe } from "@shared/candles-aggregate";
+import { hasRsPane, rsPeer } from "./chart-tickers";
 
 const FETCH_TIMEOUT_MS = 8_000;
-const FETCH_DAYS = 550;
-const DAYS_1Y = 365;
-const DAYS_6M = 180;
+
+/** Calendar days of daily history to request: enough bars for SMA-200 on every tf. */
+const DAYS_BY_TF: Record<ChartTimeframe, number> = { D: 550, W: 1500, M: 2000, Y: 2000 };
+
+export const ERROR_TEXT = {
+  main: "не удалось загрузить данные графика",
+  rs: "не удалось загрузить второй индекс для панели относительной силы",
+} as const;
 
 interface ChartResponse {
   ticker: string;
+  tf: ChartTimeframe;
   points: Candle[];
   cached?: boolean;
   stale?: boolean;
+  source?: string;
 }
 
-async function fetchSeries(ticker: string, refresh: boolean): Promise<Candle[]> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const suffix = refresh ? "&refresh=true" : "";
-    const resp = await fetch(`/api/chart?ticker=${ticker}&days=${FETCH_DAYS}${suffix}`, {
-      signal: controller.signal,
-    });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const data = (await resp.json()) as ChartResponse;
-    return data.points;
-  } finally {
-    clearTimeout(timer);
-  }
+async function fetchChart(
+  ticker: string,
+  tf: ChartTimeframe,
+  force: boolean,
+  signal: AbortSignal,
+): Promise<ChartResponse> {
+  const suffix = force ? "&refresh=true" : "";
+  const resp = await fetch(
+    `/api/chart?ticker=${ticker}&tf=${tf}&days=${DAYS_BY_TF[tf]}${suffix}`,
+    { signal },
+  );
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  return (await resp.json()) as ChartResponse;
 }
 
 export function useChartData() {
-  const ticker = ref<"IMOEX" | "RGBI">("IMOEX");
-  const period = ref<"1y" | "6m">("1y");
-  const imoex = ref<Candle[]>([]);
-  const rgbi = ref<Candle[]>([]);
+  const ticker = ref("IMOEX");
+  const tf = ref<ChartTimeframe>("D");
+  const candles = ref<Candle[]>([]);
+  /** The other index of the RS pair (loaded only for IMOEX/RGBI). */
+  const peer = ref<Candle[]>([]);
   const loading = ref(false);
   const error = ref("");
+  const rsError = ref("");
+  const source = ref("");
+  const cached = ref(false);
+  const stale = ref(false);
+
+  let controller: AbortController | null = null;
+  let requestSeq = 0;
+
+  function applyResponse(resp: ChartResponse, seq: number): void {
+    if (seq !== requestSeq) return; // superseded by a newer request
+    source.value = resp.source ?? "";
+    cached.value = resp.cached === true;
+    stale.value = resp.stale === true;
+  }
+
+  function applyResult(
+    result: PromiseSettledResult<ChartResponse | null>,
+    target: { value: Candle[] },
+    name: string,
+    seq: number,
+  ): boolean {
+    if (result.status === "rejected") {
+      console.error(`Chart ${name} failed:`, result.reason);
+      return false;
+    }
+    const resp = result.value;
+    if (!resp) return false;
+    target.value = resp.points;
+    if (name === ticker.value) applyResponse(resp, seq);
+    return true;
+  }
 
   async function refresh(force = false): Promise<void> {
+    const seq = ++requestSeq;
+    controller?.abort();
+    const ctl = new AbortController();
+    controller = ctl;
+    const timer = setTimeout(() => {
+      if (seq === requestSeq) ctl.abort();
+    }, FETCH_TIMEOUT_MS);
+    const withRs = hasRsPane(ticker.value);
     loading.value = true;
     error.value = "";
+    rsError.value = "";
     try {
-      const [imoexResult, rgbiResult] = await Promise.allSettled([
-        fetchSeries("IMOEX", force),
-        fetchSeries("RGBI", force),
+      const [main, rs] = await Promise.allSettled([
+        fetchChart(ticker.value, tf.value, force, ctl.signal),
+        withRs ? fetchChart(rsPeer(ticker.value), tf.value, force, ctl.signal) : Promise.resolve(null),
       ]);
-      if (imoexResult.status === "fulfilled") imoex.value = imoexResult.value;
-      else console.error("Chart IMOEX failed:", imoexResult.reason);
-      if (rgbiResult.status === "fulfilled") rgbi.value = rgbiResult.value;
-      else console.error("Chart RGBI failed:", rgbiResult.reason);
-      if (imoexResult.status === "rejected" && rgbiResult.status === "rejected") {
-        error.value = "не удалось загрузить данные графика";
-      }
+      if (seq !== requestSeq) return;
+      const mainOk = applyResult(main, candles, ticker.value, seq);
+      const rsOk = !withRs || applyResult(rs, peer, rsPeer(ticker.value), seq);
+      if (!mainOk) error.value = ERROR_TEXT.main;
+      else if (!rsOk) rsError.value = ERROR_TEXT.rs;
+      if (!withRs) peer.value = [];
     } finally {
-      loading.value = false;
+      clearTimeout(timer);
+      if (seq === requestSeq) {
+        loading.value = false;
+        controller = null;
+      }
     }
   }
 
-  /** Slice by the selected period counted back from the last candle. */
-  const slice = (points: Candle[]): Candle[] => {
-    if (points.length === 0) return points;
-    const last = points[points.length - 1];
-    if (!last) return points;
-    const days = period.value === "1y" ? DAYS_1Y : DAYS_6M;
-    const cutoff = new Date(Date.parse(last.date) - days * 86_400_000)
-      .toISOString()
-      .slice(0, 10);
-    return points.filter((p) => p.date >= cutoff);
-  };
+  /** RS is always IMOEX to RGBI, whichever of the two is selected. */
+  const rsPoints = computed(() => {
+    const a = ticker.value === "RGBI" ? peer.value : candles.value;
+    const b = ticker.value === "RGBI" ? candles.value : peer.value;
+    return hasRsPane(ticker.value) ? relativeStrength(a, b) : [];
+  });
 
-  const selectedSeries = computed(() => (ticker.value === "IMOEX" ? imoex.value : rgbi.value));
-  const viewCandles = computed(() => slice(selectedSeries.value));
-  const viewSmaSource = computed(() => selectedSeries.value);
-
+  watch([ticker, tf], () => {
+    void refresh();
+  });
   onMounted(() => {
     void refresh();
   });
+  onUnmounted(() => {
+    requestSeq += 1;
+    controller?.abort();
+  });
 
-  return { ticker, period, imoex, rgbi, loading, error, refresh, viewCandles, viewSmaSource };
+  return { ticker, tf, candles, loading, error, rsError, source, cached, stale, refresh, rsPoints };
 }

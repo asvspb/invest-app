@@ -78,4 +78,31 @@ describe("chart-feed: last_trade_date берётся из хранилища", (
       Array<{ trade_date: string }>;
     expect(stored.map((r) => r.trade_date)).toEqual(["2026-12-08", "2026-12-09", "2026-12-10"]);
   });
+
+  it("свежий кеш не покрывает более широкое окно → backfill, а не отдача короткого ряда", async () => {
+    // Первый ответ покрывает окно 550 (но не 1000), второй — оба.
+    const csv = (depth: number): string => [
+      "Date,Open,High,Low,Close",
+      ...Array.from({ length: Math.floor(depth / 7) }, (_, k) =>
+        `${new Date(Date.now() - (k * 7 + 1) * MS_PER_DAY).toISOString().slice(0, 10)},1,1,1,1`),
+    ].join("\n");
+    const urls: string[] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      return new Response(csv(urls.length === 1 ? 540 : 1030), { status: 200 });
+    }) as typeof fetch;
+
+    const first = await loadChartSeries(db, "xauusd", { historyDays: 550 });
+    expect(first.cached).toBe(false);
+    expect(urls).toHaveLength(1);
+
+    const wider = await loadChartSeries(db, "xauusd", { historyDays: 1000 });
+    expect(wider.cached).toBe(false);
+    expect(urls).toHaveLength(2);
+    // После backfill то же окно снова отдаётся из кеша.
+    const again = await loadChartSeries(db, "xauusd", { historyDays: 1000 });
+    expect(again.cached).toBe(true);
+    expect(urls).toHaveLength(2);
+  });
 });
+

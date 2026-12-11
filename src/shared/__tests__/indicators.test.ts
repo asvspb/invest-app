@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { relativeStrength, sma, type Candle } from "@shared/indicators";
+import { calculateEMA, calculateOBV, calculateSMA, relativeStrength, sma, type Candle } from "@shared/indicators";
 
 function series(values: number[], startDay = 1): Candle[] {
   return values.map((close, i) => ({
@@ -53,5 +53,55 @@ describe("relativeStrength", () => {
     const rs = relativeStrength(a, b);
     expect(rs.map((p) => p.date)).toEqual(a.slice(1).map((p) => p.date));
     expect(rs[0]?.value).toBeCloseTo(100, 6);
+  });
+});
+
+describe("calculateSMA", () => {
+  it("тот же расчёт, что sma: null в начальных точках", () => {
+    const result = calculateSMA(series([1, 2, 3, 4]), 2);
+    expect(result.map((p) => p.value)).toEqual([null, 1.5, 2.5, 3.5]);
+  });
+});
+
+describe("calculateEMA — период 3 (k = 0.5)", () => {
+  it("первые period−1 точек null, seed = SMA", () => {
+    const result = calculateEMA(series([1, 2, 3, 4, 8]), 3);
+    expect(result.slice(0, 2).every((p) => p.value === null)).toBe(true);
+    expect(result[2]?.value).toBeCloseTo(2, 6);
+  });
+
+  it("дальше: 0.5·close + 0.5·prev", () => {
+    const result = calculateEMA(series([1, 2, 3, 4, 8]), 3);
+    expect(result[3]?.value).toBeCloseTo(3, 6);
+    expect(result[4]?.value).toBeCloseTo(5.5, 6);
+  });
+});
+
+function withVolume(closes: number[], volume: number, missing: number[] = []): Candle[] {
+  return series(closes).map((c, i) => (missing.includes(i) ? c : { ...c, volume }));
+}
+
+describe("calculateOBV", () => {
+  it("пустой массив — без объёма", () => {
+    expect(calculateOBV([])).toEqual({ points: [], hasVolume: false });
+  });
+
+  it("нет объёмов вообще — без объёма", () => {
+    expect(calculateOBV(series([1, 2, 3]).slice(0, 2)).hasVolume).toBe(false);
+    expect(calculateOBV(withVolume([1, 2, 3], 10, [0, 1, 2])).hasVolume).toBe(false);
+  });
+
+  it("объём менее чем в 80 % баров — без объёма", () => {
+    // 3 из 4 = 75 % < 80 %
+    expect(calculateOBV(withVolume([1, 2, 3, 4], 10, [3])).hasVolume).toBe(false);
+    // 4 из 5 = 80 % — порог достигнут
+    expect(calculateOBV(withVolume([1, 2, 3, 4, 5], 10, [4])).hasVolume).toBe(true);
+  });
+
+  it("рост прибавляет объём, падение вычитает, равенство не меняет", () => {
+    const { points, hasVolume } = calculateOBV(withVolume([10, 11, 12, 11, 11, 10], 100));
+    expect(hasVolume).toBe(true);
+    expect(points.map((p) => p.value)).toEqual([0, 100, 200, 100, 100, 0]);
+    expect(points[1]?.date).toBe(series([1, 2])[1]?.date);
   });
 });
