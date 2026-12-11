@@ -105,6 +105,14 @@ export function parseBondsFromIss(
       .sort()[0] ?? null;
     const lastTradeDate = iso(cell(sec, secTbl.columns, "PREVDATE"))
       ?? iso(cell(md, mdTbl.columns, "LASTBTRADE"));
+    const faceValueIss = num(cell(sec, secTbl.columns, "FACEVALUE")) ?? 1000;
+    const couponValueRub = num(cell(sec, secTbl.columns, "COUPONVALUE"));
+    const couponPeriodDays = num(cell(sec, secTbl.columns, "COUPONPERIOD"));
+    // Ставка: готовый COUPONPERCENT ISS, иначе расчёт выплата × (365/период) / номинал.
+    const couponRatePercent = num(cell(sec, secTbl.columns, "COUPONPERCENT"))
+      ?? (couponValueRub !== null && couponPeriodDays !== null && couponPeriodDays > 0 && faceValueIss > 0
+        ? Number((couponValueRub * (365 / couponPeriodDays) / faceValueIss * 100).toFixed(2))
+        : null);
 
     out.push({
       secid,
@@ -113,7 +121,7 @@ export function parseBondsFromIss(
       boardId,
       bondType: txt(cell(sec, secTbl.columns, "BONDTYPE")),
       faceUnit,
-      faceValue: num(cell(sec, secTbl.columns, "FACEVALUE")) ?? 1000,
+      faceValue: faceValueIss,
       pricePercent,
       lotSize: num(cell(sec, secTbl.columns, "LOTSIZE")) ?? 1,
       listLevel: num(cell(sec, secTbl.columns, "LISTLEVEL")) ?? 3,
@@ -122,6 +130,9 @@ export function parseBondsFromIss(
       callOfferDate,
       putOfferDate,
       lastTradeDate,
+      couponValueRub,
+      couponPeriodDays,
+      couponRatePercent,
       yieldPercent,
       durationYears: durDays !== null && durDays > 0 ? Number((durDays / DAYS_PER_YEAR).toFixed(2)) : null,
       dailyVolumeRub: pickVolumeRub(md, mdTbl.columns, fxRate, isFxBoard),

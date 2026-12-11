@@ -125,4 +125,17 @@ describe("screener-stage1: режим «До погашения (HtM)»", () => 
     expect(res.items[0]!.subCategoryRu).toBe("ОФЗ-ПК (флоатер)");
     expect(res.items[0]!.passedGates).toBe(false);
   });
+  it("23. Купонные поля прокидываются в элемент (значение/частота/ставка)", () => {
+    const res = evaluateOfzCandidates(
+      [makeOfz({
+        secid: "SU26235RMFS0",
+        couponValueRub: 349.04, couponPeriodDays: 182, couponRatePercent: 7.05,
+      })],
+      CTX,
+    );
+    const item = res.items[0]!;
+    expect(item.couponValueRub).toBe(349.04);
+    expect(item.couponPerYear).toBe(2);
+    expect(item.couponRatePercent).toBe(7.05);
+  });
 });

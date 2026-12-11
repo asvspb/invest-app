@@ -21,7 +21,7 @@ const emit = defineEmits<{
 
 const BOND_GROUPS: ReadonlySet<ScreenerGroup> = new Set(["ofz", "corp_bonds", "replacement"]);
 const isBond = computed(() => BOND_GROUPS.has(props.group));
-const columnCount = computed(() => (isBond.value ? 8 : 7));
+const columnCount = computed(() => (isBond.value ? 12 : 7));
 
 const inSandbox = (secid: string): boolean => props.sandboxSecids?.includes(secid) ?? false;
 
@@ -75,6 +75,9 @@ const col7Key = computed<ScreenerSortKey | null>(() =>
   props.group === "equities" ? "volume" : isBond.value ? "spread" : null,
 );
 
+const fmtCoupon = (v: number | null | undefined): string =>
+  v === null || v === undefined ? "—" : v.toFixed(2);
+
 const fmtSignedPct = (v: number | null | undefined): string =>
   v === null || v === undefined ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(1)}`;
 
@@ -94,6 +97,11 @@ const fmtVol = (v: number | null): string => {
         <th>Инструмент</th>
         <th class="scr-cat">Категория</th>
         <th v-if="isBond" @click="emit('sort', 'maturity')" class="scr-sortable">Погаш.{{ arrow("maturity") }}</th>
+        <template v-if="isBond">
+          <th class="num scr-sortable" @click="emit('sort', 'coupon')" title="Размер купона, ₽ на одну выплату">Купон ₽{{ arrow("coupon") }}</th>
+          <th class="num" title="Количество выплат в год">Вып./год</th>
+          <th class="num scr-sortable" @click="emit('sort', 'rate')" title="Фиксированная купонная ставка, % годовых">Ставка %{{ arrow("rate") }}</th>
+        </template>
         <th class="num scr-sortable" @click="emit('sort', 'yield')">{{ yieldColTitle(props.group) }}{{ arrow("yield") }}</th>
         <th v-if="isBond" class="num scr-sortable" @click="emit('sort', 'lot')">{{ col5Title(props.group) }}{{ arrow("lot") }}</th>
         <th v-else class="num">{{ col5Title(props.group) }}</th>
@@ -119,6 +127,11 @@ const fmtVol = (v: number | null): string => {
         </td>
         <td class="scr-cat">{{ item.subCategoryRu }}</td>
         <td v-if="isBond" class="tabular-nums">{{ fmtMaturity(item.maturityDate) }}</td>
+        <template v-if="isBond">
+          <td class="num tabular-nums">{{ fmtCoupon(item.couponValueRub) }}</td>
+          <td class="num tabular-nums">{{ item.couponPerYear !== null && item.couponPerYear !== undefined ? item.couponPerYear : "—" }}</td>
+          <td class="num tabular-nums">{{ fmtCoupon(item.couponRatePercent) }}</td>
+        </template>
         <td class="num tabular-nums">
           <template v-if="props.group === 'equities'">{{ fmtSignedPct(item.rs6mPercent) }}</template>
           <template v-else>{{ item.yieldOrTerPercent !== null ? item.yieldOrTerPercent.toFixed(2) : "—" }}</template>

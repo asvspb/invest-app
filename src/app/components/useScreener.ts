@@ -63,10 +63,11 @@ function countGrades(items: ScreenerItem[]): ScreenerCounts {
 }
 
 export type ScreenerSortKey =
-  | "default" | "score" | "yield" | "maturity" | "lot" | "volume" | "spread";
+  | "default" | "score" | "yield" | "maturity" | "lot" | "volume" | "spread"
+  | "coupon" | "rate";
 
 /** Ключи, для которых первый клик сортирует по убыванию. */
-const SORT_DESC_FIRST = new Set<ScreenerSortKey>(["score", "yield", "volume", "spread", "lot"]);
+const SORT_DESC_FIRST = new Set<ScreenerSortKey>(["score", "yield", "volume", "spread", "lot", "coupon", "rate"]);
 
 function sortValue(item: ScreenerItem, key: ScreenerSortKey): number | string | null {
   switch (key) {
@@ -77,6 +78,8 @@ function sortValue(item: ScreenerItem, key: ScreenerSortKey): number | string | 
     case "lot": return item.lotCostRub;
     case "volume": return item.dailyVolumeRub;
     case "spread": return item.spreadBps;
+    case "coupon": return item.couponValueRub ?? null;
+    case "rate": return item.couponRatePercent ?? null;
     default: return null;
   }
 }

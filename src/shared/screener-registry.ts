@@ -7,6 +7,7 @@
 import { parseIsoDate } from "./bond-dates";
 import type {
   IssuerTier,
+  RawBondCandidate,
   ScoreBreakdownItem,
   ScreenerCounts,
   ScreenerEvalContext,
@@ -111,6 +112,17 @@ export function resolveIssuerTier(
 }
 
 export const clamp01 = (v: number): number => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
+
+/** Купонные поля для ScreenerItem (таблица рейтинга бондов). */
+export function couponFields(row: RawBondCandidate): Pick<ScreenerItem, "couponValueRub" | "couponPerYear" | "couponRatePercent"> {
+  const perYear = row.couponPeriodDays != null && row.couponPeriodDays > 0
+    ? Number((365 / row.couponPeriodDays).toFixed(1)) : null;
+  return {
+    couponValueRub: row.couponValueRub ?? null,
+    couponPerYear: perYear,
+    couponRatePercent: row.couponRatePercent ?? null,
+  };
+}
 
 export function computeSpreadBps(bid: number | null, ask: number | null): number | null {
   if (bid === null || ask === null || bid <= 0 || ask <= 0 || ask < bid) return null;

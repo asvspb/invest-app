@@ -48,6 +48,10 @@ export interface ScreenerItem {
   iis3Eligible: boolean;
   ldvEligible: boolean;
   breakdown: ScoreBreakdownItem[];
+  /** Купонные показатели бондов (null/undefined для фондов/золота/акций). */
+  couponValueRub?: number | null;
+  couponPerYear?: number | null;
+  couponRatePercent?: number | null;
   /** Stage 2 equity/index metrics (null/undefined for fixed-income/funds). */
   rs6mPercent?: number | null;
   maxDrawdown1yPercent?: number | null;
@@ -94,6 +98,11 @@ export interface RawBondCandidate {
   putOfferDate?: string | null;
   /** Дата последней сделки (свежесть котировки в HtM). */
   lastTradeDate?: string | null;
+  /** Купон: размер выплаты ₽ и период в днях (таблица рейтинга бондов). */
+  couponValueRub?: number | null;
+  couponPeriodDays?: number | null;
+  /** Фиксированная купонная ставка, % годовых (ISS COUPONPERCENT или расчёт). */
+  couponRatePercent?: number | null;
   yieldPercent: number;
   durationYears: number | null;
   dailyVolumeRub: number;

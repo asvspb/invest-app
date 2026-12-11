@@ -13,6 +13,7 @@ import {
   resolveIssuerTier,
 } from "./screener-registry";
 import { htmCreditBreakdown, htmEffectiveMaturity, htmGateReasons, htmOfzBreakdown, isHtm } from "./screener-htm";
+import { couponFields } from "./screener-registry";
 import type {
   RawBondCandidate,
   ScoreBreakdownItem,
@@ -82,7 +83,7 @@ function evaluateSingleOfz(row: RawBondCandidate, ctx: ScreenerEvalContext): Scr
       rejectReasonsRu: reasons, yieldOrTerPercent: row.yieldPercent > 0 ? row.yieldPercent : null,
       durationYears: row.durationYears, maturityDate: effMat, lotCostRub,
       dailyVolumeRub: row.dailyVolumeRub, spreadBps, currency: "RUB",
-      iis3Eligible: true, ldvEligible: true, breakdown: [],
+      ...couponFields(row), iis3Eligible: true, ldvEligible: true, breakdown: [],
     };
   }
 
@@ -110,7 +111,7 @@ function evaluateSingleOfz(row: RawBondCandidate, ctx: ScreenerEvalContext): Scr
     subCategoryRu: ofzSubCategoryRu(row), grade: gradeForScore(true, score), score, passedGates: true,
     rejectReasonsRu: [], yieldOrTerPercent: row.yieldPercent, durationYears: dur,
     maturityDate: effMat, lotCostRub, dailyVolumeRub: row.dailyVolumeRub,
-    spreadBps, currency: "RUB", iis3Eligible: true, ldvEligible: true, breakdown,
+    spreadBps, currency: "RUB", ...couponFields(row), iis3Eligible: true, ldvEligible: true, breakdown,
   };
 }
 
@@ -158,7 +159,7 @@ function evaluateSingleReplacement(row: RawBondCandidate, ctx: ScreenerEvalConte
       yieldOrTerPercent: row.yieldPercent > 0 ? row.yieldPercent : null,
       durationYears: row.durationYears, maturityDate: effMat, lotCostRub,
       dailyVolumeRub: row.dailyVolumeRub, spreadBps, currency,
-      iis3Eligible: true, ldvEligible: true, breakdown: [],
+      ...couponFields(row), iis3Eligible: true, ldvEligible: true, breakdown: [],
     };
   }
 
@@ -185,7 +186,7 @@ function evaluateSingleReplacement(row: RawBondCandidate, ctx: ScreenerEvalConte
     rejectReasonsRu: [], yieldOrTerPercent: row.yieldPercent,
     durationYears: row.durationYears, maturityDate: effMat, lotCostRub,
     dailyVolumeRub: row.dailyVolumeRub, spreadBps, currency,
-    iis3Eligible: true, ldvEligible: true, breakdown,
+    ...couponFields(row), iis3Eligible: true, ldvEligible: true, breakdown,
   };
 }
 
@@ -237,7 +238,7 @@ function evaluateSingleCorpRub(row: RawBondCandidate, ctx: ScreenerEvalContext):
       yieldOrTerPercent: row.yieldPercent > 0 ? row.yieldPercent : null,
       durationYears: row.durationYears, maturityDate: effMat, lotCostRub,
       dailyVolumeRub: row.dailyVolumeRub, spreadBps, currency: "RUB",
-      iis3Eligible: true, ldvEligible: true, breakdown: [],
+      ...couponFields(row), iis3Eligible: true, ldvEligible: true, breakdown: [],
     };
   }
 
@@ -262,7 +263,7 @@ function evaluateSingleCorpRub(row: RawBondCandidate, ctx: ScreenerEvalContext):
     subCategoryRu, grade: gradeForScore(true, score), score, passedGates: true,
     rejectReasonsRu: [], yieldOrTerPercent: row.yieldPercent, durationYears: dur,
     maturityDate: effMat, lotCostRub, dailyVolumeRub: row.dailyVolumeRub,
-    spreadBps, currency: "RUB", iis3Eligible: true, ldvEligible: true, breakdown,
+    spreadBps, currency: "RUB", ...couponFields(row), iis3Eligible: true, ldvEligible: true, breakdown,
   };
 }
 
