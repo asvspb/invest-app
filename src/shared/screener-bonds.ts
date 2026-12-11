@@ -25,8 +25,9 @@ import type {
 const FIXED_COUPON = "Облигация с фиксированным (известным) купоном";
 /** Подкатегория ОФЗ по типу бумаги: ПД / ПК / ИН / прочее (не ПД). */
 function ofzSubCategoryRu(row: RawBondCandidate): string {
-  const bt = row.bondType ?? "";
-  if (bt === FIXED_COUPON) return "ОФЗ-ПД";
+  const btRaw = row.bondType ?? "";
+  if (btRaw === FIXED_COUPON) return "ОФЗ-ПД";
+  const bt = btRaw.toLowerCase();
   if (bt.includes("плавающим") || bt.includes("плавающей") || bt.includes("переменным")) return "ОФЗ-ПК (флоатер)";
   if (bt.includes("индексируемым")) return "ОФЗ-ИН (линкер)";
   if (bt.includes("амортизир")) return "ОФЗ-АД (амортизация)";
