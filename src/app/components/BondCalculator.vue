@@ -28,6 +28,13 @@ const {
 
 const ladderMessage = ref("");
 
+const offerTypeLabel = computed(() => {
+  const b = loadedBond.value;
+  if (!b) return "—";
+  if (b.offerDate) return `Оферта (${b.offerDate})`;
+  return "Нет";
+});
+
 const detailEvents = computed(() => {
   const value = result.value;
   if (!value) return [];
@@ -240,9 +247,13 @@ onUnmounted(() => {
       </div>
 
       <div class="calc-result">
-        <div v-if="assetClassLabel" style="text-align: center; margin-bottom: 0.75rem;">
-          <p class="field-hint">Класс актива: <strong>{{ assetClassLabel }}</strong></p>
-          <p v-if="isUnsupportedCurrency" class="form-error" role="alert">
+        <div v-if="loadedBond" class="card" style="padding: 0.75rem 1rem; margin-bottom: 0.75rem; font-size: 0.85rem;">
+          <div><strong>Имя облигации:</strong> {{ loadedBond.name || loadedBond.shortName }}</div>
+          <div><strong>Кредитный рейтинг:</strong> —</div>
+          <div><strong>Тип облигации:</strong> {{ loadedBond.bondType ?? "—" }}</div>
+          <div><strong>Сектор:</strong> {{ assetClassLabel || "—" }}</div>
+          <div><strong>Тип оферты:</strong> {{ offerTypeLabel }}</div>
+          <p v-if="isUnsupportedCurrency" class="form-error" role="alert" style="margin-top: 0.4rem;">
             Замещающая / валютная облигация: расчёт в рублёвом калькуляторе недоступен.
           </p>
         </div>

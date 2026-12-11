@@ -61,6 +61,7 @@ function axesOptions(t: ChartTheme) {
     rightPriceScale: { borderColor: t.borderColor, mode: PriceScaleMode.Normal },
     leftPriceScale: { mode: PriceScaleMode.Normal },
     timeScale: { borderColor: t.borderColor, rightOffset: 54 },
+    handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
     // Crosshair lines and axis label plates from tokens: readable in both themes.
     crosshair: {
       mode: CrosshairMode.Normal,
