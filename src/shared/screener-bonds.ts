@@ -29,7 +29,7 @@ function ofzSubCategoryRu(row: RawBondCandidate): string {
   if (bt === FIXED_COUPON) return "ОФЗ-ПД";
   if (bt.includes("плавающим") || bt.includes("плавающей") || bt.includes("переменным")) return "ОФЗ-ПК (флоатер)";
   if (bt.includes("индексируемым")) return "ОФЗ-ИН (линкер)";
-  if (bt.includes("амортизац")) return "ОФЗ-АД (амортизация)";
+  if (bt.includes("амортизир")) return "ОФЗ-АД (амортизация)";
   return bt === "" ? "ОФЗ" : "ОФЗ (прочий тип)";
 }
 const MIN_DAYS_TO_MATURITY = 90;
