@@ -5,7 +5,10 @@
 
 type Context2D = CanvasRenderingContext2D;
 
+import { formatDecimal } from "@shared/format";
+import { readToken } from "./chart-theme";
 import { channelLines, fibLevels, type ChartDrawingTool, type DrawingPoint, type XY } from "@shared/chart-geometry";
+import { FILL_ALPHA, hexToRgba } from "./chart-drawing-helpers";
 
 export interface DrawingColors {
   line: string;
@@ -20,6 +23,7 @@ export interface ShapeInput {
   id: string;
   tool: ChartDrawingTool;
   points: DrawingPoint[];
+  color?: string | null;
   preview?: boolean;
 }
 
@@ -32,6 +36,7 @@ export interface ShapeVisual {
 }
 
 const LINE_WIDTH = 2;
+const SELECTED_LINE_WIDTH = 2.5;
 const HANDLE_RADIUS = 5;
 export const COLLAPSED_MARKER_RADIUS = 6;
 const FULL_CIRCLE = Math.PI * 2;
@@ -84,7 +89,13 @@ function drawCollapsed(context: Context2D, at: XY, color: string, text: string):
 
 interface ShapeStyle {
   color: string;
+  fill: string;
+  lineWidth: number;
   withHandles: boolean;
+}
+
+function drawHandles(context: Context2D, xy: XY[], colors: DrawingColors): void {
+  for (const point of xy) circle(context, point, HANDLE_RADIUS, colors.handle, colors.text);
 }
 
 function drawChannel(
@@ -94,11 +105,20 @@ function drawChannel(
   colors: DrawingColors,
 ): void {
   const [a, b, c] = xy;
-  if (!a || !b || !c) return;
+  if (!a) return;
+  if (!b) {
+    if (style.withHandles) drawHandles(context, xy, colors);
+    return;
+  }
+  if (!c) {
+    line(context, a, b, style.color, style.lineWidth);
+    if (style.withHandles) drawHandles(context, xy, colors);
+    return;
+  }
   const { shifted } = channelLines(a, b, c);
   const [s0, s1] = shifted;
   // Fill between the lines: a → b → shifted(b) → shifted(a).
-  context.fillStyle = colors.fill;
+  context.fillStyle = style.fill;
   context.beginPath();
   context.moveTo(a.x, a.y);
   context.lineTo(b.x, b.y);
@@ -106,11 +126,20 @@ function drawChannel(
   context.lineTo(s0.x, s0.y);
   context.closePath();
   context.fill();
-  line(context, a, b, style.color);
-  line(context, s0, s1, style.color);
-  if (style.withHandles) {
-    for (const point of xy) circle(context, point, HANDLE_RADIUS, colors.handle, colors.text);
-  }
+  line(context, a, b, style.color, style.lineWidth);
+  line(context, s0, s1, style.color, style.lineWidth);
+  if (style.withHandles) drawHandles(context, xy, colors);
+}
+
+const FIB_BAND_WIDTH = 12;
+
+function fibZoneColor(ratio: number, flipped: boolean): string {
+  const r = flipped ? 1 - ratio : ratio;
+  if (r >= 1.5) return readToken("--color-success");
+  if (r >= 0.75) return `color-mix(in srgb, ${readToken("--color-success")} 60%, ${readToken("--color-surface")})`;
+  if (r >= 0.35) return readToken("--color-warning");
+  if (r >= 0.15) return `color-mix(in srgb, ${readToken("--color-danger")} 60%, ${readToken("--color-surface")})`;
+  return readToken("--color-danger");
 }
 
 function drawFib(
@@ -119,27 +148,58 @@ function drawFib(
   shape: ShapeInput,
   style: ShapeStyle,
   colors: DrawingColors,
-  width: number,
-  priceY: (price: number) => number,
+  priceY: (price: number) => number | null,
 ): void {
   const [a, b] = visual.xy;
-  if (!a || !b) return;
-  // Levels are computed in price-space and only then converted to pixels.
+  if (!a || !b) {
+    if (style.withHandles && a) drawHandles(context, visual.xy, colors);
+    return;
+  }
   const p1 = shape.points[0];
   const p2 = shape.points[1];
   if (!p1 || !p2) return;
-  line(context, a, b, style.color, 1);
-  for (const level of fibLevels(p1, p2)) {
-    const y = priceY(level.price);
-    line(context, { x: 0, y }, { x: width, y }, style.color, 1);
-    context.fillStyle = colors.text;
-    context.font = "10px sans-serif";
-    context.textAlign = "left";
-    context.fillText(`${level.ratio}  ${level.price.toFixed(2)}`, 4, y - 3);
+  if (shape.preview) {
+    context.setLineDash([4, 4]);
+    line(context, a, b, style.color, 1);
+    context.setLineDash([]);
   }
-  if (style.withHandles) {
-    for (const point of visual.xy) circle(context, point, HANDLE_RADIUS, colors.handle, colors.text);
+
+  const flipped = p2.price > p1.price;
+  const rows = fibLevels(p1, p2)
+    .filter((l) => l.price > 0)
+    .map((l) => ({ ...l, y: priceY(l.price), color: fibZoneColor(l.ratio, flipped) }))
+    .filter((l): l is typeof l & { y: number } => l.y !== null);
+  if (rows.length === 0) {
+    if (style.withHandles) drawHandles(context, visual.xy, colors);
+    return;
   }
+
+  const bandLeft = a.x - FIB_BAND_WIDTH / 2;
+  const bandRight = a.x + FIB_BAND_WIDTH / 2;
+  const ys = rows.map((r) => r.y);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  if (maxY > minY) {
+    const grad = context.createLinearGradient(0, minY, 0, maxY);
+    for (const r of rows) grad.addColorStop(Math.min(1, Math.max(0, (r.y - minY) / (maxY - minY))), r.color);
+    context.save();
+    context.globalAlpha = 0.55;
+    context.fillStyle = grad;
+    context.fillRect(bandLeft, minY, FIB_BAND_WIDTH, maxY - minY);
+    context.restore();
+  }
+
+  context.font = "10px sans-serif";
+  context.textAlign = "right";
+  context.textBaseline = "middle";
+  for (const r of rows) {
+    line(context, { x: bandLeft, y: r.y }, { x: bandRight, y: r.y }, r.color, style.lineWidth);
+    context.fillStyle = r.color;
+    const ratioText = String(r.ratio).replace(".", ",");
+    context.fillText(`${ratioText} (${formatDecimal(r.price)})`, bandLeft - 6, r.y);
+  }
+  context.textBaseline = "alphabetic";
+  if (style.withHandles) drawHandles(context, visual.xy, colors);
 }
 
 export function drawShape(
@@ -148,12 +208,14 @@ export function drawShape(
   shape: ShapeInput,
   colors: DrawingColors,
   selectedId: string | null,
-  width: number,
-  priceY: (price: number) => number,
+  priceY: (price: number) => number | null,
 ): void {
   const selected = visual.id !== "" && visual.id === selectedId;
+  const color = shape.color ?? (shape.preview ? colors.selected : colors.line);
   const style: ShapeStyle = {
-    color: selected || shape.preview ? colors.selected : colors.line,
+    color,
+    fill: shape.color ? hexToRgba(shape.color, FILL_ALPHA) : colors.fill,
+    lineWidth: selected ? SELECTED_LINE_WIDTH : LINE_WIDTH,
     withHandles: selected || shape.preview === true,
   };
   if (visual.collapsed) {
@@ -162,13 +224,11 @@ export function drawShape(
   }
   if (visual.tool === "trendline") {
     const [a, b] = visual.xy;
-    if (a && b) line(context, a, b, style.color);
-    if (style.withHandles) {
-      for (const point of visual.xy) circle(context, point, HANDLE_RADIUS, colors.handle, colors.text);
-    }
+    if (a && b) line(context, a, b, style.color, style.lineWidth);
+    if (style.withHandles) drawHandles(context, visual.xy, colors);
   } else if (visual.tool === "channel") {
     drawChannel(context, visual.xy, style, colors);
   } else {
-    drawFib(context, visual, shape, style, colors, width, priceY);
+    drawFib(context, visual, shape, style, colors, priceY);
   }
 }

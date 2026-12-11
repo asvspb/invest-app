@@ -17,16 +17,23 @@ import {
   type WhitespaceData,
 } from "lightweight-charts";
 import type { IndicatorPoint, RsPoint } from "@shared/indicators";
-import { applyChartTheme, type ChartSeries, type LowerPaneKind, type LowerSeries } from "./chart-theme";
+import { applyChartTheme, type CandleStyle, type ChartSeries, type LowerPaneKind, type LowerSeries } from "./chart-theme";
 
 /** Candles take 4 shares, every lower pane 1: 80/20 with one, 67/16.5/16.5 with two. */
 const MAIN_STRETCH = 4;
 const LOWER_STRETCH = 1;
 
+export interface OverlayStyle {
+  color?: string;
+  lineWidth?: 1 | 2 | 3 | 4;
+}
+
 /** null points become whitespace (a gap), never a fake 0; a null pane is not shown. */
 export interface ChartRenderInput {
   candles: Array<{ date: string; open: number; high: number; low: number; close: number }>;
   overlays: IndicatorPoint[][];
+  overlayStyles?: OverlayStyle[];
+  candleStyle?: CandleStyle;
   obv: RsPoint[] | null;
   rs: RsPoint[] | null;
 }
@@ -36,6 +43,15 @@ type LowerKind = LowerPaneKind;
 export interface ChartRenderApi {
   chart: IChartApi;
   series: ISeriesApi<"Candlestick">;
+}
+
+export interface CrosshairState {
+  x: number;
+  y: number;
+  price: number | null;
+  date: string | null;
+  priceScaleWidth: number;
+  timeScaleHeight: number;
 }
 
 function toLine(points: IndicatorPoint[]): Array<LineData | WhitespaceData> {
@@ -62,15 +78,35 @@ export function extractIsoTime(time: Time | undefined): string | null {
 export function useChartRender(el: Ref<HTMLDivElement | null>) {
   /** Date under the crosshair; null = cursor left the chart (legend shows the last bar). */
   const hoveredDate = ref<string | null>(null);
+  const crosshair = ref<CrosshairState | null>(null);
   /** Non-null after mount: the single chart and its candle series (pane 0). */
   const api = shallowRef<ChartRenderApi | null>(null);
   let chart: IChartApi | null = null;
   let candleSeries: ISeriesApi<"Candlestick"> | null = null;
   let overlays: ChartSeries[] = [];
+  let lastOverlayStyles: OverlayStyle[] = [];
+  let lastCandleStyle: CandleStyle | undefined;
   let lower: LowerSeries[] = [];
 
   function onCrosshairMove(param: MouseEventParams<Time>): void {
-    hoveredDate.value = param.point ? extractIsoTime(param.time) : null;
+    if (!param.point || !chart || !candleSeries) {
+      hoveredDate.value = null;
+      crosshair.value = null;
+      return;
+    }
+    const date = extractIsoTime(param.time);
+    hoveredDate.value = date;
+    const pane0Height = chart.panes()[0]?.getHeight() ?? 0;
+    const inPane0 = param.point.y >= 0 && param.point.y <= pane0Height;
+    const price = inPane0 ? candleSeries.coordinateToPrice(param.point.y) : null;
+    crosshair.value = {
+      x: param.point.x,
+      y: param.point.y,
+      price: price !== null && Number.isFinite(price) ? price : null,
+      date,
+      priceScaleWidth: chart.priceScale("right").width(),
+      timeScaleHeight: chart.timeScale().height(),
+    };
   }
 
   /** (Re)creates the lower panes when their set changes; panes share the time scale. */
@@ -103,10 +139,14 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
       const extra = overlays.pop();
       if (extra) api0.removeSeries(extra);
     }
+    lastOverlayStyles = input.overlayStyles ?? [];
+    lastCandleStyle = input.candleStyle;
     input.overlays.forEach((points, i) => {
-      const series = overlays[i] ?? api0.addSeries(LineSeries, {}, 0);
+      const series = overlays[i] ?? api0.addSeries(LineSeries, { crosshairMarkerVisible: false }, 0);
       overlays[i] = series;
       series.setData(toLine(points));
+      const style = input.overlayStyles?.[i];
+      if (style) series.applyOptions({ ...(style.color ? { color: style.color } : {}), ...(style.lineWidth ? { lineWidth: style.lineWidth } : {}) });
     });
     lower.forEach((item) =>
       item.series.setData(toValues(item.kind === "obv" ? input.obv ?? [] : input.rs ?? [])));
@@ -128,7 +168,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
 
   /** Re-reads the CSS tokens: call on mount and on `theme:changed`. */
   function applyTheme(): void {
-    if (chart) applyChartTheme(chart, candleSeries, overlays, lower);
+    if (chart) applyChartTheme(chart, candleSeries, overlays, lower, lastOverlayStyles, lastCandleStyle);
   }
 
   function dispose(): void {
@@ -145,5 +185,5 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
 
   onUnmounted(dispose);
 
-  return { hoveredDate, api, mount, render, applyTheme, fit };
+  return { hoveredDate, crosshair, api, mount, render, applyTheme, fit };
 }

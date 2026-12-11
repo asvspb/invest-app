@@ -7,6 +7,12 @@ import {
   normalizeCustomTicker,
 } from "./chart-tickers";
 
+export type MaKey = "showEma20" | "showSma50" | "showSma200";
+export interface MaStyle {
+  color: string;
+  lineWidth: 1 | 2 | 3 | 4;
+}
+
 const props = defineProps<{
   ticker: string;
   tf: ChartTimeframe;
@@ -14,6 +20,7 @@ const props = defineProps<{
   showSma200: boolean;
   showEma20: boolean;
   showObv: boolean;
+  maStyles: Record<MaKey, MaStyle>;
   loading: boolean;
   source: string;
   cached: boolean;
@@ -34,6 +41,7 @@ const emit = defineEmits<{
   "update:showObv": [value: boolean];
   "update:customError": [value: string];
   "update:isFullscreen": [value: boolean];
+  "update:maStyle": [key: MaKey, patch: Partial<MaStyle>];
   refresh: [];
 }>();
 
@@ -153,10 +161,23 @@ onUnmounted(() => {
           aria-haspopup="true" data-testid="chart-indicators-toggle"
           @click="indicatorsOpen = !indicatorsOpen">Индикаторы · {{ enabledCount }} ▾</button>
         <div v-if="indicatorsOpen" class="tv-popover" role="group" aria-label="Индикаторы">
-          <label v-for="item in INDICATORS" :key="item.key" class="tv-popover-item">
-            <input type="checkbox" :checked="props[item.key]" @change="toggle(item)" />
-            <span class="tv-dot" :style="{ background: item.color }" aria-hidden="true"></span>
-            {{ item.label }}</label>
+          <div v-for="item in INDICATORS" :key="item.key" class="tv-popover-item">
+            <label class="tv-popover-label">
+              <input type="checkbox" :checked="props[item.key]" @change="toggle(item)" />
+              <span class="tv-dot" :style="{ background: item.key === 'showObv' ? item.color : props.maStyles[item.key].color }" aria-hidden="true"></span>
+              {{ item.label }}
+            </label>
+            <template v-if="item.key !== 'showObv'">
+              <input type="color" class="tv-ma-color" :value="props.maStyles[item.key].color"
+                :aria-label="`Цвет ${item.label}`"
+                @input="emit('update:maStyle', item.key, { color: ($event.target as HTMLInputElement).value })" />
+              <select class="tv-ma-width" :value="props.maStyles[item.key].lineWidth"
+                :aria-label="`Толщина ${item.label}`"
+                @change="emit('update:maStyle', item.key, { lineWidth: Number(($event.target as HTMLSelectElement).value) as 1 | 2 | 3 | 4 })">
+                <option v-for="w in [1, 2, 3, 4]" :key="w" :value="w">{{ w }}px</option>
+              </select>
+            </template>
+          </div>
         </div>
       </div>
     </div>

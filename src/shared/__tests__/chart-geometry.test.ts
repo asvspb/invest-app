@@ -6,6 +6,9 @@ import {
   fractionalLogical,
   logicalToDate,
   isCollapsedDrawing,
+  parseDrawingColor,
+  pointInParallelogram,
+  validateDrawingStyleJson,
 } from "@shared/chart-geometry";
 
 // Дневные бары 2026-01-05 (пн) … 2026-01-16 (пт), подряд.
@@ -72,13 +75,17 @@ describe("isCollapsedDrawing", () => {
 });
 
 describe("fibLevels — в price-space", () => {
-  it("уровень ratio = p2 + (p1 − p2) × ratio", () => {
+  it("уровень ratio = p2 + (p1 − p2) × ratio (9 уровней TradingView)", () => {
     const levels = fibLevels({ time: "2026-01-01", price: 150 }, { time: "2026-02-01", price: 100 });
-    expect(levels.map((l) => l.ratio)).toEqual([0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]);
+    expect(levels.map((l) => l.ratio)).toEqual([0, 0.191, 0.377, 0.5, 0.61, 0.809, 1, 1.618, 2.618]);
     expect(levels[0]?.price).toBeCloseTo(100, 9);
+    expect(levels[0]?.isExtension).toBe(false);
     expect(levels[3]?.price).toBeCloseTo(125, 9);
     expect(levels[6]?.price).toBeCloseTo(150, 9);
-    expect(levels[1]?.price).toBeCloseTo(111.8, 9);
+    expect(levels[7]?.price).toBeCloseTo(180.9, 9);
+    expect(levels[7]?.isExtension).toBe(true);
+    expect(levels[8]?.price).toBeCloseTo(230.9, 9);
+    expect(levels[8]?.isExtension).toBe(true);
   });
 
   it("падающий сегмент — те же уровни", () => {
@@ -95,17 +102,51 @@ describe("channelLines", () => {
     expect(lines.shifted).toEqual([{ x: 0, y: -20 }, { x: 4, y: -20 }]);
   });
 
-  it("наклонная база: сдвиг по нормали, линия остаётся параллельной", () => {
+  it("наклонная база: вертикальный сдвиг без горизонтального дрейфа", () => {
     const lines = channelLines({ x: 0, y: 0 }, { x: 4, y: 4 }, { x: 2, y: 4 });
     expect(lines.base).toEqual([{ x: 0, y: 0 }, { x: 4, y: 4 }]);
-    expect(lines.offset.x).toBeCloseTo(-1, 9);
-    expect(lines.offset.y).toBeCloseTo(1, 9);
-    expect(lines.shifted[0]?.x).toBeCloseTo(-1, 9);
-    expect(lines.shifted[1]?.y).toBeCloseTo(5, 9);
+    expect(lines.offset).toEqual({ x: 0, y: 2 });
+    expect(lines.shifted).toEqual([{ x: 0, y: 2 }, { x: 4, y: 6 }]);
   });
 
   it("вырожденная база (совпадающие точки) — сдвиг без деления на 0", () => {
     expect(channelLines({ x: 3, y: 3 }, { x: 3, y: 3 }, { x: 3, y: 9 }).offset).toEqual({ x: 0, y: 6 });
+  });
+});
+
+describe("pointInParallelogram", () => {
+  const a = { x: 0, y: 0 };
+  const b = { x: 10, y: 0 };
+  const s1 = { x: 10, y: 10 };
+  const s0 = { x: 0, y: 10 };
+
+  it("точка внутри и на границе — true, снаружи — false", () => {
+    expect(pointInParallelogram(5, 5, a, b, s1, s0)).toBe(true);
+    expect(pointInParallelogram(0, 5, a, b, s1, s0)).toBe(true);
+    expect(pointInParallelogram(15, 5, a, b, s1, s0)).toBe(false);
+    expect(pointInParallelogram(5, -1, a, b, s1, s0)).toBe(false);
+  });
+
+  it("вырожденный параллелограмм — false", () => {
+    expect(pointInParallelogram(5, 0, a, b, b, a)).toBe(false);
+  });
+});
+
+describe("validateDrawingStyleJson / parseDrawingColor", () => {
+  it("валидирует и нормализует цвет", () => {
+    expect(validateDrawingStyleJson(null)).toBeNull();
+    expect(validateDrawingStyleJson(undefined)).toBeNull();
+    expect(validateDrawingStyleJson("{}")).toBeNull();
+    expect(validateDrawingStyleJson('{"color":"#2962FF"}')).toBe('{"color":"#2962ff"}');
+    expect(validateDrawingStyleJson('{"color":"red"}')).toBeUndefined();
+    expect(validateDrawingStyleJson('{"color":"#2962ff","extra":1}')).toBeUndefined();
+    expect(validateDrawingStyleJson("[]")).toBeUndefined();
+  });
+
+  it("parseDrawingColor извлекает hex или null", () => {
+    expect(parseDrawingColor(null)).toBeNull();
+    expect(parseDrawingColor('{"color":"#089981"}')).toBe("#089981");
+    expect(parseDrawingColor('{"color":"bad"}')).toBeNull();
   });
 });
 

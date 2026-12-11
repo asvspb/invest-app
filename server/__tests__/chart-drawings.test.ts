@@ -70,10 +70,10 @@ describe("chart-drawings: CRUD", () => {
     expect(drawings[0]?.style_json).toBeNull();
 
     const moved = [{ time: "2026-10-02", price: 2550 }, { time: "2026-12-02", price: 2250 }];
-    const patched = await call("PATCH", `/api/chart/drawings/${id}`, { points: moved, style_json: '{"color":"a"}' });
+    const patched = await call("PATCH", `/api/chart/drawings/${id}`, { points: moved, style_json: '{"color":"#2962ff"}' });
     expect(patched.status).toBe(200);
     expect((patched.body as { points: unknown; style_json: unknown }).points).toEqual(moved);
-    expect((patched.body as { style_json: unknown }).style_json).toBe('{"color":"a"}');
+    expect((patched.body as { style_json: unknown }).style_json).toBe('{"color":"#2962ff"}');
 
     const restyled = await call("PATCH", `/api/chart/drawings/${id}`, { style_json: null });
     expect((restyled.body as { points: unknown }).points).toEqual(moved);
@@ -110,6 +110,9 @@ describe("chart-drawings: CRUD", () => {
     expect((await call("PATCH", `/api/chart/drawings/${id}`, {})).status).toBe(400);
     expect((await call("PATCH", "/api/chart/drawings/nope", { style_json: null })).status).toBe(404);
     expect((await call("PATCH", `/api/chart/drawings/${id}`, { style_json: "{}" })).status).toBe(200);
+    expect((await call("PATCH", `/api/chart/drawings/${id}`, { style_json: '{"color":"#2962ff"}' })).status).toBe(200);
+    expect((await call("PATCH", `/api/chart/drawings/${id}`, { style_json: '{"color":"red"}' })).status).toBe(400);
+    expect((await call("PATCH", `/api/chart/drawings/${id}`, { style_json: '{"color":"#2962ff","x":1}' })).status).toBe(400);
   });
 
   it("битый points_json в БД не роняет GET", async () => {

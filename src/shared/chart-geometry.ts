@@ -31,8 +31,10 @@ export const DRAWING_TOOL_POINTS: Record<ChartDrawingTool, number> = {
 
 export const CHART_DRAWING_TOOLS: readonly ChartDrawingTool[] = ["trendline", "channel", "fib"];
 
-/** Fib retracement ratios, computed in price-space (never in pixels). */
-export const FIB_RATIOS: readonly number[] = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+/** Fib retracement & extension ratios, computed in price-space (never in pixels). */
+export const FIB_RATIOS: readonly number[] = [
+  0, 0.191, 0.377, 0.5, 0.61, 0.809, 1, 1.618, 2.618,
+];
 
 function toMs(date: string): number {
   return Date.parse(`${date}T00:00:00Z`);
@@ -100,9 +102,19 @@ export function isCollapsedDrawing(x1: number, x2: number, minPx = COLLAPSED_MIN
   return Math.abs(x2 - x1) < minPx;
 }
 
+export interface FibLevel {
+  ratio: number;
+  price: number;
+  isExtension: boolean;
+}
+
 /** Fib level prices of the segment p2 → p1: `p2 + (p1 − p2) × ratio`. */
-export function fibLevels(p1: DrawingPoint, p2: DrawingPoint): Array<{ ratio: number; price: number }> {
-  return FIB_RATIOS.map((ratio) => ({ ratio, price: p2.price + (p1.price - p2.price) * ratio }));
+export function fibLevels(p1: DrawingPoint, p2: DrawingPoint): FibLevel[] {
+  return FIB_RATIOS.map((ratio) => ({
+    ratio,
+    price: p2.price + (p1.price - p2.price) * ratio,
+    isExtension: ratio < 0 || ratio > 1,
+  }));
 }
 
 export interface XY {
@@ -110,20 +122,88 @@ export interface XY {
   y: number;
 }
 
+const DEGENERATE_EPS = 1e-6;
+
 /** Lines of a parallel channel in pixel space: the base line a→b and its copy
- * shifted (along the normal) to pass through c. */
+ * shifted vertically (in price-space) to pass through c, avoiding horizontal drift. */
 export function channelLines(a: XY, b: XY, c: XY): { base: [XY, XY]; shifted: [XY, XY]; offset: XY } {
   const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const lengthSq = dx * dx + dy * dy;
-  let offset: XY = { x: 0, y: c.y - a.y };
-  if (lengthSq > 0) {
-    const t = ((c.x - a.x) * dx + (c.y - a.y) * dy) / lengthSq;
-    offset = { x: c.x - (a.x + t * dx), y: c.y - (a.y + t * dy) };
-  }
+  const dy = Math.abs(dx) < DEGENERATE_EPS
+    ? c.y - a.y
+    : c.y - (a.y + ((b.y - a.y) / dx) * (c.x - a.x));
+  const offset: XY = { x: 0, y: dy };
   return {
     base: [a, b],
-    shifted: [{ x: a.x + offset.x, y: a.y + offset.y }, { x: b.x + offset.x, y: b.y + offset.y }],
+    shifted: [{ x: a.x, y: a.y + dy }, { x: b.x, y: b.y + dy }],
     offset,
   };
+}
+
+function cross(o: XY, p: XY, q: XY): number {
+  return (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+}
+
+/** True when point (x, y) lies inside or on the boundary of parallelogram a→b→s1→s0. */
+export function pointInParallelogram(x: number, y: number, a: XY, b: XY, s1: XY, s0: XY): boolean {
+  const area = Math.abs(cross(a, b, s0));
+  if (area < DEGENERATE_EPS) return false;
+  const pt: XY = { x, y };
+  const c1 = cross(a, b, pt);
+  const c2 = cross(b, s1, pt);
+  const c3 = cross(s1, s0, pt);
+  const c4 = cross(s0, a, pt);
+  const hasNeg = c1 < 0 || c2 < 0 || c3 < 0 || c4 < 0;
+  const hasPos = c1 > 0 || c2 > 0 || c3 > 0 || c4 > 0;
+  return !(hasNeg && hasPos);
+}
+
+export interface DrawingStyle {
+  color?: string;
+}
+
+export const DRAWING_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+export const MAX_STYLE_JSON_LENGTH = 200;
+
+export const DRAWING_COLOR_PRESETS: readonly string[] = [
+  "#2962ff",
+  "#089981",
+  "#f23645",
+  "#ff9800",
+  "#9c27b0",
+  "#00acc1",
+  "#e91e63",
+  "#787b86",
+];
+
+/** Validates `style_json` from client/DB. Returns `null` for empty, normalized JSON string, or `undefined` if invalid. */
+export function validateDrawingStyleJson(raw: unknown): string | null | undefined {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "string" || raw.length > MAX_STYLE_JSON_LENGTH) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+  const record = parsed as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key !== "color") return undefined;
+  }
+  if (record.color === undefined) return null;
+  if (typeof record.color !== "string" || !DRAWING_COLOR_RE.test(record.color)) return undefined;
+  return JSON.stringify({ color: record.color.toLowerCase() });
+}
+
+/** Extracts validated hex color from `style_json`, or `null` when absent/invalid. */
+export function parseDrawingColor(styleJson: string | null): string | null {
+  if (!styleJson) return null;
+  try {
+    const parsed = JSON.parse(styleJson) as unknown;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    const { color } = parsed as { color?: unknown };
+    return typeof color === "string" && DRAWING_COLOR_RE.test(color) ? color.toLowerCase() : null;
+  } catch {
+    return null;
+  }
 }

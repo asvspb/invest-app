@@ -17,13 +17,13 @@ import { requireWriteAccess } from "./write-access";
 import {
   CHART_DRAWING_TOOLS,
   DRAWING_TOOL_POINTS,
+  validateDrawingStyleJson,
   type ChartDrawing,
   type ChartDrawingTool,
   type DrawingPoint,
 } from "../src/shared/chart-geometry";
 
 const MAX_DRAWINGS_PER_TICKER = 100;
-const MAX_STYLE_JSON_LENGTH = 2000;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 interface DrawingRow {
@@ -55,17 +55,6 @@ function parsePoints(raw: unknown): DrawingPoint[] | null {
   return points;
 }
 
-function validStyle(raw: unknown): string | null | undefined {
-  if (raw === undefined || raw === null) return null;
-  if (typeof raw !== "string" || raw.length > MAX_STYLE_JSON_LENGTH) return undefined;
-  try {
-    JSON.parse(raw);
-    return raw;
-  } catch {
-    return undefined;
-  }
-}
-
 /** Full drawing on create; `id` is assigned by the route. */
 export function validateNewDrawing(body: unknown): DrawingValidation {
   if (typeof body !== "object" || body === null) return { ok: false, status: 400, error: "body required" };
@@ -80,7 +69,7 @@ export function validateNewDrawing(body: unknown): DrawingValidation {
   if (!points || points.length !== DRAWING_TOOL_POINTS[tool_type as ChartDrawingTool]) {
     return { ok: false, status: 400, error: `points must contain ${DRAWING_TOOL_POINTS[tool_type as ChartDrawingTool]} items` };
   }
-  const style = validStyle(style_json);
+  const style = validateDrawingStyleJson(style_json);
   if (style === undefined) return { ok: false, status: 400, error: "style_json must be a JSON string" };
   const now = new Date().toISOString();
   return {
@@ -103,7 +92,7 @@ export function validateDrawingPatch(tool: ChartDrawingTool, body: unknown): Dra
   if (rawPoints !== undefined && (!points || points.length !== DRAWING_TOOL_POINTS[tool])) {
     return { ok: false, status: 400, error: `points must contain ${DRAWING_TOOL_POINTS[tool]} items` };
   }
-  const style = validStyle(style_json);
+  const style = validateDrawingStyleJson(style_json);
   if (style === undefined) return { ok: false, status: 400, error: "style_json must be a JSON string" };
   return {
     ok: true,

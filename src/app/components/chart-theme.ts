@@ -2,7 +2,7 @@
  * @fileoverview Chart colours read from CSS tokens (no hardcoded hex); re-read on theme change.
  */
 
-import { ColorType, PriceScaleMode, type IChartApi, type ISeriesApi } from "lightweight-charts";
+import { ColorType, CrosshairMode, LineStyle, PriceScaleMode, type IChartApi, type ISeriesApi } from "lightweight-charts";
 
 export type ChartSeries = ISeriesApi<"Candlestick"> | ISeriesApi<"Line">;
 
@@ -60,13 +60,30 @@ function axesOptions(t: ChartTheme) {
     grid: { vertLines: { color: t.gridColor }, horzLines: { color: t.gridColor } },
     rightPriceScale: { borderColor: t.borderColor, mode: PriceScaleMode.Normal },
     leftPriceScale: { mode: PriceScaleMode.Normal },
-    timeScale: { borderColor: t.borderColor },
+    timeScale: { borderColor: t.borderColor, rightOffset: 54 },
     // Crosshair lines and axis label plates from tokens: readable in both themes.
     crosshair: {
-      vertLine: { color: t.borderColor, labelBackgroundColor: t.surfaceSubtle },
-      horzLine: { color: t.borderColor, labelBackgroundColor: t.surfaceSubtle },
+      mode: CrosshairMode.Normal,
+      vertLine: { color: t.textColor, width: 1 as const, style: LineStyle.Dashed, labelVisible: false },
+      horzLine: { color: t.textColor, width: 1 as const, style: LineStyle.Dashed, labelVisible: false },
     },
   };
+}
+
+export interface OverlayThemeStyle {
+  color?: string;
+  lineWidth?: 1 | 2 | 3 | 4;
+}
+
+export interface CandleStyle {
+  upColor?: string;
+  downColor?: string;
+  borderUpColor?: string;
+  borderDownColor?: string;
+  wickUpColor?: string;
+  wickDownColor?: string;
+  borderVisible?: boolean;
+  wickVisible?: boolean;
 }
 
 export function applyChartTheme(
@@ -75,17 +92,26 @@ export function applyChartTheme(
   overlays: ChartSeries[],
   /** Lower panes with an explicit kind: RS must not get the OBV format/colour when OBV is off. */
   lower: LowerSeries[],
+  overlayStyles?: OverlayThemeStyle[],
+  candleStyle?: CandleStyle,
 ): void {
   const t = readChartTheme();
   chart.applyOptions(axesOptions(t));
   candle?.applyOptions({
-    upColor: t.upColor, downColor: t.downColor, wickUpColor: t.upColor, wickDownColor: t.downColor,
-    borderVisible: false,
+    upColor: candleStyle?.upColor ?? t.upColor,
+    downColor: candleStyle?.downColor ?? t.downColor,
+    borderUpColor: candleStyle?.borderUpColor ?? t.upColor,
+    borderDownColor: candleStyle?.borderDownColor ?? t.downColor,
+    wickUpColor: candleStyle?.wickUpColor ?? t.upColor,
+    wickDownColor: candleStyle?.wickDownColor ?? t.downColor,
+    borderVisible: candleStyle?.borderVisible ?? false,
+    wickVisible: candleStyle?.wickVisible ?? true,
   });
   overlays.forEach((series, i) => series.applyOptions({
-    color: overlayColor(i),
-    lineWidth: 2,
+    color: overlayStyles?.[i]?.color ?? overlayColor(i),
+    lineWidth: overlayStyles?.[i]?.lineWidth ?? 2,
     priceLineVisible: false,
+    crosshairMarkerVisible: false,
   }));
   lower.forEach(({ kind, series }) => series.applyOptions({
     // OBV axis uses k/M/b suffixes; the RS line is a plain 100-based index.

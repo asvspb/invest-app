@@ -5,20 +5,14 @@
  */
 
 import { computed, onMounted, onUnmounted, ref, watch, type ComputedRef, type Ref } from "vue";
-import { apiFetchRaw } from "../api-client";
 import {
-  DRAWING_TOOL_POINTS,
-  type ChartDrawing,
-  type ChartDrawingTool,
-  type DrawingPoint,
+  DRAWING_TOOL_POINTS, parseDrawingColor,
+  type ChartDrawing, type ChartDrawingTool, type DrawingPoint,
 } from "@shared/chart-geometry";
 import { DrawingsPrimitive } from "./chart-primitives";
 import {
-  ERROR_TEXT,
-  applyDrawingColors,
-  inMainPlot,
-  localPoint,
-  pointFromEvent,
+  ERROR_TEXT, applyDrawingColors, createDrawing, deleteDrawing,
+  fetchDrawings, inMainPlot, localPoint, patchDrawing, pointFromEvent,
 } from "./chart-drawing-helpers";
 import type { ChartRenderApi } from "./useChartRender";
 const BLOCKED_KEYS = new Set(["INPUT", "TEXTAREA", "SELECT"]);
@@ -41,6 +35,8 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
   const error = ref("");
   let dragging: { id: string; index: number } | null = null;
   let savedPoints: DrawingPoint[] = [];
+  let colorSeq = 0;
+  let committedStyleJson: { id: string; style_json: string | null } | null = null;
 
   const readDrawingColors = (): void => applyDrawingColors(primitive);
 
@@ -51,18 +47,58 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
 
   /** Saved drawings + the live preview of the shape being created (id ""). */
   const shapes = computed(() => {
-    const list = drawings.value.map((d) => ({ id: d.id, tool: d.tool_type, points: d.points }));
+    const list = drawings.value.map((d) => ({
+      id: d.id, tool: d.tool_type, points: d.points, color: parseDrawingColor(d.style_json),
+    }));
     if (!tool.value || draft.value.length === 0) return list;
     const arity = DRAWING_TOOL_POINTS[tool.value];
     const points = cursor.value ? [...draft.value, cursor.value].slice(0, arity) : draft.value;
     return [...list, { id: "", tool: tool.value, points, preview: true }];
   });
 
+  const selectedColor = computed(() => {
+    const d = drawings.value.find((item) => item.id === selectedId.value);
+    return d ? parseDrawingColor(d.style_json) : null;
+  });
+
+  function applyLocalStyle(id: string, styleJson: string | null): void {
+    drawings.value = drawings.value.map((d) => (d.id === id ? { ...d, style_json: styleJson } : d));
+  }
+
+  function previewSelectedColor(color: string | null): void {
+    const id = selectedId.value;
+    if (!id) return;
+    if (committedStyleJson?.id !== id) {
+      committedStyleJson = { id, style_json: drawings.value.find((d) => d.id === id)?.style_json ?? null };
+    }
+    applyLocalStyle(id, color ? JSON.stringify({ color }) : null);
+  }
+
+  async function setSelectedColor(color: string | null): Promise<void> {
+    const id = selectedId.value;
+    const current = id ? drawings.value.find((d) => d.id === id) : undefined;
+    if (!id || !current) return;
+    const prevStyle = committedStyleJson?.id === id ? committedStyleJson.style_json : current.style_json;
+    const nextStyle = color ? JSON.stringify({ color }) : null;
+    committedStyleJson = null;
+    const seq = ++colorSeq;
+    error.value = "";
+    applyLocalStyle(id, nextStyle);
+    const res = await patchDrawing(id, { style_json: nextStyle });
+    if (seq !== colorSeq) return;
+    if (res.ok && res.body) {
+      drawings.value = drawings.value.map((d) => (d.id === id ? res.body! : d));
+      return;
+    }
+    console.error("Chart drawing color patch failed:", res.status);
+    error.value = ERROR_TEXT.save;
+    applyLocalStyle(id, prevStyle);
+  }
+
   async function load(): Promise<void> {
     error.value = "";
     const current = ticker.value;
-    const res = await apiFetchRaw<{ drawings: ChartDrawing[] }>(
-      `/api/chart/drawings?ticker=${encodeURIComponent(current)}`);
+    const res = await fetchDrawings(current);
     if (current !== ticker.value) return; // superseded
     if (!res.ok || !res.body) {
       console.error("Chart drawings load failed:", res.status);
@@ -84,11 +120,7 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
     const currentTicker = ticker.value;
     error.value = "";
     resetInteraction();
-    const res = await apiFetchRaw<ChartDrawing>("/api/chart/drawings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ticker: ticker.value, tool_type: kind, points }),
-    });
+    const res = await createDrawing(ticker.value, kind, points);
     if (!res.ok || !res.body) {
       console.error("Chart drawing create failed:", res.status);
       error.value = ERROR_TEXT.save;
@@ -175,11 +207,7 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
     error.value = "";
     const drawing = drawings.value.find((d) => d.id === current.id);
     if (!drawing) return;
-    const res = await apiFetchRaw<ChartDrawing>(`/api/chart/drawings/${current.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ points: drawing.points }),
-    });
+    const res = await patchDrawing(current.id, { points: drawing.points });
     if (res.ok && res.body) {
       const updated: ChartDrawing = res.body;
       drawings.value = drawings.value.map((d) => (d.id === current.id ? updated : d));
@@ -194,7 +222,7 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
     const id = selectedId.value;
     if (!id) return;
     error.value = "";
-    const res = await apiFetchRaw<null>(`/api/chart/drawings/${id}`, { method: "DELETE" });
+    const res = await deleteDrawing(id);
     if (!res.ok && res.status !== 404) {
       console.error("Chart drawing delete failed:", res.status);
       error.value = ERROR_TEXT.save;
@@ -263,7 +291,8 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
   });
 
   return {
-    tool, selectedId, error, draft, load, removeSelected, hasActiveInteraction,
+    tool, selectedId, selectedColor, error, draft, load, removeSelected,
+    previewSelectedColor, setSelectedColor, hasActiveInteraction,
     requestRedraw: () => primitive.requestRedraw(),
     applyDrawingTheme: readDrawingColors,
   };

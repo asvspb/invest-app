@@ -18,6 +18,7 @@ import {
   fibLevels,
   fractionalLogical,
   isCollapsedDrawing,
+  pointInParallelogram,
   type DrawingPoint,
   type XY,
 } from "@shared/chart-geometry";
@@ -43,12 +44,12 @@ class DrawingsRenderer implements IPrimitivePaneRenderer {
     const param = this.owner.param;
     if (!param) return;
     this.owner.refresh();
-    target.useMediaCoordinateSpace(({ context, mediaSize }) => {
+    target.useMediaCoordinateSpace(({ context }) => {
       const { series } = param;
-      const priceY = (price: number): number => series.priceToCoordinate(price) ?? 0;
+      const priceY = (price: number): number | null => series.priceToCoordinate(price);
       this.owner.visuals.forEach((visual, i) => {
         const shape = this.owner.shapes[i];
-        if (shape) drawShape(context, visual, shape, this.owner.colors, this.owner.selectedId, mediaSize.width, priceY);
+        if (shape) drawShape(context, visual, shape, this.owner.colors, this.owner.selectedId, priceY);
       });
     });
   }
@@ -143,7 +144,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       const second = xy[1];
       return {
         id: shape.id, tool: shape.tool, xy,
-        collapsed: first !== undefined && second !== undefined && isCollapsedDrawing(first.x, second.x),
+        collapsed: !shape.preview && first !== undefined && second !== undefined && isCollapsedDrawing(first.x, second.x),
       };
     });
   }
@@ -173,14 +174,14 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     if (distanceToSegment(x, y, a, b) <= LINE_HIT_TOLERANCE) return true;
     if (visual.tool === "channel" && c) {
       const [s0, s1] = channelLines(a, b, c).shifted;
-      return distanceToSegment(x, y, s0, s1) <= LINE_HIT_TOLERANCE;
+      if (distanceToSegment(x, y, s0, s1) <= LINE_HIT_TOLERANCE) return true;
+      return pointInParallelogram(x, y, a, b, s1, s0);
     }
     if (visual.tool === "fib" && shape && this.param) {
-      // Levels are horizontal full-width lines: only the y matters.
       const [p1, p2] = shape.points;
       if (!p1 || !p2) return false;
       return fibLevels(p1, p2).some(
-        (level) => Math.abs((this.param?.series.priceToCoordinate(level.price) ?? NaN) - y) <= LINE_HIT_TOLERANCE,
+        (level) => level.price > 0 && Math.abs((this.param?.series.priceToCoordinate(level.price) ?? NaN) - y) <= LINE_HIT_TOLERANCE,
       );
     }
     return false;
