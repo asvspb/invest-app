@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Wealth &amp; portfolio analytics app icon">
+  
+  <rect width="512" height="512" rx="116" fill="#0F172A" />
+
+  
+  <g fill="#0D9488">
+    <rect x="128" y="320" width="68" height="104" />
+    <rect x="222" y="244" width="68" height="180" />
+    <rect x="316" y="166" width="68" height="258" />
+  </g>
+
+  
+  <g fill="none" stroke="#FBBF24" stroke-width="10" stroke-linecap="butt" stroke-linejoin="miter">
+    <line x1="132" y1="292" x2="280" y2="158" />
+    <polyline points="242,155 283,157 281,198" />
+  </g>
+
+  
+  <circle cx="350" cy="116" r="28" fill="#FBBF24" />
+</svg>

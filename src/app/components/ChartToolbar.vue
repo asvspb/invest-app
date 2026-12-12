@@ -20,6 +20,7 @@ const props = defineProps<{
   showSma200: boolean;
   showEma20: boolean;
   showObv: boolean;
+  showRs: boolean;
   maStyles: Record<MaKey, MaStyle>;
   loading: boolean;
   source: string;
@@ -39,6 +40,7 @@ const emit = defineEmits<{
   "update:showSma200": [value: boolean];
   "update:showEma20": [value: boolean];
   "update:showObv": [value: boolean];
+  "update:showRs": [value: boolean];
   "update:customError": [value: string];
   "update:isFullscreen": [value: boolean];
   "update:maStyle": [key: MaKey, patch: Partial<MaStyle>];
@@ -63,13 +65,14 @@ const SOURCE_LABELS: Record<string, string> = {
 const custom = ref("");
 const indicatorsOpen = ref(false);
 
-type IndicatorKey = "showEma20" | "showSma50" | "showSma200" | "showObv";
+type IndicatorKey = "showEma20" | "showSma50" | "showSma200" | "showObv" | "showRs";
 /** Popover rows in legend order; colours are the chart tokens of `chart-theme.ts`. */
 const INDICATORS: Array<{ key: IndicatorKey; label: string; color: string }> = [
   { key: "showEma20", label: "EMA 20", color: "var(--color-primary)" },
   { key: "showSma50", label: "SMA 50", color: "var(--color-fetch)" },
   { key: "showSma200", label: "SMA 200", color: "var(--color-warning)" },
   { key: "showObv", label: "OBV", color: "var(--color-secondary)" },
+  { key: "showRs", label: "IMOEX RS", color: "var(--color-fetch)" },
 ];
 
 /** Пояснение в тултипе: последняя попытка и причина отставания. */
@@ -107,14 +110,12 @@ const TOGGLE_EVENTS = {
   showSma50: "update:showSma50",
   showSma200: "update:showSma200",
   showObv: "update:showObv",
+  showRs: "update:showRs",
 } as const;
 
 function toggle(item: { key: IndicatorKey }): void {
   const next = !props[item.key];
-  if (item.key === "showEma20") emit(TOGGLE_EVENTS.showEma20, next);
-  else if (item.key === "showSma50") emit(TOGGLE_EVENTS.showSma50, next);
-  else if (item.key === "showSma200") emit(TOGGLE_EVENTS.showSma200, next);
-  else emit(TOGGLE_EVENTS.showObv, next);
+  emit(TOGGLE_EVENTS[item.key], next);
 }
 
 function closeOnOutside(event: PointerEvent): void {
@@ -176,10 +177,10 @@ onUnmounted(() => {
           <div v-for="item in INDICATORS" :key="item.key" class="tv-popover-item">
             <label class="tv-popover-label">
               <input type="checkbox" :checked="props[item.key]" @change="toggle(item)" />
-              <span class="tv-dot" :style="{ background: item.key === 'showObv' ? item.color : props.maStyles[item.key].color }" aria-hidden="true"></span>
+              <span class="tv-dot" :style="{ background: item.key === 'showObv' || item.key === 'showRs' ? item.color : props.maStyles[item.key].color }" aria-hidden="true"></span>
               {{ item.label }}
             </label>
-            <template v-if="item.key !== 'showObv'">
+            <template v-if="item.key !== 'showObv' && item.key !== 'showRs'">
               <input type="color" class="tv-ma-color" :value="props.maStyles[item.key].color"
                 :aria-label="`Цвет ${item.label}`"
                 @input="emit('update:maStyle', item.key, { color: ($event.target as HTMLInputElement).value })" />

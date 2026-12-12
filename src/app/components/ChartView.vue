@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { DRAWING_TOOL_POINTS } from "@shared/chart-geometry";
-import { calculateEMA, calculateOBV, calculateSMA, type IndicatorPoint, type RsPoint } from "@shared/indicators";
+import { calculateEMA, calculateOBV, calculateSMA, rsChangePct, type IndicatorPoint, type RsPoint } from "@shared/indicators";
+import { formatDecimal } from "@shared/format";
 import ChartFloatingLegend, { type LegendIndicator } from "./ChartFloatingLegend.vue";
 import ChartToolbar, { type MaKey, type MaStyle } from "./ChartToolbar.vue";
 import ChartCrosshairOverlay from "./ChartCrosshairOverlay.vue";
@@ -9,7 +10,7 @@ import ChartCandleStyleModal from "./ChartCandleStyleModal.vue";
 import type { CandleStyle } from "./chart-theme";
 import ChartToolRail from "./ChartToolRail.vue";
 import ChartDrawingStyleBar from "./ChartDrawingStyleBar.vue";
-import { hasRsPane } from "./chart-tickers";
+import { hasRsPane, rsPeer } from "./chart-tickers";
 import { overlayColor, lowerColor } from "./chart-theme";
 import { useChartData } from "./useChartData";
 import { useChartDrawings } from "./useChartDrawings";
@@ -24,13 +25,15 @@ const showEma20 = ref(true);
 const showSma50 = ref(false);
 const showSma200 = ref(true);
 const showObv = ref(false);
+/** Панель относительной силы (IMOEX RS) — включена по умолчанию там, где есть пара. */
+const showRs = ref(true);
 const isFullscreen = ref(false), customError = ref("");
 
 const chartEl = ref<HTMLDivElement | null>(null);
 const { hoveredDate, crosshair, api, mount, render, applyTheme, fit } = useChartRender(chartEl);
 const barDates = computed(() => candles.value.map((c) => c.date));
 const drawings = useChartDrawings({ api, el: chartEl, ticker, barDates });
-const { tool, selectedId, selectedColor, draft } = drawings;
+const { tool, selectedId, selectedColor, selectedOpacity, selectedTool, draft } = drawings;
 
 const MA_STORAGE_KEY = "chart-ma-styles";
 const DEFAULT_MA_STYLES: Record<MaKey, MaStyle> = {
@@ -102,7 +105,7 @@ const overlays = computed((): Overlay[] => {
 const lastBarDate = computed(() => candles.value.at(-1)?.date ?? "");
 const obv = computed(() => calculateOBV(candles.value));
 const obvUnavailable = computed(() => showObv.value && !obv.value.hasVolume);
-const rsShown = computed(() => hasRsPane(ticker.value) && rsPoints.value.length > 0);
+const rsShown = computed(() => showRs.value && hasRsPane(ticker.value) && rsPoints.value.length > 0);
 
 const chartInput = computed(() => ({
   candles: candles.value,
@@ -110,7 +113,7 @@ const chartInput = computed(() => ({
   overlayStyles: overlays.value.map((item) => item.style),
   candleStyle: candleStyle.value,
   obv: showObv.value && obv.value.hasVolume ? obv.value.points : null,
-  rs: hasRsPane(ticker.value) ? rsPoints.value : null,
+  rs: showRs.value && hasRsPane(ticker.value) ? rsPoints.value : null,
   seriesKind: seriesKind.value,
   unit: unit.value,
 }));
@@ -148,6 +151,27 @@ const legendIndicators = computed((): LegendIndicator[] => {
   return list;
 });
 
+/** Окна метрики RS: стандартные 6 мес и ~30 недель — окно сканера брокера (214 дн). */
+const RS_SIX_MONTH_TEXT = "за 6 мес";
+const RS_SCANNER_TEXT = "за 30 нед (окно сканера)";
+const RS_SCANNER_DAYS = 214;
+
+function fmtChange(change: number): string {
+  const sign = change > 0 ? "+" : change < 0 ? "−" : "";
+  return `${sign}${formatDecimal(Math.abs(change))} %`;
+}
+
+/** «RS …» в подсказке: изменение RS за несколько окон, в %. */
+const rsWindowsText = computed((): string => {
+  if (!rsShown.value) return "";
+  const parts: string[] = [];
+  const six = rsChangePct(rsPoints.value);
+  if (six !== null) parts.push(`${RS_SIX_MONTH_TEXT}: ${fmtChange(six)}`);
+  const scan = rsChangePct(rsPoints.value, RS_SCANNER_DAYS);
+  if (scan !== null) parts.push(`${RS_SCANNER_TEXT}: ${fmtChange(scan)}`);
+  return parts.join(" · ");
+});
+
 const legendCandle = computed(() => {
   const index = activeIndex.value;
   const candle = index === null ? undefined : candles.value[index];
@@ -172,7 +196,8 @@ const toasts = computed((): Toast[] => {
     list.push({ id: "selected", error: false, text: "Перетащите точки · Del — удалить · Esc — снять выделение" });
   }
   if (obvUnavailable.value) list.push({ id: "obv", error: false, text: "Нет данных об объёме для данного инструмента" });
-  if (rsShown.value) list.push({ id: "rs", error: false, text: "Относительная сила «акции/облигации», старт = 100" });
+  if (rsShown.value) list.push({ id: "rs", error: false,
+    text: `Относительная сила к ${rsPeer(ticker.value)}, старт = 100` + (rsWindowsText.value ? ` · ${rsWindowsText.value}` : "") });
   for (const [id, text] of [["custom", customError.value], ["error", error.value], ["rs", rsError.value], ["drawing", drawings.error.value]] as const) {
     if (text) list.push({ id, text, error: true });
   }
@@ -238,6 +263,7 @@ watch(chartInput, (input) => {
   <div class="tv-shell" :class="{ 'tv-fullscreen': isFullscreen }">
     <ChartToolbar v-model:ticker="ticker" v-model:tf="tf" v-model:show-ema20="showEma20"
       v-model:show-sma50="showSma50" v-model:show-sma200="showSma200" v-model:show-obv="showObv"
+      v-model:show-rs="showRs"
       :ma-styles="maStyles" @update:ma-style="updateMaStyle"
       v-model:is-fullscreen="isFullscreen" v-model:custom-error="customError" :loading="loading" :source="source"
       :cached="cached" :stale="stale" :lag-days="lagDays" :last-trade-date="lastBarDate"
@@ -257,8 +283,12 @@ watch(chartInput, (input) => {
         <ChartDrawingStyleBar
           v-if="selectedId !== null"
           :color="selectedColor"
+          :opacity="selectedOpacity"
+          :show-opacity="selectedTool === 'channel'"
           @preview="drawings.previewSelectedColor"
           @select="drawings.setSelectedColor"
+          @preview-opacity="drawings.previewSelectedOpacity"
+          @select-opacity="drawings.setSelectedOpacity"
         />
         <div class="tv-toast-layer" data-testid="chart-drawing-hint">
           <div v-for="item in toasts" :key="item.id" class="tv-toast"

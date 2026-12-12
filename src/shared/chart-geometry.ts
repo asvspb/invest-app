@@ -188,11 +188,18 @@ export function validateDrawingStyleJson(raw: unknown): string | null | undefine
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
   const record = parsed as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (key !== "color") return undefined;
+    if (key !== "color" && key !== "fillOpacity") return undefined;
   }
-  if (record.color === undefined) return null;
-  if (typeof record.color !== "string" || !DRAWING_COLOR_RE.test(record.color)) return undefined;
-  return JSON.stringify({ color: record.color.toLowerCase() });
+  const out: { color?: string; fillOpacity?: number } = {};
+  if (record.color !== undefined) {
+    if (typeof record.color !== "string" || !DRAWING_COLOR_RE.test(record.color)) return undefined;
+    out.color = record.color.toLowerCase();
+  }
+  if (record.fillOpacity !== undefined) {
+    if (typeof record.fillOpacity !== "number" || !Number.isFinite(record.fillOpacity) || record.fillOpacity < 0 || record.fillOpacity > 1) return undefined;
+    out.fillOpacity = Number(record.fillOpacity.toFixed(2));
+  }
+  return Object.keys(out).length === 0 ? null : JSON.stringify(out);
 }
 
 /** Extracts validated hex color from `style_json`, or `null` when absent/invalid. */
@@ -203,6 +210,19 @@ export function parseDrawingColor(styleJson: string | null): string | null {
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
     const { color } = parsed as { color?: unknown };
     return typeof color === "string" && DRAWING_COLOR_RE.test(color) ? color.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Extracts validated fillOpacity (0..1) from `style_json`, or `null` when absent/invalid. */
+export function parseDrawingOpacity(styleJson: string | null): number | null {
+  if (!styleJson) return null;
+  try {
+    const parsed = JSON.parse(styleJson) as unknown;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    const { fillOpacity } = parsed as { fillOpacity?: unknown };
+    return typeof fillOpacity === "number" && Number.isFinite(fillOpacity) && fillOpacity >= 0 && fillOpacity <= 1 ? fillOpacity : null;
   } catch {
     return null;
   }

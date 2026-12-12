@@ -24,6 +24,7 @@ export interface ShapeInput {
   tool: ChartDrawingTool;
   points: DrawingPoint[];
   color?: string | null;
+  fillOpacity?: number | null;
   preview?: boolean;
 }
 
@@ -126,8 +127,13 @@ function drawChannel(
   context.lineTo(s0.x, s0.y);
   context.closePath();
   context.fill();
-  line(context, a, b, style.color, style.lineWidth);
-  line(context, s0, s1, style.color, style.lineWidth);
+  line(context, a, b, style.color, 1);
+  line(context, s0, s1, style.color, 1);
+  const mid0 = { x: (a.x + s0.x) / 2, y: (a.y + s0.y) / 2 };
+  const mid1 = { x: (b.x + s1.x) / 2, y: (b.y + s1.y) / 2 };
+  context.setLineDash([4, 4]);
+  line(context, mid0, mid1, style.color, 1);
+  context.setLineDash([]);
   if (style.withHandles) drawHandles(context, xy, colors);
 }
 
@@ -135,10 +141,10 @@ const FIB_BAND_WIDTH = 12;
 
 function fibZoneColor(ratio: number, flipped: boolean): string {
   const r = flipped ? 1 - ratio : ratio;
-  if (r >= 1.5) return readToken("--color-success");
-  if (r >= 0.75) return `color-mix(in srgb, ${readToken("--color-success")} 60%, ${readToken("--color-surface")})`;
-  if (r >= 0.35) return readToken("--color-warning");
-  if (r >= 0.15) return `color-mix(in srgb, ${readToken("--color-danger")} 60%, ${readToken("--color-surface")})`;
+  if (r >= 0.95) return readToken("--color-success");
+  if (r >= 0.605) return `color-mix(in srgb, ${readToken("--color-success")} 55%, ${readToken("--color-surface")})`;
+  if (r > 0.38) return `color-mix(in srgb, ${readToken("--color-warning")} 80%, ${readToken("--color-surface")})`;
+  if (r >= 0.15) return `color-mix(in srgb, ${readToken("--color-danger")} 55%, ${readToken("--color-surface")})`;
   return readToken("--color-danger");
 }
 
@@ -181,7 +187,18 @@ function drawFib(
   const maxY = Math.max(...ys);
   if (maxY > minY) {
     const grad = context.createLinearGradient(0, minY, 0, maxY);
-    for (const r of rows) grad.addColorStop(Math.min(1, Math.max(0, (r.y - minY) / (maxY - minY))), r.color);
+    const span = maxY - minY;
+    const toStop = (y: number): number => Math.min(1, Math.max(0, (y - minY) / span));
+    for (const r of rows) grad.addColorStop(toStop(r.y), r.color);
+    const r61 = rows.find((r) => Math.abs((flipped ? 1 - r.ratio : r.ratio) - 0.61) < 0.02);
+    const r38 = rows.find((r) => Math.abs((flipped ? 1 - r.ratio : r.ratio) - 0.377) < 0.02);
+    const r50 = rows.find((r) => Math.abs(r.ratio - 0.5) < 0.02);
+    if (r61 && r38 && r50) {
+      const p61 = toStop(r61.y);
+      const p38 = toStop(r38.y);
+      grad.addColorStop(Math.min(1, Math.max(0, p61 + (p38 - p61) * 0.1)), r50.color);
+      grad.addColorStop(Math.min(1, Math.max(0, p38 - (p38 - p61) * 0.1)), r50.color);
+    }
     context.save();
     context.globalAlpha = 0.55;
     context.fillStyle = grad;
@@ -211,10 +228,14 @@ export function drawShape(
   priceY: (price: number) => number | null,
 ): void {
   const selected = visual.id !== "" && visual.id === selectedId;
-  const color = shape.color ?? (shape.preview ? colors.selected : colors.line);
+  const defaultColor = shape.tool === "channel" ? readToken("--color-text-muted") : colors.line;
+  const color = shape.color ?? (shape.preview ? colors.selected : defaultColor);
+  const alpha = shape.fillOpacity ?? FILL_ALPHA;
   const style: ShapeStyle = {
     color,
-    fill: shape.color ? hexToRgba(shape.color, FILL_ALPHA) : colors.fill,
+    fill: shape.color
+      ? hexToRgba(shape.color, alpha)
+      : shape.tool === "channel" ? hexToRgba(defaultColor, alpha) : colors.fill,
     lineWidth: selected ? SELECTED_LINE_WIDTH : LINE_WIDTH,
     withHandles: selected || shape.preview === true,
   };

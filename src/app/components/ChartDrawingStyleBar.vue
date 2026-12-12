@@ -3,11 +3,15 @@ import { DRAWING_COLOR_PRESETS } from "@shared/chart-geometry";
 
 defineProps<{
   color: string | null;
+  opacity?: number | null;
+  showOpacity?: boolean;
 }>();
 
 const emit = defineEmits<{
   preview: [color: string | null];
   select: [color: string | null];
+  previewOpacity: [opacity: number];
+  selectOpacity: [opacity: number];
 }>();
 
 function onColorInput(event: Event): void {
@@ -23,6 +27,10 @@ function onColorChange(event: Event): void {
 
 <template>
   <div class="tv-style-bar" role="toolbar" aria-label="Цвет фигуры">
+    <input v-if="showOpacity" type="range" min="0" max="0.5" step="0.05" :value="opacity ?? 0.12"
+      title="Прозрачность заливки" aria-label="Прозрачность заливки" style="width: 56px; cursor: pointer;"
+      @input="emit('previewOpacity', Number(($event.target as HTMLInputElement).value))"
+      @change="emit('selectOpacity', Number(($event.target as HTMLInputElement).value))" />
     <button
       v-for="preset in DRAWING_COLOR_PRESETS"
       :key="preset"
@@ -42,6 +50,10 @@ function onColorChange(event: Event): void {
         @change="onColorChange"
       />
     </label>
+    <input v-if="showOpacity" type="range" min="0" max="0.5" step="0.05" :value="opacity ?? 0.12"
+      title="Прозрачность заливки" aria-label="Прозрачность заливки" style="width: 56px; cursor: pointer;"
+      @input="emit('previewOpacity', Number(($event.target as HTMLInputElement).value))"
+      @change="emit('selectOpacity', Number(($event.target as HTMLInputElement).value))" />
     <button
       type="button"
       class="tv-btn tv-btn--sm"
