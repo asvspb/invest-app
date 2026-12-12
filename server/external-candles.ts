@@ -29,6 +29,23 @@ export interface ExternalFetchResult {
  * Twelve Data → Stooq → (Brent) MOEX FORTS → FRED → Finnhub.
  * Throws when all sources fail — the caller then serves stale cache.
  */
+export async function fetchExternalByProvider(
+  ticker: string,
+  from: string | null,
+  provider: string,
+): Promise<ExternalFetchResult> {
+  const spec = EXTERNAL_TICKERS[ticker];
+  if (!spec) throw new Error(`unknown external ticker ${ticker}`);
+  if (provider === "yahoo") return { candles: await fetchYahoo(spec, from), source: "yahoo" };
+  if (provider === "fmp") return { candles: await fetchFmp(spec), source: "fmp" };
+  if (provider === "twelvedata") return { candles: await fetchTwelveData(spec), source: "twelvedata" };
+  if (provider === "stooq") return { candles: await fetchStooq(spec), source: "stooq" };
+  if (provider === "fred") return { candles: await fetchFred(spec, from), source: "fred" };
+  if (provider === "tiingo") return { candles: await fetchTiingoCrypto(spec, from), source: "tiingo" };
+  if (provider === "moex" && ticker === "cb.f") return { candles: await fetchMoexBrent(from), source: "moex_forts" };
+  return fetchExternalDaily(ticker, from);
+}
+
 export async function fetchExternalDaily(
   ticker: string,
   from: string | null,

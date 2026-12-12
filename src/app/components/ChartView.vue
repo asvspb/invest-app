@@ -21,7 +21,7 @@ import { clearCandleStyle, loadCandleStyle, loadMaStyles, saveCandleStyle, saveM
 const EMA_PERIOD = 20, SMA_FAST_PERIOD = 50, SMA_SLOW_PERIOD = 200;
 const DRAW_TOOL_LABELS = { trendline: "линия", channel: "канал", fib: "фибо" };
 
-const { ticker, tf, candles, loading, error, rsError, source, cached, stale, lagDays, seriesKind, unit, refresh, rsPoints } = useChartData();
+const { ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, lagDays, seriesKind, unit, refresh, rsPoints } = useChartData();
 
 const showEma20 = ref(true);
 const showSma50 = ref(false);
@@ -235,8 +235,9 @@ watch(chartInput, (input) => {
 
 <template>
   <div class="tv-shell" :class="{ 'tv-fullscreen': isFullscreen }">
-    <ChartToolbar v-model:ticker="ticker" v-model:tf="tf" v-model:show-ema20="showEma20"
+    <ChartToolbar v-model:ticker="ticker" v-model:tf="tf" v-model:provider="provider" v-model:show-ema20="showEma20"
       v-model:show-sma50="showSma50" v-model:show-sma200="showSma200" v-model:show-obv="showObv"
+      v-model:series-kind="seriesKind"
       v-model:show-rs="showRs"
       :ma-styles="maStyles" @update:ma-style="updateMaStyle"
       v-model:is-fullscreen="isFullscreen" v-model:custom-error="customError" :loading="loading" :source="source"

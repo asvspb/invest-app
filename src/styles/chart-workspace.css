@@ -351,3 +351,9 @@ input.tv-custom-input { flex: none; }
   background: transparent;
   cursor: pointer;
 }
+
+.tv-source-btn { background: none; border: none; padding: 2px 4px; border-radius: var(--radius-sm); cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.tv-source-btn:hover { background: var(--color-surface-hover); color: var(--color-text-primary); }
+.tv-popover-right { left: auto; right: 0; min-width: 150px; }
+.tv-prov-item { background: none; border: none; text-align: left; width: 100%; cursor: pointer; }
+.tv-prov-active { font-weight: 600; color: var(--color-primary); }

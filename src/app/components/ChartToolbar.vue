@@ -21,8 +21,10 @@ const props = defineProps<{
   showEma20: boolean;
   showObv: boolean;
   showRs: boolean;
+  seriesKind: "ohlc" | "line";
   maStyles: Record<MaKey, MaStyle>;
   loading: boolean;
+  provider: string;
   source: string;
   cached: boolean;
   stale: boolean;
@@ -36,6 +38,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   "update:ticker": [value: string];
   "update:tf": [value: ChartTimeframe];
+  "update:provider": [value: string];
   "update:showSma50": [value: boolean];
   "update:showSma200": [value: boolean];
   "update:showEma20": [value: boolean];
@@ -43,6 +46,7 @@ const emit = defineEmits<{
   "update:showRs": [value: boolean];
   "update:customError": [value: string];
   "update:isFullscreen": [value: boolean];
+  "update:seriesKind": [value: "ohlc" | "line"];
   "update:maStyle": [key: MaKey, patch: Partial<MaStyle>];
   refresh: [];
   resetScale: [];
@@ -65,6 +69,24 @@ const SOURCE_LABELS: Record<string, string> = {
 
 const custom = ref("");
 const indicatorsOpen = ref(false);
+const providerOpen = ref(false);
+
+const PROVIDERS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "auto", label: "Авто" },
+  { value: "tv", label: "TradingView" },
+  { value: "moex", label: "MOEX ISS" },
+  { value: "yahoo", label: "Yahoo Finance" },
+  { value: "fmp", label: "FMP" },
+  { value: "twelvedata", label: "Twelve Data" },
+  { value: "fred", label: "FRED" },
+  { value: "tiingo", label: "Tiingo" },
+  { value: "stooq", label: "Stooq" },
+];
+
+function selectProvider(val: string): void {
+  providerOpen.value = false;
+  emit("update:provider", val);
+}
 
 type IndicatorKey = "showEma20" | "showSma50" | "showSma200" | "showObv" | "showRs";
 /** Popover rows in legend order; colours are the chart tokens of `chart-theme.ts`. */
@@ -120,7 +142,9 @@ function toggle(item: { key: IndicatorKey }): void {
 }
 
 function closeOnOutside(event: PointerEvent): void {
-  if (!(event.target instanceof Element) || !event.target.closest(".tv-indwrap")) indicatorsOpen.value = false;
+  if (!(event.target instanceof Element)) return;
+  if (!event.target.closest(".tv-indwrap")) indicatorsOpen.value = false;
+  if (!event.target.closest(".tv-provwrap")) providerOpen.value = false;
 }
 
 /** While the popover is open, Escape closes only it (the view's handlers stay silent). */
@@ -130,8 +154,8 @@ function onKeydown(event: KeyboardEvent): void {
   indicatorsOpen.value = false;
 }
 
-watch(indicatorsOpen, (open) => {
-  if (open) {
+watch([indicatorsOpen, providerOpen], ([ind, prov]) => {
+  if (ind || prov) {
     document.addEventListener("pointerdown", closeOnOutside, true);
     window.addEventListener("keydown", onKeydown);
   } else {
@@ -170,6 +194,13 @@ onUnmounted(() => {
           {{ option.label }}</button>
       </div>
       <span class="tv-sep" aria-hidden="true"></span>
+      <div class="data-seg-group" role="group" aria-label="Тип графика">
+        <button type="button" class="data-seg-btn" :class="{ 'data-seg-active': seriesKind === 'ohlc' }"
+          :aria-pressed="seriesKind === 'ohlc'" @click="emit('update:seriesKind', 'ohlc')">Свечи</button>
+        <button type="button" class="data-seg-btn" :class="{ 'data-seg-active': seriesKind === 'line' }"
+          :aria-pressed="seriesKind === 'line'" @click="emit('update:seriesKind', 'line')">Линия</button>
+      </div>
+      <span class="tv-sep" aria-hidden="true"></span>
       <div class="tv-indwrap">
         <button type="button" class="btn btn-secondary btn-sm" :aria-expanded="indicatorsOpen"
           aria-haspopup="true" data-testid="chart-indicators-toggle"
@@ -197,12 +228,20 @@ onUnmounted(() => {
     </div>
     <div class="tv-right">
       <!-- stale — служебный признак в data-атрибуте: в интерфейсе не показываем. -->
-      <span v-if="sourceText(source)" class="tv-source" data-testid="chart-source"
-        :class="{ 'tv-source-late': lagDays >= 2 }" :data-stale="stale ? 'true' : undefined"
-        :title="sourceTitle">
-        <span class="tv-source-text">{{ sourceText(source) }}</span>
-        <span v-if="lastBarText(lastTradeDate)">{{ lastBarText(lastTradeDate) }}</span>
-      </span>
+      <div v-if="sourceText(source)" class="tv-indwrap tv-provwrap">
+        <button type="button" class="tv-source tv-source-btn" data-testid="chart-source"
+          :class="{ 'tv-source-late': lagDays >= 2 }" :data-stale="stale ? 'true' : undefined"
+          :title="sourceTitle" :aria-expanded="providerOpen" @click="providerOpen = !providerOpen">
+          <span class="tv-source-text">{{ sourceText(source) }}</span>
+          <span v-if="lastBarText(lastTradeDate)">{{ lastBarText(lastTradeDate) }}</span>
+          <span aria-hidden="true">▾</span>
+        </button>
+        <div v-if="providerOpen" class="tv-popover tv-popover-right" role="menu" aria-label="Провайдер котировок">
+          <button v-for="p in PROVIDERS" :key="p.value" type="button" class="tv-popover-item tv-prov-item"
+            :class="{ 'tv-prov-active': provider === p.value }" role="menuitem"
+            @click="selectProvider(p.value)">{{ p.label }}</button>
+        </div>
+      </div>
       <button type="button" class="tv-rail-btn" aria-label="Сбросить масштаб" title="Сбросить масштаб"
         @click="emit('resetScale')">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"

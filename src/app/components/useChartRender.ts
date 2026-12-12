@@ -167,7 +167,9 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   function render(input: ChartRenderInput): void {
     const api0 = chart;
     if (!api0) return;
+    const prevKind = mainKind;
     ensureMainSeries(input.seriesKind);
+    const kindChanged = mainKind !== prevKind;
     const series = mainSeries();
     if (!series) return;
     const prevRange = api0.timeScale().getVisibleLogicalRange();
@@ -176,7 +178,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     const kinds: LowerKind[] = obvOn ? ["obv"] : [];
     if (input.rs !== null) kinds.push("rs");
 
-    if (dataChanged) {
+    if (dataChanged || kindChanged) {
       lastCandles = input.candles;
       if (mainKind === "line") {
         (series as ISeriesApi<"Line">).setData(input.candles.map((c) => ({ time: c.date as Time, value: c.close })));

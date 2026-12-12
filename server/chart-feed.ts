@@ -5,6 +5,7 @@
  */
 
 import type Database from "better-sqlite3";
+import { fetchTvDaily } from "./tv-candles";
 import {
   aggregateDailyCandles,
   type ChartSeriesKind,
@@ -12,10 +13,7 @@ import {
   type ChartUnit,
   type DailyCandle,
 } from "../src/shared/candles-aggregate";
-import {
-  fetchExternalDaily,
-  isExternalTicker,
-} from "./external-candles";
+import { fetchExternalByProvider, fetchExternalDaily, isExternalTicker } from "./external-candles";
 import { fetchMoexDaily, incrementalFrom, isMoexFxTicker, isMoexIndexTicker, isTqbrTicker } from "./chart-moex";
 import {
   CBR_FX_SOURCE,
@@ -156,9 +154,18 @@ async function fetchFresh(
   db: Database.Database,
   ticker: string,
   from: string,
+  provider?: string,
 ): Promise<FreshResult> {
+  if (provider === "tv") {
+    return { candles: await fetchTvDaily(ticker), source: "tradingview" };
+  }
+  if (provider === "moex" && !isExternalTicker(ticker)) {
+    return { candles: await fetchMoexDaily(ticker, from), source: MOEX_SOURCE };
+  }
   if (isExternalTicker(ticker)) {
-    const result = await fetchExternalDaily(ticker, from);
+    const result = provider && provider !== "auto"
+      ? await fetchExternalByProvider(ticker, from, provider)
+      : await fetchExternalDaily(ticker, from);
     return { candles: result.candles, source: result.source };
   }
   if (isCbrZcycTicker(ticker)) return fetchCbrZcycForFeed(db, ticker, from);
@@ -183,9 +190,9 @@ const inFlight = new Map<string, Promise<ChartFeedResult>>();
 export function loadChartSeries(
   db: Database.Database,
   ticker: string,
-  options: { refresh?: boolean } = {},
+  options: { refresh?: boolean; provider?: string } = {},
 ): Promise<ChartFeedResult> {
-  const key = `${ticker}:${options.refresh ? "force" : "auto"}`;
+  const key = `${ticker}:${options.refresh ? "force" : "auto"}:${options.provider ?? "auto"}`;
   const running = inFlight.get(key);
   if (running) return running;
   const promise = loadChartSeriesInner(db, ticker, options);
@@ -198,7 +205,7 @@ export function loadChartSeries(
 async function loadChartSeriesInner(
   db: Database.Database,
   ticker: string,
-  options: { refresh?: boolean },
+  options: { refresh?: boolean; provider?: string },
 ): Promise<ChartFeedResult> {
   const meta = readFeedMeta(db, ticker);
   const stored = readDailyCandles(db, ticker);
@@ -229,7 +236,7 @@ async function loadChartSeriesInner(
   }
   try {
     const from = nextFetchFrom(firstTradeDate, lastTradeDate, historyDays);
-    const fresh = await fetchFresh(db, ticker, from);
+    const fresh = await fetchFresh(db, ticker, from, options.provider);
     // Провайдер КБД пишет в SQLite сам (все пять сроков за один запрос).
     const alreadyWritten = fresh.alreadyWritten === true;
     // Пустой ответ — ошибка провайдера: кеш не затираем, отдаём stale.

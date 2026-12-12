@@ -39,11 +39,13 @@ async function fetchChart(
   ticker: string,
   tf: ChartTimeframe,
   force: boolean,
+  provider: string,
   signal: AbortSignal,
 ): Promise<ChartResponse> {
   const suffix = force ? "&refresh=true" : "";
+  const prov = provider !== "auto" ? `&provider=${encodeURIComponent(provider)}` : "";
   const resp = await fetch(
-    `/api/chart?ticker=${ticker}&tf=${tf}&days=${DAYS_BY_TF[tf]}${suffix}`,
+    `/api/chart?ticker=${ticker}&tf=${tf}&days=${DAYS_BY_TF[tf]}${suffix}${prov}`,
     { signal },
   );
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -68,6 +70,7 @@ function loadSavedTf(): ChartTimeframe {
 export function useChartData() {
   const ticker = ref(loadSavedTicker());
   const tf = ref<ChartTimeframe>(loadSavedTf());
+  const provider = ref<string>((() => { try { return localStorage.getItem("chart-provider") || "auto"; } catch { return "auto"; } })());
   const candles = ref<Candle[]>([]);
   /** The other index of the RS pair (loaded only for IMOEX/RGBI). */
   const peer = ref<Candle[]>([]);
@@ -150,8 +153,8 @@ export function useChartData() {
     rsError.value = "";
     try {
       const [main, rs] = await Promise.allSettled([
-        fetchChart(ticker.value, tf.value, force, ctl.signal),
-        withRs ? fetchChart(rsPeer(ticker.value), tf.value, force, ctl.signal) : Promise.resolve(null),
+        fetchChart(ticker.value, tf.value, force, provider.value, ctl.signal),
+        withRs ? fetchChart(rsPeer(ticker.value), tf.value, force, provider.value, ctl.signal) : Promise.resolve(null),
       ]);
       if (seq !== requestSeq) return;
       const mainOk = applyResult(main, candles, ticker.value, seq);
@@ -204,8 +207,13 @@ export function useChartData() {
     if (staleRetryTimer) clearTimeout(staleRetryTimer);
   });
 
+  watch(provider, (p) => {
+    try { localStorage.setItem("chart-provider", p); } catch { /* ignore */ }
+    void refresh(true);
+  });
+
   return {
-    ticker, tf, candles, loading, error, rsError, source, cached, stale, lagDays,
+    ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, lagDays,
     seriesKind, unit, refresh, rsPoints,
   };
 }

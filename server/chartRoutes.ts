@@ -79,9 +79,11 @@ export function registerChartRoutes(app: Express, db?: Database.Database): void 
     const days = clampDays(req.query.days);
     const database = db ?? getDb();
 
+    const provider = typeof req.query.provider === "string" ? req.query.provider : undefined;
     try {
       const series = await loadChartSeries(database, ticker, {
         refresh: req.query.refresh === "true",
+        provider,
       });
       const points = sliceForTimeframe(series.points, days, tf);
       res.json({
