@@ -234,6 +234,15 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     chart?.timeScale().fitContent();
   }
 
+  function resetPriceScale(): void {
+    mainSeries()?.priceScale().applyOptions({ autoScale: true });
+  }
+
+  function resetView(): void {
+    resetPriceScale();
+    fit();
+  }
+
   /** Re-reads the CSS tokens: call on mount and on `theme:changed`. */
   function applyTheme(): void {
     if (chart) applyChartTheme(chart, candleSeries, lineSeries, overlays, lower, lastOverlayStyles, lastCandleStyle);
@@ -255,5 +264,5 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
 
   onUnmounted(dispose);
 
-  return { hoveredDate, crosshair, api, mount, render, applyTheme, fit };
+  return { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView };
 }

@@ -45,6 +45,7 @@ const emit = defineEmits<{
   "update:isFullscreen": [value: boolean];
   "update:maStyle": [key: MaKey, patch: Partial<MaStyle>];
   refresh: [];
+  resetScale: [];
 }>();
 
 const CUSTOM_ERROR_TEXT = "формат: SECID.TQBR, например SBER.TQBR";
@@ -202,6 +203,12 @@ onUnmounted(() => {
         <span class="tv-source-text">{{ sourceText(source) }}</span>
         <span v-if="lastBarText(lastTradeDate)">{{ lastBarText(lastTradeDate) }}</span>
       </span>
+      <button type="button" class="tv-rail-btn" aria-label="Сбросить масштаб" title="Сбросить масштаб"
+        @click="emit('resetScale')">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>
+      </button>
       <button type="button" class="tv-rail-btn" :disabled="loading" aria-label="Обновить" title="Обновить"
         @click="emit('refresh')">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"

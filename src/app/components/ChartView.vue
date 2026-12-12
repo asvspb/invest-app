@@ -15,6 +15,8 @@ import { overlayColor, lowerColor } from "./chart-theme";
 import { useChartData } from "./useChartData";
 import { useChartDrawings } from "./useChartDrawings";
 import { useChartRender } from "./useChartRender";
+import { useChartVerticalPan } from "./useChartVerticalPan";
+import { clearCandleStyle, loadCandleStyle, loadMaStyles, saveCandleStyle, saveMaStyles } from "./chart-styles-storage";
 
 const EMA_PERIOD = 20, SMA_FAST_PERIOD = 50, SMA_SLOW_PERIOD = 200;
 const DRAW_TOOL_LABELS = { trendline: "линия", channel: "канал", fib: "фибо" };
@@ -30,55 +32,23 @@ const showRs = ref(true);
 const isFullscreen = ref(false), customError = ref("");
 
 const chartEl = ref<HTMLDivElement | null>(null);
-const { hoveredDate, crosshair, api, mount, render, applyTheme, fit } = useChartRender(chartEl);
+const { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView } = useChartRender(chartEl);
 const barDates = computed(() => candles.value.map((c) => c.date));
 const drawings = useChartDrawings({ api, el: chartEl, ticker, barDates });
 const { tool, selectedId, selectedColor, selectedOpacity, selectedTool, draft } = drawings;
+useChartVerticalPan({ api, el: chartEl, tool });
 
-const MA_STORAGE_KEY = "chart-ma-styles";
-const DEFAULT_MA_STYLES: Record<MaKey, MaStyle> = {
-  showEma20: { color: "#2962ff", lineWidth: 2 },
-  showSma50: { color: "#00acc1", lineWidth: 2 },
-  showSma200: { color: "#ff9800", lineWidth: 2 },
-};
-
-function loadMaStyles(): Record<MaKey, MaStyle> {
-  try {
-    const raw = localStorage.getItem(MA_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_MA_STYLES };
-    const parsed = JSON.parse(raw) as Partial<Record<MaKey, Partial<MaStyle>>>;
-    return {
-      showEma20: { ...DEFAULT_MA_STYLES.showEma20, ...parsed.showEma20 },
-      showSma50: { ...DEFAULT_MA_STYLES.showSma50, ...parsed.showSma50 },
-      showSma200: { ...DEFAULT_MA_STYLES.showSma200, ...parsed.showSma200 },
-    };
-  } catch {
-    return { ...DEFAULT_MA_STYLES };
-  }
-}
-
-const CANDLE_STORAGE_KEY = "chart-candle-style";
 const candleModalOpen = ref(false);
-
-function loadCandleStyle(): CandleStyle {
-  try {
-    const raw = localStorage.getItem(CANDLE_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as CandleStyle) : {};
-  } catch {
-    return {};
-  }
-}
-
 const candleStyle = ref<CandleStyle>(loadCandleStyle());
 
 function updateCandleStyle(next: CandleStyle): void {
   candleStyle.value = next;
-  try { localStorage.setItem(CANDLE_STORAGE_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+  saveCandleStyle(next);
 }
 
 function resetCandleStyle(): void {
   candleStyle.value = {};
-  try { localStorage.removeItem(CANDLE_STORAGE_KEY); } catch { /* ignore */ }
+  clearCandleStyle();
 }
 
 const maStyles = ref<Record<MaKey, MaStyle>>(loadMaStyles());
@@ -86,7 +56,7 @@ const maStyles = ref<Record<MaKey, MaStyle>>(loadMaStyles());
 function updateMaStyle(key: MaKey, patch: Partial<MaStyle>): void {
   const next = { ...maStyles.value, [key]: { ...maStyles.value[key], ...patch } };
   maStyles.value = next;
-  try { localStorage.setItem(MA_STORAGE_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+  saveMaStyles(next);
 }
 
 /** Enabled overlays in legend order. */
@@ -231,8 +201,11 @@ function onFullscreenEscape(event: KeyboardEvent): void {
 }
 
 /** Настройка свечей не относится к линейным рядам (доходности, курсы). */
-function onCanvasDoubleClick(): void {
-  if (seriesKind.value === "ohlc") candleModalOpen.value = true;
+function onCanvasDoubleClick(event: MouseEvent): void {
+  if (seriesKind.value !== "ohlc" || !chartEl.value || !api.value) return;
+  const paneH = api.value.chart.panes()[0]?.getHeight() ?? 0;
+  const inMainPlot = paneH > 0 && event.clientY - chartEl.value.getBoundingClientRect().top <= paneH;
+  if (inMainPlot) candleModalOpen.value = true;
 }
 
 onMounted(() => {
@@ -251,6 +224,7 @@ onUnmounted(() => {
 });
 
 watch(isFullscreen, afterLayout);
+watch([ticker, tf], resetPriceScale);
 
 // Тема — после render: панели OBV/RS создаются внутри и нужно красить новые серии.
 watch(chartInput, (input) => {
@@ -267,7 +241,7 @@ watch(chartInput, (input) => {
       :ma-styles="maStyles" @update:ma-style="updateMaStyle"
       v-model:is-fullscreen="isFullscreen" v-model:custom-error="customError" :loading="loading" :source="source"
       :cached="cached" :stale="stale" :lag-days="lagDays" :last-trade-date="lastBarDate"
-      @refresh="refresh(true)" />
+      @refresh="refresh(true)" @reset-scale="resetView" />
     <div class="tv-body">
       <div class="tv-stage">
         <ChartFloatingLegend :ticker="ticker" :loading="loading" :candle="legendCandle"
