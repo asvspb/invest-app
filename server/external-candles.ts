@@ -25,6 +25,8 @@ export interface ExternalTickerSpec {
   twelvedata?: string;
   /** Optional FMP symbol (fallback when FMP_API_KEY is set). */
   fmp?: string;
+  /** Optional Tiingo crypto ticker (when TIINGO_API_KEY is set). */
+  tiingoCrypto?: string;
 }
 
 export const EXTERNAL_TICKERS: Record<string, ExternalTickerSpec> = {
@@ -35,7 +37,7 @@ export const EXTERNAL_TICKERS: Record<string, ExternalTickerSpec> = {
   "cb.f": { stooq: "cb.f", yahoo: "BZ=F", twelvedata: "UKOIL", fmp: "BZUSD", finnhub: { endpoint: "forex", symbol: "OANDA:BCO_USD" }, fred: "DCOILBRENTEU" },
   "cl.f": { stooq: "cl.f", yahoo: "CL=F", twelvedata: "WTI/USD", fmp: "CLUSD", finnhub: { endpoint: "forex", symbol: "OANDA:WTICO_USD" }, fred: "DCOILWTICO" },
   "dx.f": { stooq: "dx.f", yahoo: "DX-Y.NYB", twelvedata: "DXY", fmp: "DX-Y.NYB", fred: "DTWEXBGS" },
-  "btc.v": { stooq: "btc.v", yahoo: "BTC-USD", twelvedata: "BTC/USD", fmp: "BTCUSD", finnhub: { endpoint: "crypto", symbol: "BINANCE:BTCUSDT" } },
+  "btc.v": { stooq: "btc.v", yahoo: "BTC-USD", twelvedata: "BTC/USD", fmp: "BTCUSD", tiingoCrypto: "btcusd", finnhub: { endpoint: "crypto", symbol: "BINANCE:BTCUSDT" } },
 };
 
 export function isExternalTicker(ticker: string): boolean {
@@ -336,9 +338,34 @@ async function fetchFmp(spec: ExternalTickerSpec): Promise<DailyCandle[]> {
   return candles.sort((a, b) => a.date.localeCompare(b.date));
 }
 
+async function fetchTiingoCrypto(spec: ExternalTickerSpec, from: string | null): Promise<DailyCandle[]> {
+  const token = process.env.TIINGO_API_KEY;
+  if (!token || !spec.tiingoCrypto) throw new Error("tiingo: not configured");
+  const start = from ?? "2015-01-01";
+  const url = `https://api.tiingo.com/tiingo/crypto/prices`
+    + `?tickers=${encodeURIComponent(spec.tiingoCrypto)}&startDate=${encodeURIComponent(start)}&resampleFreq=1day&token=${encodeURIComponent(token)}`;
+  if (isHostCoolingDown(url)) throw new Error("tiingo: host cooling down");
+  const resp = await fetchWithTimeout(url);
+  if (!resp.ok) throw new Error(`tiingo: HTTP ${resp.status}`);
+  const raw = (await resp.json()) as Array<{
+    priceData?: Array<{ date?: string; open?: number; high?: number; low?: number; close?: number; volume?: number }>;
+  }>;
+  const rows = Array.isArray(raw) ? raw[0]?.priceData : undefined;
+  if (!Array.isArray(rows) || rows.length === 0) throw new Error("tiingo: no rows");
+  const candles: DailyCandle[] = [];
+  for (const r of rows) {
+    if (!r.date || typeof r.open !== "number" || typeof r.high !== "number" || typeof r.low !== "number" || typeof r.close !== "number") continue;
+    const c: DailyCandle = { date: r.date.slice(0, 10), open: r.open, high: r.high, low: r.low, close: r.close };
+    if (typeof r.volume === "number" && Number.isFinite(r.volume)) c.volume = r.volume;
+    candles.push(c);
+  }
+  if (candles.length === 0) throw new Error("tiingo: no parsable rows");
+  return candles.sort((a, b) => a.date.localeCompare(b.date));
+}
+
 export interface ExternalFetchResult {
   candles: DailyCandle[];
-  source: "stooq" | "yahoo" | "twelvedata" | "fmp" | "finnhub" | "fred" | "moex_forts";
+  source: "stooq" | "yahoo" | "twelvedata" | "fmp" | "tiingo" | "finnhub" | "fred" | "moex_forts";
 }
 
 /**
@@ -356,6 +383,11 @@ export async function fetchExternalDaily(
     return { candles: await fetchYahoo(spec, from), source: "yahoo" };
   } catch (error) {
     yahooError = error as Error;
+  }
+  if (spec.tiingoCrypto) {
+    try {
+      return { candles: await fetchTiingoCrypto(spec, from), source: "tiingo" };
+    } catch { /* fall through */ }
   }
   try {
     return { candles: await fetchFmp(spec), source: "fmp" };

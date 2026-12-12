@@ -52,6 +52,7 @@ const SOURCE_LABELS: Record<string, string> = {
   moex_iss: "MOEX ISS",
   moex_forts: "MOEX FORTS",
   fmp: "FMP",
+  tiingo: "Tiingo",
   twelvedata: "Twelve Data",
   fred: "FRED",
   finnhub: "Finnhub",
