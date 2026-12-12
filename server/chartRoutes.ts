@@ -93,6 +93,8 @@ export function registerChartRoutes(app: Express, db?: Database.Database): void 
         source: series.source,
         lagDays: series.lagDays,
         lastFetchedAt: series.lastFetchedAt,
+        seriesKind: series.seriesKind,
+        unit: series.unit,
       });
     } catch (err) {
       console.error(`Chart ${ticker} failed:`, (err as Error).message);

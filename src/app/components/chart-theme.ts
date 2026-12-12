@@ -2,7 +2,8 @@
  * @fileoverview Chart colours read from CSS tokens (no hardcoded hex); re-read on theme change.
  */
 
-import { ColorType, CrosshairMode, LineStyle, PriceScaleMode, type IChartApi, type ISeriesApi } from "lightweight-charts";
+import { ColorType, CrosshairMode, LineStyle, PriceScaleMode, type IChartApi, type ISeriesApi, type PriceFormat } from "lightweight-charts";
+import type { ChartUnit } from "@shared/candles-aggregate";
 
 export type ChartSeries = ISeriesApi<"Candlestick"> | ISeriesApi<"Line">;
 
@@ -89,7 +90,8 @@ export interface CandleStyle {
 
 export function applyChartTheme(
   chart: IChartApi,
-  candle: ChartSeries | null,
+  candle: ISeriesApi<"Candlestick"> | null,
+  line: ISeriesApi<"Line"> | null,
   overlays: ChartSeries[],
   /** Lower panes with an explicit kind: RS must not get the OBV format/colour when OBV is off. */
   lower: LowerSeries[],
@@ -108,6 +110,8 @@ export function applyChartTheme(
     borderVisible: candleStyle?.borderVisible ?? false,
     wickVisible: candleStyle?.wickVisible ?? true,
   });
+  // Линейный ряд (доходности, курсы) — тон линии основного цвета.
+  line?.applyOptions({ color: overlayColor(0), lineWidth: 2, priceLineVisible: false });
   overlays.forEach((series, i) => series.applyOptions({
     color: overlayStyles?.[i]?.color ?? overlayColor(i),
     lineWidth: overlayStyles?.[i]?.lineWidth ?? 2,
@@ -121,4 +125,12 @@ export function applyChartTheme(
     lineWidth: 2,
     priceLineVisible: false,
   }));
+}
+
+/** Формат оси цены: проценты — «17.27 %», обычные значения — два знака. */
+export function mainPriceFormat(unit: ChartUnit): PriceFormat {
+  if (unit === "%") {
+    return { type: "custom", formatter: (price: number) => `${price.toFixed(2)} %`, minMove: 0.01 };
+  }
+  return { type: "price", precision: 2, minMove: 0.01 };
 }

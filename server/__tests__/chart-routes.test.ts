@@ -34,6 +34,20 @@ const STOOQ_CSV = [
   "2026-12-14,107,112,106,111,30",
 ].join("\n");
 
+/** Фрагмент таблицы КБД ЦБ: шапка со сроками и две строки данных. */
+const ZCYC_HTML = `
+<table class="data spaced">
+  <tr><th rowspan="2">Дата</th><th colspan="12">Срок до погашения, лет</th></tr>
+  <tr><th>0,25</th><th>0,5</th><th>0,75</th><th>1</th><th>2</th><th>3</th>
+      <th>5</th><th>7</th><th>10</th><th>15</th><th>20</th><th>30</th></tr>
+  <tr><td><a href="zcyc/?DateTo=11.12.2026">11.12.2026</a></td>
+      <td>14,95</td><td>14,62</td><td>14,53</td><td>14,59</td><td>15,27</td><td>15,94</td>
+      <td>16,73</td><td>17,09</td><td>17,27</td><td>17,35</td><td>17,41</td><td>17,54</td></tr>
+  <tr><td><a href="zcyc/?DateTo=10.12.2026">10.12.2026</a></td>
+      <td>14,58</td><td>14,39</td><td>14,40</td><td>14,53</td><td>15,32</td><td>15,96</td>
+      <td>16,69</td><td>17,03</td><td>17,22</td><td>17,30</td><td>17,35</td><td>17,46</td></tr>
+</table>`;
+
 describe("chart-routes", () => {
   const realFetch = globalThis.fetch;
   let db: Database.Database;
@@ -150,5 +164,76 @@ describe("chart-routes", () => {
     registerChartRoutes(app, db);
     const res = await callRoute(app, "/api/chart?ticker=xauusd&tf=D");
     expect(res.status).toBe(502);
+  });
+
+  it("КБД: первый запрос прогревает все пять сроков, второй — из кеша", async () => {
+    // Кеш должен покрывать окно истории (3 года) — иначе фид сам пойдёт
+    // догружать данные и второй запрос не будет «кешевым».
+    const old = new Date(Date.now() - 1500 * 86_400_000).toISOString().slice(0, 10);
+    const seed = db.prepare(
+      "INSERT OR REPLACE INTO chart_candles_daily"
+      + " (ticker, source, trade_date, open, high, low, close, volume) VALUES (?, 'cbr_zcyc', ?, 1, 1, 1, 1, NULL)",
+    );
+    for (const ticker of ["RU01Y", "RU02Y", "RU03Y", "RU05Y", "RU10Y"]) seed.run(ticker, old);
+
+    let zcycCalls = 0;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith("http://127.0.0.1")) return realFetch(input, init);
+      if (url.includes("zcyc_params")) {
+        zcycCalls += 1;
+        return new Response(ZCYC_HTML, { status: 200 });
+      }
+      return new Response("{}", { status: 500 });
+    }) as typeof fetch;
+
+    const app = express();
+    registerChartRoutes(app, db);
+
+    const first = await callRoute(app, "/api/chart?ticker=RU10Y&tf=D");
+    expect(first.status).toBe(200);
+    expect(first.body.seriesKind).toBe("line");
+    expect(first.body.unit).toBe("%");
+    const points = first.body.points as Array<{ date: string; close: number }>;
+    expect(points.at(-1)?.close).toBeCloseTo(17.27);
+    const callsAfterFirst = zcycCalls;
+
+    const second = await callRoute(app, "/api/chart?ticker=RU05Y&tf=D");
+    expect(second.status).toBe(200);
+    expect(second.body.cached).toBe(true);
+    // Соседний срок отдался из кеша — новых запросов к ЦБ не было.
+    expect(zcycCalls).toBe(callsAfterFirst);
+    const rows = db.prepare("SELECT COUNT(DISTINCT ticker) AS n FROM chart_candles_daily").get() as { n: number };
+    expect(rows.n).toBe(5);
+  });
+
+  it("курс ЦБ — линия без единиц", async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith("http://127.0.0.1")) return realFetch(input, init);
+      if (url.includes("XML_dynamic")) {
+        return new Response(
+          `<ValCurs><Record Date="11.12.2026"><Nominal>1</Nominal><Value>82,7717</Value></Record></ValCurs>`,
+          { status: 200 },
+        );
+      }
+      return new Response("{}", { status: 500 });
+    }) as typeof fetch;
+
+    const app = express();
+    registerChartRoutes(app, db);
+    const res = await callRoute(app, "/api/chart?ticker=USDRUB.CBR&tf=D");
+    expect(res.status).toBe(200);
+    expect(res.body.seriesKind).toBe("line");
+    expect(res.body.unit).toBe("");
+    const points = res.body.points as Array<{ close: number }>;
+    expect(points.at(-1)?.close).toBeCloseTo(82.7717);
+  });
+
+  it("неизвестный тикер (IRUS) — 400", async () => {
+    const app = express();
+    registerChartRoutes(app, db);
+    const res = await callRoute(app, "/api/chart?ticker=IRUS&tf=D");
+    expect(res.status).toBe(400);
   });
 });

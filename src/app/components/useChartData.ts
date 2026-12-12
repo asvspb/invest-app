@@ -5,7 +5,7 @@
 
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { relativeStrength, type Candle } from "@shared/indicators";
-import type { ChartTimeframe } from "@shared/candles-aggregate";
+import type { ChartSeriesKind, ChartTimeframe, ChartUnit } from "@shared/candles-aggregate";
 import { hasRsPane, rsPeer } from "./chart-tickers";
 
 const FETCH_TIMEOUT_MS = 30_000;
@@ -29,6 +29,10 @@ interface ChartResponse {
   source?: string;
   /** Отставание от последнего ожидаемого торгового дня (в торговых днях). */
   lagDays?: number;
+  /** Вид ряда: свечи или линия (доходности, курсы). */
+  seriesKind?: ChartSeriesKind;
+  /** Единица значения ("%" — проценты годовых). */
+  unit?: ChartUnit;
 }
 
 async function fetchChart(
@@ -75,6 +79,10 @@ export function useChartData() {
   const stale = ref(false);
   /** Отставание данных в торговых днях: 0 — за последний ожидаемый день. */
   const lagDays = ref(0);
+  /** Вид ряда: свечи или линия (доходности ОФЗ, курсы — одно значение на дату). */
+  const seriesKind = ref<ChartSeriesKind>("ohlc");
+  /** Единица значения: "" или "%" (проценты годовых). */
+  const unit = ref<ChartUnit>("");
 
   let controller: AbortController | null = null;
   let requestSeq = 0;
@@ -87,6 +95,8 @@ export function useChartData() {
     cached.value = resp.cached === true;
     stale.value = resp.stale === true;
     lagDays.value = resp.lagDays ?? 0;
+    seriesKind.value = resp.seriesKind ?? "ohlc";
+    unit.value = resp.unit ?? "";
     if (resp.stale === true) {
       // Служебная информация: провайдер не ответил, показан кеш.
       console.info(`Chart ${ticker.value}: провайдер недоступен, показан кеш (${resp.source ?? "?"})`);
@@ -165,7 +175,7 @@ export function useChartData() {
     return hasRsPane(ticker.value) ? relativeStrength(a, b) : [];
   });
 
-  watch([ticker, tf], ([t, frame]) => {
+  watch([ticker, tf], ([t, frame], [prevTicker]) => {
     try {
       localStorage.setItem(TICKER_KEY, t);
       localStorage.setItem(TF_KEY, frame);
@@ -174,6 +184,12 @@ export function useChartData() {
     if (staleRetryTimer) {
       clearTimeout(staleRetryTimer);
       staleRetryTimer = null;
+    }
+    // Другой инструмент — старые свечи не показываем: иначе на графике остался
+    // бы ряд прежнего тикера, а подпись уже новая.
+    if (t !== prevTicker) {
+      candles.value = [];
+      peer.value = [];
     }
     void refresh();
   });
@@ -188,5 +204,8 @@ export function useChartData() {
     if (staleRetryTimer) clearTimeout(staleRetryTimer);
   });
 
-  return { ticker, tf, candles, loading, error, rsError, source, cached, stale, lagDays, refresh, rsPoints };
+  return {
+    ticker, tf, candles, loading, error, rsError, source, cached, stale, lagDays,
+    seriesKind, unit, refresh, rsPoints,
+  };
 }

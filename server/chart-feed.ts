@@ -7,14 +7,31 @@
 import type Database from "better-sqlite3";
 import {
   aggregateDailyCandles,
+  type ChartSeriesKind,
   type ChartTimeframe,
+  type ChartUnit,
   type DailyCandle,
 } from "../src/shared/candles-aggregate";
 import {
   fetchExternalDaily,
   isExternalTicker,
 } from "./external-candles";
-import { fetchMoexDaily, incrementalFrom, isMoexIndexTicker, isTqbrTicker } from "./chart-moex";
+import { fetchMoexDaily, incrementalFrom, isMoexFxTicker, isMoexIndexTicker, isTqbrTicker } from "./chart-moex";
+import {
+  CBR_FX_SOURCE,
+  CBR_ZCYC_BACKFILL_DAYS,
+  fetchCbrFxDaily,
+  fetchCbrZcycForFeed,
+  isCbrChartTicker,
+  isCbrFxTicker,
+  isCbrZcycTicker,
+} from "./chart-cbr";
+import { seriesMetaFor } from "./chart-series-meta";
+import { lastExpectedTradeDay, tradeDayLag } from "./chart-session";
+
+// Сессии и отставание живут в chart-session (лимит 300 строк на файл),
+// но экспортируются и отсюда — импорт не должен зависеть от разбиения модулей.
+export { lastExpectedTradeDay, tradeDayLag } from "./chart-session";
 import {
   readDailyCandles,
   readFeedMeta,
@@ -25,13 +42,13 @@ import {
   type FeedMeta,
 } from "./chart-store";
 
-/** Tickers served by MOEX ISS (indices + TQBR shares) — see plan-charts-v2 §1. */
+/** Tickers served by MOEX ISS (indices, currencies + TQBR shares) — plan-charts-v2 §1. */
 export function isMoexTicker(ticker: string): boolean {
-  return isMoexIndexTicker(ticker) || isTqbrTicker(ticker);
+  return isMoexIndexTicker(ticker) || isMoexFxTicker(ticker) || isTqbrTicker(ticker);
 }
 
 export function isSupportedTicker(ticker: string): boolean {
-  return isExternalTicker(ticker) || isMoexTicker(ticker);
+  return isExternalTicker(ticker) || isMoexTicker(ticker) || isCbrChartTicker(ticker);
 }
 
 /** TTL кеша: дневной ряд меняется раз в сутки. Клиент принудительно обновляет
@@ -46,11 +63,6 @@ const FEED_TTL_MS = 60 * 60 * 1000;
 const BEHIND_TTL_MS = 20 * 60 * 1000;
 /** После неудачи не дёргаем провайдера: внешние источники лимитируют частоту запросов. */
 const ERROR_BACKOFF_MS = 15 * 60 * 1000;
-/** MOEX публикует дневной бар вечером МСК (16:00 UTC), CME/ICE — ночью (22:30 UTC). */
-const MOEX_CLOSE_MINUTES = 16 * 60;
-const US_FUTURES_CLOSE_MINUTES = 22 * 60 + 30;
-/** Крипта торгуется круглосуточно — выходных у неё нет. */
-const CRYPTO_TICKER = "btc.v";
 const DEFAULT_HISTORY_DAYS = 550;
 const MOEX_SOURCE = "moex_iss";
 const MS_PER_DAY = 86_400_000;
@@ -70,6 +82,10 @@ export interface ChartFeedResult {
   lagDays: number;
   /** Момент последней попытки обновления у провайдера. */
   lastFetchedAt: string | null;
+  /** Вид ряда: свечи или линия. */
+  seriesKind: ChartSeriesKind;
+  /** Единица значения ("%") — для доходностей ОФЗ. */
+  unit: ChartUnit;
 }
 
 function metaIsFresh(meta: FeedMeta | null, ttlMs: number): boolean {
@@ -83,40 +99,11 @@ function metaIsFresh(meta: FeedMeta | null, ttlMs: number): boolean {
 }
 
 /**
- * Последний торговый день, бар за который провайдер уже должен был опубликовать.
- * Часы закрытия разные: MOEX публикует вечером МСК, американские фьючерсы — ночью,
- * крипта торгуется круглосуточно. До закрытия сессии свежим считается предыдущий день.
+ * Глубина первичной загрузки по тикеру: у КБД ЦБ своя (3 года) — историю глубже
+ * догружает фоновая задача, а не клиентский запрос.
  */
-export function lastExpectedTradeDay(ticker: string, now: Date = new Date()): string {
-  const { closeMinutes, weekend } = sessionProfile(ticker);
-  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  if (now.getUTCHours() * 60 + now.getUTCMinutes() < closeMinutes) day.setUTCDate(day.getUTCDate() - 1);
-  if (weekend) {
-    while (day.getUTCDay() === 0 || day.getUTCDay() === 6) day.setUTCDate(day.getUTCDate() - 1);
-  }
-  return day.toISOString().slice(0, 10);
-}
-
-/** Часы закрытия сессии (UTC) и признак выходных для каждого рынка. */
-function sessionProfile(ticker: string): { closeMinutes: number; weekend: boolean } {
-  if (ticker === CRYPTO_TICKER) return { closeMinutes: 0, weekend: false };
-  if (isExternalTicker(ticker)) return { closeMinutes: US_FUTURES_CLOSE_MINUTES, weekend: true };
-  return { closeMinutes: MOEX_CLOSE_MINUTES, weekend: true };
-}
-
-/** Отставание в торговых днях: 0 — данные за последний ожидаемый день. */
-export function tradeDayLag(ticker: string, lastTradeDate: string | null, now: Date = new Date()): number {
-  if (!lastTradeDate) return 0;
-  let lag = 0;
-  let cursor = lastTradeDate;
-  const expected = lastExpectedTradeDay(ticker, now);
-  while (cursor < expected && lag < 30) {
-    cursor = new Date(Date.parse(`${cursor}T00:00:00Z`) + MS_PER_DAY).toISOString().slice(0, 10);
-    const day = new Date(`${cursor}T00:00:00Z`).getUTCDay();
-    if (day === 0 || day === 6) continue;
-    lag += 1;
-  }
-  return lag;
+export function backfillDaysFor(ticker: string): number {
+  return isCbrZcycTicker(ticker) ? CBR_ZCYC_BACKFILL_DAYS : BACKFILL_DAYS;
 }
 
 /**
@@ -159,12 +146,17 @@ export function nextFetchFrom(
 }
 
 async function fetchFresh(
+  db: Database.Database,
   ticker: string,
   from: string,
 ): Promise<{ candles: DailyCandle[]; source: string }> {
   if (isExternalTicker(ticker)) {
     const result = await fetchExternalDaily(ticker, from);
     return { candles: result.candles, source: result.source };
+  }
+  if (isCbrZcycTicker(ticker)) return fetchCbrZcycForFeed(db, ticker, from);
+  if (isCbrFxTicker(ticker)) {
+    return { candles: await fetchCbrFxDaily(ticker, from), source: CBR_FX_SOURCE };
   }
   const candles = await fetchMoexDaily(ticker, from);
   return { candles, source: MOEX_SOURCE };
@@ -205,10 +197,13 @@ async function loadChartSeriesInner(
   const stored = readDailyCandles(db, ticker);
   const firstTradeDate = readFirstTradeDate(db, ticker);
   const lastTradeDate = readLastTradeDate(db, ticker);
-  // История догружается один раз на BACKFILL_DAYS: переключение D → W → M
+  const series = seriesMetaFor(ticker);
+  // Глубина окна: у КБД ЦБ своя (3 года) — глубже догружает фоновая задача.
+  const historyDays = backfillDaysFor(ticker);
+  // История догружается один раз на historyDays: переключение D → W → M
   // больше не тянет новый запрос. Флаг означает, что провайдер уже отдал всё.
   const historyComplete = meta?.history_complete === 1;
-  const cachedCovers = historyComplete || reachesWindow(firstTradeDate, BACKFILL_DAYS);
+  const cachedCovers = historyComplete || reachesWindow(firstTradeDate, historyDays);
   // Хранилище отстаёт от ожидаемого дня — провайдер, возможно, уже отдал новый бар.
   const behind = lastTradeDate !== null && lastTradeDate < lastExpectedTradeDay(ticker);
   const ttl = behind ? BEHIND_TTL_MS : FEED_TTL_MS;
@@ -221,11 +216,15 @@ async function loadChartSeriesInner(
       source: meta?.source ?? "",
       lagDays: tradeDayLag(ticker, lastTradeDate),
       lastFetchedAt: meta?.last_fetched_at ?? null,
+      seriesKind: series.seriesKind,
+      unit: series.unit,
     };
   }
   try {
-    const from = nextFetchFrom(firstTradeDate, lastTradeDate, BACKFILL_DAYS);
-    const fresh = await fetchFresh(ticker, from);
+    const from = nextFetchFrom(firstTradeDate, lastTradeDate, historyDays);
+    const fresh = await fetchFresh(db, ticker, from);
+    // Пустой ответ — ошибка провайдера: кеш не затираем, отдаём stale.
+    if (fresh.candles.length === 0) throw new Error(`empty series for ${ticker}`);
     // Sort before writing: the provider's row order is not guaranteed, and the
     // last trade date must be derived from the store, not from the response.
     const candles = [...fresh.candles].sort((a, b) => a.date.localeCompare(b.date));
@@ -244,6 +243,8 @@ async function loadChartSeriesInner(
       source: fresh.source,
       lagDays: tradeDayLag(ticker, readLastTradeDate(db, ticker)),
       lastFetchedAt: new Date().toISOString(),
+      seriesKind: series.seriesKind,
+      unit: series.unit,
     };
   } catch (error) {
     console.error(`Chart feed ${ticker} failed:`, (error as Error).message);
@@ -256,6 +257,8 @@ async function loadChartSeriesInner(
         source: meta?.source ?? "",
         lagDays: tradeDayLag(ticker, lastTradeDate),
         lastFetchedAt: meta?.last_fetched_at ?? null,
+        seriesKind: series.seriesKind,
+        unit: series.unit,
       };
     }
     throw error;

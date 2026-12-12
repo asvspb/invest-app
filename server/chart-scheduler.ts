@@ -9,6 +9,7 @@
 import type Database from "better-sqlite3";
 import { EXTERNAL_TICKERS } from "./external-candles";
 import { loadChartSeries } from "./chart-feed";
+import { deepenZcycHistory } from "./chart-zcyc-deepen";
 import { readFeedMeta, readLastTradeDate } from "./chart-store";
 import { lastExpectedTradeDay } from "./chart-feed";
 
@@ -20,6 +21,8 @@ const PASS_INTERVAL_MS = 30 * 60_000;
 const BETWEEN_TICKERS_MS = 25_000;
 /** Тикер считается актуальным, если его бар не старше ожидаемого дня. */
 const FRESH_TTL_MS = 4 * 60 * 60_000;
+/** Период углубления истории КБД ОФЗ. */
+const ZCYC_DEEPEN_INTERVAL_MS = 30 * 60_000;
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -56,6 +59,19 @@ export async function runExternalPass(db: Database.Database): Promise<void> {
 }
 
 /**
+ * Углубление истории КБД ОФЗ: первичная загрузка берёт 3 года, остальные годы
+ * догружаются здесь, по чанкам — ЦБ отдаёт длинные диапазоны медленно.
+ */
+export async function runZcycDeepenPass(db: Database.Database): Promise<void> {
+  try {
+    const loaded = await deepenZcycHistory(db);
+    if (loaded > 0) console.info(`Chart scheduler: КБД догружено чанков — ${loaded}`);
+  } catch (error) {
+    console.warn("Chart scheduler КБД:", (error as Error).message);
+  }
+}
+
+/**
  * Запускает фоновые обновления. Возвращает функцию остановки —
  * её зовут при закрытии сервера, чтобы не осталось таймеров.
  */
@@ -69,9 +85,20 @@ export function startChartExternalRefresh(db: Database.Database): () => void {
   const startup = setTimeout(() => {
     if (!stopped) void runExternalPass(db);
   }, STARTUP_DELAY_MS);
+  // Углубление истории КБД — отдельный таймер: он ходит в ЦБ чаще и не должен
+  // ждать очереди внешних тикеров (у них пауза 25 с между запросами).
+  const deepenTimer = setInterval(() => {
+    if (stopped) return;
+    void runZcycDeepenPass(db);
+  }, ZCYC_DEEPEN_INTERVAL_MS);
+  const deepenStartup = setTimeout(() => {
+    if (!stopped) void runZcycDeepenPass(db);
+  }, STARTUP_DELAY_MS);
   return () => {
     stopped = true;
     clearInterval(timer);
     clearTimeout(startup);
+    clearInterval(deepenTimer);
+    clearTimeout(deepenStartup);
   };
 }

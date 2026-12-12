@@ -18,7 +18,7 @@ import { useChartRender } from "./useChartRender";
 const EMA_PERIOD = 20, SMA_FAST_PERIOD = 50, SMA_SLOW_PERIOD = 200;
 const DRAW_TOOL_LABELS = { trendline: "линия", channel: "канал", fib: "фибо" };
 
-const { ticker, tf, candles, loading, error, rsError, source, cached, stale, lagDays, refresh, rsPoints } = useChartData();
+const { ticker, tf, candles, loading, error, rsError, source, cached, stale, lagDays, seriesKind, unit, refresh, rsPoints } = useChartData();
 
 const showEma20 = ref(true);
 const showSma50 = ref(false);
@@ -111,6 +111,8 @@ const chartInput = computed(() => ({
   candleStyle: candleStyle.value,
   obv: showObv.value && obv.value.hasVolume ? obv.value.points : null,
   rs: hasRsPane(ticker.value) ? rsPoints.value : null,
+  seriesKind: seriesKind.value,
+  unit: unit.value,
 }));
 
 // O(1) lookups for the legend: bar date → index, RS date → value; RS pane only for IMOEX/RGBI.
@@ -151,7 +153,11 @@ const legendCandle = computed(() => {
   const candle = index === null ? undefined : candles.value[index];
   if (!candle) return null;
   const prevClose = index > 0 ? candles.value[index - 1]?.close : undefined;
-  return { ...candle, chgPct: prevClose ? (candle.close / prevClose - 1) * 100 : null };
+  return {
+    ...candle,
+    chgPct: prevClose ? (candle.close / prevClose - 1) * 100 : null,
+    chgAbs: prevClose === undefined ? null : candle.close - prevClose,
+  };
 });
 
 interface Toast { id: string; text: string; error: boolean }
@@ -199,6 +205,11 @@ function onFullscreenEscape(event: KeyboardEvent): void {
   }
 }
 
+/** Настройка свечей не относится к линейным рядам (доходности, курсы). */
+function onCanvasDoubleClick(): void {
+  if (seriesKind.value === "ohlc") candleModalOpen.value = true;
+}
+
 onMounted(() => {
   mount();
   applyAllTheme();
@@ -234,9 +245,13 @@ watch(chartInput, (input) => {
     <div class="tv-body">
       <div class="tv-stage">
         <ChartFloatingLegend :ticker="ticker" :loading="loading" :candle="legendCandle"
-          :indicators="legendIndicators" />
-        <div ref="chartEl" class="tv-canvas" @dblclick="candleModalOpen = true"></div>
-        <ChartCrosshairOverlay :crosshair="crosshair" />
+          :indicators="legendIndicators" :series-kind="seriesKind" :unit="unit" />
+        <div ref="chartEl" class="tv-canvas" @dblclick="onCanvasDoubleClick"></div>
+        <div v-if="!loading && candles.length === 0" class="tv-empty-state">
+          <p>{{ error || `Нет торговых данных для ${ticker} за выбранный период` }}</p>
+          <button class="btn btn-secondary btn-sm" type="button" @click="refresh(true)">Обновить</button>
+        </div>
+        <ChartCrosshairOverlay :crosshair="crosshair" :unit="unit" />
         <ChartCandleStyleModal v-if="candleModalOpen" :model-value="candleStyle"
           @update:model-value="updateCandleStyle" @reset="resetCandleStyle" @close="candleModalOpen = false" />
         <ChartDrawingStyleBar

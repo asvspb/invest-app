@@ -25,6 +25,8 @@ export interface FetchOptions {
   headers?: Record<string, string>;
   /** Дополнительные попытки после сетевого сбоя или повторяемого статуса. */
   retries?: number;
+  /** Таймаут запроса, мс; по умолчанию FETCH_TIMEOUT_MS. Медленные источники (ЦБ) — свой. */
+  timeoutMs?: number;
 }
 
 function hostOf(url: string): string {
@@ -82,7 +84,7 @@ export async function fetchWithTimeout(
       throw new Error(`host ${host} is cooling down after a recent failure`);
     }
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? FETCH_TIMEOUT_MS);
     try {
       const resp = await fetch(url, {
         signal: controller.signal,

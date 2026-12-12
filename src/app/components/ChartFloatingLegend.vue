@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { formatDecimal } from "@shared/format";
+import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
 
 interface LegendCandle {
   date: string;
@@ -12,6 +13,8 @@ interface LegendCandle {
   volume?: number;
   /** Change to the previous bar, %; null for the first bar. */
   chgPct: number | null;
+  /** Change to the previous bar in absolute units (п.п. для процентов). */
+  chgAbs: number | null;
 }
 
 export interface LegendIndicator {
@@ -26,11 +29,15 @@ const props = defineProps<{
   loading: boolean;
   candle: LegendCandle | null;
   indicators: LegendIndicator[];
+  seriesKind: ChartSeriesKind;
+  unit: ChartUnit;
 }>();
 
 /** OHLC in display order; a label and its value never split across lines. */
 const OHLC_KEYS = ["open", "high", "low", "close"] as const;
 const OHLC_LABELS: Record<(typeof OHLC_KEYS)[number], string> = { open: "O", high: "H", low: "L", close: "C" };
+
+const isLine = computed((): boolean => props.seriesKind === "line");
 
 const closeClass = computed((): string => {
   const chg = props.candle?.chgPct;
@@ -54,6 +61,22 @@ function formatVolume(volume: number | undefined): string {
 function signedPct(value: number): string {
   return (value > 0 ? "+" : value < 0 ? "−" : "") + formatDecimal(Math.abs(value)) + " %";
 }
+
+/** Для процентов изменение — в п.п., иначе — в % от предыдущего бара. */
+const changeText = computed((): string => {
+  const candle = props.candle;
+  if (!candle) return "";
+  if (props.unit === "%" && candle.chgAbs !== null) {
+    const sign = candle.chgAbs > 0 ? "+" : candle.chgAbs < 0 ? "−" : "";
+    return `${sign}${formatDecimal(Math.abs(candle.chgAbs))} п.п.`;
+  }
+  return candle.chgPct !== null ? signedPct(candle.chgPct) : "";
+});
+
+const changeClass = computed((): string => {
+  const chg = props.candle?.chgPct;
+  return chg !== null && chg !== undefined && chg < 0 ? "num-neg" : "num-pos";
+});
 </script>
 
 <template>
@@ -62,12 +85,18 @@ function signedPct(value: number): string {
       <span class="tv-legend-ticker">{{ ticker }}</span>
       <template v-if="candle">
           <span>{{ candle.date }}</span>
-        <span v-for="key in OHLC_KEYS" :key="key" class="tv-legend-pair">
-          <span class="tv-muted">{{ OHLC_LABELS[key] }}</span>
-          <span :class="key === 'close' ? closeClass : ''">{{ formatDecimal(candle[key]) }}</span>
-        </span>
-        <span v-if="candle.chgPct !== null" :class="candle.chgPct < 0 ? 'num-neg' : 'num-pos'">
-          {{ signedPct(candle.chgPct) }}</span>
+        <template v-if="isLine">
+          <span class="tv-legend-pair">
+            <span :class="closeClass">{{ formatDecimal(candle.close) }}{{ unit === "%" ? " %" : "" }}</span>
+          </span>
+        </template>
+        <template v-else>
+          <span v-for="key in OHLC_KEYS" :key="key" class="tv-legend-pair">
+            <span class="tv-muted">{{ OHLC_LABELS[key] }}</span>
+            <span :class="key === 'close' ? closeClass : ''">{{ formatDecimal(candle[key]) }}</span>
+          </span>
+        </template>
+        <span v-if="changeText" :class="changeClass">{{ changeText }}</span>
         <span v-if="formatVolume(candle.volume)" class="tv-muted">V {{ formatVolume(candle.volume) }}</span>
       </template>
       <span v-else-if="loading">Загрузка котировок…</span>

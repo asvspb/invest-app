@@ -17,7 +17,8 @@ import {
   type WhitespaceData,
 } from "lightweight-charts";
 import type { IndicatorPoint, RsPoint } from "@shared/indicators";
-import { applyChartTheme, type CandleStyle, type ChartSeries, type LowerPaneKind, type LowerSeries } from "./chart-theme";
+import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
+import { applyChartTheme, mainPriceFormat, type CandleStyle, type ChartSeries, type LowerPaneKind, type LowerSeries } from "./chart-theme";
 
 /** Candles take 4 shares, every lower pane 1: 80/20 with one, 67/16.5/16.5 with two. */
 const MAIN_STRETCH = 4;
@@ -36,13 +37,17 @@ export interface ChartRenderInput {
   candleStyle?: CandleStyle;
   obv: RsPoint[] | null;
   rs: RsPoint[] | null;
+  /** Свечи или линия (доходности, курсы — одно значение на дату). */
+  seriesKind: ChartSeriesKind;
+  /** Единица значения: "" или "%". */
+  unit: ChartUnit;
 }
 
 type LowerKind = LowerPaneKind;
 
 export interface ChartRenderApi {
   chart: IChartApi;
-  series: ISeriesApi<"Candlestick">;
+  series: ChartSeries;
 }
 
 export interface CrosshairState {
@@ -79,17 +84,25 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   /** Date under the crosshair; null = cursor left the chart (legend shows the last bar). */
   const hoveredDate = ref<string | null>(null);
   const crosshair = ref<CrosshairState | null>(null);
-  /** Non-null after mount: the single chart and its candle series (pane 0). */
+  /** Non-null after mount: the single chart and its main series (pane 0). */
   const api = shallowRef<ChartRenderApi | null>(null);
   let chart: IChartApi | null = null;
   let candleSeries: ISeriesApi<"Candlestick"> | null = null;
+  let lineSeries: ISeriesApi<"Line"> | null = null;
+  /** Вид основной серии: переключается при выборе другого инструмента. */
+  let mainKind: ChartSeriesKind = "ohlc";
   let overlays: ChartSeries[] = [];
   let lastOverlayStyles: OverlayStyle[] = [];
   let lastCandleStyle: CandleStyle | undefined;
   let lower: LowerSeries[] = [];
 
+  function mainSeries(): ChartSeries | null {
+    return mainKind === "line" ? lineSeries : candleSeries;
+  }
+
   function onCrosshairMove(param: MouseEventParams<Time>): void {
-    if (!param.point || !chart || !candleSeries) {
+    const series = mainSeries();
+    if (!param.point || !chart || !series) {
       hoveredDate.value = null;
       crosshair.value = null;
       return;
@@ -98,7 +111,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     hoveredDate.value = date;
     const pane0Height = chart.panes()[0]?.getHeight() ?? 0;
     const inPane0 = param.point.y >= 0 && param.point.y <= pane0Height;
-    const price = inPane0 ? candleSeries.coordinateToPrice(param.point.y) : null;
+    const price = inPane0 ? series.coordinateToPrice(param.point.y) : null;
     crosshair.value = {
       x: param.point.x,
       y: param.point.y,
@@ -123,17 +136,43 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     api0.panes().forEach((pane, i) => pane.setStretchFactor(i === 0 ? MAIN_STRETCH : LOWER_STRETCH));
   }
 
+  /**
+   * Пересоздаёт основную серию при смене вида (свечи ↔ линия).
+   * api.value обновляется, чтобы рисунки перепривязались к новой серии.
+   */
+  function ensureMainSeries(kind: ChartSeriesKind): void {
+    const api0 = chart;
+    if (!api0) return;
+    if (kind === mainKind && mainSeries()) return;
+    if (candleSeries) { api0.removeSeries(candleSeries); candleSeries = null; }
+    if (lineSeries) { api0.removeSeries(lineSeries); lineSeries = null; }
+    mainKind = kind;
+    if (kind === "line") lineSeries = api0.addSeries(LineSeries, { lineWidth: 2 }, 0);
+    else candleSeries = api0.addSeries(CandlestickSeries, { borderVisible: false }, 0);
+    const series = mainSeries();
+    if (series) api.value = { chart: api0, series };
+  }
+
   function render(input: ChartRenderInput): void {
     const api0 = chart;
-    if (!api0 || !candleSeries) return;
+    if (!api0) return;
+    ensureMainSeries(input.seriesKind);
+    const series = mainSeries();
+    if (!series) return;
     const obvOn = input.obv !== null;
     const kinds: LowerKind[] = obvOn ? ["obv"] : [];
     if (input.rs !== null) kinds.push("rs");
     ensureLower(kinds);
 
-    candleSeries.setData(input.candles.map((c) => ({
-      time: c.date as Time, open: c.open, high: c.high, low: c.low, close: c.close,
-    })));
+    if (mainKind === "line") {
+      (series as ISeriesApi<"Line">).setData(input.candles.map((c) => ({ time: c.date as Time, value: c.close })));
+    } else {
+      (series as ISeriesApi<"Candlestick">).setData(input.candles.map((c) => ({
+        time: c.date as Time, open: c.open, high: c.high, low: c.low, close: c.close,
+      })));
+    }
+    // Формат оси: проценты годовых — «17.27 %», остальные значения — два знака.
+    series.applyOptions({ priceFormat: mainPriceFormat(input.unit) });
     // Extra overlay series are removed so hidden indicators leave no empty price range.
     while (overlays.length > input.overlays.length) {
       const extra = overlays.pop();
@@ -142,11 +181,11 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     lastOverlayStyles = input.overlayStyles ?? [];
     lastCandleStyle = input.candleStyle;
     input.overlays.forEach((points, i) => {
-      const series = overlays[i] ?? api0.addSeries(LineSeries, { crosshairMarkerVisible: false }, 0);
-      overlays[i] = series;
-      series.setData(toLine(points));
+      const overlaySeries = overlays[i] ?? api0.addSeries(LineSeries, { crosshairMarkerVisible: false }, 0);
+      overlays[i] = overlaySeries;
+      overlaySeries.setData(toLine(points));
       const style = input.overlayStyles?.[i];
-      if (style) series.applyOptions({ ...(style.color ? { color: style.color } : {}), ...(style.lineWidth ? { lineWidth: style.lineWidth } : {}) });
+      if (style) overlaySeries.applyOptions({ ...(style.color ? { color: style.color } : {}), ...(style.lineWidth ? { lineWidth: style.lineWidth } : {}) });
     });
     lower.forEach((item) =>
       item.series.setData(toValues(item.kind === "obv" ? input.obv ?? [] : input.rs ?? [])));
@@ -168,7 +207,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
 
   /** Re-reads the CSS tokens: call on mount and on `theme:changed`. */
   function applyTheme(): void {
-    if (chart) applyChartTheme(chart, candleSeries, overlays, lower, lastOverlayStyles, lastCandleStyle);
+    if (chart) applyChartTheme(chart, candleSeries, lineSeries, overlays, lower, lastOverlayStyles, lastCandleStyle);
   }
 
   function dispose(): void {
@@ -179,6 +218,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     }
     chart = null;
     candleSeries = null;
+    lineSeries = null;
     overlays = [];
     lower = [];
   }

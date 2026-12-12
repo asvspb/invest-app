@@ -16,6 +16,14 @@ export type ChartTimeframe = "D" | "W" | "M" | "Y";
 
 export const CHART_TIMEFRAMES: readonly ChartTimeframe[] = ["D", "W", "M", "Y"];
 
+/**
+ * Вид ряда: «ohlc» — свечи, «line» — линия (доходности, курсы: одно значение на дату).
+ */
+export type ChartSeriesKind = "ohlc" | "line";
+
+/** Единица значения: "" — без единиц, "%" — проценты годовых. */
+export type ChartUnit = "" | "%";
+
 const MS_PER_DAY = 86_400_000;
 
 function toUtc(date: string): Date | null {

@@ -46,7 +46,18 @@ const emit = defineEmits<{
 }>();
 
 const CUSTOM_ERROR_TEXT = "формат: SECID.TQBR, например SBER.TQBR";
-const SOURCE_LABELS: Record<string, string> = { stooq: "Stooq", yahoo: "Yahoo Finance", moex_iss: "MOEX ISS" };
+const SOURCE_LABELS: Record<string, string> = {
+  stooq: "Stooq",
+  yahoo: "Yahoo Finance",
+  moex_iss: "MOEX ISS",
+  moex_forts: "MOEX FORTS",
+  fmp: "FMP",
+  twelvedata: "Twelve Data",
+  fred: "FRED",
+  finnhub: "Finnhub",
+  cbr: "ЦБ РФ",
+  cbr_zcyc: "ЦБ РФ (КБД)",
+};
 
 const custom = ref("");
 const indicatorsOpen = ref(false);

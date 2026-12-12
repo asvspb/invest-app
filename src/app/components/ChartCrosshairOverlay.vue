@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { formatDecimal } from "@shared/format";
+import type { ChartUnit } from "@shared/candles-aggregate";
 import type { CrosshairState } from "./useChartRender";
 
 const props = defineProps<{
   crosshair: CrosshairState | null;
+  unit: ChartUnit;
 }>();
 
 const WEEKDAYS = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"] as const;
@@ -25,7 +27,7 @@ const formattedDate = computed((): string =>
 
 const formattedPrice = computed((): string =>
   props.crosshair?.price !== null && props.crosshair?.price !== undefined
-    ? formatDecimal(props.crosshair.price)
+    ? formatDecimal(props.crosshair.price) + (props.unit === "%" ? " %" : "")
     : "");
 </script>
 
