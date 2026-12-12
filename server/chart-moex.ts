@@ -7,7 +7,12 @@
 import { fetchWithTimeout, isRecord } from "./http";
 import type { DailyCandle } from "../src/shared/candles-aggregate";
 
-export const MOEX_INDEX_TICKERS = ["IMOEX", "RGBI", "RTSI", "MCFTR"] as const;
+export const MOEX_INDEX_TICKERS = [
+  "IMOEX", "RGBI", "RTSI", "MCFTR",
+  // Секторные индексы (ICS): только живые — MOEXTL не публикуется с 2026-03,
+  // тикера MOEXIN в ISS нет (промышленность индексом не считается).
+  "MOEXEU", "MOEXOG", "MOEXMM", "MOEXFN", "MOEXCN", "MOEXCH", "MOEXINN",
+] as const;
 export type MoexIndexTicker = (typeof MOEX_INDEX_TICKERS)[number];
 
 /**

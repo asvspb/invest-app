@@ -59,6 +59,29 @@ export function relativeStrength(a: Candle[], b: Candle[]): RsPoint[] {
   }));
 }
 
+/** Календарное окно «6 месяцев» в днях — не зависит от таймфрейма баров. */
+export const RS_SIX_MONTH_DAYS = 183;
+
+const MS_PER_DAY = 86_400_000;
+
+/**
+ * Изменение RS за календарные `lookbackDays` до последней точки, в %:
+ * «RS +4.85 % к IMOEX за 6 мес». База — первая точка на границе окна или
+ * позже (работает на любом таймфрейме: D, W, M). null, когда история короче
+ * окна или база нулевая.
+ */
+export function rsChangePct(points: RsPoint[], lookbackDays: number = RS_SIX_MONTH_DAYS): number | null {
+  const last = points.at(-1);
+  if (!last || points.length === 0) return null;
+  const cutoff = new Date(Date.parse(`${last.date}T00:00:00Z`) - lookbackDays * MS_PER_DAY)
+    .toISOString().slice(0, 10);
+  // История начинается внутри окна — полного покрытия «6 мес» нет, метка была бы ложью.
+  if (points[0]!.date > cutoff) return null;
+  const base = points.find((point) => point.date >= cutoff);
+  if (!base || base.value === 0) return null;
+  return (last.value / base.value - 1) * PERCENT;
+}
+
 /** SMA under the spec name; `sma` stays for existing callers. */
 export const calculateSMA = sma;
 

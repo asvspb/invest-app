@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateEMA, calculateOBV, calculateSMA, relativeStrength, sma, type Candle } from "@shared/indicators";
+import { calculateEMA, calculateOBV, calculateSMA, relativeStrength, rsChangePct, RS_SIX_MONTH_DAYS, sma, type Candle, type RsPoint } from "@shared/indicators";
 
 function series(values: number[], startDay = 1): Candle[] {
   return values.map((close, i) => ({
@@ -103,5 +103,43 @@ describe("calculateOBV", () => {
     expect(hasVolume).toBe(true);
     expect(points.map((p) => p.value)).toEqual([0, 100, 200, 100, 100, 0]);
     expect(points[1]?.date).toBe(series([1, 2])[1]?.date);
+  });
+});
+
+describe("rsChangePct — изменение RS за календарное окно", () => {
+  /** RS-точки по дням от 2026-01-01. */
+  const rs = (values: number[], startDay = 1): RsPoint[] =>
+    values.map((value, i) => ({
+      date: new Date(Date.UTC(2026, 0, startDay + i)).toISOString().slice(0, 10),
+      value,
+    }));
+
+  it("база — первая точка на границе окна или позже", () => {
+    const values = Array.from({ length: RS_SIX_MONTH_DAYS + 30 }, () => 100);
+    // Точка ровно на границе 183 дня и последняя — +2 %.
+    values[RS_SIX_MONTH_DAYS] = 100;
+    values[values.length - 1] = 102;
+    expect(rsChangePct(rs(values))).toBeCloseTo(2);
+  });
+
+  it("окно считается в календарных днях — бары через один не ломают базу", () => {
+    // Редкие бары (раз в 30 дней): база всё равно находится на границе.
+    const dates: RsPoint[] = [];
+    for (let day = 1; day <= 365; day += 30) {
+      dates.push({ date: new Date(Date.UTC(2026, 0, day)).toISOString().slice(0, 10), value: 100 });
+    }
+    dates[dates.length - 1] = { date: dates.at(-1)!.date, value: 104 };
+    expect(rsChangePct(dates)).toBeCloseTo(4);
+  });
+
+  it("отрицательное изменение и нестандартное окно", () => {
+    const values = Array.from({ length: 12 }, () => 100);
+    values[11] = 98;
+    expect(rsChangePct(rs(values), 11)).toBeCloseTo(-2);
+  });
+
+  it("история короче окна → null", () => {
+    expect(rsChangePct(rs([100, 101]))).toBeNull();
+    expect(rsChangePct([])).toBeNull();
   });
 });

@@ -20,6 +20,13 @@ export const CHART_TICKER_GROUPS: ChartTickerGroup[] = [
     label: "Индексы MOEX",
     items: [
       { value: "IMOEX", label: "IMOEX — Индекс МосБиржи (IRUS)" },
+      { value: "MOEXEU", label: "MOEXEU — Электроэнергетика" },
+      { value: "MOEXOG", label: "MOEXOG — Нефть и газ" },
+      { value: "MOEXMM", label: "MOEXMM — Металлы и добыча" },
+      { value: "MOEXFN", label: "MOEXFN — Финансы" },
+      { value: "MOEXCN", label: "MOEXCN — Потребительский сектор" },
+      { value: "MOEXCH", label: "MOEXCH — Химия и нефтехимия" },
+      { value: "MOEXINN", label: "MOEXINN — Инновации" },
       { value: "RTSI", label: "RTSI — Индекс РТС" },
       { value: "MCFTR", label: "MCFTR — Индекс полной доходности MOEX" },
       { value: "RGBI", label: "RGBI — Индекс гос. облигаций" },
@@ -83,12 +90,16 @@ export function normalizeCustomTicker(raw: string): string | null {
   return TQBR_TICKER_RE.test(value) ? value : null;
 }
 
-/** The relative-strength pane (IMOEX / RGBI) exists only for these two. */
+/** Секторные индексы: панель RS считается против IMOEX (за 6 мес — «RS 6M»). */
+const SECTOR_INDEXES = new Set(["MOEXEU", "MOEXOG", "MOEXMM", "MOEXFN", "MOEXCN", "MOEXCH", "MOEXINN"]);
+
+/** The relative-strength pane: IMOEX/RGBI pair and sector indexes vs IMOEX. */
 export function hasRsPane(ticker: string): boolean {
-  return ticker === "IMOEX" || ticker === "RGBI";
+  return ticker === "IMOEX" || ticker === "RGBI" || SECTOR_INDEXES.has(ticker);
 }
 
 /** The other index of the RS pair. */
 export function rsPeer(ticker: string): string {
+  if (SECTOR_INDEXES.has(ticker)) return "IMOEX";
   return ticker === "IMOEX" ? "RGBI" : "IMOEX";
 }
