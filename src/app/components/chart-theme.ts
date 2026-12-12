@@ -71,6 +71,12 @@ export const INITIAL_CHART_OPTIONS = {
   autoSize: true,
   timeScale: { rightOffset: DEFAULT_RIGHT_OFFSET, lockVisibleTimeRangeOnResize: true },
   handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
+  handleScale: {
+    mouseWheel: true,
+    pinch: true,
+    axisPressedMouseMove: { time: true, price: true },
+    axisDoubleClickReset: { time: true, price: true },
+  },
 } as const;
 
 /** Только визуальные токены темы; структурные опции — в INITIAL_CHART_OPTIONS. */
