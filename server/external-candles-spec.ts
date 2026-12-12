@@ -27,7 +27,10 @@ export const EXTERNAL_TICKERS: Record<string, ExternalTickerSpec> = {
   "hg.f": { stooq: "hg.f", yahoo: "HG=F", twelvedata: "XCU/USD", fmp: "HGUSD", finnhub: { endpoint: "forex", symbol: "OANDA:XCU_USD" } },
   "cb.f": { stooq: "cb.f", yahoo: "BZ=F", twelvedata: "UKOIL", fmp: "BZUSD", finnhub: { endpoint: "forex", symbol: "OANDA:BCO_USD" }, fred: "DCOILBRENTEU" },
   "cl.f": { stooq: "cl.f", yahoo: "CL=F", twelvedata: "WTI/USD", fmp: "CLUSD", finnhub: { endpoint: "forex", symbol: "OANDA:WTICO_USD" }, fred: "DCOILWTICO" },
-  "dx.f": { stooq: "dx.f", yahoo: "DX-Y.NYB", twelvedata: "DXY", fmp: "DX-Y.NYB", fred: "DTWEXBGS" },
+  // dx.f без fred: FRED-серия DTWEXBGS — это Broad Dollar Index (другая шкала,
+  // +12–18 п. над DXY), её плоские бары O=H=L=C не имеют права быть fallback
+  // для DX-Y.NYB (микс источников давал «призрачные точки» над свечами).
+  "dx.f": { stooq: "dx.f", yahoo: "DX-Y.NYB", twelvedata: "DXY", fmp: "DX-Y.NYB" },
   "btc.v": { stooq: "btc.v", yahoo: "BTC-USD", twelvedata: "BTC/USD", fmp: "BTCUSD", tiingoCrypto: "btcusd", finnhub: { endpoint: "crypto", symbol: "BINANCE:BTCUSDT" } },
 };
 

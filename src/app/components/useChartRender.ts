@@ -18,22 +18,23 @@ import {
 } from "lightweight-charts";
 import type { IndicatorPoint, RsPoint } from "@shared/indicators";
 import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
-import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, type CandleStyle, type ChartSeries, type LowerPaneKind, type LowerSeries } from "./chart-theme";
+import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, type CandleStyle, type ChartSeries, type LowerPaneKind, type LowerSeries, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
 
 /** Candles take 4 shares, every lower pane 1: 80/20 with one, 67/16.5/16.5 with two. */
 const MAIN_STRETCH = 4;
 const LOWER_STRETCH = 1;
 
-export interface OverlayStyle {
-  color?: string;
-  lineWidth?: 1 | 2 | 3 | 4;
+/** null points become whitespace (a gap), never a fake 0; a null pane is not shown. */
+export interface OverlayInput {
+  key: OverlayKey;
+  points: IndicatorPoint[];
+  style?: OverlayThemeStyle;
 }
 
 /** null points become whitespace (a gap), never a fake 0; a null pane is not shown. */
 export interface ChartRenderInput {
   candles: Array<{ date: string; open: number; high: number; low: number; close: number }>;
-  overlays: IndicatorPoint[][];
-  overlayStyles?: OverlayStyle[];
+  overlays: OverlayInput[];
   candleStyle?: CandleStyle;
   obv: RsPoint[] | null;
   rs: RsPoint[] | null;
@@ -91,12 +92,11 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   let lineSeries: ISeriesApi<"Line"> | null = null;
   /** Вид основной серии: переключается при выборе другого инструмента. */
   let mainKind: ChartSeriesKind = "ohlc";
-  let overlays: ChartSeries[] = [];
-  let lastOverlayStyles: OverlayStyle[] = [];
   let lastCandleStyle: CandleStyle | undefined;
   let lastCandles: ChartRenderInput["candles"] | null = null;
+  /** Слоты оверлеев по ключу индикатора: видимость/данные жёстко привязаны к нему. */
+  const overlaySlots = new Map<OverlayKey, OverlaySlot>();
   let lower: LowerSeries[] = [];
-  /** Последний состав видимых нижних панелей — нудж размера только при смене. */
 
   function mainSeries(): ChartSeries | null {
     return mainKind === "line" ? lineSeries : candleSeries;
@@ -177,6 +177,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     const obvOn = input.obv !== null;
     const kinds: LowerKind[] = obvOn ? ["obv"] : [];
     if (input.rs !== null) kinds.push("rs");
+    const activeOverlays = new Map(input.overlays.map((item) => [item.key, item]));
 
     if (dataChanged || kindChanged) {
       lastCandles = input.candles;
@@ -192,26 +193,37 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
         item.loaded = false;
         if (!kinds.includes(item.kind)) item.series.setData([]);
       }
-      for (let i = input.overlays.length; i < overlays.length; i += 1) {
-        overlays[i]?.setData([]);
+      for (const slot of overlaySlots.values()) {
+        slot.loaded = false;
+        if (!activeOverlays.has(slot.key)) slot.series.setData([]);
       }
     }
     ensureLower(kinds);
     // Формат оси: проценты годовые — «17.27 %», остальные значения — два знака.
     series.applyOptions({ priceFormat: mainPriceFormat(input.unit) });
-    // Extra overlays hide instead of removal: add/remove серии сбрасывает шкалу времени.
-    lastOverlayStyles = input.overlayStyles ?? [];
+    // Оверлеи по ключам индикаторов: видимость/данные жёстко привязаны к ключу,
+    // порядок включения не влияет на слоты. Скрытие — без removeSeries
+    // (add/remove серии сбрасывает шкалу времени).
     lastCandleStyle = input.candleStyle;
-    input.overlays.forEach((points, i) => {
-      const overlaySeries = overlays[i] ?? api0.addSeries(LineSeries, { crosshairMarkerVisible: false }, 0);
-      overlays[i] = overlaySeries;
-      overlaySeries.applyOptions({ visible: true });
-      overlaySeries.setData(toLine(points));
-      const style = input.overlayStyles?.[i];
-      if (style) overlaySeries.applyOptions({ ...(style.color ? { color: style.color } : {}), ...(style.lineWidth ? { lineWidth: style.lineWidth } : {}) });
-    });
-    for (let i = input.overlays.length; i < overlays.length; i += 1) {
-      overlays[i]?.applyOptions({ visible: false });
+    for (const item of input.overlays) {
+      let slot = overlaySlots.get(item.key);
+      if (!slot) {
+        slot = { key: item.key, series: api0.addSeries(LineSeries, { crosshairMarkerVisible: false, priceLineVisible: false, visible: false }, 0), loaded: false };
+        overlaySlots.set(item.key, slot);
+      }
+      slot.style = item.style;
+      if (!slot.loaded || dataChanged) {
+        slot.series.setData(toLine(item.points));
+        slot.loaded = true;
+      }
+      slot.series.applyOptions({
+        visible: true,
+        ...(item.style?.color ? { color: item.style.color } : {}),
+        ...(item.style?.lineWidth ? { lineWidth: item.style.lineWidth } : {}),
+      });
+    }
+    for (const slot of overlaySlots.values()) {
+      if (!activeOverlays.has(slot.key)) slot.series.applyOptions({ visible: false });
     }
     lower.forEach((item) => {
       // Видимой серии данные нужны свежие; скрытой — ничего (setData([]) сбрасывает шкалу).
@@ -247,7 +259,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
 
   /** Re-reads the CSS tokens: call on mount and on `theme:changed`. */
   function applyTheme(): void {
-    if (chart) applyChartTheme(chart, candleSeries, lineSeries, overlays, lower, lastOverlayStyles, lastCandleStyle);
+    if (chart) applyChartTheme(chart, candleSeries, lineSeries, overlaySlots.values(), lower, lastCandleStyle);
   }
 
   function dispose(): void {
@@ -259,7 +271,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     chart = null;
     candleSeries = null;
     lineSeries = null;
-    overlays = [];
+    overlaySlots.clear();
     lower = [];
     lastCandles = null;
   }

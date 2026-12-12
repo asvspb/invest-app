@@ -11,7 +11,7 @@ import type { CandleStyle } from "./chart-theme";
 import ChartToolRail from "./ChartToolRail.vue";
 import ChartDrawingStyleBar from "./ChartDrawingStyleBar.vue";
 import { hasRsPane, rsPeer } from "./chart-tickers";
-import { overlayColor, lowerColor } from "./chart-theme";
+import { lowerColor, type OverlayKey } from "./chart-theme";
 import { useChartData } from "./useChartData";
 import { useChartDrawings } from "./useChartDrawings";
 import { useChartRender } from "./useChartRender";
@@ -59,16 +59,15 @@ function updateMaStyle(key: MaKey, patch: Partial<MaStyle>): void {
   saveMaStyles(next);
 }
 
-/** Enabled overlays in legend order. */
-type Overlay = { label: string; points: IndicatorPoint[]; style: MaStyle };
+/** Enabled overlays in legend order; точки считаются только для включённых. */
+type Overlay = { key: OverlayKey; label: string; points: IndicatorPoint[]; style: MaStyle };
 // Без generic-вызова computed<T>(…): в <script setup> тип-аргумент съедается компилятором SFC.
 const overlays = computed((): Overlay[] => {
-  const list = [
-    { label: `EMA ${EMA_PERIOD}`, on: showEma20.value, points: calculateEMA(candles.value, EMA_PERIOD), style: maStyles.value.showEma20 },
-    { label: `SMA ${SMA_FAST_PERIOD}`, on: showSma50.value, points: calculateSMA(candles.value, SMA_FAST_PERIOD), style: maStyles.value.showSma50 },
-    { label: `SMA ${SMA_SLOW_PERIOD}`, on: showSma200.value, points: calculateSMA(candles.value, SMA_SLOW_PERIOD), style: maStyles.value.showSma200 },
-  ];
-  return list.filter((item) => item.on);
+  const list: Overlay[] = [];
+  if (showEma20.value) list.push({ key: "ema20", label: `EMA ${EMA_PERIOD}`, points: calculateEMA(candles.value, EMA_PERIOD), style: maStyles.value.showEma20 });
+  if (showSma50.value) list.push({ key: "sma50", label: `SMA ${SMA_FAST_PERIOD}`, points: calculateSMA(candles.value, SMA_FAST_PERIOD), style: maStyles.value.showSma50 });
+  if (showSma200.value) list.push({ key: "sma200", label: `SMA ${SMA_SLOW_PERIOD}`, points: calculateSMA(candles.value, SMA_SLOW_PERIOD), style: maStyles.value.showSma200 });
+  return list;
 });
 
 /** Дата последнего бара ряда — её показываем рядом с источником. */
@@ -79,8 +78,7 @@ const rsShown = computed(() => showRs.value && hasRsPane(ticker.value) && rsPoin
 
 const chartInput = computed(() => ({
   candles: candles.value,
-  overlays: overlays.value.map((item) => item.points),
-  overlayStyles: overlays.value.map((item) => item.style),
+  overlays: overlays.value.map(({ key, points, style }) => ({ key, points, style })),
   candleStyle: candleStyle.value,
   obv: showObv.value && obv.value.hasVolume ? obv.value.points : null,
   rs: showRs.value && hasRsPane(ticker.value) ? rsPoints.value : null,

@@ -101,6 +101,28 @@ export interface OverlayThemeStyle {
   lineWidth?: 1 | 2 | 3 | 4;
 }
 
+/** Ключ оверлея: слот серии жёстко привязан к индикатору, а не к порядку включения. */
+export type OverlayKey = "ema20" | "sma50" | "sma200";
+
+export interface OverlaySlot {
+  key: OverlayKey;
+  series: ChartSeries;
+  /** Данные серии актуальны для текущего тикера. */
+  loaded: boolean;
+  style?: OverlayThemeStyle;
+}
+
+/** Токен цвета оверлея по ключу (для серии и точки легенды). */
+const OVERLAY_TOKENS: Record<OverlayKey, string> = {
+  ema20: "--color-primary",
+  sma50: "--color-fetch",
+  sma200: "--color-warning",
+};
+
+export function overlayColorByKey(key: OverlayKey): string {
+  return readToken(OVERLAY_TOKENS[key]);
+}
+
 export interface CandleStyle {
   upColor?: string;
   downColor?: string;
@@ -116,10 +138,9 @@ export function applyChartTheme(
   chart: IChartApi,
   candle: ISeriesApi<"Candlestick"> | null,
   line: ISeriesApi<"Line"> | null,
-  overlays: ChartSeries[],
+  overlays: Iterable<OverlaySlot>,
   /** Lower panes with an explicit kind: RS must not get the OBV format/colour when OBV is off. */
   lower: LowerSeries[],
-  overlayStyles?: OverlayThemeStyle[],
   candleStyle?: CandleStyle,
 ): void {
   const t = readChartTheme();
@@ -135,13 +156,13 @@ export function applyChartTheme(
     wickVisible: candleStyle?.wickVisible ?? true,
   });
   // Линейный ряд (доходности, курсы) — тон линии основного цвета.
-  line?.applyOptions({ color: overlayColor(0), lineWidth: 2, priceLineVisible: false });
-  overlays.forEach((series, i) => series.applyOptions({
-    color: overlayStyles?.[i]?.color ?? overlayColor(i),
-    lineWidth: overlayStyles?.[i]?.lineWidth ?? 2,
+  line?.applyOptions({ color: overlayColorByKey("ema20"), lineWidth: 2, priceLineVisible: false });
+  for (const slot of overlays) slot.series.applyOptions({
+    color: slot.style?.color ?? overlayColorByKey(slot.key),
+    lineWidth: slot.style?.lineWidth ?? 2,
     priceLineVisible: false,
     crosshairMarkerVisible: false,
-  }));
+  });
   lower.forEach(({ kind, series }) => series.applyOptions({
     // OBV axis uses k/M/b suffixes; the RS line is a plain 100-based index.
     priceFormat: kind === "obv" ? { type: "volume" } : { type: "price", precision: 1, minMove: 0.1 },
