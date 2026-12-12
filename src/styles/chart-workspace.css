@@ -37,7 +37,7 @@
 .tv-sep { width: 1px; height: 20px; background: var(--color-divider); flex-shrink: 0; }
 
 /* select.form-select: (0,1,1) — классом ниже специфичности ширину не перебить. */
-select.tv-ticker { width: 10.5rem; flex: none; }
+select.tv-ticker { width: auto; max-width: 100%; flex: none; }
 
 input.tv-custom-input { flex: none; }
 
