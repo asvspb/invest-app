@@ -23,6 +23,10 @@ export type LowerPaneKind = "obv" | "rs";
 export interface LowerSeries {
   kind: LowerPaneKind;
   series: ChartSeries;
+  /** Индекс панели серии (создаются в фиксированном порядке: obv=1, rs=2). */
+  paneIndex: number;
+  /** Данные серии актуальны для текущего тикера (скрытые серии не обновляются). */
+  loaded: boolean;
 }
 
 /** Token of an overlay line by its index (0 = EMA, 1 = SMA 50, 2 = SMA 200) — for legend dots. */
@@ -54,15 +58,29 @@ function readChartTheme(): ChartTheme {
   };
 }
 
-/** Shared axes styling; the price scale is always linear (fixed by the spec). */
+/** Правый отступ графика, бары (задаётся один раз при создании). */
+const DEFAULT_RIGHT_OFFSET = 54;
+
+/**
+ * Одноразовые опции createChart: всё, что LWC применяет через invalidation
+ * (rightOffset, lock, handleScroll), живёт только здесь — applyOptions при
+ * каждой перерисовке сбрасывал бы прокрученный график (setRightOffset без
+ * проверки равенства кладёт ApplyRightOffset в очередь rAF).
+ */
+export const INITIAL_CHART_OPTIONS = {
+  autoSize: true,
+  timeScale: { rightOffset: DEFAULT_RIGHT_OFFSET, lockVisibleTimeRangeOnResize: true },
+  handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
+} as const;
+
+/** Только визуальные токены темы; структурные опции — в INITIAL_CHART_OPTIONS. */
 function axesOptions(t: ChartTheme) {
   return {
     layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: t.textColor },
     grid: { vertLines: { color: t.gridColor }, horzLines: { color: t.gridColor } },
     rightPriceScale: { borderColor: t.borderColor, mode: PriceScaleMode.Normal },
     leftPriceScale: { mode: PriceScaleMode.Normal },
-    timeScale: { borderColor: t.borderColor, rightOffset: 54, lockVisibleTimeRangeOnResize: true },
-    handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
+    timeScale: { borderColor: t.borderColor },
     // Crosshair lines and axis label plates from tokens: readable in both themes.
     crosshair: {
       mode: CrosshairMode.Normal,

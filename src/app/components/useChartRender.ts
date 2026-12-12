@@ -18,7 +18,7 @@ import {
 } from "lightweight-charts";
 import type { IndicatorPoint, RsPoint } from "@shared/indicators";
 import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
-import { applyChartTheme, mainPriceFormat, type CandleStyle, type ChartSeries, type LowerPaneKind, type LowerSeries } from "./chart-theme";
+import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, type CandleStyle, type ChartSeries, type LowerPaneKind, type LowerSeries } from "./chart-theme";
 
 /** Candles take 4 shares, every lower pane 1: 80/20 with one, 67/16.5/16.5 with two. */
 const MAIN_STRETCH = 4;
@@ -97,7 +97,6 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   let lastCandles: ChartRenderInput["candles"] | null = null;
   let lower: LowerSeries[] = [];
   /** Последний состав видимых нижних панелей — нудж размера только при смене. */
-  let lastLowerKey = "";
 
   function mainSeries(): ChartSeries | null {
     return mainKind === "line" ? lineSeries : candleSeries;
@@ -125,46 +124,27 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     };
   }
 
-  /** (Re)creates the lower panes when their set changes; panes share the time scale. */
+  /** Lower panes toggle visibility in place; the panes themselves are created once. */
   function ensureLower(kinds: LowerKind[]): void {
     const api0 = chart;
     if (!api0) return;
-    // Панели не пересоздаются: add/remove серии сбрасывает временную шкалу
-    // Lightweight Charts и даёт кадр-вспышку с дефолтным масштабом. Серия каждого
-    // вида создаётся один раз и переключается через visible; скрытая панель
-    // схлопывается stretch-фактором (применяется только с форс-мажором ресайза).
-    const visibleKey = kinds.join(",");
     for (const kind of ["obv", "rs"] as LowerKind[]) {
       let slot = lower.find((item) => item.kind === kind);
       if (!slot) {
-        slot = { kind, series: api0.addSeries(LineSeries, { lineWidth: 2, priceLineVisible: false, visible: false }, api0.panes().length) };
+        const paneIndex = api0.panes().length;
+        const series = api0.addSeries(LineSeries, { lineWidth: 2, priceLineVisible: false, visible: false }, paneIndex);
+        const pane = api0.panes()[paneIndex];
+        pane?.setStretchFactor(LOWER_STRETCH);
+        pane?.setVisible(false);
+        slot = { kind, series, paneIndex, loaded: false };
         lower.push(slot);
       }
-      slot.series.applyOptions({ visible: kinds.includes(kind) });
+      // Видимость переключается ТОЛЬКО на панели: series.applyOptions({visible})
+      // рядом с setVisible давал кадр-вспышку с пересбросом шкалы времени.
+      const isOn = kinds.includes(kind);
+      const pane = api0.panes()[slot.paneIndex];
+      if (pane && pane.visible() !== isOn) pane.setVisible(isOn);
     }
-    const panes = api0.panes();
-    panes.forEach((pane, i) => pane.setStretchFactor(i === 0 ? MAIN_STRETCH : visibleKeyHas(lower, i, kinds) ? LOWER_STRETCH : 0.001));
-    if (lastLowerKey !== visibleKey) {
-      lastLowerKey = visibleKey;
-      // Нудж размера: stretch-фактор скрытой панели применяется только после
-      // пересчёта размеров контейнера.
-      const host = el.value;
-      if (host) {
-        const width = host.style.width;
-        host.style.width = `calc(${width || "100%"} - 1px)`;
-        window.dispatchEvent(new Event("resize"));
-        setTimeout(() => {
-          host.style.width = width;
-          window.dispatchEvent(new Event("resize"));
-        }, 50);
-      }
-    }
-  }
-
-  /** Видима ли нижняя панель с индексом i (панель 0 — основная). */
-  function visibleKeyHas(all: LowerSeries[], paneIndex: number, kinds: LowerKind[]): boolean {
-    const slot = all[paneIndex - 1];
-    return slot !== undefined && kinds.includes(slot.kind);
   }
 
   /**
@@ -190,14 +170,11 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     ensureMainSeries(input.seriesKind);
     const series = mainSeries();
     if (!series) return;
-    // Диапазон снимаем ДО любых манипуляций с сериями: добавление/удаление панели
-    // (ensureLower) сбрасывает временную шкалу Lightweight Charts к fitContent.
     const prevRange = api0.timeScale().getVisibleLogicalRange();
     const dataChanged = input.candles !== lastCandles;
     const obvOn = input.obv !== null;
     const kinds: LowerKind[] = obvOn ? ["obv"] : [];
     if (input.rs !== null) kinds.push("rs");
-    ensureLower(kinds);
 
     if (dataChanged) {
       lastCandles = input.candles;
@@ -208,8 +185,17 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
           time: c.date as Time, open: c.open, high: c.high, low: c.low, close: c.close,
         })));
       }
+      // Даты предыдущего тикера не должны оставаться в скрытых сериях и оверлеях.
+      for (const item of lower) {
+        item.loaded = false;
+        if (!kinds.includes(item.kind)) item.series.setData([]);
+      }
+      for (let i = input.overlays.length; i < overlays.length; i += 1) {
+        overlays[i]?.setData([]);
+      }
     }
-    // Формат оси: проценты годовых — «17.27 %», остальные значения — два знака.
+    ensureLower(kinds);
+    // Формат оси: проценты годовые — «17.27 %», остальные значения — два знака.
     series.applyOptions({ priceFormat: mainPriceFormat(input.unit) });
     // Extra overlays hide instead of removal: add/remove серии сбрасывает шкалу времени.
     lastOverlayStyles = input.overlayStyles ?? [];
@@ -226,29 +212,20 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
       overlays[i]?.applyOptions({ visible: false });
     }
     lower.forEach((item) => {
-      // Скрытой серии данные не трогаем: setData([]) (опустошение) сбрасывает
-      // шкалу времени даже у невидимой серии — та самая кадр-вспышка.
-      if (!kinds.includes(item.kind)) return;
+      // Видимой серии данные нужны свежие; скрытой — ничего (setData([]) сбрасывает шкалу).
+      if (!kinds.includes(item.kind) || (item.loaded && !dataChanged)) return;
       item.series.setData(toValues(item.kind === "obv" ? input.obv ?? [] : input.rs ?? []));
+      item.loaded = true;
     });
-    if (!prevRange) {
-      // Первые данные после пустого состояния (смена тикера) — только fit.
-      if (dataChanged) api0.timeScale().fitContent();
-      return;
-    }
-    // Восстановление диапазона откладывается на следующий кадр: пересчёт шкалы
-    // после add/remove серии Lightweight Charts применяет асинхронно и перекрыл бы
-    // синхронное setVisibleLogicalRange — позиция графика «прыгала» бы к правому краю.
-    requestAnimationFrame(() => {
-      api0.timeScale().setVisibleLogicalRange(prevRange);
-    });
+    if (!prevRange && dataChanged) api0.timeScale().fitContent();
   }
 
   function mount(): void {
     if (!el.value || chart) return;
-    chart = createChart(el.value, { autoSize: true });
+    chart = createChart(el.value, INITIAL_CHART_OPTIONS);
     candleSeries = chart.addSeries(CandlestickSeries, { borderVisible: false });
     chart.subscribeCrosshairMove(onCrosshairMove);
+    chart.panes()[0]?.setStretchFactor(MAIN_STRETCH);
     api.value = { chart, series: candleSeries };
   }
 
@@ -273,7 +250,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     lineSeries = null;
     overlays = [];
     lower = [];
-    lastLowerKey = "";
+    lastCandles = null;
   }
 
   onUnmounted(dispose);
