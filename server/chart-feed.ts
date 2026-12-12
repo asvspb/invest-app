@@ -145,11 +145,18 @@ export function nextFetchFrom(
   return overlap < start ? start : overlap;
 }
 
+interface FreshResult {
+  candles: DailyCandle[];
+  source: string;
+  /** Провайдер уже записал свечи в SQLite — повторная запись не нужна. */
+  alreadyWritten?: boolean;
+}
+
 async function fetchFresh(
   db: Database.Database,
   ticker: string,
   from: string,
-): Promise<{ candles: DailyCandle[]; source: string }> {
+): Promise<FreshResult> {
   if (isExternalTicker(ticker)) {
     const result = await fetchExternalDaily(ticker, from);
     return { candles: result.candles, source: result.source };
@@ -223,18 +230,22 @@ async function loadChartSeriesInner(
   try {
     const from = nextFetchFrom(firstTradeDate, lastTradeDate, historyDays);
     const fresh = await fetchFresh(db, ticker, from);
+    // Провайдер КБД пишет в SQLite сам (все пять сроков за один запрос).
+    const alreadyWritten = fresh.alreadyWritten === true;
     // Пустой ответ — ошибка провайдера: кеш не затираем, отдаём stale.
-    if (fresh.candles.length === 0) throw new Error(`empty series for ${ticker}`);
+    if (fresh.candles.length === 0 && !alreadyWritten) throw new Error(`empty series for ${ticker}`);
     // Sort before writing: the provider's row order is not guaranteed, and the
     // last trade date must be derived from the store, not from the response.
     const candles = [...fresh.candles].sort((a, b) => a.date.localeCompare(b.date));
-    writeDailyCandles(db, ticker, fresh.source, candles);
-    const lastDate = readLastTradeDate(db, ticker) ?? lastTradeDate;
-    // Провайдер не отдал ничего старше запрошенного начала — истории больше нет.
-    const firstFresh = candles[0]?.date ?? "";
-    const exhausted = firstFresh !== "" && firstFresh > from
-      && Date.parse(`${firstFresh}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > BACKFILL_GAP_DAYS * MS_PER_DAY;
-    writeFeedMeta(db, ticker, fresh.source, lastDate, "ok", new Date().toISOString(), historyComplete || exhausted);
+    if (!alreadyWritten) {
+      writeDailyCandles(db, ticker, fresh.source, candles);
+      const lastDate = readLastTradeDate(db, ticker) ?? lastTradeDate;
+      // Провайдер не отдал ничего старше запрошенного начала — истории больше нет.
+      const firstFresh = candles[0]?.date ?? "";
+      const exhausted = firstFresh !== "" && firstFresh > from
+        && Date.parse(`${firstFresh}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > BACKFILL_GAP_DAYS * MS_PER_DAY;
+      writeFeedMeta(db, ticker, fresh.source, lastDate, "ok", new Date().toISOString(), historyComplete || exhausted);
+    }
     const merged = readDailyCandles(db, ticker);
     return {
       points: merged,

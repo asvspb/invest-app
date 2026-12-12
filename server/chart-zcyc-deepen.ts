@@ -53,12 +53,15 @@ export async function deepenZcycHistory(
     // Чанк целиком до самой ранней сохранённой даты (её не дублируем).
     const chunkEnd = Date.parse(`${earliest}T00:00:00Z`) - MS_PER_DAY;
     const chunkStart = chunkEnd - CBR_ZCYC_CHUNK_DAYS * MS_PER_DAY;
-    const from = new Date(chunkStart).toISOString().slice(0, 10);
+    // Нижняя граница — целевая глубина: последний чанк короче 180 дней,
+    // и без зажимания он никогда не был бы догружен.
+    const from = new Date(Math.max(chunkStart, Date.parse(`${target}T00:00:00Z`))).toISOString().slice(0, 10);
     const till = new Date(chunkEnd).toISOString().slice(0, 10);
-    if (from < target) break;
+    if (from > till) break;
     const part = await fetchCbrZcycRange(from, till);
-    const reached = new Date(chunkStart - CBR_ZCYC_CHUNK_DAYS * MS_PER_DAY).toISOString().slice(0, 10) <= target;
-    writeCbrZcycBatch(db, part, reached);
+    const written = writeCbrZcycBatch(db, part, from <= target);
+    // ЦБ не отдал ничего нового — дальше тот же запрос повторялся бы вхолостую.
+    if (written === 0) break;
     loaded += 1;
   }
   return loaded;

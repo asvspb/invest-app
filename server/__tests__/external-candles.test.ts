@@ -151,4 +151,62 @@ describe("external-candles: whitelist и fallback", () => {
     globalThis.fetch = vi.fn(async () => new Response("nope", { status: 500 })) as typeof fetch;
     await expect(fetchExternalDaily("xauusd", null)).rejects.toThrow(/yahoo failed/);
   });
+
+  it("Tiingo: ключ уходит заголовком, а не в query-строку", async () => {
+    const prevKey = process.env.TIINGO_API_KEY;
+    process.env.TIINGO_API_KEY = "secret-key-123";
+    let seenUrl = "";
+    let seenAuth = "";
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("api.tiingo.com")) {
+        seenUrl = url;
+        const headers = init?.headers as Record<string, string> | undefined;
+        seenAuth = headers?.Authorization ?? "";
+        return new Response(JSON.stringify([{ priceData: [
+          { date: "2026-12-01T00:00:00+00:00", open: 10, high: 12, low: 9, close: 11, volume: 5 },
+        ] }]), { status: 200 });
+      }
+      return new Response("Server Error", { status: 500 });
+    }) as typeof fetch;
+
+    try {
+      const result = await fetchExternalDaily("btc.v", null);
+      expect(result.source).toBe("tiingo");
+      expect(result.candles).toHaveLength(1);
+      expect(result.candles[0]!.close).toBe(11);
+      // Секрет не должен попадать в URL (он ушёл бы в логи сервера).
+      expect(seenUrl).not.toContain("secret-key-123");
+      expect(seenUrl).not.toContain("token=");
+      expect(seenAuth).toBe("Token secret-key-123");
+    } finally {
+      if (prevKey === undefined) delete process.env.TIINGO_API_KEY;
+      else process.env.TIINGO_API_KEY = prevKey;
+    }
+  });
+
+  it("Tiingo: битые и нулевые котировки отбрасываются", async () => {
+    const prevKey = process.env.TIINGO_API_KEY;
+    process.env.TIINGO_API_KEY = "secret-key-123";
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("api.tiingo.com")) {
+        return new Response(JSON.stringify([{ priceData: [
+          { date: "2026-12-01T00:00:00+00:00", open: 0, high: 0, low: 0, close: 0 },
+          { date: "2026-12-02T00:00:00+00:00", open: 10, high: 12, low: 9, close: null },
+          { date: "2026-12-03T00:00:00+00:00", open: 10, high: 12, low: 9, close: 11 },
+        ] }]), { status: 200 });
+      }
+      return new Response("Server Error", { status: 500 });
+    }) as typeof fetch;
+
+    try {
+      const result = await fetchExternalDaily("btc.v", null);
+      expect(result.candles).toHaveLength(1);
+      expect(result.candles[0]!.date).toBe("2026-12-03");
+    } finally {
+      if (prevKey === undefined) delete process.env.TIINGO_API_KEY;
+      else process.env.TIINGO_API_KEY = prevKey;
+    }
+  });
 });

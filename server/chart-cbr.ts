@@ -1,6 +1,6 @@
 /**
  * @fileoverview Загрузка котировок Банка России для графика: официальный курс
- * валюты (XML_dynamic.asp) и кривая бессрочного депозита (hd_base/zcyc_params/).
+ * валюты (XML_dynamic.asp) и кривая бескупонной доходности ОФЗ (hd_base/zcyc_params/).
  *
  * Хост — `cbr.ru` без `www`: он не редиректит и даёт отдельный ключ host-cooldown,
  * поэтому таймаут здесь не роняет /api/cbr-rates и /api/cbr-metals, которые ходят
@@ -170,23 +170,21 @@ export function writeCbrZcycBatch(
  * Ряд КБД для ленты: один запрос к ЦБ отдаёт все пять сроков, поэтому пишем их
  * все сразу — остальные четыре тикера потом отдаются из кеша без новой сети.
  *
- * Если ЦБ не отдал ничего нового (нет свежих публикаций), отдаём сохранённый ряд:
- * это не ошибка провайдера, а отсутствие новых данных.
+ * Запись делается здесь, а не в ленте: повторная запись того же тикера переписала
+ * бы весь ряд целиком (1000+ строк) ради хвоста из нескольких дней.
+ * `alreadyWritten` говорит ленте: в БД уже записано, дочитай и отдай.
  */
 export async function fetchCbrZcycForFeed(
   db: Database.Database,
   ticker: string,
   from: string,
-): Promise<{ candles: DailyCandle[]; source: string }> {
+): Promise<{ candles: DailyCandle[]; source: string; alreadyWritten: boolean }> {
   const till = new Date().toISOString().slice(0, 10);
   const all = await fetchCbrZcycAll(from, till);
   const tenor = CBR_ZCYC_TICKERS[ticker];
-  const candles = tenor ? all[tenor] : undefined;
-  if (!candles || candles.length === 0) {
-    const stored = readDailyCandles(db, ticker);
-    if (stored.length === 0) throw new Error("cbr zcyc: empty series");
-    return { candles: stored, source: CBR_ZCYC_SOURCE };
-  }
-  writeCbrZcycBatch(db, all, false);
-  return { candles, source: CBR_ZCYC_SOURCE };
+  const fresh = tenor ? all[tenor] : undefined;
+  if (fresh && fresh.length > 0) writeCbrZcycBatch(db, all, false);
+  // Ничего нового — это не ошибка провайдера: в БД уже лежит весь ряд.
+  if (readDailyCandles(db, ticker).length === 0) throw new Error("cbr zcyc: empty series");
+  return { candles: fresh ?? [], source: CBR_ZCYC_SOURCE, alreadyWritten: true };
 }

@@ -49,6 +49,25 @@ function delay(ms: number): Promise<void> {
   });
 }
 
+/** Параметры запроса, значения которых нельзя показывать в логах. */
+const SECRET_QUERY_PARAMS = ["token", "apikey", "api_key", "key", "access_token"];
+
+/**
+ * URL без значений секретных параметров — для сообщений об ошибках.
+ * Иначе ключ провайдера уходит в лог сервера (AGENTS.md §7).
+ */
+export function redactUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    for (const name of SECRET_QUERY_PARAMS) {
+      if (parsed.searchParams.has(name)) parsed.searchParams.set(name, "***");
+    }
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
 /** Rate-limit: пауза растёт по ступеням, Retry-Response провайдера важнее. */
 function applyRateLimitCooldown(host: string, resp: globalThis.Response): void {
   const level = hostRateLimitLevel.get(host) ?? 0;
@@ -72,7 +91,7 @@ export async function fetchWithTimeout(
 ): Promise<globalThis.Response> {
   const host = hostOf(url);
   const attempts = Math.max(1, (options.retries ?? 0) + 1);
-  let lastError: unknown = new Error(`fetch ${url} failed`);
+  let lastError: unknown = new Error(`fetch ${redactUrl(url)} failed`);
   let networkFailed = false;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     if (attempt > 1) {
