@@ -12,6 +12,7 @@ import { loadChartSeries } from "./chart-feed";
 import { deepenZcycHistory } from "./chart-zcyc-deepen";
 import { readFeedMeta, readLastTradeDate } from "./chart-store";
 import { lastExpectedTradeDay } from "./chart-feed";
+import { liveQuoteDate } from "./quote-scheduler";
 
 /** Первый проход — после старта сервера, чтобы не конкурировать с другими задачами. */
 const STARTUP_DELAY_MS = 15_000;
@@ -48,6 +49,10 @@ export async function runExternalPass(db: Database.Database): Promise<void> {
   for (const ticker of Object.keys(EXTERNAL_TICKERS)) {
     const meta = readFeedMeta(db, ticker);
     const lastTradeDate = readLastTradeDate(db, ticker);
+    // Живая полоса уже дала бар не старше хранимого — повторный запрос
+    // провайдера не нужен (иначе выжигаем суточную квоту Yahoo/FMP).
+    const liveDate = liveQuoteDate(ticker);
+    if (liveDate && lastTradeDate && liveDate <= lastTradeDate) continue;
     if (!needsUpdate(ticker, lastTradeDate, meta?.last_fetched_at ?? null)) continue;
     try {
       await loadChartSeries(db, ticker);

@@ -6,6 +6,7 @@ import {
   CHART_TIMEFRAME_OPTIONS,
   normalizeCustomTicker,
 } from "./chart-tickers";
+import { liveQuoteSource } from "./chart-live-source";
 
 export type MaKey = "showEma20" | "showSma50" | "showSma200";
 export interface MaStyle {
@@ -58,6 +59,9 @@ const SOURCE_LABELS: Record<string, string> = {
   yahoo: "Yahoo Finance",
   moex_iss: "MOEX ISS",
   moex_forts: "MOEX FORTS",
+  moex_forts_br: "MOEX FORTS (BR-фьючерс)",
+  binance_paxg: "Binance PAXG (прокси)",
+  binance_btc: "Binance BTCUSDT",
   fmp: "FMP",
   tiingo: "Tiingo",
   twelvedata: "Twelve Data",
@@ -111,6 +115,12 @@ const enabledCount = computed(
 function sourceText(source: string): string {
   return SOURCE_LABELS[source] ?? source;
 }
+
+/** Источник последней живой котировки (может отличаться от источника истории). */
+const liveSourceText = computed((): string => {
+  const source = liveQuoteSource.value;
+  return source ? sourceText(source) : "";
+});
 
 /** «по 10.12» — честнее, чем служебное слово «кеш». */
 function lastBarText(date: string): string {
@@ -233,6 +243,8 @@ onUnmounted(() => {
           :class="{ 'tv-source-late': lagDays >= 2 }" :data-stale="stale ? 'true' : undefined"
           :title="sourceTitle" :aria-expanded="providerOpen" @click="providerOpen = !providerOpen">
           <span class="tv-source-text">{{ sourceText(source) }}</span>
+          <span v-if="liveSourceText && liveSourceText !== sourceText(source)"
+            class="tv-source-live" title="Источник последней живой котировки">{{ liveSourceText }}</span>
           <span v-if="lastBarText(lastTradeDate)">{{ lastBarText(lastTradeDate) }}</span>
           <span aria-hidden="true">▾</span>
         </button>

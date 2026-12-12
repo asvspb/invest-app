@@ -151,7 +151,11 @@ export async function fetchTwelveData(spec: ExternalTickerSpec): Promise<DailyCa
   return candles.reverse();
 }
 
-async function fetchMoexBrent(from: string | null): Promise<DailyCandle[]> {
+/**
+ * Фронтовой контракт BR на MOEX FORTS — самый ликвидный (по обороту VALTODAY).
+ * Используется и историей cb.f, и минутным контуром (прокси Brent).
+ */
+export async function resolveFrontBrSecid(): Promise<string> {
   const listUrl = "http://iss.moex.com/iss/engines/futures/markets/forts/boards/RFUD/securities.json"
     + "?iss.meta=off&iss.only=securities,marketdata&securities.columns=SECID,ASSETCODE&marketdata.columns=SECID,VALTODAY";
   const listResp = await fetchWithTimeout(listUrl);
@@ -171,6 +175,11 @@ async function fetchMoexBrent(from: string | null): Promise<DailyCandle[]> {
     if (brSecids.has(id) && val > bestVal) { bestVal = val; bestSecid = id; }
   }
   if (!bestSecid) throw new Error("moex forts: no active BR contract");
+  return bestSecid;
+}
+
+async function fetchMoexBrent(from: string | null): Promise<DailyCandle[]> {
+  const bestSecid = await resolveFrontBrSecid();
   const start = from ?? new Date(Date.now() - 730 * MS_PER_DAY).toISOString().slice(0, 10);
   const till = new Date().toISOString().slice(0, 10);
   const histUrl = `http://iss.moex.com/iss/history/engines/futures/markets/forts/boards/RFUD/securities/${bestSecid}.json`

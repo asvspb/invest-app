@@ -58,6 +58,14 @@ input.tv-custom-input { flex: none; }
 /* Отставание данных: тихой сигнал без плашек и слова «устарело». */
 .tv-source-late { color: var(--color-warning); }
 
+/* Источник живой котировки (может отличаться от источника истории). */
+.tv-source-live {
+  padding: 0 0.3rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-primary);
+}
+
 /* ---------- Поповер «Индикаторы» ---------- */
 
 .tv-indwrap { position: relative; }

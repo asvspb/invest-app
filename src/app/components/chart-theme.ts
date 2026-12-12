@@ -2,8 +2,9 @@
  * @fileoverview Chart colours read from CSS tokens (no hardcoded hex); re-read on theme change.
  */
 
-import { ColorType, CrosshairMode, LineStyle, PriceScaleMode, type IChartApi, type ISeriesApi, type PriceFormat } from "lightweight-charts";
+import { ColorType, CrosshairMode, LineStyle, PriceScaleMode, type IChartApi, type ISeriesApi, type LineData, type PriceFormat, type Time, type WhitespaceData } from "lightweight-charts";
 import type { ChartUnit } from "@shared/candles-aggregate";
+import type { IndicatorPoint, RsPoint } from "@shared/indicators";
 
 export type ChartSeries = ISeriesApi<"Candlestick"> | ISeriesApi<"Line">;
 
@@ -178,4 +179,15 @@ export function mainPriceFormat(unit: ChartUnit): PriceFormat {
     return { type: "custom", formatter: (price: number) => `${price.toFixed(2)} %`, minMove: 0.01 };
   }
   return { type: "price", precision: 2, minMove: 0.01 };
+}
+
+/** null points become whitespace (a gap), never a fake 0. */
+export function toLine(points: IndicatorPoint[]): Array<LineData | WhitespaceData> {
+  return points.map((p) =>
+    p.value === null ? { time: p.date as Time } : { time: p.date as Time, value: p.value });
+}
+
+/** Values series (OBV/RS): every point has a number. */
+export function toValues(points: RsPoint[]): LineData[] {
+  return points.map((p) => ({ time: p.date as Time, value: p.value }));
 }

@@ -17,6 +17,7 @@ import { registerForecastRoutes } from "./forecastRoutes";
 import { startSnapshots } from "./snapshots";
 import { initSectorMonitor, registerSectorRoutes } from "./sectorRoutes";
 import { registerChartRoutes } from "./chartRoutes";
+import { registerQuoteRoutes } from "./quoteRoutes";
 import { registerChartDrawingRoutes } from "./chart-drawings";
 import { registerMoexGoldRoute } from "./moex-gold";
 import { requireWriteAccess } from "./write-access";
@@ -30,6 +31,7 @@ import { registerPortfolioEventRoutes } from "./portfolio-events";
 import { registerPortfolioNavRoutes, startPortfolioNav } from "./portfolio-nav";
 import { startMarketHistory } from "./market-history";
 import { startChartExternalRefresh } from "./chart-scheduler";
+import { startQuoteScheduler } from "./quote-scheduler";
 import { startAutoBackups } from "./backups";
 import { registerWalkforwardRoutes } from "./walkforward-routes";
 import { registerScreenerRoutes } from "./screener-routes";
@@ -214,6 +216,7 @@ registerProfileRoutes(app);
 registerForecastRoutes(app);
 registerSectorRoutes(app);
 registerChartRoutes(app);
+registerQuoteRoutes(app, getDb());
 registerChartDrawingRoutes(app);
 registerPortfolioHistoryRoutes(app);
 registerPortfolioRoutes(app);
@@ -252,6 +255,8 @@ app.listen(port, () => {
   startPortfolioNav();
   // Фоновое обновление внешних котировок: квота провайдеров не выжигается.
   startChartExternalRefresh(getDb());
+  // Минутный контур котировок: fast lane 60 с, slow lane 600 с (бесплатные источники).
+  startQuoteScheduler(getDb());
   void initSectorMonitor().catch((e) => console.error("Sector monitor init failed:", e));
   console.log(`Investment calculator running at http://localhost:${port}`);
 });

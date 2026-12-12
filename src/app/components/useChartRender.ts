@@ -11,14 +11,13 @@ import {
   createChart,
   type IChartApi,
   type ISeriesApi,
-  type LineData,
   type MouseEventParams,
   type Time,
-  type WhitespaceData,
 } from "lightweight-charts";
 import type { IndicatorPoint, RsPoint } from "@shared/indicators";
 import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
-import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, type CandleStyle, type ChartSeries, type LowerPaneKind, type LowerSeries, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
+import type { LiveQuote } from "@shared/quote-merge";
+import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, toLine, toValues, type CandleStyle, type ChartSeries, type LowerPaneKind, type LowerSeries, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
 
 /** Candles take 4 shares, every lower pane 1: 80/20 with one, 67/16.5/16.5 with two. */
 const MAIN_STRETCH = 4;
@@ -58,15 +57,6 @@ export interface CrosshairState {
   date: string | null;
   priceScaleWidth: number;
   timeScaleHeight: number;
-}
-
-function toLine(points: IndicatorPoint[]): Array<LineData | WhitespaceData> {
-  return points.map((p) =>
-    p.value === null ? { time: p.date as Time } : { time: p.date as Time, value: p.value });
-}
-
-function toValues(points: RsPoint[]): LineData[] {
-  return points.map((p) => ({ time: p.date as Time, value: p.value }));
 }
 
 /** ISO date of a crosshair time: LWC may hand back the string or a BusinessDay object. */
@@ -234,6 +224,24 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     if (!prevRange && dataChanged) api0.timeScale().fitContent();
   }
 
+  /**
+   * Точечное обновление последнего бара живой котировкой: series.update() без
+   * setData() — так не сбрасываются масштаб и позиция прокрутки.
+   */
+  function updateLastBar(bar: LiveQuote): void {
+    const series = mainSeries();
+    if (!series) return;
+    const point = {
+      time: bar.date as Time,
+      open: bar.open, high: bar.high, low: bar.low, close: bar.close,
+    };
+    if (mainKind === "line") {
+      (series as ISeriesApi<"Line">).update({ time: point.time, value: bar.close });
+    } else {
+      (series as ISeriesApi<"Candlestick">).update(point);
+    }
+  }
+
   function mount(): void {
     if (!el.value || chart) return;
     chart = createChart(el.value, INITIAL_CHART_OPTIONS);
@@ -278,5 +286,5 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
 
   onUnmounted(dispose);
 
-  return { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView };
+  return { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar };
 }

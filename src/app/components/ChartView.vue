@@ -11,6 +11,8 @@ import type { CandleStyle } from "./chart-theme";
 import ChartToolRail from "./ChartToolRail.vue";
 import ChartDrawingStyleBar from "./ChartDrawingStyleBar.vue";
 import { hasRsPane, rsPeer } from "./chart-tickers";
+import { useChartQuotes } from "./useChartQuotes";
+import type { LiveQuote } from "@shared/quote-merge";
 import { lowerColor, type OverlayKey } from "./chart-theme";
 import { useChartData } from "./useChartData";
 import { useChartDrawings } from "./useChartDrawings";
@@ -32,7 +34,7 @@ const showRs = ref(true);
 const isFullscreen = ref(false), customError = ref("");
 
 const chartEl = ref<HTMLDivElement | null>(null);
-const { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView } = useChartRender(chartEl);
+const { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar } = useChartRender(chartEl);
 const barDates = computed(() => candles.value.map((c) => c.date));
 const drawings = useChartDrawings({ api, el: chartEl, ticker, barDates });
 const { tool, selectedId, selectedColor, selectedOpacity, selectedTool, draft } = drawings;
@@ -98,8 +100,6 @@ const activeIndex = computed((): number | null => {
 
 /** Инкремент на `theme:changed`: цвета индикаторов в легенде идут из токенов. */
 const themeTick = ref(0);
-
-
 function legendValue(points: IndicatorPoint[] | RsPoint[], index: number): number | null {
   return points[index]?.value ?? null;
 }
@@ -178,9 +178,17 @@ function applyAllTheme(): void {
   themeTick.value++;
 }
 
-/** The tab was display:none at mount (zero-width canvas) → refit in the next frame. */
+/** Активна ли вкладка «График» — от неё зависит авто-пуллинг котировок. */
+const tabActive = ref(false);
+
+/** The tab was display:none at mount → refit in the next frame. */
 function onTabChanged(event: Event): void {
-  if ((event as CustomEvent<{ tab: string }>).detail?.tab === "chart") afterLayout();
+  if ((event as CustomEvent<{ tab: string }>).detail?.tab === "chart") {
+    tabActive.value = true;
+    afterLayout();
+    return;
+  }
+  tabActive.value = false;
 }
 
 function afterLayout(): void {
@@ -206,7 +214,22 @@ function onCanvasDoubleClick(event: MouseEvent): void {
   if (inMainPlot) candleModalOpen.value = true;
 }
 
+useChartQuotes({
+  ticker,
+  peer: computed(() => (hasRsPane(ticker.value) ? rsPeer(ticker.value) : "")),
+  provider,
+  active: tabActive,
+  candles,
+  tf,
+  // Живой бар: ряд слит в useChartQuotes — точечно обновляем серию.
+  onQuote: (name: string, quote: LiveQuote) => {
+    if (name === ticker.value) updateLastBar(quote);
+  },
+});
+
 onMounted(() => {
+  // График может быть открыт сразу при загрузке — tab:changed уже прошло.
+  tabActive.value = document.querySelector(".tab-panel.active")?.dataset.tab === "chart";
   mount();
   applyAllTheme();
   render(chartInput.value);
