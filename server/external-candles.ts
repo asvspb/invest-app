@@ -9,24 +9,33 @@
  */
 
 import { fetchWithTimeout, isHostCoolingDown } from "./http";
+import { parseIssHistory } from "./chart-moex";
 import type { DailyCandle } from "../src/shared/candles-aggregate";
 
 export interface ExternalTickerSpec {
   /** Stooq symbol (used for the CSV endpoint). */
   stooq: string;
-  /** Yahoo Finance v8 symbol (fallback). */
+  /** Yahoo Finance v8 symbol (primary). */
   yahoo: string;
+  /** Optional Finnhub symbol (fallback when FINNHUB_API_KEY is set). */
+  finnhub?: { endpoint: "forex" | "crypto"; symbol: string };
+  /** Optional FRED series ID (fallback when FRED_API_KEY is set). */
+  fred?: string;
+  /** Optional Twelve Data symbol (fallback when TWELVEDATA is set). */
+  twelvedata?: string;
+  /** Optional FMP symbol (fallback when FMP_API_KEY is set). */
+  fmp?: string;
 }
 
 export const EXTERNAL_TICKERS: Record<string, ExternalTickerSpec> = {
-  xauusd: { stooq: "xauusd", yahoo: "GC=F" },
-  xagusd: { stooq: "xagusd", yahoo: "SI=F" },
-  xptusd: { stooq: "xptusd", yahoo: "PL=F" },
-  "hg.f": { stooq: "hg.f", yahoo: "HG=F" },
-  "cb.f": { stooq: "cb.f", yahoo: "BZ=F" },
-  "cl.f": { stooq: "cl.f", yahoo: "CL=F" },
-  "dx.f": { stooq: "dx.f", yahoo: "DX-Y.NYB" },
-  "btc.v": { stooq: "btc.v", yahoo: "BTC-USD" },
+  xauusd: { stooq: "xauusd", yahoo: "GC=F", twelvedata: "XAU/USD", fmp: "GCUSD", finnhub: { endpoint: "forex", symbol: "OANDA:XAU_USD" } },
+  xagusd: { stooq: "xagusd", yahoo: "SI=F", twelvedata: "XAG/USD", fmp: "SIUSD", finnhub: { endpoint: "forex", symbol: "OANDA:XAG_USD" } },
+  xptusd: { stooq: "xptusd", yahoo: "PL=F", twelvedata: "XPT/USD", fmp: "PLUSD", finnhub: { endpoint: "forex", symbol: "OANDA:XPT_USD" } },
+  "hg.f": { stooq: "hg.f", yahoo: "HG=F", twelvedata: "XCU/USD", fmp: "HGUSD", finnhub: { endpoint: "forex", symbol: "OANDA:XCU_USD" } },
+  "cb.f": { stooq: "cb.f", yahoo: "BZ=F", twelvedata: "UKOIL", fmp: "BZUSD", finnhub: { endpoint: "forex", symbol: "OANDA:BCO_USD" }, fred: "DCOILBRENTEU" },
+  "cl.f": { stooq: "cl.f", yahoo: "CL=F", twelvedata: "WTI/USD", fmp: "CLUSD", finnhub: { endpoint: "forex", symbol: "OANDA:WTICO_USD" }, fred: "DCOILWTICO" },
+  "dx.f": { stooq: "dx.f", yahoo: "DX-Y.NYB", twelvedata: "DXY", fmp: "DX-Y.NYB", fred: "DTWEXBGS" },
+  "btc.v": { stooq: "btc.v", yahoo: "BTC-USD", twelvedata: "BTC/USD", fmp: "BTCUSD", finnhub: { endpoint: "crypto", symbol: "BINANCE:BTCUSDT" } },
 };
 
 export function isExternalTicker(ticker: string): boolean {
@@ -196,14 +205,145 @@ async function fetchYahoo(spec: ExternalTickerSpec, from: string | null): Promis
   throw lastError;
 }
 
+async function fetchFinnhub(spec: ExternalTickerSpec, from: string | null): Promise<DailyCandle[]> {
+  const token = process.env.FINNHUB_API_KEY;
+  if (!token || !spec.finnhub) throw new Error("finnhub: not configured");
+  const url = `https://finnhub.io/api/v1/${spec.finnhub.endpoint}/candle`
+    + `?symbol=${encodeURIComponent(spec.finnhub.symbol)}&resolution=D`
+    + `&from=${yahooPeriod1(from)}&to=${yahooPeriod2()}&token=${encodeURIComponent(token)}`;
+  if (isHostCoolingDown(url)) throw new Error("finnhub: host cooling down");
+  const resp = await fetchWithTimeout(url);
+  if (!resp.ok) throw new Error(`finnhub: HTTP ${resp.status}`);
+  const raw = (await resp.json()) as { s?: string; t?: number[]; o?: number[]; h?: number[]; l?: number[]; c?: number[]; v?: number[] };
+  if (raw.s !== "ok" || !Array.isArray(raw.t) || !Array.isArray(raw.o) || !Array.isArray(raw.h) || !Array.isArray(raw.l) || !Array.isArray(raw.c)) {
+    throw new Error(`finnhub: bad status ${String(raw.s)}`);
+  }
+  const candles: DailyCandle[] = [];
+  for (let i = 0; i < raw.t.length; i += 1) {
+    const ts = raw.t[i], open = raw.o[i], high = raw.h[i], low = raw.l[i], close = raw.c[i];
+    if (typeof ts !== "number" || typeof open !== "number" || typeof high !== "number" || typeof low !== "number" || typeof close !== "number") continue;
+    const candle: DailyCandle = { date: new Date(ts * 1000).toISOString().slice(0, 10), open, high, low, close };
+    const vol = raw.v?.[i];
+    if (typeof vol === "number" && Number.isFinite(vol)) candle.volume = vol;
+    candles.push(candle);
+  }
+  if (candles.length === 0) throw new Error("finnhub: no rows");
+  return candles;
+}
+
+async function fetchFred(spec: ExternalTickerSpec, from: string | null): Promise<DailyCandle[]> {
+  const token = process.env.FRED_API_KEY;
+  if (!token || !spec.fred) throw new Error("fred: not configured");
+  const start = from ?? new Date(Date.now() - 730 * MS_PER_DAY).toISOString().slice(0, 10);
+  const url = `https://api.stlouisfed.org/fred/series/observations`
+    + `?series_id=${encodeURIComponent(spec.fred)}&api_key=${encodeURIComponent(token)}`
+    + `&file_type=json&observation_start=${encodeURIComponent(start)}`;
+  if (isHostCoolingDown(url)) throw new Error("fred: host cooling down");
+  const resp = await fetchWithTimeout(url);
+  if (!resp.ok) throw new Error(`fred: HTTP ${resp.status}`);
+  const raw = (await resp.json()) as { observations?: Array<{ date?: string; value?: string }> };
+  const obs = raw.observations;
+  if (!Array.isArray(obs)) throw new Error("fred: bad payload");
+  const candles: DailyCandle[] = [];
+  for (const row of obs) {
+    if (!row.date || !row.value || row.value === ".") continue;
+    const v = Number(row.value);
+    if (!Number.isFinite(v) || v <= 0) continue;
+    candles.push({ date: row.date, open: v, high: v, low: v, close: v });
+  }
+  if (candles.length === 0) throw new Error("fred: no rows");
+  return candles;
+}
+
+async function fetchTwelveData(spec: ExternalTickerSpec): Promise<DailyCandle[]> {
+  const token = process.env.TWELVEDATA;
+  if (!token || !spec.twelvedata) throw new Error("twelvedata: not configured");
+  const url = `https://api.twelvedata.com/time_series`
+    + `?symbol=${encodeURIComponent(spec.twelvedata)}&interval=1day&outputsize=550&apikey=${encodeURIComponent(token)}`;
+  if (isHostCoolingDown(url)) throw new Error("twelvedata: host cooling down");
+  const resp = await fetchWithTimeout(url);
+  if (!resp.ok) throw new Error(`twelvedata: HTTP ${resp.status}`);
+  const raw = (await resp.json()) as {
+    status?: string;
+    values?: Array<{ datetime?: string; open?: string; high?: string; low?: string; close?: string; volume?: string }>;
+  };
+  if (raw.status !== "ok" || !Array.isArray(raw.values)) throw new Error(`twelvedata: bad status ${String(raw.status)}`);
+  const candles: DailyCandle[] = [];
+  for (const row of raw.values) {
+    if (!row.datetime) continue;
+    const open = Number(row.open), high = Number(row.high), low = Number(row.low), close = Number(row.close);
+    if (![open, high, low, close].every(Number.isFinite)) continue;
+    const candle: DailyCandle = { date: row.datetime.slice(0, 10), open, high, low, close };
+    const vol = row.volume === undefined ? Number.NaN : Number(row.volume);
+    if (Number.isFinite(vol)) candle.volume = vol;
+    candles.push(candle);
+  }
+  if (candles.length === 0) throw new Error("twelvedata: no rows");
+  return candles.reverse();
+}
+
+async function fetchMoexBrent(from: string | null): Promise<DailyCandle[]> {
+  const listUrl = "http://iss.moex.com/iss/engines/futures/markets/forts/boards/RFUD/securities.json"
+    + "?iss.meta=off&iss.only=securities,marketdata&securities.columns=SECID,ASSETCODE&marketdata.columns=SECID,VALTODAY";
+  const listResp = await fetchWithTimeout(listUrl);
+  if (!listResp.ok) throw new Error(`moex forts: HTTP ${listResp.status}`);
+  const listJson = (await listResp.json()) as {
+    securities?: { data?: unknown[][] };
+    marketdata?: { data?: unknown[][] };
+  };
+  const brSecids = new Set(
+    (listJson.securities?.data ?? []).filter((r) => r[1] === "BR").map((r) => String(r[0])),
+  );
+  let bestSecid = "";
+  let bestVal = -1;
+  for (const r of listJson.marketdata?.data ?? []) {
+    const id = String(r[0]);
+    const val = typeof r[1] === "number" ? r[1] : 0;
+    if (brSecids.has(id) && val > bestVal) { bestVal = val; bestSecid = id; }
+  }
+  if (!bestSecid) throw new Error("moex forts: no active BR contract");
+  const start = from ?? new Date(Date.now() - 730 * MS_PER_DAY).toISOString().slice(0, 10);
+  const till = new Date().toISOString().slice(0, 10);
+  const histUrl = `http://iss.moex.com/iss/history/engines/futures/markets/forts/boards/RFUD/securities/${bestSecid}.json`
+    + `?from=${start}&till=${till}&history.columns=TRADEDATE,OPEN,HIGH,LOW,CLOSE,VOLUME&iss.meta=off&start=0`;
+  const histResp = await fetchWithTimeout(histUrl);
+  if (!histResp.ok) throw new Error(`moex forts hist: HTTP ${histResp.status}`);
+  const candles = parseIssHistory(await histResp.json());
+  if (candles.length === 0) throw new Error("moex forts: no rows");
+  return candles;
+}
+
+async function fetchFmp(spec: ExternalTickerSpec): Promise<DailyCandle[]> {
+  const token = process.env.FMP_API_KEY;
+  if (!token || !spec.fmp) throw new Error("fmp: not configured");
+  const url = `https://financialmodelingprep.com/stable/historical-price-eod/full`
+    + `?symbol=${encodeURIComponent(spec.fmp)}&apikey=${encodeURIComponent(token)}`;
+  if (isHostCoolingDown(url)) throw new Error("fmp: host cooling down");
+  const resp = await fetchWithTimeout(url);
+  if (!resp.ok) throw new Error(`fmp: HTTP ${resp.status}`);
+  const raw = (await resp.json()) as Array<{ date?: string; open?: number; high?: number; low?: number; close?: number; volume?: number }>;
+  if (!Array.isArray(raw)) throw new Error("fmp: bad payload");
+  const candles: DailyCandle[] = [];
+  for (const row of raw) {
+    if (!row.date) continue;
+    const { open, high, low, close, volume } = row;
+    if (typeof open !== "number" || typeof high !== "number" || typeof low !== "number" || typeof close !== "number") continue;
+    const candle: DailyCandle = { date: row.date.slice(0, 10), open, high, low, close };
+    if (typeof volume === "number" && Number.isFinite(volume)) candle.volume = volume;
+    candles.push(candle);
+  }
+  if (candles.length === 0) throw new Error("fmp: no rows");
+  return candles.sort((a, b) => a.date.localeCompare(b.date));
+}
+
 export interface ExternalFetchResult {
   candles: DailyCandle[];
-  source: "stooq" | "yahoo";
+  source: "stooq" | "yahoo" | "twelvedata" | "fmp" | "finnhub" | "fred" | "moex_forts";
 }
 
 /**
- * Daily candles for a whitelisted external ticker: Stooq first, Yahoo as fallback.
- * Throws when both sources fail — the caller then serves stale cache.
+ * Daily candles for a whitelisted external ticker: Yahoo → Twelve Data → Stooq → FRED → Finnhub.
+ * Throws when all sources fail — the caller then serves stale cache.
  */
 export async function fetchExternalDaily(
   ticker: string,
@@ -217,16 +357,32 @@ export async function fetchExternalDaily(
   } catch (error) {
     yahooError = error as Error;
   }
-  // При лимите частоты второй провайдер не поможет (Stooq с нашей сети отдаёт 403) —
-  // лишний запрос только тратит время.
-  if (/HTTP 429/.test(yahooError.message)) {
-    throw new Error(`external ${ticker}: yahoo failed (${yahooError.message}), stooq failed (skipped: rate limit)`);
+  try {
+    return { candles: await fetchFmp(spec), source: "fmp" };
+  } catch { /* fall through */ }
+  try {
+    return { candles: await fetchTwelveData(spec), source: "twelvedata" };
+  } catch { /* fall through */ }
+  const isRateLimit = /HTTP 429/.test(yahooError.message);
+  if (!isRateLimit) {
+    try {
+      return { candles: await fetchStooq(spec), source: "stooq" };
+    } catch { /* fall through */ }
+  }
+  if (ticker === "cb.f") {
+    try {
+      return { candles: await fetchMoexBrent(from), source: "moex_forts" };
+    } catch { /* fall through */ }
   }
   try {
-    return { candles: await fetchStooq(spec), source: "stooq" };
-  } catch (stooqError) {
+    return { candles: await fetchFred(spec, from), source: "fred" };
+  } catch { /* fall through */ }
+  try {
+    return { candles: await fetchFinnhub(spec, from), source: "finnhub" };
+  } catch (finnhubError) {
+    const stooqPart = isRateLimit ? "skipped: rate limit" : "failed";
     throw new Error(
-      `external ${ticker}: yahoo failed (${yahooError.message}), stooq failed (${(stooqError as Error).message})`,
+      `external ${ticker}: yahoo failed (${yahooError.message}), stooq (${stooqPart}), finnhub (${(finnhubError as Error).message})`,
     );
   }
 }

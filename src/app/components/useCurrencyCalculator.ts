@@ -3,7 +3,7 @@
  * Extracted from the SFC to keep both files under the 300-line rule.
  */
 
-import { computed, onUnmounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import {
   formatDecimal,
   formatInputNumber,
@@ -242,10 +242,6 @@ watch(
     debounceTimer = setTimeout(recalculateSilent, DEBOUNCE_MS);
   },
 );
-
-onUnmounted(() => {
-  if (debounceTimer !== null) clearTimeout(debounceTimer);
-});
 
 function clear(): void {
   amount.value = "0";

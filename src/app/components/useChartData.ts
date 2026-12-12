@@ -8,7 +8,7 @@ import { relativeStrength, type Candle } from "@shared/indicators";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
 import { hasRsPane, rsPeer } from "./chart-tickers";
 
-const FETCH_TIMEOUT_MS = 8_000;
+const FETCH_TIMEOUT_MS = 30_000;
 /** Пауза перед тихим повтором: провайдер был недоступен, данные могли устареть. */
 const STALE_RETRY_DELAY_MS = 20_000;
 

@@ -3,7 +3,7 @@
  * Extracted from the SFC to keep both files under the 300-line rule.
  */
 
-import { computed, onUnmounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { formatDecimal, formatInputNumber, formatNumber, formatRate, parseFormattedNumber } from "@shared/format";
 import { calculateAssetRoundTrip } from "@shared/asset";
 import {
@@ -212,10 +212,6 @@ function recalculateSilent(): void {
 watch([amount, buyPrice, sellPrice, holdPeriod, hasDocs], () => {
   if (debounceTimer !== null) clearTimeout(debounceTimer);
   debounceTimer = setTimeout(recalculateSilent, DEBOUNCE_MS);
-});
-
-onUnmounted(() => {
-  if (debounceTimer !== null) clearTimeout(debounceTimer);
 });
 
 function clear(): void {
