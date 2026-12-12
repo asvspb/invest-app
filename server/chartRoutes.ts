@@ -14,7 +14,7 @@ import { bucketKey, CHART_TIMEFRAMES, type ChartTimeframe, type DailyCandle } fr
 
 const DEFAULT_DAYS = 550;
 const MIN_DAYS = 30;
-const MAX_DAYS = 2000;
+const MAX_DAYS = 15000;
 const MS_PER_DAY = 86_400_000;
 
 function isTimeframe(value: unknown): value is ChartTimeframe {

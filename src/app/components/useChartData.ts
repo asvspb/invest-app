@@ -13,7 +13,7 @@ const FETCH_TIMEOUT_MS = 30_000;
 const STALE_RETRY_DELAY_MS = 20_000;
 
 /** Calendar days of daily history to request: enough bars for SMA-200 on every tf. */
-const DAYS_BY_TF: Record<ChartTimeframe, number> = { D: 550, W: 1500, M: 2000, Y: 2000 };
+const DAYS_BY_TF: Record<ChartTimeframe, number> = { D: 15000, W: 15000, M: 15000, Y: 15000 };
 
 export const ERROR_TEXT = {
   main: "не удалось загрузить данные графика",
@@ -46,9 +46,24 @@ async function fetchChart(
   return (await resp.json()) as ChartResponse;
 }
 
+const TICKER_KEY = "chart-ticker";
+const TF_KEY = "chart-tf";
+const VALID_TFS = new Set<string>(["D", "W", "M", "Y"]);
+
+function loadSavedTicker(): string {
+  try { return localStorage.getItem(TICKER_KEY) || "IMOEX"; } catch { return "IMOEX"; }
+}
+
+function loadSavedTf(): ChartTimeframe {
+  try {
+    const v = localStorage.getItem(TF_KEY);
+    return v && VALID_TFS.has(v) ? (v as ChartTimeframe) : "D";
+  } catch { return "D"; }
+}
+
 export function useChartData() {
-  const ticker = ref("IMOEX");
-  const tf = ref<ChartTimeframe>("D");
+  const ticker = ref(loadSavedTicker());
+  const tf = ref<ChartTimeframe>(loadSavedTf());
   const candles = ref<Candle[]>([]);
   /** The other index of the RS pair (loaded only for IMOEX/RGBI). */
   const peer = ref<Candle[]>([]);
@@ -150,7 +165,11 @@ export function useChartData() {
     return hasRsPane(ticker.value) ? relativeStrength(a, b) : [];
   });
 
-  watch([ticker, tf], () => {
+  watch([ticker, tf], ([t, frame]) => {
+    try {
+      localStorage.setItem(TICKER_KEY, t);
+      localStorage.setItem(TF_KEY, frame);
+    } catch { /* ignore */ }
     staleRetryDone = false;
     if (staleRetryTimer) {
       clearTimeout(staleRetryTimer);
