@@ -27,6 +27,9 @@ const SHOW_LABEL: Record<string, string> = {
 const axes = computed(() => props.report.axes);
 function axisLabel(id: AxisId): string { return AXIS_LABELS[id]; }
 function showLabel(axis: AxisState): string { return SHOW_LABEL[axis.toggleId] ?? axis.toggleId; }
+function axisBadge(axis: AxisState): string {
+  return axis.role === "filter" ? "Фильтр · 10%" : `${axis.weightPct}%`;
+}
 </script>
 
 <template>
@@ -52,7 +55,7 @@ function showLabel(axis: AxisState): string { return SHOW_LABEL[axis.toggleId] ?
       <div class="tv-sig-axis-body">
         <div class="tv-sig-axis-title">
           <strong>{{ axis.title }}</strong>
-          <span class="tv-sig-axis-name">{{ axisLabel(axis.id) }}</span>
+          <span class="tv-sig-axis-name">{{ axisLabel(axis.id) }} · {{ axisBadge(axis) }}</span>
         </div>
         <div class="tv-sig-axis-detail">{{ axis.detail }}</div>
       </div>

@@ -31,11 +31,12 @@ const tradesNewestFirst = computed(() => (props.result ? [...props.result.trades
 
 const FILTERS: Array<[keyof BacktestConfig, string]> = [
   ["useSma200Filter", "SMA 200"],
-  ["useObvFilter", "Clean OBV"],
+  ["useObvFilter", "Clean OBV: без оттока"],
   ["useRvolFilter", "RVOL ≥ 1.25×"],
   ["useAntiChase", "Анти-перегрев"],
   ["useFlatFilter", "Анти-боковик"],
   ["useRsFilter", "Mansfield RS > 0"],
+  ["useExhaustionGuard", "Выдыхание → стоп DC 20"],
 ];
 
 function fmtPct(value: number | null): string {

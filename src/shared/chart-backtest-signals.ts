@@ -10,6 +10,20 @@ import type { DonchianPoint, SupertrendPoint } from "./chart-trend-indicators";
 import type { BacktestConfig } from "./chart-backtest-types";
 
 const RVOL_BREAKOUT = 1.25;
+const OBV_OUTFLOW_Z = -0.5;
+const OBV_INFLOW_Z = 0.5;
+
+export interface ObvFlowPoint { value: number; ma: number | null; zScore: number }
+
+/** Явный отток: OBV под MA и z <= −0.5 (анти-отток, а не требование притока). */
+export function isObvBearishOutflow(p: ObvFlowPoint | null | undefined): boolean {
+  return p !== undefined && p !== null && p.ma !== null && p.value < p.ma && p.zScore <= OBV_OUTFLOW_Z;
+}
+
+/** Явный приток: OBV над MA и z >= +0.5. */
+export function isObvBullishInflow(p: ObvFlowPoint | null | undefined): boolean {
+  return p !== undefined && p !== null && p.ma !== null && p.value > p.ma && p.zScore >= OBV_INFLOW_Z;
+}
 const ANTI_CHASE_ATR = 2.5;
 const FLAT_VOL_RANK = 30;
 const FLAT_RVOL_ESCAPE = 1.8;
@@ -53,7 +67,8 @@ export function signalAt(i: number, candles: Candle[], ctx: SignalCtx, config: B
   const mansfieldPct = ctx.mansfield?.get(candles[i]!.date) ?? null;
 
   const sma200Long = !config.useSma200Filter || (sma200 !== null ? close > sma200 : true);
-  const obvLong = !config.useObvFilter || !ctx.hasVol || !obvPoint || obvPoint.value > (obvPoint.ma ?? -Infinity);
+  // Анти-отток: блокируем Long только при ЯВНОМ оттоке; нейтральный OBV не мешает.
+  const obvLong = !config.useObvFilter || !ctx.hasVol || !isObvBearishOutflow(obvPoint);
   const rvolOk = !config.useRvolFilter || !ctx.hasVol || (rvol ?? 1) >= RVOL_BREAKOUT;
   const antiChLong = !config.useAntiChase || (distAtr <= ANTI_CHASE_ATR && (rsiValue ?? 50) < 75);
   const flatBreakOk = !config.useFlatFilter || !isFlatNow(ctx, i) || !((volRank ?? 50) < FLAT_VOL_RANK) || (ctx.hasVol && (rvol ?? 0) >= FLAT_RVOL_ESCAPE);
@@ -81,7 +96,7 @@ export function signalAt(i: number, candles: Candle[], ctx: SignalCtx, config: B
 
   if (config.allowShort) {
     const sma200Short = !config.useSma200Filter || (sma200 !== null ? close < sma200 : true);
-    const obvShort = !config.useObvFilter || !ctx.hasVol || !obvPoint || obvPoint.value < (obvPoint.ma ?? Infinity);
+    const obvShort = !config.useObvFilter || !ctx.hasVol || !isObvBullishInflow(obvPoint);
     const antiChShort = !config.useAntiChase || (distAtr >= -ANTI_CHASE_ATR && (rsiValue ?? 50) > 25);
     const rsShort = !config.useRsFilter || mansfieldPct === null || mansfieldPct < 0;
     const breakoutShort = (dc.bearBreak || (st.flipped && st.dir === -1)) && st.dir === -1 && rvolOk && flatBreakOk && useSystem("breakout");

@@ -9,7 +9,7 @@ import { atrPro, rsiPro, volumePro, type AtrProPoint, type RsiProPoint, type Vol
 import { calculateObvICalc, type ObvICalcResult } from "./obv-icalc";
 import { donchianPro, supertrendPro, type DonchianPoint, type SupertrendPoint } from "./chart-trend-indicators";
 import { computeBacktestMetrics } from "./chart-backtest-metrics";
-import { signalAt } from "./chart-backtest-signals";
+import { isObvBearishOutflow, isObvBullishInflow, signalAt, type SignalCtx } from "./chart-backtest-signals";
 import type { BacktestConfig, BacktestEquityPoint, BacktestOpenPosition, BacktestResult, BacktestTrade, ChartTf } from "./chart-backtest-types";
 
 export interface BacktestIndicators {
@@ -26,9 +26,17 @@ interface OpenPosition {
   entryDate: string; entryIndex: number; entryPrice: number;
   qty: number; entryFee: number; entryReason: string;
   cashReserve: number; notional: number; // резерв капитала после входа (long)
+  /** Детектор выдыхания взведён → выход подтянут к Donchian 20. */
+  exhaustionArmed: boolean;
 }
 
 const MIN_WARMUP = 55;
+const EXHAUSTION_MIN_PROFIT = 0.05;
+const EXHAUSTION_DIST_ATR = 1.8;
+const EXHAUSTION_RSI_HIGH = 70;
+const EXHAUSTION_RSI_LOW = 30;
+const EXHAUSTION_RVOL_LOW = 0.65;
+const EXHAUSTION_RESET_RVOL = 1.5;
 const CALENDAR_DAY_MS = 86_400_000;
 
 export function runProBacktest(candles: Candle[], tf: ChartTf, config: BacktestConfig, indicators: BacktestIndicators = {}): BacktestResult {
@@ -41,6 +49,8 @@ export function runProBacktest(candles: Candle[], tf: ChartTf, config: BacktestC
   let pendingEntry: "long" | "short" | null = null;
   let pendingExit = false;
   let pendingReason = "";
+  let pendingExitReason = "exit";
+  let exhaustionArmed = false;
   let firstActiveClose = 0;
   const activeFrom = config.startDate ?? candles[Math.min(MIN_WARMUP, Math.max(0, candles.length - 1))]?.date ?? "";
 
@@ -48,12 +58,14 @@ export function runProBacktest(candles: Candle[], tf: ChartTf, config: BacktestC
     const candle = candles[i]!;
     // 1. Исполнение отложенных ордеров по open[i]: сначала выход, потом вход.
     if (pendingExit && position) {
-      const closed = closeAt(candle, i, config, position, ++tradeId);
+      const closed = closeAt(candle, i, config, position, ++tradeId, pendingExitReason);
       trades.push(closed.trade);
       cash = closed.cash;
       position = null;
+      exhaustionArmed = false;
     }
     pendingExit = false;
+    pendingExitReason = "exit";
     if (pendingEntry && !position) {
       position = openAt(candle, i, pendingEntry, pendingReason, config, cash, ctx.st[i]);
       cash = position.cashReserve;
@@ -68,9 +80,22 @@ export function runProBacktest(candles: Candle[], tf: ChartTf, config: BacktestC
     // 3. Сигналы на закрытии i → ордера на i + 1.
     if (warm && i + 1 < candles.length) {
       const signal = signalAt(i, candles, ctx, config);
-      if (position && signal.exit) pendingExit = true;
+      let exit = signal.exit;
+      let exitReason = "exit";
+      // Детектор выдыхания: в прибыли на перегретом движении подтягиваем выход к DC 20.
+      if (position !== null && config.useExhaustionGuard && ctx.hasVol) {
+        const armed = exhaustionCheck(i, candles, ctx, position, exhaustionArmed);
+        if (armed !== exhaustionArmed) exhaustionArmed = armed;
+        if (exhaustionArmed && ctx.dc[i]!.exitLow !== null && ctx.dc[i]!.exitHigh !== null) {
+          const breach = position.side === "long"
+            ? candle.close < (ctx.dc[i]!.exitLow ?? Infinity)
+            : candle.close > (ctx.dc[i]!.exitHigh ?? -Infinity);
+          if (breach) { exit = true; exitReason = "Выдыхание (DC 20)"; }
+        }
+      }
+      if (position && exit) { pendingExit = true; pendingExitReason = exitReason; }
       else if (signal.entry && position?.side !== signal.entry) {
-        if (position) pendingExit = true;
+        if (position) { pendingExit = true; pendingExitReason = signal.reason; }
         pendingEntry = signal.entry;
         pendingReason = signal.reason;
       }
@@ -140,13 +165,13 @@ function openAt(candle: Candle, i: number, side: "long" | "short", reason: strin
   const entryFee = notional * (config.commissionPct / 100);
   return {
     side, entryDate: candle.date, entryIndex: i, entryPrice: fill, qty,
-    entryFee, entryReason: reason,
+    entryFee, entryReason: reason, exhaustionArmed: false,
     cashReserve: side === "long" ? Math.max(0, cash - notional - entryFee) : cash,
     notional,
   };
 }
 
-function closeAt(candle: Candle, i: number, config: BacktestConfig, position: OpenPosition, id: number): { trade: BacktestTrade; cash: number } {
+function closeAt(candle: Candle, i: number, config: BacktestConfig, position: OpenPosition, id: number, exitReason = "exit"): { trade: BacktestTrade; cash: number } {
   const fill = fillPrice(candle.open, position.side === "long" ? "sell" : "buy", config.slippageBps);
   const exitFee = position.qty * fill * (config.commissionPct / 100);
   const grossPnl = position.side === "long"
@@ -161,7 +186,7 @@ function closeAt(candle: Candle, i: number, config: BacktestConfig, position: Op
       id, side: position.side,
       entryDate: position.entryDate, exitDate: candle.date,
       entryPrice: position.entryPrice, exitPrice: fill, qty: position.qty,
-      entryReason: position.entryReason, exitReason: "exit",
+      entryReason: position.entryReason, exitReason,
       pnlRub: netPnl,
       pnlPct: position.qty * position.entryPrice > 0 ? (netPnl / (position.qty * position.entryPrice)) * 100 : 0,
       feesRub: position.entryFee + exitFee,
@@ -172,6 +197,39 @@ function closeAt(candle: Candle, i: number, config: BacktestConfig, position: Op
 }
 
 /* Сигналы — в chart-backtest-signals.ts (бюджет строк). */
+
+
+/** Взвод/сброс детектора выдыхания по закрытию бара i (данные строго <= i). */
+function exhaustionCheck(
+  i: number, candles: Candle[], ctx: SignalCtx, position: OpenPosition, armed: boolean,
+): boolean {
+  const close = candles[i]!.close;
+  const prevClose = i > 0 ? candles[i - 1]!.close : close;
+  const rvol = ctx.volume[i]?.rvol ?? null;
+  const obvPoint = ctx.obv?.points[i] ?? null;
+  const rsi = ctx.rsi[i]?.value ?? null;
+  const rsiSlope = ctx.rsi[i]?.slope ?? 0;
+  const ema = ctx.ema20[i]?.value ?? null;
+  const robustAtr = ctx.atr[i]?.robustAtr ?? null;
+  const distAtr = ema !== null && robustAtr !== null && robustAtr > 0 ? Math.abs(close - ema) / robustAtr : 0;
+  const profit = position.side === "long"
+    ? (close - position.entryPrice) / position.entryPrice
+    : (position.entryPrice - close) / position.entryPrice;
+  const outflow = isObvBearishOutflow(obvPoint);
+  const inflow = isObvBullishInflow(obvPoint);
+  const weakVolume = rvol !== null && rvol < EXHAUSTION_RVOL_LOW && rsiSlope < 0;
+  const overheat = position.side === "long"
+    ? distAtr >= EXHAUSTION_DIST_ATR || (rsi !== null && rsi >= EXHAUSTION_RSI_HIGH)
+    : distAtr >= EXHAUSTION_DIST_ATR || (rsi !== null && rsi <= EXHAUSTION_RSI_LOW);
+  if (position.side === "long") {
+    if (armed && rvol !== null && rvol >= EXHAUSTION_RESET_RVOL && !outflow && close > prevClose) return false;
+    if (profit >= EXHAUSTION_MIN_PROFIT && overheat && (outflow || weakVolume)) return true;
+  } else {
+    if (armed && rvol !== null && rvol >= EXHAUSTION_RESET_RVOL && !inflow && close < prevClose) return false;
+    if (profit >= EXHAUSTION_MIN_PROFIT && overheat && (inflow || weakVolume)) return true;
+  }
+  return armed;
+}
 
 function describeOpen(position: OpenPosition | null, candles: Candle[]): BacktestOpenPosition | null {
   if (!position) return null;

@@ -25,7 +25,20 @@ export interface AxisState {
   tone: AxisTone;
   title: string;
   detail: string;
+  /** Вес оси в сводке (сумма весов = 100). */
+  weightPct: number;
+  /** Объём — вторичный фильтр (10%), остальные — первичные оси. */
+  role: "primary" | "filter";
 }
+
+/** Веса 5 осей (Тренд 40 / Импульс 20 / Волатильность 15 / RS 15 / Объём 10). */
+export const AXIS_WEIGHTS: Record<AxisId, number> = {
+  trend: 40, momentum: 20, volatility: 15, rs: 15, volume: 10,
+};
+
+const AXIS_ROLE: Record<AxisId, "primary" | "filter"> = {
+  trend: "primary", momentum: "primary", volatility: "primary", rs: "primary", volume: "filter",
+};
 
 export type InsightKind = "confirm" | "opportunity" | "warning" | "conflict";
 
@@ -97,57 +110,57 @@ export function isFlatMarket(ema20: IndicatorPoint[], sma50: IndicatorPoint[], r
 
 function trendAxis(candles: Candle[], ema20: IndicatorPoint[], sma50: IndicatorPoint[], sma200: IndicatorPoint[], robustAtr: number | null): AxisState {
   const t = candles.length - 1;
-  const base: AxisState = { id: "trend", toggleId: "sma200", tone: "unavailable", title: "Недостаточно данных", detail: "Нужно минимум 20 баров истории" };
+  const base: AxisState = { id: "trend", toggleId: "sma200", weightPct: AXIS_WEIGHTS.trend, role: "primary", tone: "unavailable", title: "Недостаточно данных", detail: "Нужно минимум 20 баров истории" };
   if (t < 20) return base;
   const close = last(candles).close;
   const ema = lastValue(ema20);
   const sma50v = lastValue(sma50);
   const sma200v = lastValue(sma200);
   const flat = isFlatMarket(ema20, sma50, robustAtr, t);
-  if (flat) return { id: "trend", toggleId: "sma200", tone: "neutral", title: "Боковик / плоский тренд", detail: "EMA 20 и SMA 50 сплелись в пределах 0,6 ATR" };
+  if (flat) return { id: "trend", toggleId: "sma200", weightPct: AXIS_WEIGHTS.trend, role: AXIS_ROLE.trend, tone: "neutral", title: "Боковик / плоский тренд", detail: "EMA 20 и SMA 50 сплелись в пределах 0,6 ATR" };
   if (sma200v !== null) {
     if (close > sma200v && ema !== null && sma50v !== null && ema > sma50v && close >= ema)
-      return { id: "trend", toggleId: "sma200", tone: "bullish", title: "Устойчивый рост", detail: `+${(((close - sma200v) / sma200v) * 100).toFixed(1)} % к SMA 200` };
+      return { id: "trend", toggleId: "sma200", weightPct: AXIS_WEIGHTS.trend, role: AXIS_ROLE.trend, tone: "bullish", title: "Устойчивый рост", detail: `+${(((close - sma200v) / sma200v) * 100).toFixed(1)} % к SMA 200` };
     if (close > sma200v && ema !== null && close < ema)
-      return { id: "trend", toggleId: "sma200", tone: "caution", title: "Откат в растущем тренде", detail: "Цена ниже EMA 20, но над SMA 200" };
+      return { id: "trend", toggleId: "sma200", weightPct: AXIS_WEIGHTS.trend, role: AXIS_ROLE.trend, tone: "caution", title: "Откат в растущем тренде", detail: "Цена ниже EMA 20, но над SMA 200" };
     if (close <= sma200v && ema !== null && sma50v !== null && ema < sma50v && close <= ema)
-      return { id: "trend", toggleId: "sma200", tone: "bearish", title: "Нисходящий тренд", detail: `−${(((sma200v - close) / sma200v) * 100).toFixed(1)} % к SMA 200` };
-    return { id: "trend", toggleId: "sma200", tone: "neutral", title: "Переходная фаза / отскок", detail: "Средние не согласованы" };
+      return { id: "trend", toggleId: "sma200", weightPct: AXIS_WEIGHTS.trend, role: AXIS_ROLE.trend, tone: "bearish", title: "Нисходящий тренд", detail: `−${(((sma200v - close) / sma200v) * 100).toFixed(1)} % к SMA 200` };
+    return { id: "trend", toggleId: "sma200", weightPct: AXIS_WEIGHTS.trend, role: AXIS_ROLE.trend, tone: "neutral", title: "Переходная фаза / отскок", detail: "Средние не согласованы" };
   }
   const note = " (по EMA20/SMA50, для SMA200 мало баров)";
   if (ema !== null && sma50v !== null && ema > sma50v && close >= ema)
-    return { id: "trend", toggleId: "sma200", tone: "bullish", title: "Рост по EMA20/SMA50" + note, detail: "Цена над EMA 20 и SMA 50" };
+    return { id: "trend", toggleId: "sma200", weightPct: AXIS_WEIGHTS.trend, role: AXIS_ROLE.trend, tone: "bullish", title: "Рост по EMA20/SMA50" + note, detail: "Цена над EMA 20 и SMA 50" };
   if (ema !== null && sma50v !== null && ema < sma50v && close <= ema)
-    return { id: "trend", toggleId: "sma200", tone: "bearish", title: "Снижение по EMA20/SMA50" + note, detail: "Цена под EMA 20 и SMA 50" };
-  return { id: "trend", toggleId: "sma200", tone: "neutral", title: "Переходная фаза" + note, detail: "Средние не согласованы" };
+    return { id: "trend", toggleId: "sma200", weightPct: AXIS_WEIGHTS.trend, role: AXIS_ROLE.trend, tone: "bearish", title: "Снижение по EMA20/SMA50" + note, detail: "Цена под EMA 20 и SMA 50" };
+  return { id: "trend", toggleId: "sma200", weightPct: AXIS_WEIGHTS.trend, role: AXIS_ROLE.trend, tone: "neutral", title: "Переходная фаза" + note, detail: "Средние не согласованы" };
 }
 
 function volatilityAxis(close: number, atr: AtrProPoint[], ema: number | null): AxisState {
   const lastAtr = atr.at(-1);
   const robustAtr = lastAtr?.robustAtr ?? null;
-  if (robustAtr === null || !lastAtr) return { id: "volatility", toggleId: "atr", tone: "unavailable", title: "Недостаточно данных", detail: "ATR требует накопленной истории" };
+  if (robustAtr === null || !lastAtr) return { id: "volatility", toggleId: "atr", weightPct: AXIS_WEIGHTS.volatility, role: AXIS_ROLE.volatility, tone: "unavailable", title: "Недостаточно данных", detail: "ATR требует накопленной истории" };
   const volRank = lastAtr.volRank;
   const atrPct = lastAtr.atrPct ?? 0;
   const pctText = volRank !== null ? `P${Math.round(volRank)}` : "P—";
   const detailBase = `ATR ${atrPct.toFixed(1)} % (${pctText})`;
   const distAtr = ema !== null && robustAtr > 0 ? (close - ema) / robustAtr : 0;
-  if (distAtr > DIST_ATR_STRETCH) return { id: "volatility", toggleId: "atr", tone: "caution", title: "Цена растянута вверх", detail: `+${distAtr.toFixed(1)} ATR от EMA 20 · ${detailBase}` };
-  if (distAtr < -DIST_ATR_STRETCH) return { id: "volatility", toggleId: "atr", tone: "caution", title: "Сильный отрыв вниз", detail: `−${Math.abs(distAtr).toFixed(1)} ATR от EMA 20 · ${detailBase}` };
-  if (volRank !== null && volRank > VOL_RANK_STORM) return { id: "volatility", toggleId: "atr", tone: "caution", title: "Штормовая волатильность", detail: `размах в верхних 15 % за полгода · ${detailBase} — размер позиции лучше уменьшить` };
-  if (volRank !== null && volRank < VOL_RANK_SQUEEZE) return { id: "volatility", toggleId: "atr", tone: "neutral", title: "Сжатие волатильности", detail: `${detailBase} · спокойная пружина — часто предшествует сильному движению` };
-  return { id: "volatility", toggleId: "atr", tone: "neutral", title: "Спокойный диапазон", detail: distAtr !== 0 ? `${distAtr > 0 ? "+" : ""}${distAtr.toFixed(1)} ATR от EMA 20 · ${detailBase}` : detailBase };
+  if (distAtr > DIST_ATR_STRETCH) return { id: "volatility", toggleId: "atr", weightPct: AXIS_WEIGHTS.volatility, role: AXIS_ROLE.volatility, tone: "caution", title: "Цена растянута вверх", detail: `+${distAtr.toFixed(1)} ATR от EMA 20 · ${detailBase}` };
+  if (distAtr < -DIST_ATR_STRETCH) return { id: "volatility", toggleId: "atr", weightPct: AXIS_WEIGHTS.volatility, role: AXIS_ROLE.volatility, tone: "caution", title: "Сильный отрыв вниз", detail: `−${Math.abs(distAtr).toFixed(1)} ATR от EMA 20 · ${detailBase}` };
+  if (volRank !== null && volRank > VOL_RANK_STORM) return { id: "volatility", toggleId: "atr", weightPct: AXIS_WEIGHTS.volatility, role: AXIS_ROLE.volatility, tone: "caution", title: "Штормовая волатильность", detail: `размах в верхних 15 % за полгода · ${detailBase} — размер позиции лучше уменьшить` };
+  if (volRank !== null && volRank < VOL_RANK_SQUEEZE) return { id: "volatility", toggleId: "atr", weightPct: AXIS_WEIGHTS.volatility, role: AXIS_ROLE.volatility, tone: "neutral", title: "Сжатие волатильности", detail: `${detailBase} · спокойная пружина — часто предшествует сильному движению` };
+  return { id: "volatility", toggleId: "atr", weightPct: AXIS_WEIGHTS.volatility, role: AXIS_ROLE.volatility, tone: "neutral", title: "Спокойный диапазон", detail: distAtr !== 0 ? `${distAtr > 0 ? "+" : ""}${distAtr.toFixed(1)} ATR от EMA 20 · ${detailBase}` : detailBase };
 }
 
 function momentumAxis(close: number, rsi: RsiProPoint[], sma200v: number | null, ema: number | null, sma50v: number | null): AxisState {
   const lastRsi = rsi.at(-1);
   const value = lastRsi?.value ?? null;
-  if (value === null || !lastRsi) return { id: "momentum", toggleId: "rsi", tone: "unavailable", title: "Недостаточно данных", detail: "RSI 14 требует 15+ баров" };
+  if (value === null || !lastRsi) return { id: "momentum", toggleId: "rsi", weightPct: AXIS_WEIGHTS.momentum, role: AXIS_ROLE.momentum, tone: "unavailable", title: "Недостаточно данных", detail: "RSI 14 требует 15+ баров" };
   const slope = lastRsi.slope ?? 0;
   const slopeText = slope > 0 ? "ускоряется вверх" : slope < 0 ? "затухает" : "ровный";
   const bullMode = sma200v !== null ? close > sma200v : (ema !== null && sma50v !== null && ema > sma50v);
   const bearMode = sma200v !== null ? close < sma200v && (ema === null || sma50v === null || ema < sma50v) : (ema !== null && sma50v !== null && ema < sma50v);
   const withSlope = (tone: AxisTone, title: string, zone: string): AxisState =>
-    ({ id: "momentum", toggleId: "rsi", tone, title, detail: `${zone} · RSI ${slope > 0 ? ">" : slope < 0 ? "<" : "="} EMA9 (${slopeText})` });
+    ({ id: "momentum", toggleId: "rsi", weightPct: AXIS_WEIGHTS.momentum, role: AXIS_ROLE.momentum, tone, title, detail: `${zone} · RSI ${slope > 0 ? ">" : slope < 0 ? "<" : "="} EMA9 (${slopeText})` });
   if (bullMode) {
     if (value >= 75) return withSlope("caution", "Перекупленность в росте", "бычий режим зон 40–80");
     if (value >= 55) return withSlope("bullish", "Сильный импульс", "бычий режим зон 40–80");
@@ -165,36 +178,36 @@ function momentumAxis(close: number, rsi: RsiProPoint[], sma200v: number | null,
 }
 
 function volumeAxis(obv: ObvICalcResult | null, volume: VolumeProPoint[]): AxisState {
-  if (obv === null || obv.points.length === 0) return { id: "volume", toggleId: "obv", tone: "unavailable", title: "Нет данных об объёме", detail: "Оценка строится по цене, тренду, RSI и ATR%" };
+  if (obv === null || obv.points.length === 0) return { id: "volume", toggleId: "obv", weightPct: AXIS_WEIGHTS.volume, role: "filter", tone: "unavailable", title: "Нет данных об объёме", detail: "Оценка строится по цене, тренду, RSI и ATR%" };
   const point = obv.points.at(-1)!;
   const rvol = volume.at(-1)?.rvol ?? null;
   const rvolText = rvol !== null ? ` · RVOL ×${rvol.toFixed(1)}` : "";
   const cappedText = point.isCapped ? " · Аномальный объём последнего бара сглажен фильтром ×3" : "";
   if (point.ma !== null && point.value > point.ma && point.zScore > 0.5)
-    return { id: "volume", toggleId: "obv", tone: "bullish", title: "Приток объёма", detail: `z = +${point.zScore.toFixed(2)}σ${rvolText}${cappedText}` };
+    return { id: "volume", toggleId: "obv", weightPct: AXIS_WEIGHTS.volume, role: "filter", tone: "bullish", title: "Приток объёма", detail: `z = +${point.zScore.toFixed(2)}σ${rvolText}${cappedText}` };
   if (point.ma !== null && point.value < point.ma && point.zScore < -0.5)
-    return { id: "volume", toggleId: "obv", tone: "bearish", title: "Отток объёма", detail: `z = −${Math.abs(point.zScore).toFixed(2)}σ${rvolText}${cappedText}` };
-  return { id: "volume", toggleId: "obv", tone: "neutral", title: "Баланс объёмов", detail: `z = ${point.zScore.toFixed(2)}σ${rvolText}${cappedText}` };
+    return { id: "volume", toggleId: "obv", weightPct: AXIS_WEIGHTS.volume, role: "filter", tone: "bearish", title: "Отток объёма", detail: `z = −${Math.abs(point.zScore).toFixed(2)}σ${rvolText}${cappedText}` };
+  return { id: "volume", toggleId: "obv", weightPct: AXIS_WEIGHTS.volume, role: "filter", tone: "neutral", title: "Баланс объёмов", detail: `z = ${point.zScore.toFixed(2)}σ${rvolText}${cappedText}` };
 }
 
 function rsAxis(rs: RsPoint[], mansfieldPct: number | null): AxisState {
-  const unavailable: AxisState = { id: "rs", toggleId: "rs", tone: "unavailable", title: "Нет пары к бенчмарку", detail: "RS строится для индексных инструментов" };
+  const unavailable: AxisState = { id: "rs", toggleId: "rs", weightPct: AXIS_WEIGHTS.rs, role: "primary", tone: "unavailable", title: "Нет пары к бенчмарку", detail: "RS строится для индексных инструментов" };
   // Классический путь: RS-пара IMOEX/RGBI за 20 баров.
   if (rs.length >= RS_DELTA_WINDOW + 1) {
     const lastRs = rs.at(-1)!.value;
     const ago = rs[rs.length - 1 - RS_DELTA_WINDOW]!.value;
     if (ago > 0) {
       const delta = (lastRs / ago - 1) * 100;
-      if (delta > RS_DELTA_STRONG) return { id: "rs", toggleId: "rs", tone: "bullish", title: "Сильнее бенчмарка", detail: `RS +${delta.toFixed(1)} % за ${RS_DELTA_WINDOW} баров` };
-      if (delta < -RS_DELTA_STRONG) return { id: "rs", toggleId: "rs", tone: "bearish", title: "Слабее бенчмарка", detail: `RS ${delta.toFixed(1)} % за ${RS_DELTA_WINDOW} баров` };
-      return { id: "rs", toggleId: "rs", tone: "neutral", title: "Вровень с бенчмарком", detail: `RS ${delta >= 0 ? "+" : ""}${delta.toFixed(1)} % за ${RS_DELTA_WINDOW} баров` };
+      if (delta > RS_DELTA_STRONG) return { id: "rs", toggleId: "rs", weightPct: AXIS_WEIGHTS.rs, role: AXIS_ROLE.rs, tone: "bullish", title: "Сильнее бенчмарка", detail: `RS +${delta.toFixed(1)} % за ${RS_DELTA_WINDOW} баров` };
+      if (delta < -RS_DELTA_STRONG) return { id: "rs", toggleId: "rs", weightPct: AXIS_WEIGHTS.rs, role: AXIS_ROLE.rs, tone: "bearish", title: "Слабее бенчмарка", detail: `RS ${delta.toFixed(1)} % за ${RS_DELTA_WINDOW} баров` };
+      return { id: "rs", toggleId: "rs", weightPct: AXIS_WEIGHTS.rs, role: AXIS_ROLE.rs, tone: "neutral", title: "Вровень с бенчмарком", detail: `RS ${delta >= 0 ? "+" : ""}${delta.toFixed(1)} % за ${RS_DELTA_WINDOW} баров` };
     }
   }
   // Mansfield-фолбэк: акции MOEX с ленивым IMOEX.
   if (mansfieldPct !== null) {
-    if (mansfieldPct > 1) return { id: "rs", toggleId: "rs", tone: "bullish", title: "Обгоняет бенчмарк", detail: `Mansfield RS +${mansfieldPct.toFixed(1)} %` };
-    if (mansfieldPct < -1) return { id: "rs", toggleId: "rs", tone: "bearish", title: "Отстаёт от бенчмарка", detail: `Mansfield RS ${mansfieldPct.toFixed(1)} %` };
-    return { id: "rs", toggleId: "rs", tone: "neutral", title: "Вровень с бенчмарком", detail: `Mansfield RS ${mansfieldPct >= 0 ? "+" : ""}${mansfieldPct.toFixed(1)} %` };
+    if (mansfieldPct > 1) return { id: "rs", toggleId: "rs", weightPct: AXIS_WEIGHTS.rs, role: AXIS_ROLE.rs, tone: "bullish", title: "Обгоняет бенчмарк", detail: `Mansfield RS +${mansfieldPct.toFixed(1)} %` };
+    if (mansfieldPct < -1) return { id: "rs", toggleId: "rs", weightPct: AXIS_WEIGHTS.rs, role: AXIS_ROLE.rs, tone: "bearish", title: "Отстаёт от бенчмарка", detail: `Mansfield RS ${mansfieldPct.toFixed(1)} %` };
+    return { id: "rs", toggleId: "rs", weightPct: AXIS_WEIGHTS.rs, role: AXIS_ROLE.rs, tone: "neutral", title: "Вровень с бенчмарком", detail: `Mansfield RS ${mansfieldPct >= 0 ? "+" : ""}${mansfieldPct.toFixed(1)} %` };
   }
   return unavailable;
 }
@@ -214,6 +227,16 @@ export function evaluateAxisStates(inputs: SignalInputs): AxisState[] {
     volumeAxis(obv, volume),
     rsAxis(rs, mansfieldRs?.at(-1)?.mansfieldPct ?? null),
   ];
+}
+
+/** Взвешенный скор −100..+100 с ренормализацией по доступным осям (веса AXIS_WEIGHTS). */
+export function weightedScorePct(axes: AxisState[]): number {
+  const counted = axes.filter((a) => a.tone !== "unavailable");
+  const availWeight = counted.reduce((a, x) => a + x.weightPct, 0);
+  if (availWeight <= 0) return 0;
+  const sign = (tone: AxisTone): number => (tone === "bullish" ? 1 : tone === "bearish" ? -1 : 0);
+  const raw = counted.reduce((a, x) => a + sign(x.tone) * x.weightPct, 0);
+  return Math.round((raw / availWeight) * 100);
 }
 
 /** Полный отчёт «Сигналов»: оси + связки + вердикт. */

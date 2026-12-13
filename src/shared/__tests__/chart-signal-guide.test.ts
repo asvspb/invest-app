@@ -4,6 +4,9 @@ import { atrPro, rsiPro, volumePro } from "../indicators-pro";
 import { calculateObvICalc } from "../obv-icalc";
 import { buildSignalReport, evaluateAxisStates, isFlatMarket } from "../chart-signal-guide";
 import { evaluateConfluence, type ConfluenceContext } from "../chart-confluence";
+import { overallVerdict } from "../chart-confluence";
+import { weightedScorePct } from "../chart-signal-guide";
+import { AXIS_WEIGHTS } from "../chart-signal-guide";
 
 function series(closes: number[], range = 1, volume = 1000): Candle[] {
   return closes.map((close, i) => ({
@@ -91,6 +94,48 @@ describe("Правила Этапа 2 (10 правил)", () => {
     expect(leader.some((i) => i.id === "rs_leadership" && i.kind === "confirm")).toBe(true);
     const laggard = evaluateConfluence(baseCtx({ axes, mansfieldPct: -4.0 }));
     expect(laggard.some((i) => i.id === "rs_leadership" && i.kind === "warning")).toBe(true);
+  });
+});
+
+describe("Роль объёма — мягкий фильтр ~10% (Этап калибровки)", () => {
+  const withAxes = (over: Record<string, string>): ConfluenceContext["axes"] =>
+    Object.entries(over).map(([id, tone]) => ({
+      id, toggleId: id, weightPct: id === "volume" ? 10 : id === "trend" ? 40 : id === "momentum" ? 20 : 15,
+      role: id === "volume" ? "filter" : "primary", tone: tone as never, title: "", detail: "",
+    })) as never;
+
+  it("AXIS_WEIGHTS: сумма 100, volume = 10 и role = filter", () => {
+    const sum = Object.values(AXIS_WEIGHTS).reduce((a, b) => a + b, 0);
+    expect(sum).toBe(100);
+    expect(AXIS_WEIGHTS.volume).toBe(10);
+  });
+  it("confirmed_uptrend проходит при нейтральном объёме, блокируется при оттоке", () => {
+    const axes = withAxes({ trend: "bullish", volume: "neutral" });
+    expect(evaluateConfluence(baseCtx({ axes, rsi: 60, obvZScore: 0, volumeTone: "neutral" })).map((i) => i.id)).toContain("confirmed_uptrend");
+    const bear = withAxes({ trend: "bullish", volume: "bearish" });
+    expect(evaluateConfluence(baseCtx({ axes: bear, rsi: 60, obvZScore: -0.8, volumeTone: "bearish" })).map((i) => i.id)).not.toContain("confirmed_uptrend");
+  });
+  it("hidden_accumulation не срабатывает от одного OBV при rsiSlope <= 0", () => {
+    const axes = withAxes({ trend: "bearish", volume: "bullish" });
+    const ctx = baseCtx({ axes, close: 91, ema: 99, minLow20: 90, volumeTone: "bullish", rsiSlope: -1 });
+    expect(evaluateConfluence(ctx).map((i) => i.id)).not.toContain("hidden_accumulation");
+  });
+  it("hidden_accumulation срабатывает при связке OBV + rsiSlope > 0", () => {
+    const axes = withAxes({ trend: "bearish", volume: "bullish" });
+    const ctx = baseCtx({ axes, close: 91, ema: 99, minLow20: 90, volumeTone: "bullish", rsiSlope: 0.5 });
+    expect(evaluateConfluence(ctx).map((i) => i.id)).toContain("hidden_accumulation");
+  });
+  it("медвежий вердикт сохраняется при единственном бычьем объёме", () => {
+    const axes = withAxes({
+      trend: "bearish", momentum: "bearish", volatility: "bearish", volume: "bullish", rs: "bearish",
+    });
+    const verdict = overallVerdict(axes, []);
+    expect(verdict.verdict).toBe("bearish");
+  });
+  it("weightedScorePct: ренормализация при недоступной оси объёма", () => {
+    const axes = withAxes({ trend: "bullish", volume: "unavailable" });
+    expect(weightedScorePct(axes)).toBeGreaterThan(0);
+    expect(Number.isNaN(weightedScorePct(axes))).toBe(false);
   });
 });
 

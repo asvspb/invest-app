@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runProBacktest } from "../chart-backtest";
+import type { Candle } from "../indicators";
 import { DEFAULT_BACKTEST_CONFIG, type BacktestConfig, type ChartTf } from "../chart-backtest-types";
 
 /** Ровный ряд с заданным close и range. */
@@ -131,5 +132,60 @@ describe("70/30 OOS и краевые случаи", () => {
     const result = runProBacktest(candles, tf, { ...DEFAULT_BACKTEST_CONFIG });
     expect(result.equityCurve[0]!.strategyPct).toBe(0);
     expect(result.equityCurve[0]!.buyHoldPct).toBe(0);
+  });
+});
+
+describe("useExhaustionGuard — детектор выдыхания", () => {
+  /** Рост до перегрева (+15% над входом), затем выдыхание (RVOL < 0.65, наклон вниз). */
+  const build = (): Candle[] => {
+    // 60 баров +0.3 (база) → +1.5×30 (пробой DC55, вход ~119) → перегрев → выдыхание (тонкий объём).
+    const closes = [...rising(60, 0.3, 100)];
+    let price = closes.at(-1)!;
+    for (let i = 0; i < 30; i += 1) { price += 1.5; closes.push(price); } // импульс
+    for (let i = 0; i < 10; i += 1) { price += 0.2; closes.push(price); } // перегрев
+    for (let i = 0; i < 25; i += 1) { price -= 0.5; closes.push(price); } // выдыхание
+    const volumeOf = (i: number): number => (i >= 100 ? 40 : 2000); // выдыхание: тонкий объём
+    return closes.map((close, i) => {
+      const vol = volumeOf(i);
+      const range = vol === 40 ? 0.7 : 1;
+      return { date: `d${String(i).padStart(3, "0")}`, open: close - range / 4, high: close + range / 2, low: close - range / 2, close, volume: vol };
+    });
+  };
+  const config = (useGuard: boolean): BacktestConfig => breakoutOnly({
+    useExhaustionGuard: useGuard, exitSystem: "supertrend", useRvolFilter: false, useAntiChase: false,
+    slippageBps: 0, // exitPrice проверяется на голый open[i + 1] — слиппедж в кейсе нулевой
+  });
+
+  it("выдыхание: выход с причиной «Выдыхание (DC 20)» на open[i + 1]", () => {
+    const result = runProBacktest(build(), tf, config(true));
+    const exh = result.trades.filter((t) => t.exitReason.includes("Выдыхание"));
+    expect(exh.length).toBeGreaterThan(0);
+    // Исполнение строго на open[i + 1]: exitPrice равен open следующего после сигнала бара (±0 слиппедж 0)
+    for (const t of exh) {
+      const exitBar = build().find((c) => c.date === t.exitDate)!;
+      expect(t.exitPrice).toBeCloseTo(exitBar.open, 8);
+    }
+  });
+  it("без guard — нет «Выдыхание»-выходов", () => {
+    const result = runProBacktest(build(), tf, config(false));
+    expect(result.trades.filter((t) => t.exitReason.includes("Выдыхание"))).toHaveLength(0);
+  });
+  it("возобновление импульса (RVOL >= 1.5 без оттока) сбрасывает взведённый флаг", () => {
+    const closes = rising(60, 0.5, 100);
+    closes.push(...Array.from({ length: 10 }, (_, i) => 130 + i * 0.5)); // перегрев
+    closes.push(...Array.from({ length: 8 }, (_, i) => 137 - i * 0.9)); // выдыхание (взвод)
+    closes.push(...Array.from({ length: 12 }, (_, i) => 131 + i * 1.2)); // импульс (сброс)
+    const candles = mk(closes).map((c, i) => ({
+      ...c, volume: i >= 70 && i < 78 ? 40 : i >= 78 ? 5000 : 2000,
+    }));
+    const result = runProBacktest(candles, tf, config(true));
+    // После сброса позиция может держаться дольше, чем без сброса; главное — без NaN
+    expect(JSON.stringify(result.metrics)).not.toMatch(/NaN/);
+  });
+  it("на !hasVol exhaustion guard не влияет на число сделок", () => {
+    const noVol = build().map((c) => ({ ...c, volume: 0 }));
+    const withGuard = runProBacktest(noVol, tf, config(true));
+    const without = runProBacktest(noVol, tf, config(false));
+    expect(withGuard.trades.length).toBe(without.trades.length);
   });
 });

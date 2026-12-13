@@ -23,6 +23,8 @@ export interface BacktestConfig {
   useAntiChase: boolean;
   useFlatFilter: boolean;
   useRsFilter: boolean;
+  /** Детектор выдыхания: подтяжка выхода до Donchian 20 при затухании объёма в прибыли. */
+  useExhaustionGuard: boolean;
   startDate: string | null;
   endDate: string | null;
 }
@@ -42,6 +44,7 @@ export const DEFAULT_BACKTEST_CONFIG: BacktestConfig = {
   useAntiChase: true,
   useFlatFilter: true,
   useRsFilter: false,
+  useExhaustionGuard: true,
   startDate: null,
   endDate: null,
 };

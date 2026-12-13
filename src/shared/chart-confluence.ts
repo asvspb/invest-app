@@ -102,8 +102,12 @@ export function evaluateConfluence(ctx: ConfluenceContext): ConfluenceInsight[] 
   const out: ConfluenceInsight[] = [];
   const { close, ema, sma200v, rsi } = ctx;
   const trendTone = ctx.axes.find((a) => a.id === "trend")?.tone ?? "unavailable";
-  if (trendTone === "bullish" && rsi !== null && rsi >= 50 && rsi < 75 && (!ctx.hasVolume || ctx.volumeTone === "bullish"))
-    out.push({ id: "confirmed_uptrend", kind: "confirm", title: "Подтверждённый рост", detail: "Тренд, импульс и поток объёма согласованы." });
+  if (trendTone === "bullish" && rsi !== null && rsi >= 50 && rsi < 75 && (!ctx.hasVolume || ctx.volumeTone !== "bearish")) {
+    const detail = ctx.hasVolume && ctx.volumeTone === "bullish"
+      ? "Тренд, импульс и приток объёма согласованы."
+      : "Тренд и импульс согласованы, явного оттока объёма нет.";
+    out.push({ id: "confirmed_uptrend", kind: "confirm", title: "Подтверждённый рост", detail });
+  }
   if (sma200v !== null && close > sma200v && ema !== null && (close <= ema || Math.abs(ctx.distAtr) <= 1.0)
     && rsi !== null && rsi >= 40 && rsi <= 54 && (!ctx.hasVolume || (ctx.obvZScore ?? 0) > -1.0))
     out.push({ id: "healthy_pullback", kind: "opportunity", title: "Здоровый откат в росте", detail: "Цена остыла к EMA 20, RSI в бычьей зоне поддержки 40–54, деньги из бумаги не выходят." });
@@ -113,12 +117,15 @@ export function evaluateConfluence(ctx: ConfluenceContext): ConfluenceInsight[] 
     const conflict = (ctx.hasVolume && ctx.volumeTone === "bearish")
       || (ctx.hasVolume && ctx.rvol !== null && ctx.rvol < 0.65 && (ctx.rsiSlope ?? 0) < 0)
       || (rsi !== null && ctx.rsi20Ago !== null && rsi < ctx.rsi20Ago - 4 && ctx.close20Ago !== null && close > ctx.close20Ago * 1.02);
-    if (conflict) out.push({ id: "weak_rally_conflict", kind: "conflict", title: "Конфликт цены и потока", detail: "Цена у максимумов, но объём (RVOL / Clean OBV) или импульс ослабевают — рост хуже подтверждён деньгами." });
+    if (conflict) out.push({ id: "weak_rally_conflict", kind: "conflict", title: "Конфликт цены и потока", detail: "Признаки выдыхания у максимумов: цена наверху, но объём (RVOL / Clean OBV) или импульс ослабевают — рост хуже подтверждён деньгами." });
   }
+  const rsiHealing = rsi !== null && ctx.rsi20Ago !== null && rsi > ctx.rsi20Ago + 4
+    && ctx.close20Ago !== null && close < ctx.close20Ago * 0.98;
+  const volPlusMomentum = ctx.hasVolume && ctx.volumeTone === "bullish"
+    && ((ctx.rsiSlope ?? 0) > 0 || (rsi !== null && ctx.rsi20Ago !== null && rsi > ctx.rsi20Ago + 2));
   if (close <= ctx.minLow20 * 1.02 && ema !== null && close < ema
-    && ((ctx.hasVolume && ctx.volumeTone === "bullish")
-      || (rsi !== null && ctx.rsi20Ago !== null && rsi > ctx.rsi20Ago + 4 && ctx.close20Ago !== null && close < ctx.close20Ago * 0.98)))
-    out.push({ id: "hidden_accumulation", kind: "opportunity", title: "Признаки скрытого накопления", detail: "Цена у минимумов, но Clean OBV или RSI уже разворачиваются вверх." });
+    && (volPlusMomentum || (rsiHealing && (!ctx.hasVolume || ctx.volumeTone !== "bearish"))))
+    out.push({ id: "hidden_accumulation", kind: "opportunity", title: "Замедление продаж у минимумов", detail: "Импульс выравнивается без оттока объёма — давление продавцов слабеет (дождитесь подтверждения по тренду)." });
   if (rsi !== null && rsi <= 30 && trendTone === "bearish" && (!ctx.hasVolume || ctx.volumeTone !== "bullish"))
     out.push({ id: "falling_knife_conflict", kind: "conflict", title: "Конфликт «падающий нож»", detail: "RSI перепродан, но в нисходящем тренде (медвежий режим 20–60) без притока объёма перепроданность часто длится долго." });
   if (ctx.isFlat && rsi !== null && rsi >= 40 && rsi <= 60 && (ctx.volRank === null || ctx.volRank < 60))
@@ -139,11 +146,12 @@ export function evaluateConfluence(ctx: ConfluenceContext): ConfluenceInsight[] 
 
 export function overallVerdict(axes: AxisState[], insights: ConfluenceInsight[]): { verdict: Verdict; verdictText: string; availableAxes: number } {
   const counted = axes.filter((a) => a.tone !== "unavailable");
-  const bullish = counted.filter((a) => a.tone === "bullish").length;
+  // Бычий объём (10%, фильтр) не отменяет медвежий вердикт — считаем только primary-оси.
+  const primaryBullish = axes.filter((a) => a.role === "primary" && a.tone === "bullish").length;
   const bearish = counted.filter((a) => a.tone === "bearish").length;
   const trendTone = axes.find((a) => a.id === "trend")?.tone ?? "unavailable";
   const ids = insights.map((i) => i.id);
-  if (ids.includes("falling_knife_conflict") || (trendTone === "bearish" && bearish >= 2 && bullish === 0))
+  if (ids.includes("falling_knife_conflict") || (trendTone === "bearish" && bearish >= 2 && primaryBullish === 0))
     return { verdict: "bearish", verdictText: "Подтверждённое снижение", availableAxes: counted.length };
   if (ids.includes("weak_rally_conflict") || ids.includes("overheated_chase"))
     return { verdict: "caution", verdictText: "Перегрев или конфликт сигналов", availableAxes: counted.length };
