@@ -19,7 +19,7 @@ interface ChartTheme {
   surfaceSubtle: string;
 }
 
-export type LowerPaneKind = "obv" | "rs";
+export type LowerPaneKind = "obv" | "obv-icalc" | "rs";
 
 export interface LowerSeries {
   kind: LowerPaneKind;
@@ -37,7 +37,18 @@ export function overlayColor(index: number): string {
 }
 
 export function lowerColor(kind: LowerPaneKind): string {
-  return readToken(kind === "obv" ? "--color-secondary" : "--color-fetch");
+  const token = kind === "obv" ? "--color-secondary" : kind === "obv-icalc" ? "--color-warning" : "--color-fetch";
+  return readToken(token);
+}
+
+/** Цвет линии/маркера OBV-iCalc по режиму относительно MA/полос (токены темы). */
+export function regimeColor(regime: "breakout-up" | "breakout-down" | "up" | "down" | "neutral"): string {
+  const token = regime === "breakout-up" ? "--color-success"
+    : regime === "breakout-down" ? "--color-danger"
+    : regime === "up" ? "--color-primary"
+    : regime === "down" ? "--color-warning"
+    : "--color-text-muted";
+  return readToken(token);
 }
 
 /** CSS token of the root (empty → transparent), e.g. for drawing colours. */
@@ -165,8 +176,8 @@ export function applyChartTheme(
     crosshairMarkerVisible: false,
   });
   lower.forEach(({ kind, series }) => series.applyOptions({
-    // OBV axis uses k/M/b suffixes; the RS line is a plain 100-based index.
-    priceFormat: kind === "obv" ? { type: "volume" } : { type: "price", precision: 1, minMove: 0.1 },
+    // OBV axes use k/M/b suffixes; the RS line is a plain 100-based index.
+    priceFormat: kind === "rs" ? { type: "price", precision: 1, minMove: 0.1 } : { type: "volume" },
     color: lowerColor(kind),
     lineWidth: 2,
     priceLineVisible: false,
@@ -190,4 +201,12 @@ export function toLine(points: IndicatorPoint[]): Array<LineData | WhitespaceDat
 /** Values series (OBV/RS): every point has a number. */
 export function toValues(points: RsPoint[]): LineData[] {
   return points.map((p) => ({ time: p.date as Time, value: p.value }));
+}
+
+/** Значение + необязательный цвет точки (режим OBV-iCalc): точечная окраска линии. */
+export function toValuesStyled(points: RsPoint[]): LineData[] {
+  return points.map((p) => {
+    const color = (p as RsPoint & { color?: string }).color;
+    return color ? { time: p.date as Time, value: p.value, color } : { time: p.date as Time, value: p.value };
+  });
 }

@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { DRAWING_TOOL_POINTS } from "@shared/chart-geometry";
 import { calculateEMA, calculateOBV, calculateSMA, rsChangePct, type IndicatorPoint, type RsPoint } from "@shared/indicators";
+import { calculateObvICalc } from "@shared/obv-icalc";
 import { formatDecimal } from "@shared/format";
 import ChartFloatingLegend, { type LegendIndicator } from "./ChartFloatingLegend.vue";
 import ChartToolbar, { type MaKey, type MaStyle } from "./ChartToolbar.vue";
@@ -13,7 +14,7 @@ import ChartDrawingStyleBar from "./ChartDrawingStyleBar.vue";
 import { hasRsPane, rsPeer } from "./chart-tickers";
 import { useChartQuotes } from "./useChartQuotes";
 import type { LiveQuote } from "@shared/quote-merge";
-import { lowerColor, type OverlayKey } from "./chart-theme";
+import { lowerColor, regimeColor, type OverlayKey } from "./chart-theme";
 import { useChartData } from "./useChartData";
 import { useChartDrawings } from "./useChartDrawings";
 import { useChartRender } from "./useChartRender";
@@ -22,17 +23,16 @@ import { clearCandleStyle, loadCandleStyle, loadMaStyles, saveCandleStyle, saveM
 
 const EMA_PERIOD = 20, SMA_FAST_PERIOD = 50, SMA_SLOW_PERIOD = 200;
 const DRAW_TOOL_LABELS = { trendline: "линия", channel: "канал", fib: "фибо" };
+/** Режим OBV-iCalc по-русски — для метки в легенде (как статус-панель Pine). */
+const ICALC_REGIME_RU = { "breakout-up": "Бычий пробой", "breakout-down": "Медвежий пробой", up: "Бычий", down: "Медвежий", neutral: "Нейтр." } as const;
 
 const { ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, lagDays, seriesKind, unit, refresh, rsPoints } = useChartData();
 
-const showEma20 = ref(true);
-const showSma50 = ref(false);
-const showSma200 = ref(true);
-const showObv = ref(false);
+const showEma20 = ref(true), showSma50 = ref(false), showSma200 = ref(true);
+const showObv = ref(false), showObvICalc = ref(false);
 /** Панель относительной силы (IMOEX RS) — включена по умолчанию там, где есть пара. */
 const showRs = ref(true);
 const isFullscreen = ref(false), customError = ref("");
-
 const chartEl = ref<HTMLDivElement | null>(null);
 const { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar } = useChartRender(chartEl);
 const barDates = computed(() => candles.value.map((c) => c.date));
@@ -40,8 +40,7 @@ const drawings = useChartDrawings({ api, el: chartEl, ticker, barDates });
 const { tool, selectedId, selectedColor, selectedOpacity, selectedTool, draft } = drawings;
 useChartVerticalPan({ api, el: chartEl, tool });
 
-const candleModalOpen = ref(false);
-const candleStyle = ref<CandleStyle>(loadCandleStyle());
+const candleModalOpen = ref(false), candleStyle = ref<CandleStyle>(loadCandleStyle());
 
 function updateCandleStyle(next: CandleStyle): void {
   candleStyle.value = next;
@@ -74,8 +73,9 @@ const overlays = computed((): Overlay[] => {
 
 /** Дата последнего бара ряда — её показываем рядом с источником. */
 const lastBarDate = computed(() => candles.value.at(-1)?.date ?? "");
-const obv = computed(() => calculateOBV(candles.value));
-const obvUnavailable = computed(() => showObv.value && !obv.value.hasVolume);
+const obv = computed(() => calculateOBV(candles.value)), icalc = computed(() => calculateObvICalc(candles.value));
+const obvUnavailable = computed(() =>
+  (showObv.value && !obv.value.hasVolume) || (showObvICalc.value && !icalc.value.hasVolume));
 const rsShown = computed(() => showRs.value && hasRsPane(ticker.value) && rsPoints.value.length > 0);
 
 const chartInput = computed(() => ({
@@ -83,6 +83,7 @@ const chartInput = computed(() => ({
   overlays: overlays.value.map(({ key, points, style }) => ({ key, points, style })),
   candleStyle: candleStyle.value,
   obv: showObv.value && obv.value.hasVolume ? obv.value.points : null,
+  obvICalc: showObvICalc.value && icalc.value.hasVolume ? icalc.value : null,
   rs: showRs.value && hasRsPane(ticker.value) ? rsPoints.value : null,
   seriesKind: seriesKind.value,
   unit: unit.value,
@@ -90,7 +91,6 @@ const chartInput = computed(() => ({
 
 // O(1) lookups for the legend: bar date → index, RS date → value; RS pane only for IMOEX/RGBI.
 const dateIndex = computed(() => new Map(candles.value.map((c, i) => [c.date, i])));
-/** RS values keyed by date. */
 const rsByDate = computed(() => new Map(rsPoints.value.map((p: RsPoint) => [p.date, p.value])));
 const activeIndex = computed((): number | null => {
   const last = candles.value.length - 1;
@@ -103,7 +103,6 @@ const themeTick = ref(0);
 function legendValue(points: IndicatorPoint[] | RsPoint[], index: number): number | null {
   return points[index]?.value ?? null;
 }
-
 const legendIndicators = computed((): LegendIndicator[] => {
   void themeTick.value;
   const index = activeIndex.value;
@@ -114,21 +113,21 @@ const legendIndicators = computed((): LegendIndicator[] => {
   if (chartInput.value.obv) {
     list.push({ label: "OBV", value: legendValue(chartInput.value.obv, index), color: lowerColor("obv") });
   }
+  const icalcPoint = chartInput.value.obvICalc?.points[index];
+  if (icalcPoint) list.push({ label: `OBV-iCalc · ${ICALC_REGIME_RU[icalcPoint.regime]} · Z ${icalcPoint.zScore.toFixed(2)}σ`, value: icalcPoint.value, color: regimeColor(icalcPoint.regime) });
   const date = candles.value[index]?.date ?? "";
   if (rsShown.value) list.push({ label: "RS", value: rsByDate.value.get(date) ?? null, color: lowerColor("rs") });
   return list;
 });
 
 /** Окна метрики RS: стандартные 6 мес и ~30 недель — окно сканера брокера (214 дн). */
-const RS_SIX_MONTH_TEXT = "за 6 мес";
-const RS_SCANNER_TEXT = "за 30 нед (окно сканера)";
+const RS_SIX_MONTH_TEXT = "за 6 мес", RS_SCANNER_TEXT = "за 30 нед (окно сканера)";
 const RS_SCANNER_DAYS = 214;
 
 function fmtChange(change: number): string {
   const sign = change > 0 ? "+" : change < 0 ? "−" : "";
   return `${sign}${formatDecimal(Math.abs(change))} %`;
 }
-
 /** «RS …» в подсказке: изменение RS за несколько окон, в %. */
 const rsWindowsText = computed((): string => {
   if (!rsShown.value) return "";
@@ -258,6 +257,7 @@ watch(chartInput, (input) => {
   <div class="tv-shell" :class="{ 'tv-fullscreen': isFullscreen }">
     <ChartToolbar v-model:ticker="ticker" v-model:tf="tf" v-model:provider="provider" v-model:show-ema20="showEma20"
       v-model:show-sma50="showSma50" v-model:show-sma200="showSma200" v-model:show-obv="showObv"
+      v-model:show-obv-i-calc="showObvICalc"
       v-model:series-kind="seriesKind"
       v-model:show-rs="showRs"
       :ma-styles="maStyles" @update:ma-style="updateMaStyle"

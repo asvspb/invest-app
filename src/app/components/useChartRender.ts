@@ -1,27 +1,22 @@
 /**
- * @fileoverview One lightweight-charts v5 chart with built-in panes:
- * pane 0 — candles + overlay lines (EMA/SMA), then optional OBV and RS panes.
- * The chart fills its container (autoSize); pane heights are split by stretch factors.
+ * @fileoverview One lightweight-charts v5 chart with built-in panes: pane 0 — candles +
+ * overlay lines (EMA/SMA), then optional OBV, OBV-iCalc and RS panes (stretch factors).
  */
 
 import { onUnmounted, ref, shallowRef, type Ref } from "vue";
 import {
-  CandlestickSeries,
-  LineSeries,
-  createChart,
-  type IChartApi,
-  type ISeriesApi,
-  type MouseEventParams,
-  type Time,
+  CandlestickSeries, LineSeries, createChart, createSeriesMarkers,
+  type IChartApi, type ISeriesApi, type ISeriesMarkersPluginApi,
+  type MouseEventParams, type SeriesMarker, type Time,
 } from "lightweight-charts";
 import type { IndicatorPoint, RsPoint } from "@shared/indicators";
+import type { ObvICalcResult } from "@shared/obv-icalc";
 import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
 import type { LiveQuote } from "@shared/quote-merge";
-import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, toLine, toValues, type CandleStyle, type ChartSeries, type LowerPaneKind, type LowerSeries, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
+import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, regimeColor, toLine, toValues, toValuesStyled, type CandleStyle, type ChartSeries, type LowerPaneKind, type LowerSeries, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
 
 /** Candles take 4 shares, every lower pane 1: 80/20 with one, 67/16.5/16.5 with two. */
-const MAIN_STRETCH = 4;
-const LOWER_STRETCH = 1;
+const MAIN_STRETCH = 4, LOWER_STRETCH = 1;
 
 /** null points become whitespace (a gap), never a fake 0; a null pane is not shown. */
 export interface OverlayInput {
@@ -36,6 +31,8 @@ export interface ChartRenderInput {
   overlays: OverlayInput[];
   candleStyle?: CandleStyle;
   obv: RsPoint[] | null;
+  /** OBV-iCalc: точки с цветом режима + подтверждённые дивергенции. */
+  obvICalc: ObvICalcResult | null;
   rs: RsPoint[] | null;
   /** Свечи или линия (доходности, курсы — одно значение на дату). */
   seriesKind: ChartSeriesKind;
@@ -51,15 +48,10 @@ export interface ChartRenderApi {
 }
 
 export interface CrosshairState {
-  x: number;
-  y: number;
-  price: number | null;
-  date: string | null;
-  priceScaleWidth: number;
-  timeScaleHeight: number;
-}
-
-/** ISO date of a crosshair time: LWC may hand back the string or a BusinessDay object. */
+  x: number; y: number;
+  price: number | null; date: string | null;
+  priceScaleWidth: number; timeScaleHeight: number;
+}/** ISO date of a crosshair time: LWC may hand back the string or a BusinessDay object. */
 export function extractIsoTime(time: Time | undefined): string | null {
   if (typeof time === "string") return time;
   if (typeof time === "object" && time !== null) {
@@ -82,11 +74,12 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   let lineSeries: ISeriesApi<"Line"> | null = null;
   /** Вид основной серии: переключается при выборе другого инструмента. */
   let mainKind: ChartSeriesKind = "ohlc";
-  let lastCandleStyle: CandleStyle | undefined;
-  let lastCandles: ChartRenderInput["candles"] | null = null;
+  let lastCandleStyle: CandleStyle | undefined, lastCandles: ChartRenderInput["candles"] | null = null;
   /** Слоты оверлеев по ключу индикатора: видимость/данные жёстко привязаны к нему. */
   const overlaySlots = new Map<OverlayKey, OverlaySlot>();
   let lower: LowerSeries[] = [];
+  /** Маркеры дивергенций на серии OBV-iCalc. */
+  const divMarkers = new Map<LowerPaneKind, ISeriesMarkersPluginApi<Time>>();
 
   function mainSeries(): ChartSeries | null {
     return mainKind === "line" ? lineSeries : candleSeries;
@@ -118,11 +111,12 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   function ensureLower(kinds: LowerKind[]): void {
     const api0 = chart;
     if (!api0) return;
-    for (const kind of ["obv", "rs"] as LowerKind[]) {
+    for (const kind of ["obv", "obv-icalc", "rs"] as LowerKind[]) {
       let slot = lower.find((item) => item.kind === kind);
       if (!slot) {
         const paneIndex = api0.panes().length;
         const series = api0.addSeries(LineSeries, { lineWidth: 2, priceLineVisible: false, visible: false }, paneIndex);
+        if (kind === "obv-icalc") divMarkers.set(kind, createSeriesMarkers<Time>(series, []));
         const pane = api0.panes()[paneIndex];
         pane?.setStretchFactor(LOWER_STRETCH);
         pane?.setVisible(false);
@@ -164,9 +158,8 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     if (!series) return;
     const prevRange = api0.timeScale().getVisibleLogicalRange();
     const dataChanged = input.candles !== lastCandles;
-    const obvOn = input.obv !== null;
-    const kinds: LowerKind[] = obvOn ? ["obv"] : [];
-    if (input.rs !== null) kinds.push("rs");
+    const kinds: LowerKind[] = [];
+    for (const [pane, kind] of [[input.obv, "obv"], [input.obvICalc, "obv-icalc"], [input.rs, "rs"]] as const) if (pane !== null) kinds.push(kind);
     const activeOverlays = new Map(input.overlays.map((item) => [item.key, item]));
 
     if (dataChanged || kindChanged) {
@@ -174,14 +167,14 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
       if (mainKind === "line") {
         (series as ISeriesApi<"Line">).setData(input.candles.map((c) => ({ time: c.date as Time, value: c.close })));
       } else {
-        (series as ISeriesApi<"Candlestick">).setData(input.candles.map((c) => ({
-          time: c.date as Time, open: c.open, high: c.high, low: c.low, close: c.close,
-        })));
+        (series as ISeriesApi<"Candlestick">).setData(input.candles.map((c) =>
+          ({ time: c.date as Time, open: c.open, high: c.high, low: c.low, close: c.close })));
       }
       // Даты предыдущего тикера не должны оставаться в скрытых сериях и оверлеях.
       for (const item of lower) {
         item.loaded = false;
-        if (!kinds.includes(item.kind)) item.series.setData([]);
+        if (item.kind === "obv-icalc") divMarkers.get(item.kind)?.setMarkers([]); // маркеры прошлых дат не живут с новым тикером
+        else if (!kinds.includes(item.kind)) item.series.setData([]);
       }
       for (const slot of overlaySlots.values()) {
         slot.loaded = false;
@@ -218,6 +211,20 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     lower.forEach((item) => {
       // Видимой серии данные нужны свежие; скрытой — ничего (setData([]) сбрасывает шкалу).
       if (!kinds.includes(item.kind) || (item.loaded && !dataChanged)) return;
+      if (item.kind === "obv-icalc") {
+        const icalc = input.obvICalc!;
+        item.series.setData(toValuesStyled(icalc.points.map((p) => ({ date: p.date, value: p.value, color: regimeColor(p.regime) }))));
+        const markers: SeriesMarker<Time>[] = icalc.divergences.map((d) => ({
+          time: d.date as Time,
+          position: d.kind === "bull" ? "belowBar" : "aboveBar",
+          shape: d.kind === "bull" ? "arrowUp" : "arrowDown",
+          color: regimeColor(d.kind === "bull" ? "breakout-up" : "breakout-down"),
+          text: d.kind === "bull" ? "Bull" : "Bear",
+        }));
+        divMarkers.get(item.kind)?.setMarkers(markers);
+        item.loaded = true;
+        return;
+      }
       item.series.setData(toValues(item.kind === "obv" ? input.obv ?? [] : input.rs ?? []));
       item.loaded = true;
     });
@@ -281,6 +288,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     lineSeries = null;
     overlaySlots.clear();
     lower = [];
+    divMarkers.clear();
     lastCandles = null;
   }
 

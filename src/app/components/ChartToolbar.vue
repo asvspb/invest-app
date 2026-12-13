@@ -21,6 +21,7 @@ const props = defineProps<{
   showSma200: boolean;
   showEma20: boolean;
   showObv: boolean;
+  showObvICalc: boolean;
   showRs: boolean;
   seriesKind: "ohlc" | "line";
   maStyles: Record<MaKey, MaStyle>;
@@ -34,8 +35,7 @@ const props = defineProps<{
   /** Полоса тикера («fast»/«slow») и момент реального обновления бара сервером. */
   quoteLane: string;
   barUpdatedAt: number;
-    lagDays: number;
-  lastTradeDate: string;
+    lagDays: number, lastTradeDate: string,
   /** Format error of the custom ticker input; rendered in the toast layer of the view. */
   customError: string;
 }>();
@@ -48,6 +48,7 @@ const emit = defineEmits<{
   "update:showSma200": [value: boolean];
   "update:showEma20": [value: boolean];
   "update:showObv": [value: boolean];
+  "update:showObvICalc": [value: boolean];
   "update:showRs": [value: boolean];
   "update:customError": [value: string];
   "update:seriesKind": [value: "ohlc" | "line"];
@@ -57,26 +58,14 @@ const emit = defineEmits<{
 
 const CUSTOM_ERROR_TEXT = "формат: SECID.TQBR, например SBER.TQBR";
 const SOURCE_LABELS: Record<string, string> = {
-  stooq: "Stooq",
-  yahoo: "Yahoo Finance",
-  moex_iss: "MOEX ISS",
-  moex_forts: "MOEX FORTS",
-  moex_forts_br: "MOEX FORTS (BR-фьючерс)",
-  binance_paxg: "Binance PAXG (прокси)",
-  binance_btc: "Binance BTCUSDT",
-  fmp: "FMP",
-  tiingo: "Tiingo",
-  twelvedata: "Twelve Data",
-  fred: "FRED",
-  finnhub: "Finnhub",
-  cbr: "ЦБ РФ",
-  cbr_zcyc: "ЦБ РФ (КБД)",
+  stooq: "Stooq", yahoo: "Yahoo Finance", moex_iss: "MOEX ISS", moex_forts: "MOEX FORTS",
+  moex_forts_br: "MOEX FORTS (BR-фьючерс)", binance_paxg: "Binance PAXG (прокси)",
+  binance_btc: "Binance BTCUSDT", fmp: "FMP", tiingo: "Tiingo", twelvedata: "Twelve Data",
+  fred: "FRED", finnhub: "Finnhub", cbr: "ЦБ РФ", cbr_zcyc: "ЦБ РФ (КБД)",
   sqlite: "SQLite (локальный кеш)",
 };
 
-const custom = ref("");
-const indicatorsOpen = ref(false);
-const providerOpen = ref(false);
+const custom = ref(""), indicatorsOpen = ref(false), providerOpen = ref(false);
 
 const PROVIDERS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "auto", label: "Авто" },
@@ -95,13 +84,14 @@ function selectProvider(val: string): void {
   emit("update:provider", val);
 }
 
-type IndicatorKey = "showEma20" | "showSma50" | "showSma200" | "showObv" | "showRs";
+type IndicatorKey = "showEma20" | "showSma50" | "showSma200" | "showObv" | "showObvICalc" | "showRs";
 /** Popover rows in legend order; colours are the chart tokens of `chart-theme.ts`. */
 const INDICATORS: Array<{ key: IndicatorKey; label: string; color: string }> = [
   { key: "showEma20", label: "EMA 20", color: "var(--color-primary)" },
   { key: "showSma50", label: "SMA 50", color: "var(--color-fetch)" },
   { key: "showSma200", label: "SMA 200", color: "var(--color-warning)" },
   { key: "showObv", label: "OBV", color: "var(--color-secondary)" },
+  { key: "showObvICalc", label: "OBV-iCalc", color: "var(--color-warning)" },
   { key: "showRs", label: "IMOEX RS", color: "var(--color-fetch)" },
 ];
 
@@ -111,9 +101,7 @@ const sourceTitle = computed((): string =>
     .concat(props.lagDays >= 2 ? ["данные отстают: провайдер отвечает с задержкой или недоступен"] : [])
     .join(" · "));
 
-const enabledCount = computed(
-  (): number => INDICATORS.filter((item) => props[item.key]).length,
-);
+const enabledCount = computed((): number => INDICATORS.filter((item) => props[item.key]).length);
 
 function sourceText(source: string): string {
   return SOURCE_LABELS[source] ?? source;
@@ -146,6 +134,7 @@ const TOGGLE_EVENTS = {
   showSma50: "update:showSma50",
   showSma200: "update:showSma200",
   showObv: "update:showObv",
+  showObvICalc: "update:showObvICalc",
   showRs: "update:showRs",
 } as const;
 
@@ -245,10 +234,10 @@ const timerFace = computed((): { offset: number; handX: number; handY: number; f
           <div v-for="item in INDICATORS" :key="item.key" class="tv-popover-item">
             <label class="tv-popover-label">
               <input type="checkbox" :checked="props[item.key]" @change="toggle(item)" />
-              <span class="tv-dot" :style="{ background: item.key === 'showObv' || item.key === 'showRs' ? item.color : props.maStyles[item.key].color }" aria-hidden="true"></span>
+              <span class="tv-dot" :style="{ background: item.key in props.maStyles ? props.maStyles[item.key].color : item.color }" aria-hidden="true"></span>
               {{ item.label }}
             </label>
-            <template v-if="item.key !== 'showObv' && item.key !== 'showRs'">
+            <template v-if="item.key in props.maStyles">
               <input type="color" class="tv-ma-color" :value="props.maStyles[item.key].color"
                 :aria-label="`Цвет ${item.label}`"
                 @input="emit('update:maStyle', item.key, { color: ($event.target as HTMLInputElement).value })" />

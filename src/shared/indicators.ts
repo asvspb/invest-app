@@ -112,7 +112,7 @@ export interface ObvResult {
 }
 
 /** A bar counts as "with volume" only when a positive number is present. */
-const OBV_MIN_VOLUME_SHARE = 0.8;
+export const OBV_MIN_VOLUME_SHARE = 0.8;
 
 function volumeCoverage(candles: Candle[]): number {
   if (candles.length === 0) return 0;
