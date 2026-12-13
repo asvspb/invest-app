@@ -72,7 +72,7 @@ const overlays = computed((): Overlay[] => {
     [flags.value.sma50, "sma50", "SMA 50", sma50.value],
     [flags.value.sma200, "sma200", "SMA 200", sma200.value],
   ];
-  return defs.filter(([on]) => on).map(([key, label, points]) =>
+  return defs.filter(([on]) => on).map(([, key, label, points]) =>
     ({ key, label, points, style: maStyles.value[key as MaKey] ?? { color: "var(--color-primary)", lineWidth: 2 as const } }));
 });
 
