@@ -10,25 +10,27 @@
 
 - **Текущая фаза:**
   - **Система усиленных («Pro») индикаторов, подсказок и Тестера стратегий «Графика» (`docs/plan-chart-indicators-roadmap.md` ред. 3):**
-    - **Этап 1 (`c252550` → `6e6b24f` → `1415ad4` → `3e5e017`, 751 тест):** **ПРИНЯТ** (условно — светлая тема проверяется в смоке Этапа 2). Все бюджеты соблюдены (`ChartView.vue` **239**, `ChartToolbar.vue` **229**, `useChartRender.ts` **219**, все файлы `< 300`, функции `< 80`, `as any`/`@ts-ignore`/`v-html`/`onXxx`/тихие `catch` = `0`, 0 новых deps, 0 правок бэкенда). Все 6 осознанных отклонений кодера приняты.
-    - **Этап 2 (`docs/ai/spec-chart-indicators-stage2.md` ред. 2, база `3e5e017`):** **ВЫДАНО КОДЕРУ** полным текстом (`Pro Supertrend`, `Pro Donchian 55/20`, `Pro BB + Keltner Squeeze`, `Pro Mansfield RS` с ленивым `IMOEX` через `/api/chart` + расширение `chart-confluence.ts` до 10 правил и `stopLevel` в `ChartSignalPanel`).
-    - **Этап 3 (`docs/ai/spec-chart-backtest-stage3.md`):** готов в контейнере, будет актуализирован под пост-Этап-2 `HEAD` и выдан полным текстом после приёмки Этапа 2.
+    - **Этап 1 (`c252550` → `3e5e017`, 751 тест):** **ПРИНЯТ ПОЛНОСТЬЮ** (долг по смоку светлой темы закрыт в Этапе 2).
+    - **Этап 2 (`10feda9` → `4cbc52f`, 766 тестов):** **ПРИНЯТ** (0 блокеров). Реализованы `chart-trend-indicators.ts` (228: `supertrendPro` + `donchianPro` + `bollingerSqueezePro` + `mansfieldRs`), 10 правил конфлюенса + `stopLevel`/`donchianPosPct`/`isSqueeze`, `chart-render-overlays.ts` (`WhitespaceData`-разрыв Supertrend без диагоналей), панель `rs` (`Mansfield` + `createPriceLine(0)` / классика), ленивый `IMOEX` (RAM-кеш + in-flight дедуп). Все бюджеты соблюдены (`useChartData` 248, `useChartRender` 238, `ChartView` 241, `ChartToolbar` 229), обе темы (тёмная + светлая) просмотрены, `chart-workspace.css` не тронут, коммит поимённый (WIP владельца цел).
+    - **Этап 3 (`docs/ai/spec-chart-backtest-stage3.md` ред. 2, база `4cbc52f`):** **ВЫДАНО КОДЕРУ** полным текстом (встроенный **«Тестер стратегий» `Pro 5-Axis`**: строго `open[i+1]`, комиссии/проскальзывание, 3 входа, 3 выхода, 6 A/B фильтров, Volatility Sizing без плеча, Strategy vs Buy & Hold, 70/30 OOS, inline-SVG Equity/DD, кликабельный журнал сделок, `createSeriesMarkers` + `scrollToDate`).
 - **Синхронизация с `origin/master`:**
-  - Последний сверенный `origin/master HEAD` по отчёту кодера: **`3e5e017`** (`2026-12-13`, 751 тест; `ChartView.vue` = `239`, `ChartToolbar.vue` = `229`, `useChartRender.ts` = `219`, вынесены `indicators-pro.ts`, `chart-confluence.ts`, `chart-render-panes.ts`, `useChartIndicators.ts`, `chart-view-model.ts`; в рабочем дереве владельца лежит WIP `server/tv-candles.ts`, `server/chart-moex.ts`, `chart-tickers.ts`). Предсуществующий техдолг вне Этапа 1: `src/styles/chart-workspace.css` = 398 стр. (`> 300`).
-  - **Правило обмена артефактами:** у AI Studio контейнера нет кредов `git push` — все родмапы, ТЗ и патчи `ARCHLEAD-MEMORY.md` выдаются **полным текстом в чат** для коммита на локальной стороне.
-  - **Правило git-гигиены для кодера:** никогда не использовать `git add -A` / `git add .` (в дереве может лежать параллельный WIP владельца) — добавлять только свои файлы поимённо.
+  - Последний сверенный `origin/master HEAD` по отчёту кодера: **`4cbc52f`** (`2026-12-13`, 766 тестов; `ChartView.vue` = `241`, `ChartToolbar.vue` = `229`, `useChartRender.ts` = `238`, `useChartData.ts` = `248`, `chart-trend-indicators.ts` = `228`, `chart-indicators.css` = `62`; в рабочем дереве владельца лежит WIP `server/tv-candles.ts`, `chart-tickers.ts`). Предсуществующий техдолг вне Этапов 1–2: `src/styles/chart-workspace.css` = 398 стр. (`> 300`).
 
 ---
 
 ## Открытые задачи (приоритеты)
 
-1. **P0 — Комплекс индикаторов, подсказок и Тестера стратегий «Графика» (Этап 1 ✅ `3e5e017` → в работе Этап 2 → Этап 3):**
-   - Этап 2: `docs/ai/spec-chart-indicators-stage2.md` ред. 2 (`Pro Supertrend`, `Pro Donchian 55/20`, `Pro BB + Squeeze`, `Pro Mansfield RS` + 10 правил + обязательный смок светлой темы);
-   - Этап 3: `docs/ai/spec-chart-backtest-stage3.md` (встроенный «Тестер стратегий» `Pro 5-Axis` с `open[i+1]`, A/B фильтрами, 70/30 OOS и `createSeriesMarkers`).
+1. **P0 — Комплекс индикаторов, подсказок и Тестера стратегий «Графика» (Этап 1 ✅ `3e5e017` → Этап 2 ✅ `4cbc52f` → в работе Этап 3):**
+   - Этап 3: `docs/ai/spec-chart-backtest-stage3.md` ред. 2 (встроенный «Тестер стратегий» `Pro 5-Axis` с `open[i+1]`, A/B фильтрами, 70/30 OOS и `createSeriesMarkers`).
 2. **P0 — Доработка Channel / Fib + настройка цветов разметки (`docs/ai/spec-chart-drawings-v2.md`):** закоммитить ТЗ на `origin/master` и передать кодеру.
 3. **P1 (приёмка владельца):** будний смок минутного контура в понедельник `10:00 МСК` (включая live-обновление с новыми панелями Этапа 1–2) + ручной браузерный смок.
 4. **P1 (параллельно) — `TD-31`** (`server/write-session.ts` rate-limit) и актуализация `docs/ai/coder.md`.
 5. **P2 — Разбиение `src/styles/chart-workspace.css` (398 стр. > 300) + `TD-30`, `TD-36`…`TD-50` + унификация 8 GET-only модулей на `api-client.ts` + Этап 4 родмапа (`Pro AVWAP/TWAP` и ATR-дивергенции).**
+
+## Журнал решений (новая верхняя запись)
+
+- **2026-12-13 — Принят Этап 2 Pro-индикаторов (`10feda9` → `4cbc52f`, 766 тестов) и выдано ТЗ Этапа 3 ред. 2 (`docs/ai/spec-chart-backtest-stage3.md`, база `4cbc52f`).**
+  Этап 2 сдан чисто с 0 блокеров: все бюджеты соблюдены, `766/766` тестов (+15 новых), обе темы просмотрены — долг Этапа 1 по светлой теме закрыт. По вопросу кодера о `DXY (dx.f)` vs `IMOEX`: триггер загрузки `IMOEX` правильно ограничен акциями MOEX (сравнивать DXY с IMOEX экономически бессмысленно), попутно в Этапе 3 добавлена 1-строчная страховка, чтобы уже закешированный `IMOEX` не подмешивался к не-MOEX тикерам. ТЗ Этапа 3 актуализировано под `4cbc52f` (`obv-icalc.ts` вместо несуществующего `clean-obv.ts`, согласование `createSeriesMarkers` с маркерами OBV-iCalc + сортировка по `time`, новый `chart-backtest.css` без правок `chart-workspace.css`, ленивый `ensureBenchmark` при `useRsFilter`, поимённый `git add`) и выдано полным текстом в чат.
 
 ## Правила для будущих ТЗ (уроки и ловушки)
 
@@ -43,6 +45,8 @@
 
 ## Журнал решений
 
+- **2026-12-13 — Принят Этап 2 Pro-индикаторов (`10feda9` → `4cbc52f`, 766 тестов) и выдано ТЗ Этапа 3 ред. 2 (`docs/ai/spec-chart-backtest-stage3.md`, база `4cbc52f`).**
+  Этап 2 сдан чисто с 0 блокеров: все бюджеты соблюдены, `766/766` тестов (+15 новых), обе темы просмотрены — долг Этапа 1 по светлой теме закрыт. По вопросу кодера о `DXY (dx.f)` vs `IMOEX`: триггер загрузки `IMOEX` правильно ограничен акциями MOEX, попутно в Этапе 3 добавлена 1-строчная страховка, чтобы уже закешированный `IMOEX` не подмешивался к не-MOEX тикерам. ТЗ Этапа 3 актуализировано под `4cbc52f` и выдано полным текстом в чат.
 - **2026-12-13 — Принят Этап 1 Pro-индикаторов (`c252550` → `6e6b24f` → `1415ad4` → `3e5e017`, 751 тест) и выдано ТЗ Этапа 2 ред. 2 (`docs/ai/spec-chart-indicators-stage2.md`, база `3e5e017`).**
   Этап 1 выполнен чисто: разгружены `ChartView.vue` (`298 → 239`), `ChartToolbar.vue` (`296 → 229`), `useChartRender.ts` (`299 → 219`), все файлы `< 300`, функции `< 80`, статические гейты `0`, `751/751` тестов. Все 6 осознанных отклонений кодера приняты. Инцидент с `git add -A` (захват параллельного WIP владельца) оперативно закрыт в `3e5e017` без force-push; правило «стейджить файлы строго поимённо» закреплено в памяти и в Шаге 0 Этапа 2. Предсуществующий техдолг `src/styles/chart-workspace.css` (398 стр. > 300) поставлен в P2. Обязательный смок светлой темы перенесён в DoD Этапа 2. ТЗ Этапа 2 актуализировано под модули `3e5e017` и выдано полным текстом в чат.
 - **2026-12-13 — Расширен родмап до 4 этапов (`docs/plan-chart-indicators-roadmap.md` ред. 3) и выпущены ТЗ Этапов 1–3 (`spec-chart-indicators-stage1.md` ред. 2, `spec-chart-indicators-stage2.md`, `spec-chart-backtest-stage3.md`, синхр. с `HEAD b9d7420`).**
