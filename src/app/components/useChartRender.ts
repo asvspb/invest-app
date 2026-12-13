@@ -115,7 +115,8 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
       let slot = lower.find((item) => item.kind === kind);
       if (!slot) {
         const paneIndex = api0.panes().length;
-        const series = api0.addSeries(LineSeries, { lineWidth: 2, priceLineVisible: false, visible: false }, paneIndex);
+        // Серия всегда visible:true, видимость — только панелью: visible:false не рисуется даже во включённой панели (регресс 40d661b).
+        const series = api0.addSeries(LineSeries, { lineWidth: 2, priceLineVisible: false }, paneIndex);
         if (kind === "obv-icalc") divMarkers.set(kind, createSeriesMarkers<Time>(series, []));
         const pane = api0.panes()[paneIndex];
         pane?.setStretchFactor(LOWER_STRETCH);
