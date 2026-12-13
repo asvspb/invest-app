@@ -22,6 +22,8 @@ const props = defineProps<{
   showEma20: boolean;
   showObv: boolean;
   showObvICalc: boolean;
+  /** Инверсия сигналов OBV-iCalc: Bear-дивергенции выдаются как Bull и наоборот. */
+  obvICalcInvert: boolean;
   showRs: boolean;
   seriesKind: "ohlc" | "line";
   maStyles: Record<MaKey, MaStyle>;
@@ -49,6 +51,7 @@ const emit = defineEmits<{
   "update:showEma20": [value: boolean];
   "update:showObv": [value: boolean];
   "update:showObvICalc": [value: boolean];
+  "update:obvICalcInvert": [value: boolean];
   "update:showRs": [value: boolean];
   "update:customError": [value: string];
   "update:seriesKind": [value: "ohlc" | "line"];
@@ -247,6 +250,11 @@ const timerFace = computed((): { offset: number; handX: number; handY: number; f
                 <option v-for="w in [1, 2, 3, 4]" :key="w" :value="w">{{ w }}px</option>
               </select>
             </template>
+            <label v-else-if="item.key === 'showObvICalc'" class="tv-popover-label tv-popover-sub">
+              <input type="checkbox" :checked="props.obvICalcInvert" aria-label="Инвертировать Bull/Bear"
+                @change="emit('update:obvICalcInvert', !props.obvICalcInvert)" />
+              Инвертировать Bull/Bear
+            </label>
           </div>
         </div>
       </div>

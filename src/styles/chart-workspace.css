@@ -88,6 +88,7 @@ input.tv-custom-input { flex: none; }
 
 .tv-popover-item {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem;
   padding: 0.25rem 0.4rem;
@@ -96,6 +97,7 @@ input.tv-custom-input { flex: none; }
   color: var(--color-text-primary);
 }
 .tv-popover-label { display: flex; align-items: center; gap: 0.45rem; flex: 1; cursor: pointer; white-space: nowrap; }
+.tv-popover-sub { flex-basis: 100%; font-size: 0.85em; opacity: 0.85; padding-left: 1.4rem; }
 .tv-ma-color { width: 22px; height: 20px; padding: 0; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: transparent; cursor: pointer; }
 .tv-ma-width { height: 22px; font-size: 0.75rem; padding: 0 2px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text-primary); }
 

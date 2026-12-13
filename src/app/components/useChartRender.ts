@@ -75,6 +75,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   /** Вид основной серии: переключается при выборе другого инструмента. */
   let mainKind: ChartSeriesKind = "ohlc";
   let lastCandleStyle: CandleStyle | undefined, lastCandles: ChartRenderInput["candles"] | null = null;
+  let lastICalc: ObvICalcResult | null = null; // последний отрисованный OBV-iCalc (меняется и от флагов, не только от свечей)
   /** Слоты оверлеев по ключу индикатора: видимость/данные жёстко привязаны к нему. */
   const overlaySlots = new Map<OverlayKey, OverlaySlot>();
   let lower: LowerSeries[] = [];
@@ -211,21 +212,20 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     }
     lower.forEach((item) => {
       // Видимой серии данные нужны свежие; скрытой — ничего (setData([]) сбрасывает шкалу).
-      if (!kinds.includes(item.kind) || (item.loaded && !dataChanged)) return;
+      if (!kinds.includes(item.kind)) return;
       if (item.kind === "obv-icalc") {
-        const icalc = input.obvICalc!;
+        // obvICalc — новый объект и при свечах, и при флагах (инверсия): сравнение по ссылке.
+        const icalc = input.obvICalc!; if (item.loaded && !dataChanged && icalc === lastICalc) return; else lastICalc = icalc;
         item.series.setData(toValuesStyled(icalc.points.map((p) => ({ date: p.date, value: p.value, color: regimeColor(p.regime) }))));
         const markers: SeriesMarker<Time>[] = icalc.divergences.map((d) => ({
           time: d.date as Time,
-          position: d.kind === "bull" ? "belowBar" : "aboveBar",
-          shape: d.kind === "bull" ? "arrowUp" : "arrowDown",
-          color: regimeColor(d.kind === "bull" ? "breakout-up" : "breakout-down"),
-          text: d.kind === "bull" ? "Bull" : "Bear",
+          position: d.kind === "bull" ? "belowBar" : "aboveBar", shape: d.kind === "bull" ? "arrowUp" : "arrowDown",
+          color: regimeColor(d.kind === "bull" ? "breakout-up" : "breakout-down"), text: d.kind === "bull" ? "Bull" : "Bear",
         }));
         divMarkers.get(item.kind)?.setMarkers(markers);
-        item.loaded = true;
-        return;
+        item.loaded = true; return;
       }
+      if (item.loaded && !dataChanged) return;
       item.series.setData(toValues(item.kind === "obv" ? input.obv ?? [] : input.rs ?? []));
       item.loaded = true;
     });
@@ -290,7 +290,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     overlaySlots.clear();
     lower = [];
     divMarkers.clear();
-    lastCandles = null;
+    lastCandles = null; lastICalc = null;
   }
 
   onUnmounted(dispose);

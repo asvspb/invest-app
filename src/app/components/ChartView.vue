@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { DRAWING_TOOL_POINTS } from "@shared/chart-geometry";
 import { calculateEMA, calculateOBV, calculateSMA, rsChangePct, type IndicatorPoint, type RsPoint } from "@shared/indicators";
-import { calculateObvICalc } from "@shared/obv-icalc";
+import { calculateObvICalc, OBV_ICALC_DEFAULTS } from "@shared/obv-icalc";
 import { formatDecimal } from "@shared/format";
 import ChartFloatingLegend, { type LegendIndicator } from "./ChartFloatingLegend.vue";
 import ChartToolbar, { type MaKey, type MaStyle } from "./ChartToolbar.vue";
@@ -29,18 +29,17 @@ const ICALC_REGIME_RU = { "breakout-up": "Бычий пробой", "breakout-do
 const { ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, lagDays, seriesKind, unit, refresh, rsPoints } = useChartData();
 
 const showEma20 = ref(false), showSma50 = ref(false), showSma200 = ref(false);
-const showObv = ref(false), showObvICalc = ref(false);
+const showObv = ref(false), showObvICalc = ref(false), obvICalcInvert = ref(false);
 /** Панель относительной силы (IMOEX RS) — включена по умолчанию там, где есть пара. */
 const showRs = ref(true);
 const isFullscreen = ref(false), customError = ref("");
+const candleModalOpen = ref(false), candleStyle = ref<CandleStyle>(loadCandleStyle());
 const chartEl = ref<HTMLDivElement | null>(null);
 const { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar } = useChartRender(chartEl);
 const barDates = computed(() => candles.value.map((c) => c.date));
 const drawings = useChartDrawings({ api, el: chartEl, ticker, barDates });
 const { tool, selectedId, selectedColor, selectedOpacity, selectedTool, draft } = drawings;
 useChartVerticalPan({ api, el: chartEl, tool });
-
-const candleModalOpen = ref(false), candleStyle = ref<CandleStyle>(loadCandleStyle());
 
 function updateCandleStyle(next: CandleStyle): void {
   candleStyle.value = next;
@@ -73,7 +72,7 @@ const overlays = computed((): Overlay[] => {
 
 /** Дата последнего бара ряда — её показываем рядом с источником. */
 const lastBarDate = computed(() => candles.value.at(-1)?.date ?? "");
-const obv = computed(() => calculateOBV(candles.value)), icalc = computed(() => calculateObvICalc(candles.value));
+const obv = computed(() => calculateOBV(candles.value)), icalc = computed(() => calculateObvICalc(candles.value, { ...OBV_ICALC_DEFAULTS, invertSignals: obvICalcInvert.value }));
 const obvUnavailable = computed(() =>
   (showObv.value && !obv.value.hasVolume) || (showObvICalc.value && !icalc.value.hasVolume));
 const rsShown = computed(() => showRs.value && hasRsPane(ticker.value) && rsPoints.value.length > 0);
@@ -257,7 +256,7 @@ watch(chartInput, (input) => {
   <div class="tv-shell" :class="{ 'tv-fullscreen': isFullscreen }">
     <ChartToolbar v-model:ticker="ticker" v-model:tf="tf" v-model:provider="provider" v-model:show-ema20="showEma20"
       v-model:show-sma50="showSma50" v-model:show-sma200="showSma200" v-model:show-obv="showObv"
-      v-model:show-obv-i-calc="showObvICalc"
+      v-model:show-obv-i-calc="showObvICalc" v-model:obv-i-calc-invert="obvICalcInvert"
       v-model:series-kind="seriesKind"
       v-model:show-rs="showRs"
       :ma-styles="maStyles" @update:ma-style="updateMaStyle"

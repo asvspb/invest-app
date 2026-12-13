@@ -102,6 +102,21 @@ describe("calculateObvICalc — MA, BB, Z-score и режим", () => {
     const result = calculateObvICalc(data, OBV_ICALC_DEFAULTS);
     expect(result.spikes).toBe(1);
   });
+  it("invertSignals меняет метки bull↔bear, не трогая даты", () => {
+    // Классическая бычья дивергенция: цена делает более низкий лоу (глубокая тень),
+    // OBV — более высокое дно. 20 баров, объём 100 у каждого.
+    const closes = [36, 34, 32, 30, 28, 26, 24, 22, 28, 34, 42, 46, 52, 48, 44, 40, 46, 52, 58, 64];
+    const data = candles(closes.map((c, i) => {
+      const low = i === 15 ? 10 : i === 7 ? 20 : c - 1;
+      return [c - 1, c + 1, low, c, 100] as [number, number, number, number, number];
+    }));
+    const classic: ObvICalcParams = { ...OBV_ICALC_DEFAULTS, volCap: false, weight: "classic", ma: "none", maLen: 2 };
+    const base = calculateObvICalc(data, classic).divergences;
+    expect(base).toContainEqual({ date: data[15]!.date, kind: "bull" });
+    const flipped = calculateObvICalc(data, { ...classic, invertSignals: true }).divergences;
+    expect(flipped.map((d) => d.date)).toEqual(base.map((d) => d.date));
+    expect(flipped).toContainEqual({ date: data[15]!.date, kind: "bear" });
+  });
 });
 
 describe("findDivergences — пивоты и подтверждение", () => {
