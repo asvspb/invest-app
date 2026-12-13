@@ -29,9 +29,10 @@ const props = defineProps<{
   source: string;
   cached: boolean;
   stale: boolean;
+  /** Unix-мс следующего планового опроса живых котировок (0 — не запланирован). */
+  nextPollAt: number;
     lagDays: number;
   lastTradeDate: string;
-  isFullscreen: boolean;
   /** Format error of the custom ticker input; rendered in the toast layer of the view. */
   customError: string;
 }>();
@@ -46,11 +47,9 @@ const emit = defineEmits<{
   "update:showObv": [value: boolean];
   "update:showRs": [value: boolean];
   "update:customError": [value: string];
-  "update:isFullscreen": [value: boolean];
   "update:seriesKind": [value: "ohlc" | "line"];
   "update:maStyle": [key: MaKey, patch: Partial<MaStyle>];
   refresh: [];
-  resetScale: [];
 }>();
 
 const CUSTOM_ERROR_TEXT = "формат: SECID.TQBR, например SBER.TQBR";
@@ -179,6 +178,15 @@ onUnmounted(() => {
   document.removeEventListener("pointerdown", closeOnOutside, true);
   window.removeEventListener("keydown", onKeydown);
 });
+
+/* Отсчёт до планового обновления котировок: тикаем раз в секунду, пока вкладка открыта. */
+const nowTick = ref(Date.now());
+const tickTimer = setInterval(() => { nowTick.value = Date.now(); }, 1000);
+onUnmounted(() => { clearInterval(tickTimer); });
+const refreshIn = computed((): number | null => {
+  if (props.provider !== "auto" || props.nextPollAt <= 0) return null;
+  return Math.max(0, Math.ceil((props.nextPollAt - nowTick.value) / 1000));
+});
 </script>
 
 <template>
@@ -255,28 +263,15 @@ onUnmounted(() => {
             @click="selectProvider(p.value)">{{ p.label }}</button>
         </div>
       </div>
-      <button type="button" class="tv-rail-btn" aria-label="Сбросить масштаб" title="Сбросить масштаб"
-        @click="emit('resetScale')">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
-          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>
-      </button>
       <button type="button" class="tv-rail-btn" :disabled="loading" aria-label="Обновить" title="Обновить"
         @click="emit('refresh')">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
       </button>
-      <button type="button" class="tv-rail-btn" :aria-pressed="isFullscreen"
-        :aria-label="isFullscreen ? 'Свернуть' : 'Во весь экран'" :title="isFullscreen ? 'Свернуть' : 'Во весь экран'"
-        @click="emit('update:isFullscreen', !isFullscreen)">
-        <svg v-if="!isFullscreen" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5" /></svg>
-        <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M3 8h5V3M21 8h-5V3M3 16h5v5M21 16h-5v5" /></svg>
-      </button>
+      <!-- Отсчёт до следующего планового обновления живой котировки (1 мин). -->
+      <span v-if="refreshIn !== null" class="tv-refresh-timer" title="Секунд до следующего обновления котировок"
+        data-testid="chart-refresh-timer">{{ refreshIn }}</span>
     </div>
   </div>
 </template>

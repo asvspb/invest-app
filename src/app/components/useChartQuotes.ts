@@ -4,7 +4,7 @@
  * На скрытой вкладке и при ручном выборе провайдера опрос не идёт.
  */
 
-import { onUnmounted, watch, type Ref } from "vue";
+import { onUnmounted, ref, watch, type Ref } from "vue";
 import { applyLiveBarInPlace, type LiveQuote } from "@shared/quote-merge";
 import { setLiveQuoteSource } from "./chart-live-source";
 import type { Candle } from "@shared/indicators";
@@ -48,7 +48,14 @@ export interface UseChartQuotesInput {
 }
 
 
-export function useChartQuotes(input: UseChartQuotesInput): void {
+export interface UseChartQuotesResult {
+  /** Unix-мс следующего планового опроса (0 — опрос ещё не был запланирован). */
+  nextPollAt: Ref<number>;
+}
+
+export function useChartQuotes(input: UseChartQuotesInput): UseChartQuotesResult {
+  /** Время следующего опроса — для таймера обратного отсчёта в тулбаре. */
+  const nextPollAt = ref(0);
   let timer: ReturnType<typeof setInterval> | null = null;
   let controller: AbortController | null = null;
 
@@ -58,6 +65,7 @@ export function useChartQuotes(input: UseChartQuotesInput): void {
 
   async function poll(): Promise<void> {
     if (!isPolling()) return;
+    nextPollAt.value = Date.now() + POLL_INTERVAL_MS;
     const tickers = [...new Set([input.ticker.value, input.peer.value])].filter(Boolean);
     if (tickers.length === 0) return;
     controller?.abort();
@@ -150,4 +158,5 @@ export function useChartQuotes(input: UseChartQuotesInput): void {
   start();
   // Первый запрос — сразу, а не через минуту: график не должен ждать интервал.
   void poll();
+  return { nextPollAt };
 }

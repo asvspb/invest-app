@@ -4,11 +4,15 @@ import type { ChartDrawingTool } from "@shared/chart-geometry";
 defineProps<{
   tool: ChartDrawingTool | null;
   hasSelection: boolean;
+  /** Полноэкранный режим графика (кнопка внизу рейла). */
+  isFullscreen: boolean;
 }>();
 
 const emit = defineEmits<{
   "update:tool": [value: ChartDrawingTool | null];
   deleteSelected: [];
+  resetScale: [];
+  "update:isFullscreen": [value: boolean];
 }>();
 
 const SVG_ATTRS = {
@@ -52,6 +56,21 @@ const TOOLS: Array<{ value: ChartDrawingTool; label: string }> = [
       aria-label="Удалить выделенную фигуру" @click="emit('deleteSelected')">
       <svg v-bind="SVG_ATTRS" aria-hidden="true">
         <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+    </button>
+    <!-- Вид и масштаб — прижаты к нижнему краю рейла. -->
+    <span class="tv-rail-sep tv-rail-sep-end" aria-hidden="true"></span>
+    <button type="button" class="tv-rail-btn" aria-label="Сбросить масштаб" title="Сбросить масштаб"
+      @click="emit('resetScale')">
+      <svg v-bind="SVG_ATTRS" aria-hidden="true">
+        <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>
+    </button>
+    <button type="button" class="tv-rail-btn" :aria-pressed="isFullscreen"
+      :aria-label="isFullscreen ? 'Свернуть' : 'Во весь экран'" :title="isFullscreen ? 'Свернуть' : 'Во весь экран'"
+      @click="emit('update:isFullscreen', !isFullscreen)">
+      <svg v-if="!isFullscreen" v-bind="SVG_ATTRS" aria-hidden="true">
+        <path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5" /></svg>
+      <svg v-else v-bind="SVG_ATTRS" aria-hidden="true">
+        <path d="M3 8h5V3M21 8h-5V3M3 16h5v5M21 16h-5v5" /></svg>
     </button>
   </div>
 </template>

@@ -214,7 +214,7 @@ function onCanvasDoubleClick(event: MouseEvent): void {
   if (inMainPlot) candleModalOpen.value = true;
 }
 
-useChartQuotes({
+const { nextPollAt } = useChartQuotes({
   ticker,
   peer: computed(() => (hasRsPane(ticker.value) ? rsPeer(ticker.value) : "")),
   provider,
@@ -261,9 +261,9 @@ watch(chartInput, (input) => {
       v-model:series-kind="seriesKind"
       v-model:show-rs="showRs"
       :ma-styles="maStyles" @update:ma-style="updateMaStyle"
-      v-model:is-fullscreen="isFullscreen" v-model:custom-error="customError" :loading="loading" :source="source"
-      :cached="cached" :stale="stale" :lag-days="lagDays" :last-trade-date="lastBarDate"
-      @refresh="refresh(true)" @reset-scale="resetView" />
+      v-model:custom-error="customError" :loading="loading" :source="source"
+      :cached="cached" :stale="stale" :lag-days="lagDays" :last-trade-date="lastBarDate" :next-poll-at="nextPollAt"
+      @refresh="refresh(true)" />
     <div class="tv-body">
       <div class="tv-stage">
         <ChartFloatingLegend :ticker="ticker" :loading="loading" :candle="legendCandle"
@@ -292,8 +292,8 @@ watch(chartInput, (input) => {
             {{ item.text }}</div>
         </div>
       </div>
-      <ChartToolRail v-model:tool="tool" :has-selection="selectedId !== null"
-        @delete-selected="drawings.removeSelected()" />
+      <ChartToolRail v-model:tool="tool" :has-selection="selectedId !== null" :is-fullscreen="isFullscreen"
+        @delete-selected="drawings.removeSelected()" @reset-scale="resetView" @update:is-fullscreen="isFullscreen = $event" />
     </div>
   </div>
 </template>
