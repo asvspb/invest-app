@@ -166,17 +166,27 @@ input.tv-custom-input { flex: none; }
 /* Вид и масштаб (сброс/полный экран) — прижаты к нижнему краю рейла. */
 .tv-rail-sep-end { margin-top: auto; }
 
-/* Отсчёт секунд до планового обновления котировок (рядом с «Обновить»). */
-.tv-refresh-timer {
-  min-width: 2.4ch;
-  text-align: center;
-  font-size: 0.72rem;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-muted);
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius-sm);
-  padding: 2px 4px;
+/* Таймер обновления котировок: циферблат — кольцо тает, стрелка делает оборот. */
+.tv-timer-track {
+  fill: none;
+  stroke: var(--color-divider);
+  stroke-width: 2;
 }
+.tv-timer-ring {
+  fill: none;
+  stroke: var(--color-primary);
+  stroke-width: 2;
+  stroke-linecap: round;
+  /* Старт кольца — с 12 часов. */
+  transform: rotate(-90deg);
+  transform-origin: 10px 10px;
+}
+.tv-timer-hand {
+  stroke: var(--color-text-muted);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+}
+.tv-timer-dot { fill: var(--color-text-muted); }
 
 /* ---------- Floating legend ---------- */
 

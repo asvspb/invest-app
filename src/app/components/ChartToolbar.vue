@@ -187,6 +187,22 @@ const refreshIn = computed((): number | null => {
   if (props.provider !== "auto" || props.nextPollAt <= 0) return null;
   return Math.max(0, Math.ceil((props.nextPollAt - nowTick.value) / 1000));
 });
+
+/* Циферблат таймера: кольцо тает по ходу минуты, стрелка делает оборот за цикл. */
+const TIMER_R = 8;
+const TIMER_RING_LEN = 2 * Math.PI * TIMER_R;
+const timerFace = computed((): { offset: number; handX: number; handY: number } | null => {
+  const left = refreshIn.value;
+  if (left === null) return null;
+  const POLL_INTERVAL_S = 60;
+  const angle = ((POLL_INTERVAL_S - left) / POLL_INTERVAL_S) * 2 * Math.PI - Math.PI / 2;
+  return {
+    // dashoffset растёт по мере времени — кольцо тает к моменту обновления.
+    offset: TIMER_RING_LEN * (1 - left / POLL_INTERVAL_S),
+    handX: 10 + (TIMER_R - 1.5) * Math.cos(angle),
+    handY: 10 + (TIMER_R - 1.5) * Math.sin(angle),
+  };
+});
 </script>
 
 <template>
@@ -269,9 +285,15 @@ const refreshIn = computed((): number | null => {
           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
       </button>
-      <!-- Отсчёт до следующего планового обновления живой котировки (1 мин). -->
-      <span v-if="refreshIn !== null" class="tv-refresh-timer" title="Секунд до следующего обновления котировок"
-        data-testid="chart-refresh-timer">{{ refreshIn }}</span>
+      <!-- Таймер планового обновления котировок: циферблат со секундной стрелкой. -->
+      <svg v-if="timerFace !== null" class="tv-refresh-timer" data-testid="chart-refresh-timer" width="18"
+        height="18" viewBox="0 0 20 20" role="img" aria-label="До следующего обновления котировок">
+        <circle class="tv-timer-track" cx="10" cy="10" :r="8" />
+        <circle class="tv-timer-ring" cx="10" cy="10" :r="8" :stroke-dasharray="TIMER_RING_LEN.toFixed(2)"
+          :stroke-dashoffset="timerFace.offset.toFixed(2)" />
+        <line class="tv-timer-hand" x1="10" y1="10" :x2="timerFace.handX.toFixed(2)" :y2="timerFace.handY.toFixed(2)" />
+        <circle class="tv-timer-dot" cx="10" cy="10" r="1.2" />
+      </svg>
     </div>
   </div>
 </template>
