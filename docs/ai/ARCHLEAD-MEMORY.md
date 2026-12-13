@@ -108,3 +108,9 @@
 - **Рантайм и пакетный менеджер:** `npm` вместо `pnpm`, один процесс `0.0.0.0:3000` (`vite build && tsx server/server.ts`), SPA fallback в `server/server.ts`.
 - **Сеть к MOEX:** per-host лимит параллельности `MAX_CONCURRENT_PER_HOST = 2`, таймаут `10s` после слота, `HOST_FAILURE_THRESHOLD = 3` (`server/http.ts`).
 - **Прогрев и холодный старт:** `market`, `book` и `chart` монтируются отложенно (`src/app/mount.ts`), `ensureWeekSnapshot()` (`server/sectorRoutes.ts`) распараллелен и дедуплицирован; `server/sector-data.ts` использует `isHostCoolingDown` из `server/http.ts`.
+
+## Приёмка ТЗ volume-soft-filter (2026-12-14)
+
+- **ПРИНЯТО ПОЛНОСТЬЮ**: `e44c540` (реализация) + `63993fd` (фикс по ревью), 790/790 тестов, 0 блокеров.
+- Фикс-коммит: знаковая distAtr + знаки Short-ветки exhaustionCheck (`<= -1.8`, `rsiSlope > 0`), удалено мёртвое `OpenPosition.exhaustionArmed`, weightedScorePct в SignalReport и шапке ChartSignalPanel («Баланс: X %»), смок справок ? Volume/OBV.
+- **Пороги useExhaustionGuard оставлены консервативными** (A/B дельта 0 на SBER/xauusd — детектор не взвёлся на реальной истории; Supertrend выходит раньше). Повышение чувствительности — отдельная короткая задача по решению владельца.
