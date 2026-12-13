@@ -188,4 +188,33 @@ describe("useExhaustionGuard — детектор выдыхания", () => {
     const without = runProBacktest(noVol, tf, config(false));
     expect(withGuard.trades.length).toBe(without.trades.length);
   });
+
+  /** Шорт: падение до перегрева, затем плоский отскок (RSI разворачивается вверх, RVOL тонкий). */
+  const buildShort = (bounceStep: number): Candle[] => {
+    const closes: number[] = [];
+    let price = 200;
+    for (let i = 0; i < 60; i += 1) { price -= 0.3; closes.push(price); } // база вниз
+    for (let i = 0; i < 35; i += 1) { price -= 1.5; closes.push(price); } // импульс падения (шорт)
+    for (let i = 0; i < 12; i += 1) { price += bounceStep; closes.push(price); } // отскок: выдыхание падения при step>0
+    for (let i = 0; i < 2; i += 1) { price += 11; closes.push(price); } // ралли → breach DC 20 тем же баром, где флипается ST
+    return closes.map((close, i) => {
+      const vol = i >= 95 && i < 107 ? 40 : 2000; // тонкий объём на отскоке
+      const range = vol === 40 ? 0.7 : 1;
+      return { date: `d${String(i).padStart(3, "0")}`, open: close - range / 4, high: close + range / 2, low: close - range / 2, close, volume: vol };
+    });
+  };
+  const shortConfig = (useGuard: boolean): BacktestConfig => breakoutOnly({
+    useExhaustionGuard: useGuard, exitSystem: "supertrend", useRvolFilter: false,
+    useAntiChase: false, useFlatFilter: false, allowShort: true, slippageBps: 0,
+  });
+
+  it("шорт: выдыхание = разворот RSI вверх при тонком объёме → выход «Выдыхание (DC 20)»", () => {
+    const result = runProBacktest(buildShort(0.08), tf, shortConfig(true));
+    const exh = result.trades.filter((t) => t.side === "short" && t.exitReason.includes("Выдыхание"));
+    expect(exh.length).toBeGreaterThan(0);
+  });
+  it("шорт: при затухающем вниз RSI (slope < 0) выдыхания нет — тренд ещё силён", () => {
+    const result = runProBacktest(buildShort(-0.08), tf, shortConfig(true));
+    expect(result.trades.filter((t) => t.exitReason.includes("Выдыхание"))).toHaveLength(0);
+  });
 });

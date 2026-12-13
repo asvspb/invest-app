@@ -48,6 +48,8 @@ export interface SignalReport {
   axes: AxisState[];
   insights: ConfluenceInsight[];
   availableAxes: number;
+  /** Взвешенный баланс осей −100..+100 (веса 40/20/15/15/10, ренормализация по доступным). */
+  weightedScorePct: number;
   /** Уровень отмены идеи из Pro Supertrend (null = ST выключен или прогрев). */
   stopLevel: StopLevel | null;
   donchianPosPct: number | null;
@@ -245,7 +247,7 @@ export function buildSignalReport(inputs: SignalInputs): SignalReport {
   const insights = inputs.candles.length > 0 ? evaluateConfluence(buildConfluenceContext(inputs, axes)) : [];
   const { verdict, verdictText, availableAxes } = overallVerdict(axes, insights);
   return {
-    verdict, verdictText, axes, insights, availableAxes,
+    verdict, verdictText, axes, insights, availableAxes, weightedScorePct: weightedScorePct(axes),
     stopLevel: stopLevelOf(inputs.supertrend, inputs.candles.at(-1)?.close ?? 0),
     donchianPosPct: inputs.donchian?.at(-1)?.posPct ?? null,
     isSqueeze: inputs.bb?.at(-1)?.isSqueeze ?? false,

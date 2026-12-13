@@ -39,7 +39,7 @@ function axisBadge(axis: AxisState): string {
       <span class="tv-sig-verdict">{{ report.verdictText }}</span>
       <button type="button" class="tv-sig-close" aria-label="Закрыть разбор сигналов" @click="emit('close')">✕</button>
     </div>
-    <div class="tv-sig-count">Согласованность: {{ report.availableAxes }} из {{ axes.length }} осей (остальные — нет данных)</div>
+    <div class="tv-sig-count">Согласованность: {{ report.availableAxes }} из {{ axes.length }} осей · Баланс: {{ report.weightedScorePct > 0 ? "+" : "" }}{{ report.weightedScorePct }} %</div>
     <div v-if="report.stopLevel" class="tv-sig-card tv-sig-kind-warning">
       <div class="tv-sig-card-title">Уровень отмены идеи (Pro Supertrend)</div>
       <p>{{ stopLevelText }}<template v-if="report.donchianPosPct !== null"> · DC {{ Math.round(report.donchianPosPct) }} %</template><template v-if="report.isSqueeze"> · Squeeze</template></p>

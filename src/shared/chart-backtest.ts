@@ -26,8 +26,6 @@ interface OpenPosition {
   entryDate: string; entryIndex: number; entryPrice: number;
   qty: number; entryFee: number; entryReason: string;
   cashReserve: number; notional: number; // резерв капитала после входа (long)
-  /** Детектор выдыхания взведён → выход подтянут к Donchian 20. */
-  exhaustionArmed: boolean;
 }
 
 const MIN_WARMUP = 55;
@@ -165,7 +163,7 @@ function openAt(candle: Candle, i: number, side: "long" | "short", reason: strin
   const entryFee = notional * (config.commissionPct / 100);
   return {
     side, entryDate: candle.date, entryIndex: i, entryPrice: fill, qty,
-    entryFee, entryReason: reason, exhaustionArmed: false,
+    entryFee, entryReason: reason,
     cashReserve: side === "long" ? Math.max(0, cash - notional - entryFee) : cash,
     notional,
   };
@@ -211,17 +209,20 @@ function exhaustionCheck(
   const rsiSlope = ctx.rsi[i]?.slope ?? 0;
   const ema = ctx.ema20[i]?.value ?? null;
   const robustAtr = ctx.atr[i]?.robustAtr ?? null;
-  const distAtr = ema !== null && robustAtr !== null && robustAtr > 0 ? Math.abs(close - ema) / robustAtr : 0;
-  const profit = position.side === "long"
+  // Знаковая дистанция: у прибыльного шорта цена ниже EMA 20 → distAtr отрицательный.
+  const distAtr = ema !== null && robustAtr !== null && robustAtr > 0 ? (close - ema) / robustAtr : 0;
+  const long = position.side === "long";
+  const profit = long
     ? (close - position.entryPrice) / position.entryPrice
     : (position.entryPrice - close) / position.entryPrice;
   const outflow = isObvBearishOutflow(obvPoint);
   const inflow = isObvBullishInflow(obvPoint);
-  const weakVolume = rvol !== null && rvol < EXHAUSTION_RVOL_LOW && rsiSlope < 0;
-  const overheat = position.side === "long"
+  // Выдыхание = разворот RSI против позиции: у лонга затухание (slope<0), у шорта — вверх (slope>0).
+  const weakVolume = rvol !== null && rvol < EXHAUSTION_RVOL_LOW && (long ? rsiSlope < 0 : rsiSlope > 0);
+  const overheat = long
     ? distAtr >= EXHAUSTION_DIST_ATR || (rsi !== null && rsi >= EXHAUSTION_RSI_HIGH)
-    : distAtr >= EXHAUSTION_DIST_ATR || (rsi !== null && rsi <= EXHAUSTION_RSI_LOW);
-  if (position.side === "long") {
+    : distAtr <= -EXHAUSTION_DIST_ATR || (rsi !== null && rsi <= EXHAUSTION_RSI_LOW);
+  if (long) {
     if (armed && rvol !== null && rvol >= EXHAUSTION_RESET_RVOL && !outflow && close > prevClose) return false;
     if (profit >= EXHAUSTION_MIN_PROFIT && overheat && (outflow || weakVolume)) return true;
   } else {
