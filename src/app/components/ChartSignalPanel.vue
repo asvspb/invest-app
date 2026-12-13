@@ -2,8 +2,8 @@
 import { computed, type AxisState, type InsightKind, type SignalReport } from "vue";
 import { AXIS_LABELS, type AxisId } from "@shared/chart-indicator-guide-text";
 
-const props = defineProps<{ report: SignalReport }>();
-const emit = defineEmits<{ show: [toggleId: string]; close: [] }>();
+const props = defineProps<{ report: SignalReport; flags: Record<string, boolean> }>();
+const emit = defineEmits<{ toggle: [toggleId: string]; close: [] }>();
 
 const stopLevelText = computed((): string => {
   const st = props.report.stopLevel;
@@ -57,7 +57,8 @@ function showLabel(axis: AxisState): string { return SHOW_LABEL[axis.toggleId] ?
         <div class="tv-sig-axis-detail">{{ axis.detail }}</div>
       </div>
       <button v-if="axis.tone !== 'unavailable'" type="button" class="tv-sig-show"
-        :aria-label="`Показать ${showLabel(axis)}`" @click="emit('show', axis.toggleId)">Показать</button>
+        :aria-label="`${flags[axis.toggleId] ? 'Скрыть' : 'Показать'} ${showLabel(axis)}`"
+        @click="emit('toggle', axis.toggleId)">{{ flags[axis.toggleId] ? 'Скрыть' : 'Показать' }}</button>
     </div>
 
     <div class="tv-sig-disclaimer" role="note">

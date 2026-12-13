@@ -132,7 +132,7 @@ const legendCandle = computed(() => legendCandleOf(candles.value, activeIndex.va
 
 interface Toast { id: string; text: string; error: boolean }
 
-function showAxis(toggleId: string): void { patch({ [toggleId]: true }); } // toggleId = имя флага
+function showAxis(toggleId: string): void { patch({ [toggleId]: !flags.value[toggleId as keyof typeof flags.value] }); } // toggle = имя флага
 
 const toasts = computed((): Toast[] => buildToasts({
   tool: tool.value, arity: tool.value ? DRAWING_TOOL_POINTS[tool.value] : undefined,
@@ -227,7 +227,8 @@ watch(chartInput, (input) => {
           <p>{{ error || `Нет торговых данных для ${ticker} за выбранный период` }}</p>
           <button class="btn btn-secondary btn-sm" type="button" @click="refresh(true)">Обновить</button>
         </div>
-        <ChartSignalPanel v-if="signalsOpen && signalReport" :report="signalReport" @show="showAxis" @close="signalsOpen = false" />
+        <ChartSignalPanel v-if="signalsOpen && signalReport" :report="signalReport" :flags="flags"
+          @toggle="showAxis" @close="signalsOpen = false" />
         <ChartBacktestDrawer v-if="btOpen" :result="btResult" :config="btConfig" :ticker="ticker" :tf="tf"
           :show-markers="btShowMarkers" @close="closeBt" @patch="patchBt" @reset="resetBt"
           @update:show-markers="btShowMarkers = $event" @focus-date="(d) => scrollToDate(d, tradeDates)" />
