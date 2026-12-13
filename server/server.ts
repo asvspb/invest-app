@@ -256,7 +256,7 @@ app.listen(port, () => {
   // Фоновое обновление внешних котировок: квота провайдеров не выжигается.
   startChartExternalRefresh(getDb());
   // Минутный контур котировок: fast lane 60 с, slow lane 600 с (бесплатные источники).
-  startQuoteScheduler(getDb());
+  startQuoteScheduler();
   void initSectorMonitor().catch((e) => console.error("Sector monitor init failed:", e));
   console.log(`Investment calculator running at http://localhost:${port}`);
 });

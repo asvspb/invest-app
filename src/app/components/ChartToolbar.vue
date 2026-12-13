@@ -69,6 +69,7 @@ const SOURCE_LABELS: Record<string, string> = {
   finnhub: "Finnhub",
   cbr: "ЦБ РФ",
   cbr_zcyc: "ЦБ РФ (КБД)",
+  sqlite: "SQLite (локальный кеш)",
 };
 
 const custom = ref("");

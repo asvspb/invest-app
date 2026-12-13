@@ -5,6 +5,7 @@
  */
 
 import { bucketKey, type ChartTimeframe } from "./candles-aggregate";
+import type { Candle } from "./indicators";
 
 export interface LiveQuote {
   ticker: string;
@@ -39,12 +40,14 @@ export function mergeLiveBar(
 
   if (tf === "D") {
     if (quote.date === last.date) {
+      // Объём не перезаписываем: в истории он от внешнего дневного источника
+      // (тингo/финам), в живом баре — от биржи (Binance/MOEX). Это разные
+      // площадки, и подмена одного другим ломает шкалу ряда.
       const merged = {
         ...last,
         high: Math.max(last.high, quote.high),
         low: Math.min(last.low, quote.low),
         close: quote.close,
-        ...(quote.volume !== undefined ? { volume: quote.volume } : {}),
       };
       return { candles: [...candles.slice(0, -1), merged], changed: true };
     }
@@ -54,7 +57,6 @@ export function mergeLiveBar(
       high: quote.high,
       low: quote.low,
       close: quote.close,
-      ...(quote.volume !== undefined ? { volume: quote.volume } : {}),
     };
     return { candles: [...candles, bar], changed: true };
   }
@@ -67,7 +69,6 @@ export function mergeLiveBar(
       high: Math.max(last.high, quote.high),
       low: Math.min(last.low, quote.low),
       close: quote.close,
-      ...(quote.volume !== undefined ? { volume: quote.volume } : {}),
     };
     return { candles: [...candles.slice(0, -1), merged], changed: true };
   }
@@ -78,9 +79,35 @@ export function mergeLiveBar(
       high: quote.high,
       low: quote.low,
       close: quote.close,
-      ...(quote.volume !== undefined ? { volume: quote.volume } : {}),
     };
     return { candles: [...candles, bar], changed: true };
   }
   return null;
+}
+
+// shortcut: ряд мутируется по месту — setData() сбрасывал бы масштаб и позицию → docs/tech-debt.md (TD-50)
+/**
+ * Влить живой бар в ряд по месту: идентичность массива сохраняется, иначе
+ * render() увидит «новые данные» и вызовет setData() — это сбрасывает
+ * масштаб и позицию прокрутки графика.
+ *
+ * Возвращает слитый бар (его high/low шире исходного) или null — тогда бар
+ * неприменим (устарел относительно последнего бара, ряд пуст, бакет не
+ * совпал) и вызывающий обязан пропустить обновление серии.
+ */
+export function applyLiveBarInPlace(
+  candles: Candle[],
+  quote: LiveQuote,
+  tf: ChartTimeframe,
+): Candle | null {
+  const merged = mergeLiveBar(candles, quote, tf);
+  if (!merged) return null;
+  const last = merged.candles.at(-1);
+  if (!last) return null;
+  if (merged.candles.length > candles.length) {
+    candles.push(last);
+    return last;
+  }
+  Object.assign(candles[candles.length - 1]!, last);
+  return last;
 }

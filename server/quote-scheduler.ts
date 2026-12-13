@@ -3,8 +3,6 @@
  * slow lane (600 с), RAM-кеш последних баров и запись последнего бара в SQLite.
  */
 
-import type Database from "better-sqlite3";
-import { isHostCoolingDown } from "./http";
 import {
   fetchBinanceDailyQuote,
   fetchMoexCetsQuotes,
@@ -17,7 +15,7 @@ import {
   type QuoteBar,
 } from "./quote-providers";
 import { fetchSlowLaneQuote } from "./quote-slow-lane";
-import { resolveQuoteRoute, type QuoteRoute } from "./quote-routing";
+import { resolveQuoteRoute } from "./quote-routing";
 
 const FAST_INTERVAL_MS = 60_000;
 const SLOW_INTERVAL_MS = 600_000;
@@ -29,8 +27,10 @@ const SLOW_TICKER_PAUSE_MS = 15_000;
 const ACTIVE_TTL_MS = 3 * 60_000;
 /** Допустимое относительное изменение бара — страховка от подмены шкалы. */
 export const MAX_JUMP_RATIO = 0.30;
-/** Кеш фронтового BR-контракта: перевыбор раз в 6 ч (экспирация фьючерса). */
-const BR_SECID_TTL_MS = 6 * 60 * 60_000;
+/** Задержка стартового прогона fast lane — сервер успевает поднять БД. */
+const WARMUP_FAST_MS = 2_000;
+/** Задержка стартового прогона slow lane: медленная полоса не горит. */
+const WARMUP_SLOW_MS = 10_000;
 
 /** RAM-кеш последних баров по тикерам. */
 const cache = new Map<string, QuoteBar>();
@@ -120,24 +120,38 @@ async function applyIssBatch(
   }
 }
 
+/**
+ * Батч ISS в безопасной обёртке: сбой одного борда (таймаут, cooldown)
+ * не должен отменять остальные борды и Binance.
+ */
+async function safeBatch<T>(label: string, fn: () => Promise<T>): Promise<T | null> {
+  try {
+    return await fn();
+  } catch (error) {
+    console.warn(`Quote batch ${label}:`, (error as Error).message);
+    return null;
+  }
+}
+
 /** Fast lane: MOEX-батчи + Binance. */
 export async function runFastLane(now: Date = new Date()): Promise<void> {
   const active = new Set(activeTickersList(now));
   const extraTqbr = [...active].filter((t) => t.endsWith(".TQBR"));
 
-  const indexRows = await fetchMoexIndexQuotes();
-  const sectorRows = await fetchMoexSectorQuotes();
+  const indexRows = await safeBatch("moex-index", fetchMoexIndexQuotes);
   await delay(FAST_BATCH_PAUSE_MS);
-  const cetsRows = await fetchMoexCetsQuotes();
+  const sectorRows = await safeBatch("moex-sector", fetchMoexSectorQuotes);
   await delay(FAST_BATCH_PAUSE_MS);
-  const tqbrRows = await fetchMoexTqbrQuotes(extraTqbr);
+  const cetsRows = await safeBatch("moex-cets", fetchMoexCetsQuotes);
   await delay(FAST_BATCH_PAUSE_MS);
-  const brRow = await fetchMoexFortsBrQuote();
+  const tqbrRows = await safeBatch("moex-tqbr", () => fetchMoexTqbrQuotes(extraTqbr));
+  await delay(FAST_BATCH_PAUSE_MS);
+  const brRow = await safeBatch("moex-forts", () => fetchMoexFortsBrQuote(now));
 
-  await applyIssBatch(indexRows, now);
-  await applyIssBatch(sectorRows, now);
-  await applyIssBatch(cetsRows, now);
-  await applyIssBatch(tqbrRows, now);
+  if (indexRows) await applyIssBatch(indexRows, now);
+  if (sectorRows) await applyIssBatch(sectorRows, now);
+  if (cetsRows) await applyIssBatch(cetsRows, now);
+  if (tqbrRows) await applyIssBatch(tqbrRows, now);
   if (brRow) {
     const route = resolveQuoteRoute("cb.f");
     if (route) {
@@ -176,30 +190,39 @@ export async function runSlowLane(now: Date = new Date()): Promise<void> {
 }
 
 /** Запуск фоновых проходов; возвращает функцию остановки. */
-export function startQuoteScheduler(db: Database.Database): () => void {
+export function startQuoteScheduler(): () => void {
   let stopped = false;
   let fastRunning = false;
   let slowRunning = false;
 
-  const fastTimer = setInterval(() => {
+  const runFast = (): void => {
     if (stopped || fastRunning) return;
     fastRunning = true;
     void runFastLane().catch((error: unknown) => {
       console.warn("Quote fast lane:", (error as Error).message);
     }).finally(() => { fastRunning = false; });
-  }, FAST_INTERVAL_MS);
+  };
 
-  const slowTimer = setInterval(() => {
+  const runSlow = (): void => {
     if (stopped || slowRunning) return;
     slowRunning = true;
     void runSlowLane().catch((error: unknown) => {
       console.warn("Quote slow lane:", (error as Error).message);
     }).finally(() => { slowRunning = false; });
-  }, SLOW_INTERVAL_MS);
+  };
+
+  const fastTimer = setInterval(runFast, FAST_INTERVAL_MS);
+  const slowTimer = setInterval(runSlow, SLOW_INTERVAL_MS);
+  // Стартовый прогрев: после рестарта сервера RAM-кеш не должен быть пустым
+  // минуту (fast) и десять минут (slow).
+  const warmupFast = setTimeout(runFast, WARMUP_FAST_MS);
+  const warmupSlow = setTimeout(runSlow, WARMUP_SLOW_MS);
 
   return () => {
     stopped = true;
     clearInterval(fastTimer);
     clearInterval(slowTimer);
+    clearTimeout(warmupFast);
+    clearTimeout(warmupSlow);
   };
 }

@@ -4,8 +4,8 @@
  * На скрытой вкладке и при ручном выборе провайдера опрос не идёт.
  */
 
-import { onUnmounted, ref, watch, type Ref } from "vue";
-import { mergeLiveBar, type LiveQuote } from "@shared/quote-merge";
+import { onUnmounted, watch, type Ref } from "vue";
+import { applyLiveBarInPlace, type LiveQuote } from "@shared/quote-merge";
 import { setLiveQuoteSource } from "./chart-live-source";
 import type { Candle } from "@shared/indicators";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
@@ -48,31 +48,7 @@ export interface UseChartQuotesInput {
 }
 
 
-// shortcut: ряд мутируется по месту — setData() сбрасывал бы масштаб и позицию → docs/tech-debt.md (TD-50)
-/**
- * Влить живой бар в ряд по месту: идентичность массива сохраняется, иначе
- * render() увидит «новые данные» и вызовет setData() — это сбрасывает
- * масштаб и позицию прокрутки графика.
- */
-function applyLiveBarInPlace(
-  candles: Candle[],
-  quote: LiveQuote,
-  tf: ChartTimeframe,
-): Candle | null {
-  const merged = mergeLiveBar(candles, quote, tf);
-  if (!merged) return null;
-  const last = merged.candles.at(-1);
-  if (!last) return null;
-  if (merged.candles.length > candles.length) {
-    candles.push(last);
-    return last;
-  }
-  Object.assign(candles[candles.length - 1]!, last);
-  return last;
-}
-
 export function useChartQuotes(input: UseChartQuotesInput): void {
-  const lastTick = ref(0);
   let timer: ReturnType<typeof setInterval> | null = null;
   let controller: AbortController | null = null;
 
@@ -106,15 +82,15 @@ export function useChartQuotes(input: UseChartQuotesInput): void {
           ...(raw.volume !== undefined ? { volume: raw.volume } : {}),
         };
         if (quote.ticker === input.ticker.value) {
-          setLiveQuoteSource(raw.source);
+          setLiveQuoteSource(!raw.stale && raw.source !== "sqlite" ? raw.source : "");
           const merged = applyLiveBarInPlace(input.candles.value, quote, input.tf.value);
-          // В серию отдаём слитый бар (его high/low шире исходного).
-          input.onQuote(quote.ticker, merged ? { ...quote, ...merged } : quote);
+          // В серию отдаём только слитый бар: сырой дневной quote с другой
+          // шкалой даты (W/M/Y-бакет) LWC не примет, а пустой ряд — крашнет.
+          if (merged) input.onQuote(quote.ticker, { ...quote, ...merged });
           continue;
         }
         input.onQuote(quote.ticker, quote);
       }
-      lastTick.value = Date.now();
     } catch (error) {
       const err = error as Error;
       if (err.name !== "AbortError") console.error("Chart quotes failed:", err.message);
@@ -135,14 +111,42 @@ export function useChartQuotes(input: UseChartQuotesInput): void {
     controller = null;
   }
 
+  /** Возврат из фоновой вкладки браузера — опрос сразу, а не через минуту. */
+  function onVisibility(): void {
+    if (!document.hidden && input.active.value && input.provider.value === "auto") {
+      void poll();
+    }
+  }
+
   // Смена тикера/партнёра — сразу опрашиваем, чтобы не ждать минуту.
-  watch([input.ticker, input.peer], () => { void poll(); });
+  watch([input.ticker, input.peer], () => {
+    // Бейдж источника относится к прошлому тикеру — сбрасываем.
+    setLiveQuoteSource("");
+    void poll();
+  });
   watch(input.active, (active) => {
-    if (active) void poll();
-    else stop();
+    // Уход с вкладки гасит таймер; возврат обязан его поднять заново,
+    // иначе поллер умирает навсегда после первого переключения вкладок.
+    if (active) {
+      start();
+      void poll();
+      return;
+    }
+    stop();
+  });
+  watch(input.provider, (provider) => {
+    if (provider !== "auto") {
+      setLiveQuoteSource("");
+      return;
+    }
+    if (input.active.value) void poll();
   });
 
-  onUnmounted(stop);
+  document.addEventListener("visibilitychange", onVisibility);
+  onUnmounted(() => {
+    document.removeEventListener("visibilitychange", onVisibility);
+    stop();
+  });
   start();
   // Первый запрос — сразу, а не через минуту: график не должен ждать интервал.
   void poll();

@@ -6,6 +6,7 @@
  */
 
 import { fetchWithTimeout, isHostCoolingDown } from "./http";
+import { parseIssMarketData, type IssRow } from "./quote-iss-parse";
 import { resolveFrontBrSecid } from "./external-candles-providers";
 import {
   FAST_MOEX_CETS,
@@ -59,52 +60,16 @@ export function quotaCount(name: QuotaName): number {
   return quotaUsage[name].count;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
+/** Сброс расхода квоты (тесты). */
+export function resetQuotaUsage(): void {
+  for (const usage of Object.values(quotaUsage)) {
+    usage.day = "";
+    usage.count = 0;
+  }
 }
 
 function num(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
-}
-
-function numRow(row: unknown[] | undefined, index: number): number | null {
-  const value = row?.[index];
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-interface IssRow {
-  secid: string;
-  last: number | null;
-  open: number | null;
-  high: number | null;
-  low: number | null;
-  date: string;
-  volume?: number;
-}
-
-/** Разбор marketdata ISS: строки → SECID + котировки. */
-export function parseIssMarketData(raw: unknown): IssRow[] {
-  if (!isRecord(raw) || !isRecord(raw.marketdata)) return [];
-  const columns = raw.marketdata.columns;
-  if (!Array.isArray(columns)) return [];
-  const idx = (name: string): number => columns.indexOf(name);
-  const rows = raw.marketdata.data;
-  if (!Array.isArray(rows)) return [];
-  const out: IssRow[] = [];
-  for (const row of rows) {
-    if (!Array.isArray(row)) continue;
-    const secid = String(row[idx("SECID")] ?? "");
-    if (!secid) continue;
-    const date = String(row[idx("TRADEDATE")] ?? "");
-    // Индексы отдают текущую цену в CURRENTVALUE, акции — в LAST.
-    const last = numRow(row, idx("LAST")) ?? numRow(row, idx("CURRENTVALUE"));
-    const open = numRow(row, idx("OPENVALUE")) ?? numRow(row, idx("OPEN"));
-    const high = numRow(row, idx("HIGH"));
-    const low = numRow(row, idx("LOW"));
-    const volume = numRow(row, idx("VALTODAY_USD")) ?? numRow(row, idx("VOLUME"));
-    out.push({ secid, last, open, high, low, date, ...(volume !== null ? { volume } : {}) });
-  }
-  return out;
 }
 
 async function fetchIssMarketData(url: string): Promise<IssRow[]> {
@@ -122,13 +87,13 @@ export async function fetchMoexIndexQuotes(): Promise<Map<string, IssRow>> {
   const rows = await fetchIssMarketData(url);
   const map = new Map<string, IssRow>();
   for (const row of rows) {
-    // Секторные индексы живут на борду RTSI — забираем их вторым запросом.
+    // Основные и секторные индексы лежат в SNDX; RTSI (второй батч) добавит сам RTSI.
     if ((FAST_MOEX_INDICES as readonly string[]).includes(row.secid)) map.set(row.secid, row);
   }
   return map;
 }
 
-/** Секторные индексы MOEX (борд RTSI) — отдельный батч. */
+/** Индекс RTSI (борд RTSI) — секторные приходят из SNDX, этого не хватает там. */
 export async function fetchMoexSectorQuotes(): Promise<Map<string, IssRow>> {
   const url = "http://iss.moex.com/iss/engines/stock/markets/index/boards/RTSI/securities.json"
     + "?iss.meta=off&iss.only=marketdata"
@@ -141,11 +106,11 @@ export async function fetchMoexSectorQuotes(): Promise<Map<string, IssRow>> {
   return map;
 }
 
-/** Батч валют CETS. */
+/** Батч валют CETS (борд отдаёт OPEN и SYSTIME, но не OPENVALUE/TRADEDATE). */
 export async function fetchMoexCetsQuotes(): Promise<Map<string, IssRow>> {
   const url = "http://iss.moex.com/iss/engines/currency/markets/selt/boards/CETS/securities.json"
     + "?iss.meta=off&iss.only=marketdata"
-    + "&marketdata.columns=SECID,LAST,CURRENTVALUE,OPENVALUE,HIGH,LOW,TRADEDATE";
+    + "&marketdata.columns=SECID,LAST,OPEN,HIGH,LOW,SYSTIME";
   const rows = await fetchIssMarketData(url);
   const map = new Map<string, IssRow>();
   for (const [ticker, secid] of Object.entries(FAST_MOEX_CETS)) {
@@ -160,7 +125,7 @@ export async function fetchMoexTqbrQuotes(extra: string[] = []): Promise<Map<str
   const secids = [...FAST_MOEX_TQBR, ...extra].map((t) => t.split(".")[0] ?? "");
   const url = "http://iss.moex.com/iss/engines/stock/markets/shares/boards/TQBR/securities.json"
     + "?iss.meta=off&iss.only=marketdata"
-    + `&marketdata.columns=SECID,LAST,CURRENTVALUE,OPENVALUE,HIGH,LOW,TRADEDATE`
+    + `&marketdata.columns=SECID,LAST,OPEN,HIGH,LOW,SYSTIME`
     + (secids.length ? `&securities=${secids.join(",")}` : "");
   const rows = await fetchIssMarketData(url);
   const map = new Map<string, IssRow>();
@@ -168,12 +133,30 @@ export async function fetchMoexTqbrQuotes(extra: string[] = []): Promise<Map<str
   return map;
 }
 
-/** Живой бар фронтового BR-фьючерса (прокси Brent). */
-export async function fetchMoexFortsBrQuote(): Promise<IssRow | null> {
+/** TTL кеша фронтового BR-контракта: контракт живёт дольше, но часовой кеш
+ *  сэкономит одну выкачку таблицы RFUD в минуту. */
+const BR_SECID_TTL_MS = 6 * 60 * 60_000;
+let brSecidCache: { secid: string; expiresAt: number } | null = null;
+
+/** Сброс кеша фронтового BR-контракта (тесты). */
+export function resetBrSecidCache(): void {
+  brSecidCache = null;
+}
+
+/** Фронтовый BR-контракт с кешем на 6 ч (выкачка всей таблицы RFUD дорога). */
+async function frontBrSecid(now: number): Promise<string> {
+  if (brSecidCache && brSecidCache.expiresAt > now) return brSecidCache.secid;
   const secid = await resolveFrontBrSecid();
+  brSecidCache = { secid, expiresAt: now + BR_SECID_TTL_MS };
+  return secid;
+}
+
+/** Живой бар фронтового BR-фьючерса (прокси Brent). */
+export async function fetchMoexFortsBrQuote(now: Date = new Date()): Promise<IssRow | null> {
+  const secid = await frontBrSecid(now.getTime());
   const url = "http://iss.moex.com/iss/engines/futures/markets/forts/boards/RFUD/securities.json"
     + "?iss.meta=off&iss.only=marketdata"
-    + `&marketdata.columns=SECID,LAST,OPENVALUE,HIGH,LOW,TRADEDATE&securities=${secid}`;
+    + `&marketdata.columns=SECID,LAST,OPEN,HIGH,LOW,TRADEDATE,SYSTIME&securities=${secid}`;
   const rows = await fetchIssMarketData(url);
   return rows.find((r) => r.secid === secid) ?? null;
 }
@@ -200,17 +183,22 @@ export async function fetchBinanceDailyQuote(symbol: string): Promise<DailyCandl
   return candle;
 }
 
-/** Живой бар из строки ISS marketdata → QuoteBar. */
+/**
+ * Живой бар из строки ISS marketdata → QuoteBar.
+ * Без даты торгового дня бар не принимается: иначе в выходные штампуется
+ * пятничное закрытие под датой «сегодня» и дорисовывается несуществующая
+ * свеча выходного дня.
+ */
 export function quoteFromIssRow(row: IssRow, route: QuoteRoute, now: Date): QuoteBar | null {
   const close = row.last;
   if (close === null || close <= 0) return null;
-  const date = row.date || now.toISOString().slice(0, 10);
+  if (!row.date) return null;
   const open = row.open ?? close;
   const high = row.high ?? Math.max(open, close);
   const low = row.low ?? Math.min(open, close);
   return {
     ticker: route.ticker,
-    date,
+    date: row.date,
     open,
     high: Math.max(high, open, close),
     low: Math.min(low, open, close),
@@ -233,7 +221,8 @@ export function quoteFromCandle(candle: DailyCandle, route: QuoteRoute, now: Dat
     high: candle.high,
     low: candle.low,
     close: candle.close,
-    ...(candle.volume !== undefined ? { volume: candle.volume } : {}),
+    // Объём не переносим: у Binance он в BTC, у внешнего дневного источника
+    // (тингo) — в своей шкале. Подмена ломает ряд (см. quote-merge.ts).
     source: route.source,
     ...(route.proxyLabel ? { proxyLabel: route.proxyLabel } : {}),
     lane: route.lane,

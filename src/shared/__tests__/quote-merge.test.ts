@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeLiveBar, type LiveQuote } from "@shared/quote-merge";
+import { applyLiveBarInPlace, mergeLiveBar, type LiveQuote } from "@shared/quote-merge";
 import type { Candle } from "@shared/indicators";
 
 function candles(...values: Array<[string, number]>): Candle[] {
@@ -80,5 +80,57 @@ describe("mergeLiveBar — недельный/месячный/годовой т
     const result = mergeLiveBar(row, quote({ date: "2026-12-09", close: 130 }), "Y");
     expect(result?.candles).toHaveLength(1);
     expect(result?.candles[0]?.close).toBe(130);
+  });
+});
+
+describe("applyLiveBarInPlace — слияние по месту", () => {
+  it("обновляет последний бар без смены идентичности массива", () => {
+    const row = candles(["2026-12-10", 100], ["2026-12-11", 200]);
+    const before = row;
+    const bar = applyLiveBarInPlace(row, quote({ date: "2026-12-11", close: 205 }), "D");
+    expect(row).toBe(before);
+    expect(bar?.close).toBe(205);
+    expect(row.at(-1)?.close).toBe(205);
+  });
+
+  it("устаревший бар не применяется (null) — серию трогать нельзя", () => {
+    const row = candles(["2026-12-10", 100], ["2026-12-11", 200]);
+    const bar = applyLiveBarInPlace(row, quote({ date: "2026-12-09", close: 95 }), "D");
+    expect(bar).toBeNull();
+    expect(row.at(-1)?.close).toBe(200);
+  });
+
+  it("новая дата добавляет бар в конец массива", () => {
+    const row = candles(["2026-12-10", 100]);
+    const bar = applyLiveBarInPlace(row, quote({ date: "2026-12-11", close: 110 }), "D");
+    expect(row).toHaveLength(2);
+    expect(bar?.date).toBe("2026-12-11");
+  });
+
+  it("пустой ряд — null", () => {
+    expect(applyLiveBarInPlace([], quote({ date: "2026-12-11", close: 100 }), "D")).toBeNull();
+  });
+
+  it("W/M/Y: несовпадение бакета не добавляет дневную дату в недельный ряд", () => {
+    const row = candles(["2026-12-07", 100]);
+    const bar = applyLiveBarInPlace(row, quote({ date: "2026-12-09", close: 110 }), "W");
+    expect(row).toHaveLength(1);
+    expect(bar?.date).toBe("2026-12-07");
+    expect(bar?.close).toBe(110);
+  });
+});
+
+describe("mergeLiveBar — объём не подменяется", () => {
+  it("объём истории сохраняется (шкала биржи ≠ шкала дневного источника)", () => {
+    const row = candles(["2026-12-11", 200]);
+    row[0]!.volume = 11378;
+    const result = mergeLiveBar(row, quote({ date: "2026-12-11", close: 205, volume: 307 }), "D");
+    expect(result?.candles.at(-1)?.volume).toBe(11378);
+  });
+
+  it("новый бар не получает объём живого источника", () => {
+    const row = candles(["2026-12-10", 100]);
+    const result = mergeLiveBar(row, quote({ date: "2026-12-11", close: 110, volume: 42 }), "D");
+    expect(result?.candles.at(-1)?.volume).toBeUndefined();
   });
 });
