@@ -31,6 +31,9 @@ const props = defineProps<{
   stale: boolean;
   /** Unix-мс следующего планового опроса живых котировок (0 — не запланирован). */
   nextPollAt: number;
+  /** Полоса тикера («fast»/«slow») и момент реального обновления бара сервером. */
+  quoteLane: string;
+  barUpdatedAt: number;
     lagDays: number;
   lastTradeDate: string;
   /** Format error of the custom ticker input; rendered in the toast layer of the view. */
@@ -183,24 +186,22 @@ onUnmounted(() => {
 const nowTick = ref(Date.now());
 const tickTimer = setInterval(() => { nowTick.value = Date.now(); }, 1000);
 onUnmounted(() => { clearInterval(tickTimer); });
-const refreshIn = computed((): number | null => {
-  if (props.provider !== "auto" || props.nextPollAt <= 0) return null;
-  return Math.max(0, Math.ceil((props.nextPollAt - nowTick.value) / 1000));
-});
-
-/* Циферблат таймера: кольцо тает по ходу минуты, стрелка делает оборот за цикл. */
-const TIMER_R = 8;
-const TIMER_RING_LEN = 2 * Math.PI * TIMER_R;
-const timerFace = computed((): { offset: number; handX: number; handY: number } | null => {
-  const left = refreshIn.value;
-  if (left === null) return null;
-  const POLL_INTERVAL_S = 60;
-  const angle = ((POLL_INTERVAL_S - left) / POLL_INTERVAL_S) * 2 * Math.PI - Math.PI / 2;
+// Циферблат: стрелка — оборот за минуту; кольцо статично у fast (1 мин), у slow (10 мин) тает на 1/10 в минуту.
+const TIMER_RING_LEN = 2 * Math.PI * 8;
+const FRESH_FLASH_MS = 2_000;
+const timerFace = computed((): { offset: number; handX: number; handY: number; fresh: boolean } | null => {
+  if (props.provider !== "auto") return null;
+  const slow = props.quoteLane === "slow" && props.barUpdatedAt > 0;
+  const cycleStart = slow ? props.barUpdatedAt : props.nextPollAt - 60_000;
+  if (cycleStart <= 0) return null;
+  const cycleS = slow ? 600 : 60;
+  const elapsedS = Math.min((nowTick.value - cycleStart) / 1000, cycleS);
+  const angle = ((elapsedS % 60) / 60) * 2 * Math.PI - Math.PI / 2;
   return {
-    // dashoffset растёт по мере времени — кольцо тает к моменту обновления.
-    offset: TIMER_RING_LEN * (1 - left / POLL_INTERVAL_S),
-    handX: 10 + (TIMER_R - 1.5) * Math.cos(angle),
-    handY: 10 + (TIMER_R - 1.5) * Math.sin(angle),
+    offset: slow ? TIMER_RING_LEN * (elapsedS / cycleS) : 0,
+    handX: 10 + 6.5 * Math.cos(angle),
+    handY: 10 + 6.5 * Math.sin(angle),
+    fresh: nowTick.value - cycleStart < FRESH_FLASH_MS,
   };
 });
 </script>
@@ -285,11 +286,10 @@ const timerFace = computed((): { offset: number; handX: number; handY: number } 
           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
       </button>
-      <!-- Таймер планового обновления котировок: циферблат со секундной стрелкой. -->
-      <svg v-if="timerFace !== null" class="tv-refresh-timer" data-testid="chart-refresh-timer" width="18"
-        height="18" viewBox="0 0 20 20" role="img" aria-label="До следующего обновления котировок">
+      <svg v-if="timerFace !== null" class="tv-refresh-timer" data-testid="chart-refresh-timer" width="18" height="18"
+        viewBox="0 0 20 20" role="img" :aria-label="quoteLane === 'slow' ? 'Цикл обновления котировок — 10 минут' : 'Цикл обновления котировок — 1 минута'">
         <circle class="tv-timer-track" cx="10" cy="10" :r="8" />
-        <circle class="tv-timer-ring" cx="10" cy="10" :r="8" :stroke-dasharray="TIMER_RING_LEN.toFixed(2)"
+        <circle class="tv-timer-ring" :class="{ 'tv-timer-fresh': timerFace.fresh }" cx="10" cy="10" :r="8" :stroke-dasharray="TIMER_RING_LEN.toFixed(2)"
           :stroke-dashoffset="timerFace.offset.toFixed(2)" />
         <line class="tv-timer-hand" x1="10" y1="10" :x2="timerFace.handX.toFixed(2)" :y2="timerFace.handY.toFixed(2)" />
         <circle class="tv-timer-dot" cx="10" cy="10" r="1.2" />

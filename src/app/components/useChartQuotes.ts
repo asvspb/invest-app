@@ -51,11 +51,17 @@ export interface UseChartQuotesInput {
 export interface UseChartQuotesResult {
   /** Unix-мс следующего планового опроса (0 — опрос ещё не был запланирован). */
   nextPollAt: Ref<number>;
+  /** Полоса открытого тикера: «fast» или «slow» (пусто — ответа ещё не было). */
+  lane: Ref<string>;
+  /** Unix-мс, когда сервер реально обновил бар (по updatedAt из ответа). */
+  barUpdatedAt: Ref<number>;
 }
 
 export function useChartQuotes(input: UseChartQuotesInput): UseChartQuotesResult {
   /** Время следующего опроса — для таймера обратного отсчёта в тулбаре. */
   const nextPollAt = ref(0);
+  const lane = ref("");
+  const barUpdatedAt = ref(0);
   let timer: ReturnType<typeof setInterval> | null = null;
   let controller: AbortController | null = null;
 
@@ -91,6 +97,8 @@ export function useChartQuotes(input: UseChartQuotesInput): UseChartQuotesResult
         };
         if (quote.ticker === input.ticker.value) {
           setLiveQuoteSource(!raw.stale && raw.source !== "sqlite" ? raw.source : "");
+          lane.value = raw.lane;
+          barUpdatedAt.value = Date.parse(raw.updatedAt) || 0;
           const merged = applyLiveBarInPlace(input.candles.value, quote, input.tf.value);
           // В серию отдаём только слитый бар: сырой дневной quote с другой
           // шкалой даты (W/M/Y-бакет) LWC не примет, а пустой ряд — крашнет.
@@ -158,5 +166,5 @@ export function useChartQuotes(input: UseChartQuotesInput): UseChartQuotesResult
   start();
   // Первый запрос — сразу, а не через минуту: график не должен ждать интервал.
   void poll();
-  return { nextPollAt };
+  return { nextPollAt, lane, barUpdatedAt };
 }

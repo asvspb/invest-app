@@ -181,6 +181,10 @@ input.tv-custom-input { flex: none; }
   transform: rotate(-90deg);
   transform-origin: 10px 10px;
 }
+/* В момент реального обновления бара кольцо вспыхивает зелёным. */
+.tv-timer-ring.tv-timer-fresh {
+  stroke: var(--color-success);
+}
 .tv-timer-hand {
   stroke: var(--color-text-muted);
   stroke-width: 1.25;

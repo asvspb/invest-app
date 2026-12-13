@@ -214,7 +214,7 @@ function onCanvasDoubleClick(event: MouseEvent): void {
   if (inMainPlot) candleModalOpen.value = true;
 }
 
-const { nextPollAt } = useChartQuotes({
+const { nextPollAt, lane: quoteLane, barUpdatedAt } = useChartQuotes({
   ticker,
   peer: computed(() => (hasRsPane(ticker.value) ? rsPeer(ticker.value) : "")),
   provider,
@@ -262,7 +262,7 @@ watch(chartInput, (input) => {
       v-model:show-rs="showRs"
       :ma-styles="maStyles" @update:ma-style="updateMaStyle"
       v-model:custom-error="customError" :loading="loading" :source="source"
-      :cached="cached" :stale="stale" :lag-days="lagDays" :last-trade-date="lastBarDate" :next-poll-at="nextPollAt"
+      :cached="cached" :stale="stale" :lag-days="lagDays" :last-trade-date="lastBarDate" :next-poll-at="nextPollAt" :quote-lane="quoteLane" :bar-updated-at="barUpdatedAt"
       @refresh="refresh(true)" />
     <div class="tv-body">
       <div class="tv-stage">
