@@ -20,7 +20,6 @@ export const CHART_TICKER_GROUPS: ChartTickerGroup[] = [
     label: "Индексы MOEX",
     items: [
       { value: "IMOEX", label: "IMOEX — Индекс МосБиржи (IRUS)" },
-      { value: "MREFTR", label: "MREFTR — Индекс недвижимости (TR)" },
       { value: "MOEXEU", label: "MOEXEU — Электроэнергетика" },
       { value: "MOEXOG", label: "MOEXOG — Нефть и газ" },
       { value: "MOEXMM", label: "MOEXMM — Металлы и добыча" },
