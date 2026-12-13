@@ -1,0 +1,51 @@
+/**
+ * @fileoverview Стили «Тестера стратегий» (Этап 3): изолированные классы .tv-bt-*.
+ * chart-workspace.css (398 стр.) не трогать.
+ */
+
+.tv-bt { position: absolute; left: 8px; right: 8px; bottom: 8px; height: min(320px, 52%);
+  z-index: 26; overflow-y: auto; padding: 0.5rem 0.7rem;
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  backdrop-filter: blur(8px); border: 1px solid var(--color-border);
+  border-radius: var(--radius-md); box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+  font-size: 0.82rem; }
+@media (max-width: 640px) { .tv-bt { height: 62%; } }
+
+.tv-bt-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.45rem; flex-wrap: wrap; }
+.tv-bt-tabs { display: flex; gap: 0.2rem; }
+.tv-bt-tab { background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm);
+  color: var(--color-text-muted); cursor: pointer; font-size: 0.8rem; padding: 0.15rem 0.5rem; }
+.tv-bt-tab:hover { color: var(--color-text-primary); }
+.tv-bt-tab-active { border-color: var(--color-border); color: var(--color-text-primary); }
+.tv-bt-marker-toggle { display: flex; align-items: center; gap: 0.3rem; margin-left: auto;
+  color: var(--color-text-muted); font-size: 0.75rem; cursor: pointer; }
+
+.tv-bt-body { display: flex; flex-direction: column; gap: 0.4rem; }
+.tv-bt-kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.35rem; }
+@media (max-width: 900px) { .tv-bt-kpis { grid-template-columns: repeat(3, 1fr); } }
+.tv-bt-kpi { border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+  padding: 0.3rem 0.45rem; display: flex; flex-direction: column; }
+.tv-bt-kpi span { color: var(--color-text-muted); font-size: 0.68rem; }
+.tv-bt-kpi b { font-size: 0.85rem; }
+.tv-bt-kpi small { color: var(--color-text-muted); font-size: 0.68rem; }
+.tv-bt-kpi b.up, .tv-bt-trades .up { color: var(--color-success); }
+.tv-bt-kpi b.down, .tv-bt-trades .down { color: var(--color-danger); }
+.tv-bt-svg { width: 100%; height: 150px; }
+.tv-bt-svg-label { fill: var(--color-text-muted); font-size: 11px; }
+
+.tv-bt-split { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+.tv-bt-split th { text-align: left; color: var(--color-text-muted); font-weight: 500;
+  padding: 0.15rem 0.5rem 0.15rem 0; }
+.tv-bt-split td { padding: 0.15rem 0.7rem 0.15rem 0; }
+
+.tv-bt-row { display: flex; align-items: center; gap: 0.45rem; padding: 0.15rem 0; }
+.tv-bt-row span { min-width: 11rem; }
+.tv-bt-row input[type="number"] { width: 6rem; }
+.tv-bt-filters { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.1rem 1rem; }
+
+.tv-bt-trades { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+.tv-bt-trades th { text-align: left; color: var(--color-text-muted); font-weight: 500; padding: 0.15rem 0.5rem; }
+.tv-bt-trades td { padding: 0.15rem 0.5rem; border-top: 1px solid var(--color-divider); }
+.tv-bt-trades tbody tr { cursor: pointer; }
+.tv-bt-trades tbody tr:hover { background: var(--color-surface-hover); }
+.tv-bt-note { color: var(--color-text-muted); font-size: 0.72rem; line-height: 1.4; }

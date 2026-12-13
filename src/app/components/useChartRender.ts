@@ -7,7 +7,8 @@
 import { onUnmounted, ref, shallowRef, type Ref } from "vue";
 import {
   CandlestickSeries, LineSeries, HistogramSeries, createChart, createSeriesMarkers,
-  type IChartApi, type ISeriesApi, type ISeriesMarkersPluginApi, type MouseEventParams, type Time,
+  type IChartApi, type ISeriesApi, type ISeriesMarkersPluginApi,
+  type MouseEventParams, type SeriesMarker, type Time,
 } from "lightweight-charts";
 type AnySeries = ISeriesApi<"Line"> | ISeriesApi<"Histogram">;
 import type { IndicatorPoint, RsPoint } from "@shared/indicators";
@@ -32,18 +33,14 @@ export interface ChartRenderInput {
   candles: Array<{ date: string; open: number; high: number; low: number; close: number }>;
   overlays: OverlayInput[];
   candleStyle?: CandleStyle;
-  /** Pro Clean OBV (obv-icalc): точки с режимом + MA/BB + дивергенции; null = нет объёма. */
-  obvICalc: ObvICalcResult | null;
-  /** «Поток %» вместо накопительного OBV: ось ±100 и уровни 0/±25. */
-  obvFlowPct: boolean;
+  obvICalc: ObvICalcResult | null; // Pro Clean OBV: режим + MA/BB + дивергенции; null = нет объёма
+  obvFlowPct: boolean; // «Поток %» вместо накопительного OBV
   rsi: RsiProPoint[] | null;
   rs: RsPoint[] | null;
-  /** Mansfield RS: (ratio/SMA50 − 1)×100; null = бенчмарк недоступен. */
-  mansfield: Array<{ date: string; mansfieldPct: number | null }> | null;
+  mansfield: Array<{ date: string; mansfieldPct: number | null }> | null; // (ratio/SMA50 − 1)×100
   rsMode: "mansfield" | "classic";
   volume: VolumeProPoint[] | null;
-  /** Оверлеи Этапа 2 (null = выключен). */
-  supertrend: SupertrendPoint[] | null;
+  supertrend: SupertrendPoint[] | null; // оверлеи Этапа 2 (null = выключен)
   donchian: DonchianPoint[] | null;
   bb: BollingerPoint[] | null;
   seriesKind: ChartSeriesKind;
@@ -80,6 +77,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   const divMarkers = new Map<LowerPaneKind, ISeriesMarkersPluginApi<Time>>();
   let volume: VolumeHandle | null = null;
   let stage2: Stage2Handle | null = null;
+  let tradeMarkers: ISeriesMarkersPluginApi<Time> | null = null;
 
   function mainSeries(): ChartSeries | null { return mainKind === "line" ? lineSeries : candleSeries; }
 
@@ -197,11 +195,26 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     if (!el.value || chart) return;
     chart = createChart(el.value, INITIAL_CHART_OPTIONS);
     candleSeries = chart.addSeries(CandlestickSeries, { borderVisible: false });
+    tradeMarkers = createSeriesMarkers<Time>(candleSeries, []);
     chart.subscribeCrosshairMove(onCrosshairMove);
     chart.panes()[0]?.setStretchFactor(MAIN_STRETCH);
     volume = createVolumeHandle(chart);
     stage2 = createStage2Overlays(chart);
     api.value = { chart, series: candleSeries };
+  }
+
+  /** Маркеры сделок Тестера на свечах (входы/выходы); маркеры OBV-iCalc живут на своей панели. */
+  function setTradeMarkers(markers: SeriesMarker<Time>[]): void {
+    tradeMarkers?.setMarkers(markers);
+  }
+
+  /** Центрирование графика на дате сделки (±30 баров вокруг неё). */
+  function scrollToDate(isoDate: string, dates: string[]): void {
+    if (!chart) return;
+    let idx = dates.indexOf(isoDate);
+    if (idx < 0) idx = dates.findIndex((d) => d >= isoDate);
+    if (idx < 0) idx = dates.length - 1;
+    chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, idx - 30), to: idx + 30 });
   }
 
   function fit(): void { chart?.timeScale().fitContent(); }
@@ -226,6 +239,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     divMarkers.clear();
     volume?.dispose();
     volume = null;
+    tradeMarkers = null;
     if (chart && stage2) { stage2.dispose(chart); stage2 = null; }
     lastCandles = null;
     lastICalc = null;
@@ -234,5 +248,5 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
 
   onUnmounted(dispose);
 
-  return { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar };
+  return { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar, setTradeMarkers, scrollToDate };
 }

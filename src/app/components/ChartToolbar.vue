@@ -25,6 +25,10 @@ const props = defineProps<{
   verdict: "bullish" | "bearish" | "caution" | "neutral";
   /** Открыта ли панель «Разбор сигналов». */
   signalsOpen: boolean;
+  /** Открыта ли шторка «Тестер стратегий». */
+  backtestOpen: boolean;
+  /** Маркеры сделок включены (индикаторная точка на кнопке). */
+  showTradeMarkers: boolean;
   seriesKind: "ohlc" | "line";
   maStyles: Record<MaKey, MaStyle>;
   loading: boolean;
@@ -48,6 +52,7 @@ const emit = defineEmits<{
   "update:provider": [value: string];
   patch: [patch: Partial<ChartIndicatorFlags>];
   "update:signalsOpen": [value: boolean];
+  "update:backtestOpen": [value: boolean];
   "update:customError": [value: string];
   "update:seriesKind": [value: "ohlc" | "line"];
   "update:maStyle": [key: MaKey, patch: Partial<MaStyle>];
@@ -192,6 +197,12 @@ const timerFace = computed((): { offset: number; handX: number; handY: number; f
         aria-haspopup="true" data-testid="chart-signals-toggle" title="Разбор сигналов по 5 осям"
         @click="emit('update:signalsOpen', !signalsOpen)">
         <span class="tv-sig-dot" :class="verdict" aria-hidden="true"></span> Сигналы
+      </button>
+      <button type="button" class="btn btn-secondary btn-sm" :aria-expanded="backtestOpen"
+        aria-haspopup="true" data-testid="chart-backtest-toggle" title="Тестер стратегий (бэктест Pro 5-Axis)"
+        @click="emit('update:backtestOpen', !backtestOpen)">
+        <span v-if="showTradeMarkers" class="tv-sig-dot" style="background: var(--color-primary)" aria-hidden="true"></span>
+        Тестер
       </button>
       <!-- stale — служебный признак в data-атрибуте: в интерфейсе не показываем. -->
       <div v-if="sourceText(source)" class="tv-indwrap tv-provwrap">

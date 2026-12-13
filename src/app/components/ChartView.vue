@@ -19,17 +19,37 @@ import { useChartDrawings } from "./useChartDrawings";
 import { useChartRender } from "./useChartRender";
 import { useChartVerticalPan } from "./useChartVerticalPan";
 import { useChartIndicators } from "./useChartIndicators";
+import { useChartBacktest, tradesToMarkers } from "./useChartBacktest";
+import ChartBacktestDrawer from "./ChartBacktestDrawer.vue";
 import { buildLegendIndicators, buildToasts, legendCandleOf, rsWindowsText as rsWindowsTextOf, type Toast } from "./chart-view-model";
 import { loadCandleStyle, loadMaStyles, saveCandleStyle, saveMaStyles } from "./chart-styles-storage";
 
 const { ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, lagDays, seriesKind, unit, refresh, rsPoints, benchCandles, ensureBenchmark } = useChartData();
+const isMoexShareNow = computed(() => /\.TQBR$/.test(ticker.value));
 const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, supertrend, donchian, bb, mansfield, signalReport } =
   useChartIndicators(candles, rsPoints, computed(() => hasRsPane(ticker.value)), benchCandles);
+const { config: btConfig, patch: patchBt, resetConfig: resetBt, isOpen: btOpen, open: openBt, close: closeBt,
+  showMarkers: btShowMarkers, result: btResult } = useChartBacktest(candles, tf, computed(() => ({
+    supertrend: supertrend.value, donchian: donchian.value, ema20: ema20.value, sma200: sma200.value,
+    rsi: rsi.value, atr: atr.value, volume: volume.value, obv: obvICalc.value,
+    // Страховка: кешированный IMOEX не подмешиваем к не-MOEX тикерам (dx.f, xauusd).
+    mansfieldByDate: isMoexShareNow.value
+      ? new Map(mansfield.value.map((p) => [p.date, p.mansfieldPct ?? 0]))
+      : undefined,
+  })));
+// useRsFilter активен + открыт Тестер на акции MOEX → ленивая подгрузка IMOEX.
+watch(() => [btConfig.value.useRsFilter, btOpen.value, isMoexShareNow.value] as const,
+  ([useRs, open, moex]) => { if (useRs && open && moex) void ensureBenchmark(); }, { immediate: true });
+// Маркеры сделок: пересчитываются при изменении результата/тумблера.
+const tradeDates = computed(() => candles.value.map((c) => c.date));
+watch(() => [btResult.value, btShowMarkers.value] as const, ([result, show]) => {
+  setTradeMarkers(show ? tradesToMarkers(result) : []);
+});
 
 const isFullscreen = ref(false), customError = ref(""), signalsOpen = ref(false);
 
 const chartEl = ref<HTMLDivElement | null>(null);
-const { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar } = useChartRender(chartEl);
+const { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar, setTradeMarkers, scrollToDate } = useChartRender(chartEl);
 const barDates = computed(() => candles.value.map((c) => c.date));
 const drawings = useChartDrawings({ api, el: chartEl, ticker, barDates });
 const { tool, selectedId, selectedColor, selectedOpacity, selectedTool, draft } = drawings;
@@ -45,19 +65,19 @@ function updateMaStyle(key: MaKey, patchStyle: Partial<MaStyle>): void {
   saveMaStyles(maStyles.value);
 }
 
-type Overlay = { key: OverlayKey; label: string; points: IndicatorPoint[]; style: MaStyle };
 const overlays = computed((): Overlay[] => {
   const defs: Array<[boolean, OverlayKey, string, IndicatorPoint[]]> = [
     [flags.value.ema20, "ema20", "EMA 20", ema20.value],
     [flags.value.sma50, "sma50", "SMA 50", sma50.value],
     [flags.value.sma200, "sma200", "SMA 200", sma200.value],
   ];
-  return defs.filter(([on]) => on).map(([key, label, points]) => ({ key, label, points, style: maStyles.value[key as MaKey] }));
+  return defs.filter(([on]) => on).map(([key, label, points]) =>
+    ({ key, label, points, style: maStyles.value[key as MaKey] }));
 });
 
 const lastBarDate = computed(() => candles.value.at(-1)?.date ?? "");
 const obvShown = computed(() => flags.value.obv && obvICalc.value !== null);
-const isMoexShare = computed(() => /\.TQBR$/.test(ticker.value) || !hasRsPane(ticker.value));
+const isMoexShare = computed(() => isMoexShareNow.value || !hasRsPane(ticker.value));
 const rsShown = computed(() => flags.value.rs && (flags.value.rsMode === "mansfield" ? mansfield.value.length > 0 : hasRsPane(ticker.value) && rsPoints.value.length > 0));
 // Ленивая подгрузка IMOEX: только Mansfield-режим на акциях MOEX (RS или Сигналы открыты).
 watch(() => [flags.value.rs, flags.value.rsMode, signalsOpen.value, isMoexShare.value] as const,
@@ -149,10 +169,12 @@ function afterLayout(): void {
 }
 
 /** Приоритет Escape: панель Сигналов/поповер → рисунки → fullscreen. */
+/** Приоритет Escape: поповер (сам) → шторка Тестера → Сигналы → fullscreen. */
 function onFullscreenEscape(event: KeyboardEvent): void {
-  if (event.key !== "Escape" || !isFullscreen.value) return;
-  if (signalsOpen.value || document.querySelector(".tv-popover")) return;
-  isFullscreen.value = false;
+  if (event.key !== "Escape") return;
+  if (btOpen.value) { closeBt(); return; }
+  if (signalsOpen.value) { signalsOpen.value = false; return; }
+  if (isFullscreen.value && !document.querySelector(".tv-popover")) isFullscreen.value = false;
 }
 
 /** Настройка свечей не относится к линейным рядам (доходности, курсы). */
@@ -205,7 +227,7 @@ watch(chartInput, (input) => {
   <div class="tv-shell" :class="{ 'tv-fullscreen': isFullscreen }">
     <ChartToolbar v-model:ticker="ticker" v-model:tf="tf" v-model:provider="provider"
       v-model:series-kind="seriesKind"
-      v-model:signals-open="signalsOpen"
+      v-model:signals-open="signalsOpen" v-model:backtest-open="btOpen" :show-trade-markers="btShowMarkers"
       :flags="flags" :verdict="signalReport.verdict"
       :ma-styles="maStyles" @update:ma-style="updateMaStyle" @patch="patch"
       v-model:custom-error="customError" :loading="loading" :source="source"
@@ -221,6 +243,9 @@ watch(chartInput, (input) => {
           <button class="btn btn-secondary btn-sm" type="button" @click="refresh(true)">Обновить</button>
         </div>
         <ChartSignalPanel v-if="signalsOpen" :report="signalReport" @show="showAxis" @close="signalsOpen = false" />
+        <ChartBacktestDrawer v-if="btOpen" :result="btResult" :config="btConfig" :ticker="ticker" :tf="tf"
+          :show-markers="btShowMarkers" @close="closeBt" @patch="patchBt" @reset="resetBt"
+          @update:show-markers="btShowMarkers = $event" @focus-date="(d) => scrollToDate(d, tradeDates)" />
         <ChartCrosshairOverlay :crosshair="crosshair" :unit="unit" />
         <ChartCandleStyleModal v-if="candleModalOpen" :model-value="candleStyle"
           @update:model-value="updateCandleStyle" @reset="resetCandleStyle" @close="candleModalOpen = false" />
