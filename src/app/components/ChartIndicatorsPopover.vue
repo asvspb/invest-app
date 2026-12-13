@@ -42,7 +42,10 @@ const ROWS: Row[] = [
   { flag: "obv", label: "Pro Clean OBV", color: "--color-secondary", axis: "volume", plain: true, guide: guideById.get("obv") },
   { flag: "rsi", label: "RSI 14 + EMA 9", color: "--color-primary", axis: "momentum", plain: true, guide: guideById.get("rsi") },
   { flag: "atr", label: "ATR % + перцентиль", color: "--color-fetch", axis: "volatility", plain: true, guide: guideById.get("atr") },
-  { flag: "rs", label: "RS к IMOEX", color: "--color-fetch", axis: "rs", plain: true, guide: guideById.get("rs") },
+  { flag: "rs", label: "Mansfield RS (%)", color: "--color-fetch", axis: "rs", plain: true, guide: guideById.get("rs") },
+  { flag: "supertrend", label: "Pro Supertrend", color: "--color-success", axis: "trend", plain: true, guide: guideById.get("supertrend") },
+  { flag: "donchian", label: "Pro Donchian 55/20", color: "--color-fetch", axis: "trend", plain: true, guide: guideById.get("donchian") },
+  { flag: "bb", label: "Pro BB + Squeeze", color: "--color-primary", axis: "volatility", plain: true, guide: guideById.get("bb") },
 ];
 
 const grouped = computed(() => AXIS_TITLES.map(([axis, label]) => ({ axis, label, rows: ROWS.filter((row) => row.axis === axis) })));
@@ -111,6 +114,11 @@ const tooManyPanes = computed(() => lowerPanes.value >= 3);
         </template>
       </div>
     </div>
+    <label class="tv-popover-sub tv-popover-label">
+      <input type="checkbox" :checked="flags.rsMode === 'mansfield'" @change="emit('patch', { rsMode: flags.rsMode === 'mansfield' ? 'classic' : 'mansfield' })" />
+      RS: Mansfield % (иначе классика + SMA 50)
+    </label>
+    <div v-if="flags.bb && flags.donchian" class="tv-ind-warn">Включены BB и Donchian — график свечей может быть перегружен.</div>
     <div v-if="tooManyPanes" class="tv-ind-warn">Открыто {{ lowerPanes }} нижние панели — на узком экране им тесно.</div>
   </div>
 </template>

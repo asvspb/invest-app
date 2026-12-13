@@ -29,6 +29,16 @@ export interface LegendArgs {
   showRs: boolean;
   date: string;
   rsByDate: Map<string, number>;
+  stPoint: { value: number; dir: 1 | -1 } | null;
+  showSt: boolean;
+  dcPosPct: number | null;
+  showDc: boolean;
+  bbPoint: { percentB: number | null; isSqueeze: boolean } | null;
+  showBb: boolean;
+  mrsPct: number | null;
+  showMrs: boolean;
+  rsiPoint: RsiProPoint | undefined;
+  atrPoint: AtrProPoint | undefined;
 }
 
 export function buildLegendIndicators(args: LegendArgs): LegendIndicator[] {
@@ -47,9 +57,13 @@ export function buildLegendIndicators(args: LegendArgs): LegendIndicator[] {
     const cap = obvPoint.isCapped ? " (CAP)" : "";
     list.push({ label: `Clean OBV · ${ICALC_REGIME_RU[obvPoint.regime]}${cap}`, value: obvPoint.value, color: regimeColor(obvPoint.regime) });
   }
-  if (args.showRsi) list.push({ label: "RSI 14", value: args.rsi[index]?.value ?? null, color: overlayColorByKey("ema20") });
-  if (args.showAtr) list.push({ label: "ATR %", value: args.atr[index]?.atrPct ?? null, color: overlayColorByKey("sma50") });
-  if (args.showRs) list.push({ label: "RS", value: args.rsByDate.get(args.date) ?? null, color: lowerColor("rs") });
+  if (args.showRsi) list.push({ label: "RSI 14", value: args.rsiPoint?.value ?? null, color: overlayColorByKey("ema20") });
+  if (args.showAtr) list.push({ label: "ATR %", value: args.atrPoint?.atrPct ?? null, color: overlayColorByKey("sma50") });
+  if (args.showRs && !args.showMrs) list.push({ label: "RS", value: args.rsByDate.get(args.date) ?? null, color: lowerColor("rs") });
+  if (args.showSt && args.stPoint) list.push({ label: `ST ${args.stPoint.dir === 1 ? "▲" : "▼"}`, value: args.stPoint.value, color: args.stPoint.dir === 1 ? overlayColorByKey("ema20") : lowerColor("rs") });
+  if (args.showDc && args.dcPosPct !== null) list.push({ label: "DC", value: args.dcPosPct, color: overlayColorByKey("sma50") });
+  if (args.showBb && args.bbPoint) list.push({ label: `BB %B${args.bbPoint.isSqueeze ? " (SQZ)" : ""}`, value: args.bbPoint.percentB, color: overlayColorByKey("ema20") });
+  if (args.showMrs && args.mrsPct !== null) list.push({ label: "MRS", value: args.mrsPct, color: lowerColor("obv") });
   return list;
 }
 

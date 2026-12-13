@@ -6,16 +6,19 @@
 
 import { onUnmounted, ref, shallowRef, type Ref } from "vue";
 import {
-  CandlestickSeries, LineSeries, createChart, createSeriesMarkers,
+  CandlestickSeries, LineSeries, HistogramSeries, createChart, createSeriesMarkers,
   type IChartApi, type ISeriesApi, type ISeriesMarkersPluginApi, type MouseEventParams, type Time,
 } from "lightweight-charts";
+type AnySeries = ISeriesApi<"Line"> | ISeriesApi<"Histogram">;
 import type { IndicatorPoint, RsPoint } from "@shared/indicators";
 import type { RsiProPoint, VolumeProPoint } from "@shared/indicators-pro";
+import type { BollingerPoint, DonchianPoint, SupertrendPoint } from "@shared/chart-trend-indicators";
+import { createStage2Overlays, type Stage2Handle } from "./chart-render-overlays";
 import type { ObvICalcResult } from "@shared/obv-icalc";
 import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
 import type { LiveQuote } from "@shared/quote-merge";
 import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, type CandleStyle, type ChartSeries, type LowerPaneKind, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
-import { extractIsoTime, applyLowerPaneData, createVolumeHandle, lowerPaneLevels, lowerPaneStyle, lowerSeriesCount, syncOverlays, syncPriceLines, type LowerPaneState, type VolumeHandle } from "./chart-render-panes";
+import { extractIsoTime, applyLowerPaneData, createVolumeHandle, lowerPaneLevels, lowerPaneStyle, lowerSeriesCount, rsPaneLevels, syncOverlays, syncPriceLines, type LowerPaneState, type VolumeHandle } from "./chart-render-panes";
 
 const MAIN_STRETCH = 4, LOWER_STRETCH = 1;
 
@@ -35,14 +38,21 @@ export interface ChartRenderInput {
   obvFlowPct: boolean;
   rsi: RsiProPoint[] | null;
   rs: RsPoint[] | null;
+  /** Mansfield RS: (ratio/SMA50 − 1)×100; null = бенчмарк недоступен. */
+  mansfield: Array<{ date: string; mansfieldPct: number | null }> | null;
+  rsMode: "mansfield" | "classic";
   volume: VolumeProPoint[] | null;
+  /** Оверлеи Этапа 2 (null = выключен). */
+  supertrend: SupertrendPoint[] | null;
+  donchian: DonchianPoint[] | null;
+  bb: BollingerPoint[] | null;
   seriesKind: ChartSeriesKind;
   unit: ChartUnit;
 }
 
 interface LowerSlot {
   kind: LowerPaneKind;
-  series: ISeriesApi<"Line">[];
+  series: AnySeries[];
   paneIndex: number; loaded: boolean;
   priceLines: ReturnType<ISeriesApi<"Line">["createPriceLine"]>[];
 }
@@ -69,6 +79,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   const lower: LowerSlot[] = [];
   const divMarkers = new Map<LowerPaneKind, ISeriesMarkersPluginApi<Time>>();
   let volume: VolumeHandle | null = null;
+  let stage2: Stage2Handle | null = null;
 
   function mainSeries(): ChartSeries | null { return mainKind === "line" ? lineSeries : candleSeries; }
 
@@ -95,7 +106,9 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
         const paneIndex = chart.panes().length;
         // Серии всегда видимы: включение/выключение — ТОЛЬКО на панели (регресс 40d661b/201abbf).
         const series = Array.from({ length: lowerSeriesCount(kind) }, (_, j) =>
-          chart!.addSeries(LineSeries, lowerPaneStyle(kind, j), paneIndex));
+          kind === "rs" && j === 0
+            ? chart!.addSeries(HistogramSeries, { priceLineVisible: false }, paneIndex)
+            : chart!.addSeries(LineSeries, lowerPaneStyle(kind, j), paneIndex));
         if (kind === "obv-icalc") divMarkers.set(kind, createSeriesMarkers<Time>(series[0]!, []));
         chart.panes()[paneIndex]?.setStretchFactor(LOWER_STRETCH);
         chart.panes()[paneIndex]?.setVisible(false);
@@ -133,7 +146,8 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     const kinds: LowerPaneKind[] = [];
     if (input.obvICalc !== null) kinds.push("obv-icalc");
     if (input.rsi !== null) kinds.push("rsi");
-    if (input.rs !== null) kinds.push("rs");
+    // Панель rs работает в двух режимах: классическая пара или Mansfield (IMOEX).
+    if (input.rs !== null || input.mansfield !== null) kinds.push("rs");
     if (dataChanged || kindChanged) {
       if (mainKind === "line") {
         (series as ISeriesApi<"Line">).setData(input.candles.map((c) => ({ time: c.date as Time, value: c.close })));
@@ -151,19 +165,22 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     ensureLower(kinds);
     series.applyOptions({ priceFormat: mainPriceFormat(input.unit) });
     syncOverlays(chart, overlaySlots, input.overlays, dataChanged);
-    const lowerData = { obv: null, obvICalc: input.obvICalc, obvFlowPct: input.obvFlowPct, rsi: input.rsi, rs: input.rs };
+    const lowerData = { obv: null, obvICalc: input.obvICalc, obvFlowPct: input.obvFlowPct, rsi: input.rsi, rs: input.rs, mansfield: input.mansfield, rsMode: input.rsMode };
     const paneState: LowerPaneState = { lastICalc, lastRsi };
     for (const slot of lower) {
       if (!kinds.includes(slot.kind)) continue;
       // obv-icalc/rsi пересчитываются по ссылке результата (флаги меняют объект без смены свечей).
       if (slot.kind === "rs" && slot.loaded && !dataChanged) continue;
-      applyLowerPaneData(slot.kind, slot.series, lowerData, dataChanged, paneState, divMarkers.get(slot.kind));
-      slot.priceLines = syncPriceLines(slot.series[0]!, slot.priceLines, lowerPaneLevels(slot.kind, input.obvFlowPct), lowerPaneStyle(slot.kind, 2).color);
+      applyLowerPaneData(slot.kind, slot.series as ISeriesApi<"Line">[], lowerData, dataChanged, paneState, divMarkers.get(slot.kind));
+      const levels = slot.kind === "rs" ? rsPaneLevels(input.rsMode) : lowerPaneLevels(slot.kind, input.obvFlowPct);
+      const lineOwner = (slot.kind === "rs" ? slot.series[1] : slot.series[0]) as ISeriesApi<"Line"> | undefined;
+      if (lineOwner) slot.priceLines = syncPriceLines(lineOwner, slot.priceLines, levels, lowerPaneStyle(slot.kind, 2).color);
       slot.loaded = true;
     }
     lastICalc = paneState.lastICalc;
     lastRsi = paneState.lastRsi;
     volume?.apply(input.volume, dataChanged);
+    stage2?.apply({ supertrend: input.supertrend, donchian: input.donchian, bb: input.bb }, dataChanged);
     if (!prevRange && dataChanged) chart.timeScale().fitContent();
   }
 
@@ -183,6 +200,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     chart.subscribeCrosshairMove(onCrosshairMove);
     chart.panes()[0]?.setStretchFactor(MAIN_STRETCH);
     volume = createVolumeHandle(chart);
+    stage2 = createStage2Overlays(chart);
     api.value = { chart, series: candleSeries };
   }
 
@@ -208,6 +226,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     divMarkers.clear();
     volume?.dispose();
     volume = null;
+    if (chart && stage2) { stage2.dispose(chart); stage2 = null; }
     lastCandles = null;
     lastICalc = null;
     lastRsi = null;

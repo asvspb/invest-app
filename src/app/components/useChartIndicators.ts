@@ -8,6 +8,7 @@ import { calculateEMA, calculateSMA, type Candle, type IndicatorPoint, type RsPo
 import { atrPro, rsiPro, volumePro, type AtrProPoint, type RsiProPoint, type VolumeProPoint } from "@shared/indicators-pro";
 import { calculateObvICalc, OBV_ICALC_DEFAULTS, type ObvICalcResult } from "@shared/obv-icalc";
 import { buildSignalReport, type SignalReport } from "@shared/chart-signal-guide";
+import { bollingerSqueezePro, donchianPro, mansfieldRs, supertrendPro, type BollingerPoint, type DonchianPoint, type MansfieldRsPoint, type SupertrendPoint } from "@shared/chart-trend-indicators";
 
 export interface ChartIndicatorFlags {
   ema20: boolean;
@@ -26,6 +27,11 @@ export interface ChartIndicatorFlags {
   obvVolCap: boolean;
   /** Инверсия меток Bull/Bear у дивергенций. */
   obvInvert: boolean;
+  supertrend: boolean;
+  donchian: boolean;
+  bb: boolean;
+  /** Панель RS: Mansfield % (вокруг 0) или классический RS + SMA 50. */
+  rsMode: "mansfield" | "classic";
 }
 
 /** Мувинги выключены по умолчанию — решение владельца от 13.12.2026 (`18b79af`). */
@@ -33,6 +39,7 @@ export const DEFAULT_FLAGS: ChartIndicatorFlags = {
   ema20: false, sma50: false, sma200: false,
   volume: true, obv: false, rsi: false, atr: true, rs: true,
   obvFlowPct: false, obvClassic: false, obvVolCap: true, obvInvert: false,
+  supertrend: false, donchian: false, bb: false, rsMode: "mansfield",
 };
 
 const STORAGE_KEY = "invest.chart.indicators.v1";
@@ -44,7 +51,9 @@ function loadFlags(): ChartIndicatorFlags {
     const parsed = JSON.parse(raw) as Partial<ChartIndicatorFlags>;
     const merged = { ...DEFAULT_FLAGS };
     for (const key of Object.keys(DEFAULT_FLAGS) as Array<keyof ChartIndicatorFlags>) {
-      if (typeof parsed[key] === "boolean") merged[key] = parsed[key] as boolean;
+      const value = parsed[key];
+      if (typeof value === "boolean" && key !== "rsMode") merged[key] = value as boolean;
+      else if (key === "rsMode" && (value === "mansfield" || value === "classic")) merged.rsMode = value;
     }
     return merged;
   } catch {
@@ -62,11 +71,20 @@ export interface ChartIndicatorsApi {
   rsi: Ref<RsiProPoint[]>;
   atr: Ref<AtrProPoint[]>;
   volume: Ref<VolumeProPoint[]>;
+  supertrend: Ref<SupertrendPoint[]>;
+  donchian: Ref<DonchianPoint[]>;
+  bb: Ref<BollingerPoint[]>;
+  mansfield: Ref<MansfieldRsPoint[]>;
   signalReport: Ref<SignalReport>;
 }
 
 /** Все Pro-ряды считаются на одном проходе по candles → < 5 мс на 1500 баров. */
-export function useChartIndicators(candles: Ref<Candle[]>, rsPoints: Ref<RsPoint[]>, hasRsPeer: Ref<boolean>): ChartIndicatorsApi {
+export function useChartIndicators(
+  candles: Ref<Candle[]>,
+  rsPoints: Ref<RsPoint[]>,
+  hasRsPeer: Ref<boolean>,
+  benchCandles: Ref<Candle[]>,
+): ChartIndicatorsApi {
   const flags = ref<ChartIndicatorFlags>(loadFlags());
   watch(flags, (value) => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(value)); } catch { /* приватный режим — выбор живёт до перезагрузки */ }
@@ -89,6 +107,10 @@ export function useChartIndicators(candles: Ref<Candle[]>, rsPoints: Ref<RsPoint
     });
     return result.hasVolume ? result : null;
   });
+  const supertrend = computed(() => supertrendPro(candles.value));
+  const donchian = computed(() => donchianPro(candles.value));
+  const bb = computed(() => bollingerSqueezePro(candles.value));
+  const mansfield = computed(() => (benchCandles.value.length > 0 ? mansfieldRs(candles.value, benchCandles.value) : []));
   const rsi = computed(() => rsiPro(candles.value));
   const atr = computed(() => atrPro(candles.value));
   const volume = computed(() => volumePro(candles.value));
@@ -103,7 +125,11 @@ export function useChartIndicators(candles: Ref<Candle[]>, rsPoints: Ref<RsPoint
     volume: volume.value,
     obv: obvICalc.value,
     rs: hasRsPeer.value ? rsPoints.value : [],
+    supertrend: supertrend.value,
+    donchian: donchian.value,
+    bb: bb.value,
+    mansfieldRs: mansfield.value,
   }));
 
-  return { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, signalReport };
+  return { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, supertrend, donchian, bb, mansfield, signalReport };
 }

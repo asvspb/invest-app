@@ -27,7 +27,8 @@ function baseCtx(over: Partial<ConfluenceContext>): ConfluenceContext {
   return {
     axes: [], close: 100, ema: 99, sma200v: 90, rsi: 60, rsiSlope: 1, rsi20Ago: 58, close20Ago: 95,
     maxHigh20: 105, minLow20: 90, distAtr: 0.5, volRank: 40, isFlat: false,
-    hasVolume: true, volumeTone: "bullish", obvZScore: 0.8, rvol: 1.2, ...over,
+    hasVolume: true, volumeTone: "bullish", obvZScore: 0.8, rvol: 1.2,
+    supertrend: null, donchian: null, bb: null, mansfieldPct: null, ...over,
   };
 }
 
@@ -63,6 +64,33 @@ describe("evaluateConfluence — 7 правил", () => {
     const axes = [{ id: "trend", tone: "bullish" }, { id: "volume", tone: "bullish" }] as ConfluenceContext["axes"];
     const ctx = baseCtx({ axes, distAtr: 3, close: 104, maxHigh20: 105 });
     expect(evaluateConfluence(ctx).length).toBeLessThanOrEqual(3);
+  });
+});
+
+describe("Правила Этапа 2 (10 правил)", () => {
+  it("true_breakout: bullBreak + ST-ап + RVOL ≥ 1.3; без объёма тоже работает", () => {
+    const ctx = baseCtx({
+      supertrend: { value: 95, dir: 1 }, donchian: { bullBreak: true, posPct: 100 }, rvol: 1.5,
+    });
+    expect(evaluateConfluence(ctx).map((i) => i.id)).toContain("true_breakout");
+    expect(evaluateConfluence(baseCtx({
+      supertrend: { value: 95, dir: 1 }, donchian: { bullBreak: true, posPct: 100 }, rvol: 1.0,
+    })).map((i) => i.id)).not.toContain("true_breakout");
+    expect(evaluateConfluence(baseCtx({
+      supertrend: { value: 95, dir: 1 }, donchian: { bullBreak: true, posPct: 100 }, hasVolume: false, rvol: null,
+    })).map((i) => i.id)).toContain("true_breakout");
+  });
+  it("squeeze_setup: сжатие + ранг ≤ 25", () => {
+    const ctx = baseCtx({ bb: { isSqueeze: true, bwRank: 15 } });
+    expect(evaluateConfluence(ctx).map((i) => i.id)).toContain("squeeze_setup");
+    expect(evaluateConfluence(baseCtx({ bb: { isSqueeze: true, bwRank: 60 } })).map((i) => i.id)).not.toContain("squeeze_setup");
+  });
+  it("rs_leadership: лидер → confirm, отстающий рост → warning", () => {
+    const axes = [{ id: "trend", tone: "bullish" }] as ConfluenceContext["axes"];
+    const leader = evaluateConfluence(baseCtx({ axes, mansfieldPct: 3.5 }));
+    expect(leader.some((i) => i.id === "rs_leadership" && i.kind === "confirm")).toBe(true);
+    const laggard = evaluateConfluence(baseCtx({ axes, mansfieldPct: -4.0 }));
+    expect(laggard.some((i) => i.id === "rs_leadership" && i.kind === "warning")).toBe(true);
   });
 });
 

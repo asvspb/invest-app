@@ -7,6 +7,14 @@ import type { Candle, IndicatorPoint, RsPoint } from "./indicators";
 import type { AtrProPoint, RsiProPoint, VolumeProPoint } from "./indicators-pro";
 import type { ObvICalcResult } from "./obv-icalc";
 import { AXIS_LABELS, type AxisId } from "./chart-indicator-guide-text";
+import type { BollingerPoint, DonchianPoint, MansfieldRsPoint, SupertrendPoint } from "./chart-trend-indicators";
+
+/** Уровень отмены идеи из последнего валидного Pro Supertrend. */
+export function stopLevelOf(supertrend: SupertrendPoint[] | undefined, close: number): StopLevel | null {
+  const st = supertrend?.at(-1);
+  if (!st || st.value === null || close <= 0) return null;
+  return { price: st.value, pct: ((st.value - close) / close) * 100, dir: st.dir };
+}
 import { buildConfluenceContext, evaluateConfluence, overallVerdict, type ConfluenceInsight } from "./chart-confluence";
 
 export type AxisTone = "bullish" | "bearish" | "neutral" | "caution" | "unavailable";
@@ -27,6 +35,11 @@ export interface SignalReport {
   axes: AxisState[];
   insights: ConfluenceInsight[];
   availableAxes: number;
+  /** Уровень отмены идеи из Pro Supertrend (null = ST выключен или прогрев). */
+  stopLevel: StopLevel | null;
+  donchianPosPct: number | null;
+  isSqueeze: boolean;
+  mansfieldPct: number | null;
 }
 
 export interface SignalInputs {
@@ -40,7 +53,13 @@ export interface SignalInputs {
   /** null = тикер без объёма. */
   obv: ObvICalcResult | null;
   rs: RsPoint[];
+  supertrend?: SupertrendPoint[];
+  donchian?: DonchianPoint[];
+  bb?: BollingerPoint[];
+  mansfieldRs?: MansfieldRsPoint[];
 }
+
+export interface StopLevel { price: number; pct: number; dir: 1 | -1 }
 
 const FLAT_SLOPE_ATR = 0.08;
 const FLAT_SPREAD_ATR = 0.6;
@@ -158,20 +177,31 @@ function volumeAxis(obv: ObvICalcResult | null, volume: VolumeProPoint[]): AxisS
   return { id: "volume", toggleId: "obv", tone: "neutral", title: "Баланс объёмов", detail: `z = ${point.zScore.toFixed(2)}σ${rvolText}${cappedText}` };
 }
 
-function rsAxis(rs: RsPoint[]): AxisState {
-  if (rs.length < RS_DELTA_WINDOW + 1) return { id: "rs", toggleId: "rs", tone: "unavailable", title: "Нет пары к бенчмарку", detail: "RS строится для индексных инструментов" };
-  const lastRs = rs.at(-1)!.value;
-  const ago = rs[rs.length - 1 - RS_DELTA_WINDOW]!.value;
-  if (ago <= 0) return { id: "rs", toggleId: "rs", tone: "unavailable", title: "Нет пары к бенчмарку", detail: "RS строится для индексных инструментов" };
-  const delta = (lastRs / ago - 1) * 100;
-  if (delta > RS_DELTA_STRONG) return { id: "rs", toggleId: "rs", tone: "bullish", title: "Сильнее бенчмарка", detail: `RS +${delta.toFixed(1)} % за ${RS_DELTA_WINDOW} баров` };
-  if (delta < -RS_DELTA_STRONG) return { id: "rs", toggleId: "rs", tone: "bearish", title: "Слабее бенчмарка", detail: `RS ${delta.toFixed(1)} % за ${RS_DELTA_WINDOW} баров` };
-  return { id: "rs", toggleId: "rs", tone: "neutral", title: "Вровень с бенчмарком", detail: `RS ${delta >= 0 ? "+" : ""}${delta.toFixed(1)} % за ${RS_DELTA_WINDOW} баров` };
+function rsAxis(rs: RsPoint[], mansfieldPct: number | null): AxisState {
+  const unavailable: AxisState = { id: "rs", toggleId: "rs", tone: "unavailable", title: "Нет пары к бенчмарку", detail: "RS строится для индексных инструментов" };
+  // Классический путь: RS-пара IMOEX/RGBI за 20 баров.
+  if (rs.length >= RS_DELTA_WINDOW + 1) {
+    const lastRs = rs.at(-1)!.value;
+    const ago = rs[rs.length - 1 - RS_DELTA_WINDOW]!.value;
+    if (ago > 0) {
+      const delta = (lastRs / ago - 1) * 100;
+      if (delta > RS_DELTA_STRONG) return { id: "rs", toggleId: "rs", tone: "bullish", title: "Сильнее бенчмарка", detail: `RS +${delta.toFixed(1)} % за ${RS_DELTA_WINDOW} баров` };
+      if (delta < -RS_DELTA_STRONG) return { id: "rs", toggleId: "rs", tone: "bearish", title: "Слабее бенчмарка", detail: `RS ${delta.toFixed(1)} % за ${RS_DELTA_WINDOW} баров` };
+      return { id: "rs", toggleId: "rs", tone: "neutral", title: "Вровень с бенчмарком", detail: `RS ${delta >= 0 ? "+" : ""}${delta.toFixed(1)} % за ${RS_DELTA_WINDOW} баров` };
+    }
+  }
+  // Mansfield-фолбэк: акции MOEX с ленивым IMOEX.
+  if (mansfieldPct !== null) {
+    if (mansfieldPct > 1) return { id: "rs", toggleId: "rs", tone: "bullish", title: "Обгоняет бенчмарк", detail: `Mansfield RS +${mansfieldPct.toFixed(1)} %` };
+    if (mansfieldPct < -1) return { id: "rs", toggleId: "rs", tone: "bearish", title: "Отстаёт от бенчмарка", detail: `Mansfield RS ${mansfieldPct.toFixed(1)} %` };
+    return { id: "rs", toggleId: "rs", tone: "neutral", title: "Вровень с бенчмарком", detail: `Mansfield RS ${mansfieldPct >= 0 ? "+" : ""}${mansfieldPct.toFixed(1)} %` };
+  }
+  return unavailable;
 }
 
 /** Оценка всех 5 осей. */
 export function evaluateAxisStates(inputs: SignalInputs): AxisState[] {
-  const { candles, ema20, sma50, sma200, rsi, atr, volume, obv, rs } = inputs;
+  const { candles, ema20, sma50, sma200, rsi, atr, volume, obv, rs, mansfieldRs } = inputs;
   const close = candles.length > 0 ? last(candles).close : 0;
   const ema = lastValue(ema20);
   const sma50v = lastValue(sma50);
@@ -182,7 +212,7 @@ export function evaluateAxisStates(inputs: SignalInputs): AxisState[] {
     volatilityAxis(close, atr, ema),
     momentumAxis(close, rsi, sma200v, ema, sma50v),
     volumeAxis(obv, volume),
-    rsAxis(rs),
+    rsAxis(rs, mansfieldRs?.at(-1)?.mansfieldPct ?? null),
   ];
 }
 
@@ -191,7 +221,13 @@ export function buildSignalReport(inputs: SignalInputs): SignalReport {
   const axes = evaluateAxisStates(inputs);
   const insights = inputs.candles.length > 0 ? evaluateConfluence(buildConfluenceContext(inputs, axes)) : [];
   const { verdict, verdictText, availableAxes } = overallVerdict(axes, insights);
-  return { verdict, verdictText, axes, insights, availableAxes };
+  return {
+    verdict, verdictText, axes, insights, availableAxes,
+    stopLevel: stopLevelOf(inputs.supertrend, inputs.candles.at(-1)?.close ?? 0),
+    donchianPosPct: inputs.donchian?.at(-1)?.posPct ?? null,
+    isSqueeze: inputs.bb?.at(-1)?.isSqueeze ?? false,
+    mansfieldPct: inputs.mansfieldRs?.at(-1)?.mansfieldPct ?? null,
+  };
 }
 
 /** До 3 наиболее важных карточек связок/конфликтов (порядок = приоритет). */

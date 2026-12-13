@@ -12,7 +12,12 @@ import { regimeColor, type LowerPaneKind } from "./chart-theme";
 
 /** Сколько серий в панели: obv-icalc = линия+EMA+BB±, rsi = RSI+EMA9, остальные — одна. */
 export function lowerSeriesCount(kind: LowerPaneKind): number {
-  return kind === "obv-icalc" ? 4 : kind === "rsi" ? 2 : 1;
+  return kind === "obv-icalc" ? 4 : kind === "rsi" ? 2 : kind === "rs" ? 3 : 1;
+}
+
+/** Уровни панели Mansfield RS — только 0. */
+export function rsPaneLevels(rsMode: "mansfield" | "classic"): number[] {
+  return rsMode === "mansfield" ? [0] : [];
 }
 
 /** Линии-уровни панели (создаются как priceLine, снимаются при смене режима). */
@@ -44,12 +49,28 @@ export interface LowerDataInput {
   obvICalc: ObvICalcResult | null;
   obvFlowPct: boolean;
   rsi: RsiProPoint[] | null;
+  /** Классический RS (пара IMOEX/RGBI) — режим rsMode === "classic". */
   rs: RsPoint[] | null;
+  /** Pro Mansfield RS (акции MOEX с ленивым IMOEX) — режим rsMode === "mansfield". */
+  mansfield: Array<{ date: string; mansfieldPct: number | null }> | null;
+  rsMode: "mansfield" | "classic";
 }
 
 export interface LowerPaneState {
   lastICalc: ObvICalcResult | null;
   lastRsi: RsiProPoint[] | null;
+}
+
+/** SMA по числовому ряду (классический RS + SMA 50). */
+function smaOf(points: RsPoint[], period: number): Array<{ date: string; value: number | null }> {
+  const out: Array<{ date: string; value: number | null }> = [];
+  let sum = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    sum += points[i]!.value;
+    if (i >= period) sum -= points[i - period]!.value;
+    out.push({ date: points[i]!.date, value: i >= period - 1 ? sum / period : null });
+  }
+  return out;
 }
 
 function toLine(points: IndicatorPoint[]): Array<{ time: Time; value?: number }> {
@@ -92,8 +113,18 @@ export function applyLowerPaneData(
     series[1]?.setData(rsi.map((p) => (p.signal === null ? { time: p.date as Time } : { time: p.date as Time, value: p.signal })));
     return;
   }
-  const points = input.rs ?? [];
-  series[0]!.setData(points.map((p) => ({ time: p.date as Time, value: p.value })));
+  // Панель rs: серия 0 — гистограмма Mansfield (цвет по знаку), 1 — классический RS, 2 — SMA 50.
+  const classic = input.rsMode === "classic";
+  const mansfield = input.mansfield ?? [];
+  const pos = readTokenSafe("--color-success"), neg = readTokenSafe("--color-danger");
+  series[0]?.applyOptions({ visible: !classic });
+  (series[0] as unknown as { setData(data: unknown[]): void }).setData(mansfield.flatMap((p) =>
+    (p.mansfieldPct === null ? [] : [{ time: p.date as Time, value: p.mansfieldPct, color: p.mansfieldPct >= 0 ? pos : neg }])));
+  const rsPoints = classic ? input.rs ?? [] : [];
+  series[1]?.applyOptions({ visible: classic, color: readTokenSafe("--color-fetch"), lineWidth: 2 });
+  series[1]?.setData(rsPoints.map((p) => ({ time: p.date as Time, value: p.value })));
+  series[2]?.applyOptions({ visible: classic, color: readTokenSafe("--color-warning"), lineWidth: 1 });
+  series[2]?.setData(classic ? toLine(smaOf(rsPoints, 50)) : []);
 }
 
 /** RVOL-гистограмма + линия устойчивой базы на pane 0 (шкала "volume", нижние 18 %). */

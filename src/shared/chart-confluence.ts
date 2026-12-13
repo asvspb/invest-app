@@ -39,6 +39,14 @@ export interface ConfluenceContext {
   volumeTone: AxisTone;
   obvZScore: number | null;
   rvol: number | null;
+  /** Pro Supertrend: последняя точка (для стопа и направления). */
+  supertrend: { value: number; dir: 1 | -1 } | null;
+  /** Pro Donchian: последний бар (bullBreak / posPct). */
+  donchian: { bullBreak: boolean; posPct: number | null } | null;
+  /** Pro BB + Squeeze: сжатие и ранг полосы. */
+  bb: { isSqueeze: boolean; bwRank: number | null } | null;
+  /** Pro Mansfield RS: % относительно SMA соотношения. */
+  mansfieldPct: number | null;
 }
 
 /** Контекст правил из входов (отдельная функция — держит evaluateConfluence читаемой). */
@@ -70,6 +78,19 @@ export function buildConfluenceContext(inputs: SignalInputs, axes: AxisState[]):
     volumeTone: axes.find((a) => a.id === "volume")?.tone ?? "unavailable",
     obvZScore: obv?.points.at(-1)?.zScore ?? null,
     rvol: volume.at(-1)?.rvol ?? null,
+    supertrend: (() => {
+      const st = inputs.supertrend?.at(-1);
+      return st && st.value !== null ? { value: st.value, dir: st.dir } : null;
+    })(),
+    donchian: (() => {
+      const dc = inputs.donchian?.at(-1);
+      return dc ? { bullBreak: dc.bullBreak, posPct: dc.posPct } : null;
+    })(),
+    bb: (() => {
+      const bb = inputs.bb?.at(-1);
+      return bb ? { isSqueeze: bb.isSqueeze, bwRank: bb.bwRank } : null;
+    })(),
+    mansfieldPct: inputs.mansfieldRs?.at(-1)?.mansfieldPct ?? null,
   };
 }
 
@@ -102,6 +123,15 @@ export function evaluateConfluence(ctx: ConfluenceContext): ConfluenceInsight[] 
     out.push({ id: "falling_knife_conflict", kind: "conflict", title: "Конфликт «падающий нож»", detail: "RSI перепродан, но в нисходящем тренде (медвежий режим 20–60) без притока объёма перепроданность часто длится долго." });
   if (ctx.isFlat && rsi !== null && rsi >= 40 && rsi <= 60 && (ctx.volRank === null || ctx.volRank < 60))
     out.push({ id: "choppy_flat", kind: "warning", title: "Боковик («пила»)", detail: "Средние сплелись (< 0,6 ATR), импульс нейтрален — пересечения средних сейчас часто ложные; ждите выхода из сжатия на объёме (RVOL ≥ 1,8×)." });
+  if (ctx.donchian?.bullBreak === true && ctx.supertrend?.dir === 1 && (!ctx.hasVolume || (ctx.rvol !== null && ctx.rvol >= 1.3)))
+    out.push({ id: "true_breakout", kind: "confirm", title: "Истинный пробой структуры", detail: "Закрытие выше 55-барного диапазона (+0,15 ATR, без артефакта drop-off) подтверждено Pro Supertrend и объёмом." });
+  if (ctx.bb?.isSqueeze === true && (ctx.bb.bwRank === null || ctx.bb.bwRank <= 25))
+    out.push({ id: "squeeze_setup", kind: "opportunity", title: "Сжатие волатильности (Squeeze)", detail: "Полосы Боллинджера зашли внутрь канала Кельтнера — пружина сжата, вероятен сильный направленный выход (следите за Clean OBV и пробоем границ)." });
+  const trendBull = trendTone === "bullish";
+  if (ctx.mansfieldPct !== null && trendBull && ctx.mansfieldPct > 2.0)
+    out.push({ id: "rs_leadership", kind: "confirm", title: "Лидер рынка", detail: `Актив системно обгоняет бенчмарк (Mansfield RS +${ctx.mansfieldPct.toFixed(1)} %).` });
+  if (ctx.mansfieldPct !== null && trendBull && ctx.mansfieldPct < -3.0)
+    out.push({ id: "rs_leadership", kind: "warning", title: "Отстающий рост", detail: `Бумага растёт, но слабее рынка (Mansfield RS ${ctx.mansfieldPct.toFixed(1)} %).` });
   return out.slice(0, MAX_INSIGHTS);
 }
 

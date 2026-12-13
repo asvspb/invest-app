@@ -23,7 +23,7 @@ export type LowerPaneKind = "obv-icalc" | "rsi" | "rs";
 
 /** Токен цвета нижней панели (для точки легенды). */
 export function lowerColor(kind: LowerPaneKind | "obv"): string {
-  const token = kind === "obv" || kind === "obv-icalc" ? "--color-secondary" : kind === "rsi" ? "--color-primary" : "--color-fetch";
+  const token = kind === "rsi" ? "--color-primary" : kind === "rs" ? "--color-fetch" : "--color-secondary";
   return readToken(token);
 }
 
@@ -94,10 +94,7 @@ function axesOptions(t: ChartTheme) {
   };
 }
 
-export interface OverlayThemeStyle {
-  color?: string;
-  lineWidth?: 1 | 2 | 3 | 4;
-}
+export interface OverlayThemeStyle { color?: string; lineWidth?: 1 | 2 | 3 | 4 }
 
 /** Ключ оверлея: слот серии жёстко привязан к индикатору, а не к порядку включения. */
 export type OverlayKey = "ema20" | "sma50" | "sma200";
@@ -105,8 +102,7 @@ export type OverlayKey = "ema20" | "sma50" | "sma200";
 export interface OverlaySlot {
   key: OverlayKey;
   series: ChartSeries;
-  /** Данные серии актуальны для текущего тикера. */
-  loaded: boolean;
+  loaded: boolean; // данные серии актуальны для текущего тикера
   style?: OverlayThemeStyle;
 }
 

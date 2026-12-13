@@ -1,10 +1,16 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import type { AxisState, InsightKind, SignalReport } from "@shared/chart-signal-guide";
+import { computed, type AxisState, type InsightKind, type SignalReport } from "vue";
 import { AXIS_LABELS, type AxisId } from "@shared/chart-indicator-guide-text";
 
 const props = defineProps<{ report: SignalReport }>();
 const emit = defineEmits<{ show: [toggleId: string]; close: [] }>();
+
+const stopLevelText = computed((): string => {
+  const st = props.report.stopLevel;
+  if (!st) return "";
+  const pct = `${st.pct > 0 ? "+" : st.pct < 0 ? "−" : ""}${Math.abs(st.pct).toFixed(1)} %`;
+  return `${st.price.toFixed(2)} (${pct})`;
+});
 
 const KIND_TITLES: Record<InsightKind, string> = {
   confirm: "Подтверждение",
@@ -31,6 +37,10 @@ function showLabel(axis: AxisState): string { return SHOW_LABEL[axis.toggleId] ?
       <button type="button" class="tv-sig-close" aria-label="Закрыть разбор сигналов" @click="emit('close')">✕</button>
     </div>
     <div class="tv-sig-count">Согласованность: {{ report.availableAxes }} из {{ axes.length }} осей (остальные — нет данных)</div>
+    <div v-if="report.stopLevel" class="tv-sig-card tv-sig-kind-warning">
+      <div class="tv-sig-card-title">Уровень отмены идеи (Pro Supertrend)</div>
+      <p>{{ stopLevelText }}<template v-if="report.donchianPosPct !== null"> · DC {{ Math.round(report.donchianPosPct) }} %</template><template v-if="report.isSqueeze"> · Squeeze</template></p>
+    </div>
 
     <div v-for="insight in report.insights" :key="insight.id" class="tv-sig-card" :class="`tv-sig-kind-${insight.kind}`">
       <div class="tv-sig-card-title">{{ KIND_TITLES[insight.kind] }}: {{ insight.title }}</div>

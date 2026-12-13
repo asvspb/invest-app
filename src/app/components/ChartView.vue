@@ -22,13 +22,11 @@ import { useChartIndicators } from "./useChartIndicators";
 import { buildLegendIndicators, buildToasts, legendCandleOf, rsWindowsText as rsWindowsTextOf, type Toast } from "./chart-view-model";
 import { loadCandleStyle, loadMaStyles, saveCandleStyle, saveMaStyles } from "./chart-styles-storage";
 
-const DRAW_TOOL_LABELS = { trendline: "линия", channel: "канал", fib: "фибо" };
-const { ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, lagDays, seriesKind, unit, refresh, rsPoints } = useChartData();
-const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, signalReport } =
-  useChartIndicators(candles, rsPoints, computed(() => hasRsPane(ticker.value)));
+const { ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, lagDays, seriesKind, unit, refresh, rsPoints, benchCandles, ensureBenchmark } = useChartData();
+const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, supertrend, donchian, bb, mansfield, signalReport } =
+  useChartIndicators(candles, rsPoints, computed(() => hasRsPane(ticker.value)), benchCandles);
 
-const isFullscreen = ref(false), customError = ref("");
-const signalsOpen = ref(false);
+const isFullscreen = ref(false), customError = ref(""), signalsOpen = ref(false);
 
 const chartEl = ref<HTMLDivElement | null>(null);
 const { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar } = useChartRender(chartEl);
@@ -57,10 +55,13 @@ const overlays = computed((): Overlay[] => {
   return defs.filter(([on]) => on).map(([key, label, points]) => ({ key, label, points, style: maStyles.value[key as MaKey] }));
 });
 
-/** Дата последнего бара ряда — её показываем рядом с источником. */
 const lastBarDate = computed(() => candles.value.at(-1)?.date ?? "");
 const obvShown = computed(() => flags.value.obv && obvICalc.value !== null);
-const rsShown = computed(() => flags.value.rs && hasRsPane(ticker.value) && rsPoints.value.length > 0);
+const isMoexShare = computed(() => /\.TQBR$/.test(ticker.value) || !hasRsPane(ticker.value));
+const rsShown = computed(() => flags.value.rs && (flags.value.rsMode === "mansfield" ? mansfield.value.length > 0 : hasRsPane(ticker.value) && rsPoints.value.length > 0));
+// Ленивая подгрузка IMOEX: только Mansfield-режим на акциях MOEX (RS или Сигналы открыты).
+watch(() => [flags.value.rs, flags.value.rsMode, signalsOpen.value, isMoexShare.value] as const,
+  ([rs, mode, open, moex]) => { if (rs && mode === "mansfield" && moex) void ensureBenchmark(); }, { immediate: true });
 
 const chartInput = computed(() => ({
   candles: candles.value,
@@ -69,13 +70,17 @@ const chartInput = computed(() => ({
   obvICalc: obvShown.value ? obvICalc.value : null,
   obvFlowPct: flags.value.obvFlowPct,
   rsi: flags.value.rsi ? rsi.value : null,
-  rs: rsShown.value ? rsPoints.value : null,
+  rs: flags.value.rs && flags.value.rsMode === "classic" && hasRsPane(ticker.value) ? rsPoints.value : null,
+  mansfield: rsShown.value && flags.value.rsMode === "mansfield" ? mansfield.value : null,
+  rsMode: flags.value.rsMode,
   volume: flags.value.volume ? volume.value : null,
+  supertrend: flags.value.supertrend ? supertrend.value : null,
+  donchian: flags.value.donchian ? donchian.value : null,
+  bb: flags.value.bb ? bb.value : null,
   seriesKind: seriesKind.value,
   unit: unit.value,
 }));
 
-// O(1) lookups for the legend: bar date → index, RS date → value.
 const dateIndex = computed(() => new Map(candles.value.map((c, i) => [c.date, i])));
 const rsByDate = computed(() => new Map(rsPoints.value.map((p: RsPoint) => [p.date, p.value])));
 const activeIndex = computed((): number | null => {
@@ -90,16 +95,20 @@ const themeTick = ref(0);
 const legendIndicators = computed((): LegendIndicator[] => {
   void themeTick.value;
   const index = activeIndex.value;
-  const date = index === null ? "" : candles.value[index]?.date ?? "";
+  const st = supertrend.value.at(-1);
   return buildLegendIndicators({
     index,
     overlays: overlays.value.map(({ label, points, style }) => ({ label, points, color: style.color })),
     volume: volume.value, showVolume: flags.value.volume,
     obvICalc: obvICalc.value, showObv: obvShown.value,
-    rsi: rsi.value, showRsi: flags.value.rsi,
-    atr: atr.value, showAtr: flags.value.atr,
-    rsPoints: rsPoints.value, showRs: rsShown.value,
-    date, rsByDate: rsByDate.value,
+    rsi: rsi.value, showRsi: flags.value.rsi, rsiPoint: rsi.value[index],
+    atr: atr.value, showAtr: flags.value.atr, atrPoint: atr.value[index],
+    rsPoints: rsPoints.value, showRs: rsShown.value, date: index === null ? "" : candles.value[index]?.date ?? "",
+    rsByDate: rsByDate.value,
+    stPoint: st && st.value !== null ? { value: st.value, dir: st.dir } : null, showSt: flags.value.supertrend,
+    dcPosPct: donchian.value.at(-1)?.posPct ?? null, showDc: flags.value.donchian,
+    bbPoint: bb.value[index] ?? null, showBb: flags.value.bb,
+    mrsPct: mansfield.value[index]?.mansfieldPct ?? null, showMrs: rsShown.value && flags.value.rsMode === "mansfield",
   });
 });
 
@@ -108,27 +117,20 @@ const legendCandle = computed(() => legendCandleOf(candles.value, activeIndex.va
 
 interface Toast { id: string; text: string; error: boolean }
 
-const obvUnavailable = computed(() => flags.value.obv && obvICalc.value === null);
-/** Кнопка «Показать» в оси: toggleId совпадает с именем флага. */
-function showAxis(toggleId: string): void { patch({ [toggleId]: true }); }
+function showAxis(toggleId: string): void { patch({ [toggleId]: true }); } // toggleId = имя флага
 
 const toasts = computed((): Toast[] => buildToasts({
   tool: tool.value, arity: tool.value ? DRAWING_TOOL_POINTS[tool.value] : undefined,
   draftCount: draft.value.length, selected: selectedId.value !== null,
-  obvUnavailable: obvUnavailable.value, rsShown: rsShown.value,
+  obvUnavailable: flags.value.obv && obvICalc.value === null, rsShown: rsShown.value,
   rsPeerName: rsPeer(ticker.value), rsWindows: rsWindowsText.value,
   customError: customError.value, error: error.value, rsError: rsError.value, drawingError: drawings.error.value,
 }));
 
 /** Mount + `theme:changed`: chart and drawing colours come from tokens. */
-function applyAllTheme(): void {
-  applyTheme();
-  drawings.applyDrawingTheme();
-  themeTick.value++;
-}
+function applyAllTheme(): void { applyTheme(); drawings.applyDrawingTheme(); themeTick.value++; }
 
-/** Активна ли вкладка «График» — от неё зависит авто-пуллинг котировок. */
-const tabActive = ref(false);
+const tabActive = ref(false); // активная вкладка «График» = авто-пуллинг котировок
 
 function onTabChanged(event: Event): void {
   if ((event as CustomEvent<{ tab: string }>).detail?.tab === "chart") {

@@ -53,6 +53,29 @@ async function fetchChart(
 }
 
 const TICKER_KEY = "chart-ticker";
+
+/** RAM-кеш бенчмарка IMOEX на сессию: ключ `${tf}` → агрегированные свечи. */
+const imoexCache = new Map<string, Candle[]>();
+let imoexInFlight: Promise<Candle[]> | null = null;
+
+/** Ленивая загрузка IMOEX (Mansfield RS) через /api/chart: RAM-кеш, мягкий фолбэк. */
+async function loadImoexBenchmark(tf: ChartTimeframe, signal: AbortSignal): Promise<Candle[]> {
+  const cachedCandles = imoexCache.get(tf);
+  if (cachedCandles) return cachedCandles;
+  if (!imoexInFlight) imoexInFlight = fetchChart("IMOEX", tf, false, "auto", signal)
+    .then((resp) => {
+      const rows: Candle[] = resp.points.map((p) => ({ date: p.date, open: p.open, high: p.high, low: p.low, close: p.close, volume: p.volume }));
+      imoexCache.set(tf, rows);
+      return rows;
+    })
+    .catch((reason: unknown) => {
+      console.warn(`Бенчмарк IMOEX недоступен (${String(reason)}) — панель RS деградирует`);
+      return [] as Candle[];
+    })
+    .finally(() => { imoexInFlight = null; });
+  return imoexInFlight;
+}
+
 const TF_KEY = "chart-tf";
 const VALID_TFS = new Set<string>(["D", "W", "M", "Y"]);
 
@@ -212,8 +235,14 @@ export function useChartData() {
     void refresh(true);
   });
 
+  const benchCandles = ref<Candle[]>([]);
+  /** Ленивая подгрузка IMOEX (при активных RS/Сигналах); бенчмарк независим от тикера. */
+  async function ensureBenchmark(): Promise<void> {
+    benchCandles.value = await loadImoexBenchmark(tf.value, new AbortController().signal);
+  }
+
   return {
     ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, lagDays,
-    seriesKind, unit, refresh, rsPoints,
+    seriesKind, unit, refresh, rsPoints, benchCandles, ensureBenchmark,
   };
 }
