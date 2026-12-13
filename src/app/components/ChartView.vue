@@ -27,6 +27,7 @@ import { loadCandleStyle, loadMaStyles, saveCandleStyle, saveMaStyles } from "./
 
 const { ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, lagDays, seriesKind, unit, refresh, rsPoints, benchCandles, ensureBenchmark } = useChartData();
 const isMoexShareNow = computed(() => /\.TQBR$/.test(ticker.value));
+const signalsOpen = ref(false);
 const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, supertrend, donchian, bb, mansfield, signalReport, signalVerdict } =
   useChartIndicators(candles, rsPoints, computed(() => hasRsPane(ticker.value)), benchCandles, signalsOpen);
 const { config: btConfig, patch: patchBt, resetConfig: resetBt, isOpen: btOpen, open: openBt, close: closeBt,
@@ -43,7 +44,7 @@ watch(() => [btConfig.value.useRsFilter, btOpen.value, isMoexShareNow.value] as 
 const tradeDates = computed(() => candles.value.map((c) => c.date));
 watch([btResult, btShowMarkers], ([result, show]) => { setTradeMarkers(show ? tradesToMarkers(result) : []); });
 
-const isFullscreen = ref(false), customError = ref(""), signalsOpen = ref(false);
+const isFullscreen = ref(false), customError = ref("");
 
 const chartEl = ref<HTMLDivElement | null>(null);
 const { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar, setTradeMarkers, scrollToDate } = useChartRender(chartEl);
