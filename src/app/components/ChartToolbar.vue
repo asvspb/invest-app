@@ -8,6 +8,7 @@ import {
 } from "./chart-tickers";
 import { liveQuoteSource } from "./chart-live-source";
 import ChartIndicatorsPopover from "./ChartIndicatorsPopover.vue";
+import type { SignalVerdict } from "./useChartIndicators";
 import type { ChartIndicatorFlags } from "./useChartIndicators";
 
 export type MaKey = "ema20" | "sma50" | "sma200";
@@ -21,8 +22,8 @@ const props = defineProps<{
   tf: ChartTimeframe;
   /** Все флаги индикаторов (localStorage) — из useChartIndicators. */
   flags: ChartIndicatorFlags;
-  /** Сводный вердикт «Сигналов» — цвет точки на кнопке. */
-  verdict: "bullish" | "bearish" | "caution" | "neutral";
+  /** Сводный вердикт «Сигналов»; null = фоновый дорасчёт после смены тикера. */
+  verdict: SignalVerdict | null;
   /** Открыта ли панель «Разбор сигналов». */
   signalsOpen: boolean;
   /** Открыта ли шторка «Тестер стратегий». */
@@ -80,24 +81,18 @@ function selectProvider(val: string): void { providerOpen.value = false; emit("u
 
 /** Пояснение в тултипе: последняя попытка и причина отставания. */
 const sourceTitle = computed((): string =>
-  [`Последний бар: ${props.lastTradeDate || "нет данных"}`]
-    .concat(props.lagDays >= 2 ? ["данные отстают: провайдер отвечает с задержкой или недоступен"] : [])
-    .join(" · "));
+  [`Последний бар: ${props.lastTradeDate || "нет данных"}`, ...(props.lagDays >= 2 ? ["данные отстают: провайдер отвечает с задержкой или недоступен"] : [])].join(" · "));
 
 const enabledCount = computed((): number =>
   Number(props.flags.ema20) + Number(props.flags.sma50) + Number(props.flags.sma200)
   + Number(props.flags.volume) + Number(props.flags.obv) + Number(props.flags.rsi) + Number(props.flags.atr) + Number(props.flags.rs));
 
 function sourceText(source: string): string { return SOURCE_LABELS[source] ?? source; }
-
-/** Источник последней живой котировки (может отличаться от источника истории). */
 const liveSourceText = computed((): string => (liveQuoteSource.value ? sourceText(liveQuoteSource.value) : ""));
 
 /** «по 10.12» — честнее, чем служебное слово «кеш». */
-function lastBarText(date: string): string {
-  const parts = date.split("-");
-  return parts[1] && parts[2] ? `по ${parts[2]}.${parts[1]}` : "";
-}
+function lastBarText(date: string): string { const parts = date.split("-"); return parts[1] && parts[2] ? `по ${parts[2]}.${parts[1]}` : ""; }
+
 
 function submitCustom(): void {
   const value = normalizeCustomTicker(custom.value);
@@ -111,6 +106,7 @@ function closeOnOutside(event: PointerEvent): void {
   if (!event.target.closest(".tv-indwrap")) indicatorsOpen.value = false;
   if (!event.target.closest(".tv-provwrap")) providerOpen.value = false;
 }
+
 
 /** While the popover is open, Escape closes only it (the view's handlers stay silent). */
 function onKeydown(event: KeyboardEvent): void {
@@ -129,8 +125,7 @@ watch([indicatorsOpen, providerOpen], ([ind, prov]) => syncPopoverListeners(ind 
 onUnmounted(() => syncPopoverListeners(false));
 
 /* Отсчёт до планового обновления котировок: тикаем раз в секунду, пока вкладка открыта. */
-const nowTick = ref(Date.now());
-const tickTimer = setInterval(() => { nowTick.value = Date.now(); }, 1000);
+const nowTick = ref(Date.now());; const tickTimer = setInterval(() => { nowTick.value = Date.now(); }, 1000);
 onUnmounted(() => { clearInterval(tickTimer); });
 // Циферблат: стрелка — оборот за минуту; кольцо статично у fast (1 мин), у slow (10 мин) тает на 1/10 в минуту.
 const TIMER_RING_LEN = 2 * Math.PI * 8;
@@ -193,16 +188,14 @@ const timerFace = computed((): { offset: number; handX: number; handY: number; f
       </div>
     </div>
     <div class="tv-right">
-      <button type="button" class="btn btn-secondary btn-sm" :aria-expanded="signalsOpen"
-        aria-haspopup="true" data-testid="chart-signals-toggle" title="Разбор сигналов по 5 осям"
-        @click="emit('update:signalsOpen', !signalsOpen)">
-        <span class="tv-sig-dot" :class="verdict" aria-hidden="true"></span> Сигналы
+      <button type="button" class="btn btn-secondary btn-sm" :aria-expanded="signalsOpen" aria-haspopup="true"
+        data-testid="chart-signals-toggle" title="Разбор сигналов по 5 осям" @click="emit('update:signalsOpen', !signalsOpen)">
+        <span class="tv-sig-dot" :class="verdict ?? ''" aria-hidden="true"></span> Сигналы
       </button>
-      <button type="button" class="btn btn-secondary btn-sm" :aria-expanded="backtestOpen"
-        aria-haspopup="true" data-testid="chart-backtest-toggle" title="Тестер стратегий (бэктест Pro 5-Axis)"
+      <button type="button" class="btn btn-secondary btn-sm" :aria-expanded="backtestOpen" aria-haspopup="true"
+        data-testid="chart-backtest-toggle" title="Тестер стратегий (бэктест Pro 5-Axis)"
         @click="emit('update:backtestOpen', !backtestOpen)">
-        <span v-if="showTradeMarkers" class="tv-sig-dot" style="background: var(--color-primary)" aria-hidden="true"></span>
-        Тестер
+        <span v-if="showTradeMarkers" class="tv-sig-dot" style="background: var(--color-primary)" aria-hidden="true"></span> Тестер
       </button>
       <!-- stale — служебный признак в data-атрибуте: в интерфейсе не показываем. -->
       <div v-if="sourceText(source)" class="tv-indwrap tv-provwrap">

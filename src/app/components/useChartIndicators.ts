@@ -61,6 +61,8 @@ function loadFlags(): ChartIndicatorFlags {
   }
 }
 
+export type SignalVerdict = "bullish" | "bearish" | "caution" | "neutral";
+
 export interface ChartIndicatorsApi {
   flags: Ref<ChartIndicatorFlags>;
   patch(patch: Partial<ChartIndicatorFlags>): void;
@@ -75,7 +77,10 @@ export interface ChartIndicatorsApi {
   donchian: Ref<DonchianPoint[]>;
   bb: Ref<BollingerPoint[]>;
   mansfield: Ref<MansfieldRsPoint[]>;
-  signalReport: Ref<SignalReport>;
+  /** Полный отчёт — синхронно только при открытой панели «Сигналов», иначе null. */
+  signalReport: Ref<SignalReport | null>;
+  /** Точка на кнопке «Сигналы»: фоновый вердикт при закрытой панели. */
+  signalVerdict: Ref<SignalVerdict | null>;
 }
 
 /** Все Pro-ряды считаются на одном проходе по candles → < 5 мс на 1500 баров. */
@@ -84,6 +89,7 @@ export function useChartIndicators(
   rsPoints: Ref<RsPoint[]>,
   hasRsPeer: Ref<boolean>,
   benchCandles: Ref<Candle[]>,
+  signalPanelOpen: Ref<boolean>,
 ): ChartIndicatorsApi {
   const flags = ref<ChartIndicatorFlags>(loadFlags());
   watch(flags, (value) => {
@@ -107,29 +113,82 @@ export function useChartIndicators(
     });
     return result.hasVolume ? result : null;
   });
-  const supertrend = computed(() => supertrendPro(candles.value));
-  const donchian = computed(() => donchianPro(candles.value));
-  const bb = computed(() => bollingerSqueezePro(candles.value));
+  // Единый robustAtr: donchian/bb/supertrend переиспользуют ряд вместо повторного atrPro.
+  const robustAtr = computed(() => atr.value.map((a) => a.robustAtr));
+  const supertrend = computed(() => supertrendPro(candles.value, {}, robustAtr.value));
+  const donchian = computed(() => donchianPro(candles.value, 55, 20, robustAtr.value));
+  const bb = computed(() => bollingerSqueezePro(candles.value, 20, 2.0, 1.5, 120, robustAtr.value));
   const mansfield = computed(() => (benchCandles.value.length > 0 ? mansfieldRs(candles.value, benchCandles.value) : []));
   const rsi = computed(() => rsiPro(candles.value));
   const atr = computed(() => atrPro(candles.value));
   const volume = computed(() => volumePro(candles.value));
 
-  const signalReport = computed(() => buildSignalReport({
-    candles: candles.value,
-    ema20: ema20.value,
-    sma50: sma50.value,
-    sma200: sma200.value,
-    rsi: rsi.value,
-    atr: atr.value,
-    volume: volume.value,
-    obv: obvICalc.value,
-    rs: hasRsPeer.value ? rsPoints.value : [],
-    supertrend: supertrend.value,
-    donchian: donchian.value,
-    bb: bb.value,
-    mansfieldRs: mansfield.value,
-  }));
+  const signalReport = computed<SignalReport | null>(() => {
+    if (!signalPanelOpen.value) return null; // 0 нагрузки в кадре смены тикера
+    return buildSignalReport({
+      candles: candles.value,
+      ema20: ema20.value,
+      sma50: sma50.value,
+      sma200: sma200.value,
+      rsi: rsi.value,
+      atr: atr.value,
+      volume: volume.value,
+      obv: obvICalc.value,
+      rs: hasRsPeer.value ? rsPoints.value : [],
+      supertrend: supertrend.value,
+      donchian: donchian.value,
+      bb: bb.value,
+      mansfieldRs: mansfield.value,
+    });
+  });
 
-  return { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, supertrend, donchian, bb, mansfield, signalReport };
+  // Точка-verdict на кнопке «Сигналы»: при закрытой панели — отменяемый фоновый расчёт.
+  const signalVerdict = ref<SignalVerdict | null>(null);
+  let idleToken = 0;
+  let idleHandle: number | null = null;
+  const scheduleIdle = (run: () => void): void => {
+    const w = window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number };
+    if (typeof w.requestIdleCallback === "function") idleHandle = w.requestIdleCallback(run, { timeout: 600 });
+    else idleHandle = window.setTimeout(run, 150) as unknown as number;
+  };
+  const cancelIdle = (handle: number | null): void => {
+    const w = window as unknown as { cancelIdleCallback?: (handle: number) => void };
+    if (typeof w.cancelIdleCallback === "function" && handle !== null) w.cancelIdleCallback(handle);
+    else if (handle !== null) window.clearTimeout(handle);
+  };
+  const verdictKey = computed(() =>
+    `${candles.value.length}|${candles.value.at(-1)?.date ?? ""}`); // live-тики того же бара не дёргают фон
+  watch([verdictKey, signalPanelOpen], ([, open]) => {
+    cancelIdle(idleHandle);
+    idleHandle = null;
+    if (open) return; // при открытой панели вердикт синхронизируется из signalReport
+    signalVerdict.value = null;
+    if (candles.value.length === 0) return;
+    const token = ++idleToken;
+    scheduleIdle(() => {
+      if (token !== idleToken || signalPanelOpen.value) return;
+      const report = buildSignalReport({
+        candles: candles.value,
+        ema20: ema20.value,
+        sma50: sma50.value,
+        sma200: sma200.value,
+        rsi: rsi.value,
+        atr: atr.value,
+        volume: volume.value,
+        obv: obvICalc.value,
+        rs: hasRsPeer.value ? rsPoints.value : [],
+        supertrend: supertrend.value,
+        donchian: donchian.value,
+        bb: bb.value,
+        mansfieldRs: mansfield.value,
+      });
+      signalVerdict.value = report.verdict;
+    });
+  }, { immediate: true });
+
+  watch(signalReport, (report) => {
+    if (signalPanelOpen.value) signalVerdict.value = report?.verdict ?? null;
+  });
+
+  return { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, supertrend, donchian, bb, mansfield, signalReport, signalVerdict };
 }

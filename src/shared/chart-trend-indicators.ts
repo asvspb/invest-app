@@ -8,13 +8,7 @@
 import { applyLag1SpikeCap, calculateEMA, calculateSMA, type Candle } from "./indicators";
 import { atrPro } from "./indicators-pro";
 
-export interface SupertrendPoint {
-  date: string;
-  value: number | null;
-  dir: 1 | -1;
-  effAtr: number | null;
-  flipped: boolean;
-}
+export interface SupertrendPoint { date: string; value: number | null; dir: 1 | -1; effAtr: number | null; flipped: boolean }
 
 export interface SupertrendOpt { atrLen?: number; mult?: number; floorWindow?: number; floorFactor?: number; hystFactor?: number }
 
@@ -26,9 +20,11 @@ const SUPERTREND_DEFAULTS: Required<SupertrendOpt> = {
  * Pro Supertrend: Robust ATR (Lag-1 winsorized TR) + Volatility Floor
  * (0.75 × medTr60) + защёлка стопа + гистерезис 0.25 ATR.
  */
-export function supertrendPro(candles: Candle[], opt: SupertrendOpt = {}): SupertrendPoint[] {
+export function supertrendPro(candles: Candle[], opt: SupertrendOpt = {}, robustAtrSeries?: Array<number | null>): SupertrendPoint[] {
   const p = { ...SUPERTREND_DEFAULTS, ...opt };
-  const robust = atrPro(candles, p.atrLen, 120, 3.0);
+  const robust = robustAtrSeries
+    ? robustAtrSeries.map((r) => ({ robustAtr: r }))
+    : atrPro(candles, p.atrLen, 120, 3.0);
   const rawTr = candles.map((c, i) => {
     if (i === 0) return c.high - c.low;
     const prev = candles[i - 1]!.close;
@@ -84,6 +80,25 @@ function medianOf(values: number[]): number {
   return odd ? sorted[mid] ?? 0 : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
 }
 
+/** O(n) скользящий lag-1 экстремум [i−win..i−1] на монотонном деке (head-индекс, без shift). */
+export function slidingLag1Extreme(values: number[], win: number, isMax: boolean): Array<number | null> {
+  const out: Array<number | null> = [];
+  const idx: number[] = [];
+  let head = 0;
+  for (let i = 0; i < values.length; i += 1) {
+    if (i >= win) {
+      while (head < idx.length && idx[head]! < i - win) head += 1;
+      out.push(idx[head] !== undefined ? values[idx[head]!]! : null);
+    } else {
+      out.push(null);
+    }
+    const v = values[i]!;
+    while (idx.length > head && (isMax ? values[idx[idx.length - 1]!]! <= v : values[idx[idx.length - 1]!]! >= v)) idx.pop();
+    idx.push(i); // текущий бар добавляется ПОСЛЕ чтения результата (строгий lag-1)
+  }
+  return out;
+}
+
 export interface DonchianPoint {
   date: string;
   entryHigh: number | null; entryLow: number | null;
@@ -100,15 +115,21 @@ const BREAK_ATR_BUFFER = 0.15;
  */
 export function donchianPro(candles: Candle[], entryLen = 55, exitLen = 20, robustAtrSeries?: Array<number | null>): DonchianPoint[] {
   const atr = robustAtrSeries ?? atrPro(candles).map((a) => a.robustAtr);
+  const highs = candles.map((x) => x.high);
+  const lows = candles.map((x) => x.low);
+  const entryHighArr = slidingLag1Extreme(highs, entryLen, true);
+  const entryLowArr = slidingLag1Extreme(lows, entryLen, false);
+  const exitHighArr = slidingLag1Extreme(highs, exitLen, true);
+  const exitLowArr = slidingLag1Extreme(lows, exitLen, false);
   const out: DonchianPoint[] = [];
   let prevEntryHigh: number | null = null;
   let prevEntryLow: number | null = null;
   for (let i = 0; i < candles.length; i += 1) {
     const c = candles[i]!;
-    const hi = i >= entryLen ? extreme(candles.map((x) => x.high), i - entryLen, i) : null;
-    const lo = i >= entryLen ? extreme(candles.map((x) => x.low), i - entryLen, i, true) : null;
-    const exHi = i >= exitLen ? extreme(candles.map((x) => x.high), i - exitLen, i) : null;
-    const exLo = i >= exitLen ? extreme(candles.map((x) => x.low), i - exitLen, i, true) : null;
+    const hi = entryHighArr[i] ?? null;
+    const lo = entryLowArr[i] ?? null;
+    const exHi = exitHighArr[i] ?? null;
+    const exLo = exitLowArr[i] ?? null;
     const hiDropped = prevEntryHigh !== null && hi !== null && hi < prevEntryHigh;
     const loLifted = prevEntryLow !== null && lo !== null && lo > prevEntryLow;
     const atrNow = atr[i] ?? null;
@@ -126,12 +147,6 @@ export function donchianPro(candles: Candle[], entryLen = 55, exitLen = 20, robu
     prevEntryLow = lo;
   }
   return out;
-}
-
-/** max/min по срезу [from, to) — строго исключая текущий бар (lag-1). */
-function extreme(values: number[], from: number, to: number, min = false): number | null {
-  const slice = from >= 0 ? values.slice(from, to).filter((v) => Number.isFinite(v)) : [];
-  return slice.length > 0 ? (min ? Math.min(...slice) : Math.max(...slice)) : null;
 }
 
 export interface BollingerPoint {

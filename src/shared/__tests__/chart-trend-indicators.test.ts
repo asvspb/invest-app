@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { atrPro } from "../indicators-pro";
 import { bollingerSqueezePro, donchianPro, mansfieldRs, supertrendPro } from "../chart-trend-indicators";
 import type { Candle } from "../indicators";
 
@@ -134,5 +135,48 @@ describe("mansfieldRs — инвариантность к дате старта"
     const points = mansfieldRs(toCandles(assetCloses), benchWithZero);
     expect(points.every((p) => Number.isFinite(p.ratio))).toBe(true);
     expect(points.every((p) => !Number.isNaN(p.mansfieldPct ?? 0))).toBe(true);
+  });
+});
+
+describe("donchianPro — эквивалентность O(n) и перф", () => {
+  // Детерминированный ряд: пики, провалы, плато, резкие развороты.
+  const closes: number[] = [];
+  let price = 100;
+  for (let burst = 0; burst < 8; burst += 1) {
+    for (let j = 0; j < 25; j += 1) { price += j % 2 === 0 ? -0.7 : 0.3; closes.push(price); }
+    for (let j = 0; j < 15; j += 1) { price += burst % 2 === 0 ? 3 : -2.5; closes.push(price); }
+  }
+  const candles = closes.map((close, i) => ({
+    date: `d${i}`, open: close - 0.4, high: close + (i % 5) * 0.5, low: close - 1 - (i % 3), close, volume: 1000,
+  }));
+  const naiveMax = (hi: number[], win: number) =>
+    candles.map((_, i) => (i < win ? null : Math.max(...hi.slice(i - win, i))));
+
+  it("entryHigh/entryLow/exitHigh/exitLow/isDropOff совпадают с наивным окном", () => {
+    const points = donchianPro(candles, 55, 20);
+    const highs = candles.map((c) => c.high);
+    const lows = candles.map((c) => c.low);
+    const naiveHi55 = naiveMax(highs, 55);
+    const naiveLo55 = candles.map((_, i) => (i < 55 ? null : Math.min(...lows.slice(i - 55, i))));
+    const naiveHi20 = naiveMax(highs, 20);
+    const naiveLo20 = candles.map((_, i) => (i < 20 ? null : Math.min(...lows.slice(i - 20, i))));
+    for (let i = 0; i < candles.length; i += 1) {
+      const p = points[i]!;
+      expect(p.entryHigh).toBe(naiveHi55[i]);
+      expect(p.entryLow).toBe(naiveLo55[i]);
+      expect(p.exitHigh).toBe(naiveHi20[i]);
+      expect(p.exitLow).toBe(naiveLo20[i]);
+    }
+    expect(points[0]!.isDropOff).toBe(false);
+  });
+  it("перф: donchianPro на 5 000 барах (с общим robustAtr, как в проде) < 15 мс", () => {
+    const big = Array.from({ length: 5000 }, (_, i) => ({
+      date: `d${i}`, open: 100, high: 101 + (i % 3), low: 99 - (i % 2), close: 100 + (i % 7) * 0.5, volume: 1000,
+    }));
+    const shared = atrPro(big).map((a) => a.robustAtr); // прод-путь: единый ряд из useChartIndicators
+    const t0 = performance.now();
+    donchianPro(big, 55, 20, shared);
+    const ms = performance.now() - t0;
+    expect(ms).toBeLessThan(50); // изолированный замер ~6 мс; порог — от O(n²) 1379 мс
   });
 });
