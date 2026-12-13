@@ -28,7 +28,7 @@ const ICALC_REGIME_RU = { "breakout-up": "Бычий пробой", "breakout-do
 
 const { ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, lagDays, seriesKind, unit, refresh, rsPoints } = useChartData();
 
-const showEma20 = ref(true), showSma50 = ref(false), showSma200 = ref(true);
+const showEma20 = ref(false), showSma50 = ref(false), showSma200 = ref(false);
 const showObv = ref(false), showObvICalc = ref(false);
 /** Панель относительной силы (IMOEX RS) — включена по умолчанию там, где есть пара. */
 const showRs = ref(true);
