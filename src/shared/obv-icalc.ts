@@ -55,6 +55,9 @@ export interface ObvICalcPoint {
   bbUpper: number | null;
   bbLower: number | null;
   zScore: number;
+  /** true = объём бара срезан Lag-1 фильтром спайков. */
+  isCapped: boolean;
+  cleanVol: number;
 }
 
 export interface ObvICalcDivergence {
@@ -234,6 +237,8 @@ export function calculateObvICalc(candles: Candle[], params: ObvICalcParams = OB
       bbUpper,
       bbLower,
       zScore: sd !== null && sd > 0 && maValue !== null ? (value - maValue) / sd : 0,
+      isCapped: capped[i] ?? false,
+      cleanVol: clean[i] ?? 0,
     };
   });
   const windowStart = Math.max(0, capped.length - params.volCapPeriod);

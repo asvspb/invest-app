@@ -1,0 +1,140 @@
+/**
+ * @fileoverview Pro-индикаторы Этапа 1 (чистые функции, без DOM): Volume RVOL
+ * с Lag-1 базой, Wilder RSI с EMA-сигналом, Winsorized ATR с VolRank 120.
+ * Вынесено из indicators.ts ради бюджета < 250 строк (отклонение от ТЗ §2.3).
+ */
+
+import { applyLag1SpikeCap, type Candle } from "./indicators";
+
+export interface VolumeProPoint {
+  date: string;
+  volume: number;
+  base: number | null;
+  rvol: number | null;
+  tier: "high" | "normal" | "low";
+  isUp: boolean;
+  isCapped: boolean;
+}
+
+export const RVOL_HIGH = 1.8;
+export const RVOL_LOW = 0.6;
+
+/** Pro Volume: RVOL = реальный объём дня / Lag-1 устойчивая база (без искажения спайками). */
+export function volumePro(candles: Candle[], period = 20, capMult = 3.0): VolumeProPoint[] {
+  const rawVols = candles.map((c) => (Number.isFinite(c.volume) && c.volume! > 0 ? c.volume! : 0));
+  if (rawVols.reduce((a, b) => a + b, 0) <= 0) return [];
+  const capped = applyLag1SpikeCap(rawVols, period, capMult);
+  return candles.map((candle, i) => {
+    const cap = capped[i]!;
+    const base = i >= period - 1 && cap.base > 0 ? cap.base : null;
+    const rvol = base !== null ? rawVols[i]! / base : null;
+    const tier = rvol !== null && rvol >= RVOL_HIGH ? "high" : rvol !== null && rvol <= RVOL_LOW ? "low" : "normal";
+    return { date: candle.date, volume: rawVols[i]!, base, rvol, tier, isUp: candle.close >= candle.open, isCapped: cap.isCapped };
+  });
+}
+
+export interface RsiProPoint {
+  date: string;
+  value: number | null;
+  signal: number | null;
+  slope: number | null;
+}
+
+const FLAT_RSI = 50;
+
+/** Классический Wilder RSI (14) + сигнальная EMA (9) + slope = value − signal. */
+export function rsiPro(candles: Candle[], period = 14, signalPeriod = 9): RsiProPoint[] {
+  const values: Array<number | null> = [];
+  let avgGain = 0;
+  let avgLoss = 0;
+  for (let i = 0; i < candles.length; i += 1) {
+    const candle = candles[i]!;
+    if (i === 0) { values.push(null); continue; }
+    const change = candle.close - candles[i - 1]!.close;
+    const gain = Math.max(change, 0);
+    const loss = Math.max(-change, 0);
+    if (i <= period) {
+      avgGain += gain / period;
+      avgLoss += loss / period;
+    } else {
+      avgGain = (avgGain * (period - 1) + gain) / period;
+      avgLoss = (avgLoss * (period - 1) + loss) / period;
+    }
+    values.push(i < period ? null : avgLoss === 0 && avgGain === 0 ? FLAT_RSI : avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss));
+  }
+  // EMA-сигнал по валидным точкам, seed = SMA первых signalPeriod RSI.
+  const valid = values.filter((v): v is number => v !== null);
+  const k = 2 / (signalPeriod + 1);
+  let seedSum = 0;
+  let prev: number | null = null;
+  let validSeen = 0;
+  const signals: Array<number | null> = [];
+  let vi = 0;
+  for (const value of values) {
+    if (value === null) { signals.push(null); continue; }
+    validSeen += 1;
+    seedSum += valid[vi]!;
+    vi += 1;
+    if (prev === null) {
+      if (validSeen >= signalPeriod) { prev = seedSum / signalPeriod; signals.push(prev); }
+      else signals.push(null);
+    } else {
+      prev = value * k + prev * (1 - k);
+      signals.push(prev);
+    }
+  }
+  return candles.map((candle, i) => ({
+    date: candle.date,
+    value: values[i] ?? null,
+    signal: signals[i] ?? null,
+    slope: values[i] !== null && signals[i] !== null ? values[i]! - signals[i]! : null,
+  }));
+}
+
+export interface AtrProPoint {
+  date: string;
+  atr: number | null;
+  robustAtr: number | null;
+  atrPct: number | null;
+  volRank: number | null;
+}
+
+const MIN_RANK_POINTS = 20;
+
+/** Pro ATR: сырой и Winsorized (Lag-1 cap ×3 на TR) Wilder ATR + VolRank 0..100 за 120 баров. */
+export function atrPro(candles: Candle[], period = 14, rankWindow = 120, capMult = 3.0): AtrProPoint[] {
+  const rawTr = candles.map((candle, i) => {
+    if (i === 0) return candle.high - candle.low;
+    const prevClose = candles[i - 1]!.close;
+    return Math.max(candle.high - candle.low, Math.abs(candle.high - prevClose), Math.abs(candle.low - prevClose));
+  });
+  const capped = applyLag1SpikeCap(rawTr, 20, capMult);
+  const wilder = (src: number[]): Array<number | null> => {
+    const out: Array<number | null> = [];
+    let sum = 0;
+    let prev: number | null = null;
+    for (let i = 0; i < src.length; i += 1) {
+      sum += src[i]!;
+      if (i >= period) sum -= src[i - period]!;
+      if (i >= period - 1) prev = prev === null ? sum / period : (prev * (period - 1) + src[i]!) / period;
+      out.push(prev);
+    }
+    return out;
+  };
+  const atr = wilder(rawTr);
+  const robust = wilder(capped.map((c) => c.clean));
+  const atrPct = candles.map((candle, i) => {
+    const r = robust[i] ?? null;
+    return candle.close > 0 && r !== null ? (r / candle.close) * 100 : null;
+  });
+  const volRank = atrPct.map((value, i) => {
+    if (value === null) return null;
+    const window = atrPct.slice(Math.max(0, i + 1 - rankWindow), i + 1).filter((v): v is number => v !== null);
+    if (window.length < MIN_RANK_POINTS) return null;
+    return (100 * window.filter((v) => v <= value).length) / window.length;
+  });
+  return candles.map((candle, i) => ({
+    date: candle.date, atr: atr[i] ?? null, robustAtr: robust[i] ?? null,
+    atrPct: atrPct[i] ?? null, volRank: volRank[i] ?? null,
+  }));
+}

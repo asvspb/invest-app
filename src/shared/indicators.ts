@@ -20,6 +20,50 @@ export interface IndicatorPoint {
 
 const PERCENT = 100;
 
+/** Точная медиана (отсортированная копия; чётная длина — среднее двух серединок). */
+export function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const odd = sorted.length % 2 === 1;
+  return odd ? sorted[mid] ?? 0 : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+}
+
+export interface SpikeCapPoint {
+  clean: number;
+  base: number;
+  isCapped: boolean;
+}
+
+/**
+ * Lag-1 устойчивый потолок выбросов: база (медиана окна предыдущих УЖЕ очищенных
+ * значений, иначе среднее, иначе среднее всей истории) строго до текущего бара —
+ * без самозаражения и залипания в 0. Один источник для Pro Clean OBV, RVOL и ATR.
+ */
+export function applyLag1SpikeCap(values: number[], period = 20, mult = 3.0): SpikeCapPoint[] {
+  const cleanArr: number[] = [];
+  const out: SpikeCapPoint[] = [];
+  let cumClean = 0;
+  for (let i = 0; i < values.length; i += 1) {
+    const v = Number.isFinite(values[i]) && values[i]! > 0 ? values[i]! : 0;
+    const prevWin = cleanArr.slice(Math.max(0, i - period), i);
+    let base = 0;
+    if (prevWin.length >= period) {
+      const med = median(prevWin);
+      const winMean = prevWin.reduce((a, b) => a + b, 0) / prevWin.length;
+      base = med > 0 ? med : winMean > 0 ? winMean : i > 0 ? cumClean / i : 0;
+    } else if (i > 0) {
+      base = cumClean / i;
+    }
+    const maxVal = base * mult;
+    const isCapped = base > 0 && v > maxVal;
+    const clean = isCapped ? maxVal : v;
+    cleanArr.push(clean);
+    cumClean += clean;
+    out.push({ clean, base, isCapped });
+  }
+  return out;
+}
+
 /** Simple moving average of close; first period-1 points are null. */
 export function sma(candles: Candle[], period: number): IndicatorPoint[] {
   if (period <= 0) return candles.map((c) => ({ date: c.date, value: null }));

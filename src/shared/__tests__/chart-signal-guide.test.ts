@@ -1,0 +1,125 @@
+import { describe, expect, it } from "vitest";
+import { calculateEMA, calculateSMA, type Candle, type IndicatorPoint } from "../indicators";
+import { atrPro, rsiPro, volumePro } from "../indicators-pro";
+import { calculateObvICalc } from "../obv-icalc";
+import { buildSignalReport, evaluateAxisStates, isFlatMarket } from "../chart-signal-guide";
+import { evaluateConfluence, type ConfluenceContext } from "../chart-confluence";
+
+function series(closes: number[], range = 1, volume = 1000): Candle[] {
+  return closes.map((close, i) => ({
+    date: `d${String(i).padStart(3, "0")}`,
+    open: close - range / 4, high: close + range / 2, low: close - range / 2, close, volume,
+  }));
+}
+
+/** Зигзаг-довеска: чередование +0.2/−0.1 держит RSI ~55–75 и distAtr ≤ 1. */
+function zigzagPullback(base: Candle[], bars = 40): Candle[] {
+  const out = [...base];
+  let close = base.at(-1)!.close;
+  for (let i = 0; i < bars; i += 1) {
+    close += i % 2 === 0 ? 0.2 : -0.1;
+    out.push({ date: `p${i}`, open: close - 0.05, high: close + 0.25, low: close - 0.25, close, volume: 1000 });
+  }
+  return out;
+}
+
+function baseCtx(over: Partial<ConfluenceContext>): ConfluenceContext {
+  return {
+    axes: [], close: 100, ema: 99, sma200v: 90, rsi: 60, rsiSlope: 1, rsi20Ago: 58, close20Ago: 95,
+    maxHigh20: 105, minLow20: 90, distAtr: 0.5, volRank: 40, isFlat: false,
+    hasVolume: true, volumeTone: "bullish", obvZScore: 0.8, rvol: 1.2, ...over,
+  };
+}
+
+describe("evaluateConfluence — 7 правил", () => {
+  it("confirmed_uptrend: тренд+импульс+объём согласованы", () => {
+    const axes = [{ id: "trend", tone: "bullish" }, { id: "volume", tone: "bullish" }] as ConfluenceContext["axes"];
+    expect(evaluateConfluence(baseCtx({ axes, rsi: 60 })).map((i) => i.id)).toContain("confirmed_uptrend");
+  });
+  it("healthy_pullback: откат к EMA20, RSI 40–54, деньги не уходят", () => {
+    const ctx = baseCtx({ sma200v: 90, close: 98, ema: 99, distAtr: -0.3, rsi: 45, obvZScore: 0 });
+    expect(evaluateConfluence(ctx).map((i) => i.id)).toContain("healthy_pullback");
+  });
+  it("overheated_chase: distAtr > 2 в бычьем тренде", () => {
+    const axes = [{ id: "trend", tone: "bullish" }] as ConfluenceContext["axes"];
+    expect(evaluateConfluence(baseCtx({ axes, distAtr: 2.5 })).map((i) => i.id)).toContain("overheated_chase");
+  });
+  it("weak_rally_conflict: цена у максимумов, объём медвежий", () => {
+    const ctx = baseCtx({ close: 104, ema: 99, maxHigh20: 105, volumeTone: "bearish" });
+    expect(evaluateConfluence(ctx).map((i) => i.id)).toContain("weak_rally_conflict");
+  });
+  it("hidden_accumulation: цена у минимумов, объём бычий", () => {
+    const ctx = baseCtx({ close: 91, ema: 99, minLow20: 90, volumeTone: "bullish" });
+    expect(evaluateConfluence(ctx).map((i) => i.id)).toContain("hidden_accumulation");
+  });
+  it("falling_knife_conflict: RSI<=30 + медвежий тренд без притока", () => {
+    const axes = [{ id: "trend", tone: "bearish" }, { id: "volume", tone: "bearish" }] as ConfluenceContext["axes"];
+    expect(evaluateConfluence(baseCtx({ axes, rsi: 25, volumeTone: "bearish" })).map((i) => i.id)).toContain("falling_knife_conflict");
+  });
+  it("choppy_flat: сплетение средних + нейтральный RSI", () => {
+    expect(evaluateConfluence(baseCtx({ isFlat: true, rsi: 50, volRank: 30 })).map((i) => i.id)).toContain("choppy_flat");
+  });
+  it("не более 3 карточек", () => {
+    const axes = [{ id: "trend", tone: "bullish" }, { id: "volume", tone: "bullish" }] as ConfluenceContext["axes"];
+    const ctx = baseCtx({ axes, distAtr: 3, close: 104, maxHigh20: 105 });
+    expect(evaluateConfluence(ctx).length).toBeLessThanOrEqual(3);
+  });
+});
+
+describe("Cardwell-режимы RSI (momentum axis)", () => {
+  const trend = (start: number, end: number, n = 220): Candle[] =>
+    series(Array.from({ length: n }, (_, i) => start + ((end - start) * i) / (n - 1), ), 1);
+  function axesFor(candles: Candle[]) {
+    return evaluateAxisStates({
+      candles, ema20: calculateEMA(candles, 20), sma50: calculateSMA(candles, 50), sma200: calculateSMA(candles, 200),
+      rsi: rsiPro(candles), atr: atrPro(candles), volume: volumePro(candles), obv: calculateObvICalc(candles), rs: [],
+    });
+  }
+  it("RSI 60 в бычьем тренде → bullish; в медвежьем → не bullish", () => {
+    // Рост + финальный лёгкий откат (RSI в зоне 55–75, не перекупленность).
+    const bull = axesFor(zigzagPullback(trend(50, 120, 200)));
+    expect(bull.find((a) => a.id === "momentum")!.tone).toBe("bullish");
+    const bear = axesFor([...trend(50, 120, 150), ...trend(120, 60, 70)]);
+    expect(bear.find((a) => a.id === "momentum")!.tone).not.toBe("bullish");
+  });
+});
+
+describe("ATR-детектор боковика", () => {
+  const emaOf = (values: number[]): IndicatorPoint[] =>
+    values.map((v, i) => ({ date: `d${i}`, value: v }));
+  it("спокойный RGBI-подобный ряд (0.4 %/день) → flat", () => {
+    const ema = emaOf(Array.from({ length: 60 }, (_, i) => 100 + i * 0.03));
+    expect(isFlatMarket(ema, emaOf(Array.from({ length: 60 }, (_, i) => 100 + i * 0.03 + 0.1)), 0.4, 59)).toBe(true);
+  });
+  it("волатильный BTC-подобный ряд (4 %/день тренд) → не flat", () => {
+    const ema = emaOf(Array.from({ length: 60 }, (_, i) => 100 + i * 1.5));
+    expect(isFlatMarket(ema, emaOf(Array.from({ length: 60 }, (_, i) => 100 + i * 1.5 - 2)), 4, 59)).toBe(false);
+  });
+});
+
+describe("SignalReport — устойчивость", () => {
+  function report(candles: Candle[], withVolume: boolean) {
+    return buildSignalReport({
+      candles, ema20: calculateEMA(candles, 20), sma50: calculateSMA(candles, 50), sma200: calculateSMA(candles, 200),
+      rsi: rsiPro(candles), atr: atrPro(candles), volume: volumePro(candles),
+      obv: withVolume ? calculateObvICalc(candles) : null, rs: [],
+    });
+  }
+  it("тикер без объёма: ось volume unavailable, отчёт без NaN", () => {
+    const candles = series(Array.from({ length: 220 }, (_, i) => 100 + i * 0.2));
+    const rep = report(candles, false);
+    expect(rep.axes.find((a) => a.id === "volume")!.tone).toBe("unavailable");
+    for (const axis of rep.axes) expect([axis.title, axis.detail].join(" ")).not.toMatch(/NaN/);
+    expect(rep.availableAxes).toBe(3); // 5 осей − объём − RS (нет пары)
+  });
+  it("короткий ряд (10 баров): тренд unavailable, вердикт neutral", () => {
+    const rep = report(series(Array.from({ length: 10 }, (_, i) => 100 + i)), true);
+    expect(rep.axes.find((a) => a.id === "trend")!.tone).toBe("unavailable");
+    expect(rep.verdict).toBe("neutral");
+  });
+  it("рост с зигзаг-довеской: вердикт bullish и без NaN", () => {
+    const rep = report(zigzagPullback(series(Array.from({ length: 200 }, (_, i) => 50 + i * 0.4))), false);
+    expect(rep.verdict).toBe("bullish");
+    for (const axis of rep.axes) expect([axis.title, axis.detail].join(" ")).not.toMatch(/NaN/);
+  });
+});
