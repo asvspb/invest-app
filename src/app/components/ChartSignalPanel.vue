@@ -1,0 +1,58 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import type { AxisState, InsightKind, SignalReport } from "@shared/chart-signal-guide";
+import { AXIS_LABELS, type AxisId } from "@shared/chart-indicator-guide-text";
+
+const props = defineProps<{ report: SignalReport }>();
+const emit = defineEmits<{ show: [toggleId: string]; close: [] }>();
+
+const KIND_TITLES: Record<InsightKind, string> = {
+  confirm: "Подтверждение",
+  opportunity: "Возможность",
+  warning: "Предостережение",
+  conflict: "Конфликт",
+};
+
+/** toggleId оси → чекбокс поповера; ATR-ось включит слой ATR (легенда), RSI — панель. */
+const SHOW_LABEL: Record<string, string> = {
+  sma200: "SMA 200", rsi: "RSI 14", obv: "Clean OBV", atr: "ATR %", rs: "RS к IMOEX",
+};
+
+const axes = computed(() => props.report.axes);
+function axisLabel(id: AxisId): string { return AXIS_LABELS[id]; }
+function showLabel(axis: AxisState): string { return SHOW_LABEL[axis.toggleId] ?? axis.toggleId; }
+</script>
+
+<template>
+  <aside class="tv-sig" role="complementary" aria-label="Разбор сигналов">
+    <div class="tv-sig-head">
+      <span class="tv-sig-dot" :class="report.verdict" aria-hidden="true"></span>
+      <span class="tv-sig-verdict">{{ report.verdictText }}</span>
+      <button type="button" class="tv-sig-close" aria-label="Закрыть разбор сигналов" @click="emit('close')">✕</button>
+    </div>
+    <div class="tv-sig-count">Согласованность: {{ report.availableAxes }} из {{ axes.length }} осей (остальные — нет данных)</div>
+
+    <div v-for="insight in report.insights" :key="insight.id" class="tv-sig-card" :class="`tv-sig-kind-${insight.kind}`">
+      <div class="tv-sig-card-title">{{ KIND_TITLES[insight.kind] }}: {{ insight.title }}</div>
+      <p>{{ insight.detail }}</p>
+    </div>
+
+    <div v-for="axis in axes" :key="axis.id" class="tv-sig-axis">
+      <span class="tv-sig-dot" :class="axis.tone" aria-hidden="true"></span>
+      <div class="tv-sig-axis-body">
+        <div class="tv-sig-axis-title">
+          <strong>{{ axis.title }}</strong>
+          <span class="tv-sig-axis-name">{{ axisLabel(axis.id) }}</span>
+        </div>
+        <div class="tv-sig-axis-detail">{{ axis.detail }}</div>
+      </div>
+      <button v-if="axis.tone !== 'unavailable'" type="button" class="tv-sig-show"
+        :aria-label="`Показать ${showLabel(axis)}`" @click="emit('show', axis.toggleId)">Показать</button>
+    </div>
+
+    <div class="tv-sig-disclaimer" role="note">
+      Автоматическая оценка по 5 осям — не инвестиционная рекомендация. Проверяйте связки
+      на истории в Тестере стратегий и учитывайте горизонт.
+    </div>
+  </aside>
+</template>

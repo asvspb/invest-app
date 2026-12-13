@@ -1,0 +1,62 @@
+/**
+ * @fileoverview Стили Pro-индикаторов «Графика» (Этап 1): поповер по осям со справкой ?,
+ * плавающая панель «Разбор сигналов». Изолированные классы .tv-ind-* / .tv-sig-*.
+ */
+
+/* ── Поповер индикаторов: группы по 5 осям ─────────────────────────── */
+
+.tv-popover-axis { padding: 0.15rem 0.4rem; font-size: 0.7rem; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--color-text-muted); margin-top: 0.3rem; }
+.tv-ind-help { margin-left: auto; width: 1.4rem; height: 1.4rem; border-radius: 50%;
+  border: 1px solid var(--color-border); background: transparent; color: var(--color-text-muted);
+  font-size: 0.8rem; cursor: pointer; line-height: 1; }
+.tv-ind-help:hover { color: var(--color-text-primary); border-color: var(--color-text-muted); }
+.tv-ind-guide { flex-basis: 100%; padding: 0.45rem 0.6rem; margin: 0.2rem 0 0.3rem;
+  border-radius: var(--radius-sm); background: var(--color-surface-subtle);
+  font-size: 0.78rem; line-height: 1.45; color: var(--color-text-primary); }
+.tv-ind-guide strong { display: block; margin-bottom: 0.15rem; }
+.tv-ind-guide span { display: block; color: var(--color-text-muted); }
+.tv-popover-sub { flex-basis: 100%; font-size: 0.85em; opacity: 0.85; padding-left: 1.4rem; }
+.tv-ind-warn { flex-basis: 100%; padding: 0.3rem 0.5rem; font-size: 0.78rem;
+  color: var(--color-warning); }
+
+/* ── Панель «Разбор сигналов» ──────────────────────────────────────── */
+
+.tv-sig { position: absolute; top: 3.4rem; right: 0.6rem; width: min(320px, 92vw);
+  max-height: calc(100% - 4.5rem); overflow-y: auto; z-index: 25;
+  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
+  backdrop-filter: blur(8px); border: 1px solid var(--color-border);
+  border-radius: var(--radius-md); padding: 0.6rem 0.7rem;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 25%); font-size: 0.82rem; }
+.tv-sig-head { display: flex; align-items: center; gap: 0.45rem; margin-bottom: 0.45rem; }
+.tv-sig-dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; flex: none; }
+.tv-sig-dot.bullish { background: var(--color-success); }
+.tv-sig-dot.bearish { background: var(--color-danger); }
+.tv-sig-dot.caution { background: var(--color-warning); }
+.tv-sig-dot.neutral { background: var(--color-text-muted); }
+.tv-sig-verdict { font-weight: 600; flex: 1; }
+.tv-sig-close { background: transparent; border: none; color: var(--color-text-muted);
+  cursor: pointer; font-size: 1rem; line-height: 1; padding: 0.1rem; }
+.tv-sig-close:hover { color: var(--color-text-primary); }
+.tv-sig-count { color: var(--color-text-muted); font-size: 0.75rem; margin-bottom: 0.4rem; }
+.tv-sig-card { border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+  padding: 0.4rem 0.5rem; margin-bottom: 0.35rem; }
+.tv-sig-card-title { font-weight: 600; margin-bottom: 0.1rem; }
+.tv-sig-kind-confirm { border-left: 3px solid var(--color-success); }
+.tv-sig-kind-opportunity { border-left: 3px solid var(--color-primary); }
+.tv-sig-kind-warning { border-left: 3px solid var(--color-warning); }
+.tv-sig-kind-conflict { border-left: 3px solid var(--color-danger); }
+.tv-sig-card p { margin: 0; color: var(--color-text-muted); line-height: 1.4; }
+.tv-sig-axis { display: flex; align-items: flex-start; gap: 0.45rem;
+  padding: 0.35rem 0.15rem; border-top: 1px solid var(--color-divider); }
+.tv-sig-axis-body { flex: 1; min-width: 0; }
+.tv-sig-axis-title { display: flex; gap: 0.4rem; align-items: baseline; }
+.tv-sig-axis-name { color: var(--color-text-muted); font-size: 0.72rem; }
+.tv-sig-axis-detail { color: var(--color-text-muted); font-size: 0.75rem; line-height: 1.35; }
+.tv-sig-show { background: transparent; border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm); color: var(--color-text-muted); font-size: 0.72rem;
+  padding: 0.15rem 0.4rem; cursor: pointer; white-space: nowrap; }
+.tv-sig-show:hover { color: var(--color-text-primary); border-color: var(--color-text-muted); }
+.tv-sig-disclaimer { margin-top: 0.45rem; padding: 0.35rem 0.45rem;
+  border-radius: var(--radius-sm); background: var(--color-surface-subtle);
+  color: var(--color-text-muted); font-size: 0.72rem; line-height: 1.4; }

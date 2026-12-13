@@ -1,0 +1,119 @@
+/**
+ * @fileoverview View-модель легенды и тостов «Графика» (чистые функции, Этап 1).
+ * Вынесено из ChartView.vue ради бюджета < 245 строк.
+ */
+
+import { rsChangePct, type Candle, type IndicatorPoint, type RsPoint } from "@shared/indicators";
+import { formatDecimal } from "@shared/format";
+export interface LegendIndicator { label: string; value: number | null; color: string }
+import { lowerColor, overlayColorByKey, regimeColor } from "./chart-theme";
+import type { ObvICalcResult } from "@shared/obv-icalc";
+import type { RsiProPoint, AtrProPoint, VolumeProPoint } from "@shared/indicators-pro";
+
+const RS_SCANNER_DAYS = 214;
+/** Режим OBV-iCalc по-русски — метка в легенде (статус-панель Pine). */
+const ICALC_REGIME_RU = { "breakout-up": "Бычий пробой", "breakout-down": "Медвежий пробой", up: "Бычий", down: "Медвежий", neutral: "Нейтр." } as const;
+
+export interface LegendArgs {
+  index: number | null;
+  overlays: Array<{ key: string; label: string; points: IndicatorPoint[]; color: string }>;
+  volume: VolumeProPoint[];
+  showVolume: boolean;
+  obvICalc: ObvICalcResult | null;
+  showObv: boolean;
+  rsi: RsiProPoint[];
+  showRsi: boolean;
+  atr: AtrProPoint[];
+  showAtr: boolean;
+  rsPoints: RsPoint[];
+  showRs: boolean;
+  date: string;
+  rsByDate: Map<string, number>;
+}
+
+export function buildLegendIndicators(args: LegendArgs): LegendIndicator[] {
+  const index = args.index;
+  if (index === null) return [];
+  const list: LegendIndicator[] = args.overlays.map((item) => ({
+    label: item.label, value: item.points[index]?.value ?? null, color: item.color,
+  }));
+  const lastVolume = args.volume.at(-1);
+  if (args.showVolume && lastVolume) {
+    const rvolText = lastVolume.rvol !== null ? ` (×${lastVolume.rvol.toFixed(1)})` : "";
+    list.push({ label: `V${rvolText}`, value: lastVolume.volume, color: lowerColor("rs") });
+  }
+  const obvPoint = args.showObv ? args.obvICalc?.points[index] : undefined;
+  if (obvPoint) {
+    const cap = obvPoint.isCapped ? " (CAP)" : "";
+    list.push({ label: `Clean OBV · ${ICALC_REGIME_RU[obvPoint.regime]}${cap}`, value: obvPoint.value, color: regimeColor(obvPoint.regime) });
+  }
+  if (args.showRsi) list.push({ label: "RSI 14", value: args.rsi[index]?.value ?? null, color: overlayColorByKey("ema20") });
+  if (args.showAtr) list.push({ label: "ATR %", value: args.atr[index]?.atrPct ?? null, color: overlayColorByKey("sma50") });
+  if (args.showRs) list.push({ label: "RS", value: args.rsByDate.get(args.date) ?? null, color: lowerColor("rs") });
+  return list;
+}
+
+function fmtChange(change: number): string {
+  const sign = change > 0 ? "+" : change < 0 ? "−" : "";
+  return `${sign}${formatDecimal(Math.abs(change))} %`;
+}
+
+/** «RS … за 6 мес / за 30 нед» — изменение RS за календарные окна, %. */
+export function rsWindowsText(rsPoints: RsPoint[]): string {
+  const six = rsChangePct(rsPoints);
+  const scan = rsChangePct(rsPoints, RS_SCANNER_DAYS);
+  const parts = [
+    six !== null ? `за 6 мес: ${fmtChange(six)}` : "",
+    scan !== null ? `за 30 нед (окно сканера): ${fmtChange(scan)}` : "",
+  ].filter(Boolean);
+  return parts.join(" · ");
+}
+
+export interface Toast { id: string; text: string; error: boolean }
+
+export interface ToastArgs {
+  tool: string | null;
+  arity: number | undefined;
+  draftCount: number;
+  selected: boolean;
+  obvUnavailable: boolean;
+  rsShown: boolean;
+  rsPeerName: string;
+  rsWindows: string;
+  customError: string;
+  error: string;
+  rsError: string;
+  drawingError: string;
+}
+
+export function buildToasts(args: ToastArgs): Toast[] {
+  const list: Toast[] = [];
+  const drawLabels: Record<string, string> = { trendline: "линия", channel: "канал", fib: "фибо" };
+  if (args.tool) {
+    list.push({ id: "draft", error: false,
+      text: `${drawLabels[args.tool] ?? args.tool}: кликните по графику — точка ${args.draftCount + 1} из ${args.arity ?? 0}` });
+  } else if (args.selected) {
+    list.push({ id: "selected", error: false, text: "Перетащите точки · Del — удалить · Esc — снять выделение" });
+  }
+  if (args.obvUnavailable) list.push({ id: "obv", error: false, text: "Нет данных об объёме для данного инструмента" });
+  if (args.rsShown) {
+    list.push({ id: "rs", error: false,
+      text: `Относительная сила к ${args.rsPeerName}, старт = 100${args.rsWindows ? ` · ${args.rsWindows}` : ""}` });
+  }
+  for (const [id, text] of [["custom", args.customError], ["error", args.error], ["rs", args.rsError], ["drawing", args.drawingError]] as const) {
+    if (text) list.push({ id, text, error: true });
+  }
+  return list;
+}
+
+/** Свеча под курсором с процентом и абсолютом изменения. */
+export function legendCandleOf(candles: Candle[], index: number | null): (Candle & { chgPct: number | null; chgAbs: number | null }) | null {
+  const candle = index === null ? undefined : candles[index];
+  if (!candle) return null;
+  const prevClose = index !== null && index > 0 ? candles[index - 1]?.close : undefined;
+  return {
+    ...candle,
+    chgPct: prevClose ? (candle.close / prevClose - 1) * 100 : null,
+    chgAbs: prevClose === undefined ? null : candle.close - prevClose,
+  };
+}

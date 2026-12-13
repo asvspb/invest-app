@@ -2,7 +2,8 @@
  * @fileoverview LocalStorage persistence for chart MA and candle styles.
  */
 
-export type MaKey = "showEma20" | "showSma50" | "showSma200";
+/** Ключи совпадают с флагами useChartIndicators (Этап 1: разгрузка ChartView). */
+export type MaKey = "ema20" | "sma50" | "sma200";
 export interface MaStyle {
   color: string;
   lineWidth: 1 | 2 | 3 | 4;
@@ -13,20 +14,21 @@ const MA_STORAGE_KEY = "chart-ma-styles";
 const CANDLE_STORAGE_KEY = "chart-candle-style";
 
 const DEFAULT_MA_STYLES: Record<MaKey, MaStyle> = {
-  showEma20: { color: "#2962ff", lineWidth: 2 },
-  showSma50: { color: "#00acc1", lineWidth: 2 },
-  showSma200: { color: "#ff9800", lineWidth: 2 },
+  ema20: { color: "#2962ff", lineWidth: 2 },
+  sma50: { color: "#00acc1", lineWidth: 2 },
+  sma200: { color: "#ff9800", lineWidth: 2 },
 };
 
+/** Старые ключи showEma20/… мигрируются на новые прозрачным чтением. */
 export function loadMaStyles(): Record<MaKey, MaStyle> {
   try {
     const raw = localStorage.getItem(MA_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_MA_STYLES };
-    const parsed = JSON.parse(raw) as Partial<Record<MaKey, Partial<MaStyle>>>;
+    const parsed = JSON.parse(raw) as Partial<Record<MaKey | "showEma20" | "showSma50" | "showSma200", Partial<MaStyle>>>;
     return {
-      showEma20: { ...DEFAULT_MA_STYLES.showEma20, ...parsed.showEma20 },
-      showSma50: { ...DEFAULT_MA_STYLES.showSma50, ...parsed.showSma50 },
-      showSma200: { ...DEFAULT_MA_STYLES.showSma200, ...parsed.showSma200 },
+      ema20: { ...DEFAULT_MA_STYLES.ema20, ...(parsed.ema20 ?? parsed.showEma20) },
+      sma50: { ...DEFAULT_MA_STYLES.sma50, ...(parsed.sma50 ?? parsed.showSma50) },
+      sma200: { ...DEFAULT_MA_STYLES.sma200, ...(parsed.sma200 ?? parsed.showSma200) },
     };
   } catch {
     return { ...DEFAULT_MA_STYLES };

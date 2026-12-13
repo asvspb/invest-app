@@ -1,0 +1,116 @@
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import { INDICATOR_GUIDE, type IndicatorGuideCard } from "@shared/chart-indicator-guide-text";
+import type { ChartIndicatorFlags } from "./useChartIndicators";
+import type { MaKey, MaStyle } from "./ChartToolbar";
+
+const props = defineProps<{
+  flags: ChartIndicatorFlags;
+  maStyles: Record<MaKey, MaStyle>;
+}>();
+
+const emit = defineEmits<{
+  patch: [patch: Partial<ChartIndicatorFlags>];
+  maStyle: [key: MaKey, patch: Partial<MaStyle>];
+  close: [];
+}>();
+
+interface Row {
+  flag: keyof ChartIndicatorFlags;
+  label: string;
+  color: string;
+  axis: string;
+  guide?: IndicatorGuideCard;
+  /** true = нижняя панель или слой (без пикеров цвета/толщины). */
+  plain: boolean;
+}
+
+const AXIS_TITLES: Array<[string, string]> = [
+  ["trend", "Тренд"],
+  ["volume", "Объём и деньги"],
+  ["momentum", "Импульс"],
+  ["volatility", "Волатильность"],
+  ["rs", "Сила к рынку"],
+];
+const guideById = new Map(INDICATOR_GUIDE.map((card) => [card.id, card]));
+
+const ROWS: Row[] = [
+  { flag: "ema20", label: "EMA 20", color: "--color-primary", axis: "trend", plain: false, guide: guideById.get("ema20") },
+  { flag: "sma50", label: "SMA 50", color: "--color-fetch", axis: "trend", plain: false, guide: guideById.get("sma50") },
+  { flag: "sma200", label: "SMA 200", color: "--color-warning", axis: "trend", plain: false, guide: guideById.get("sma200") },
+  { flag: "volume", label: "Volume (RVOL)", color: "--color-success", axis: "volume", plain: true, guide: guideById.get("volume") },
+  { flag: "obv", label: "Pro Clean OBV", color: "--color-secondary", axis: "volume", plain: true, guide: guideById.get("obv") },
+  { flag: "rsi", label: "RSI 14 + EMA 9", color: "--color-primary", axis: "momentum", plain: true, guide: guideById.get("rsi") },
+  { flag: "atr", label: "ATR % + перцентиль", color: "--color-fetch", axis: "volatility", plain: true, guide: guideById.get("atr") },
+  { flag: "rs", label: "RS к IMOEX", color: "--color-fetch", axis: "rs", plain: true, guide: guideById.get("rs") },
+];
+
+const grouped = computed(() => AXIS_TITLES.map(([axis, label]) => ({ axis, label, rows: ROWS.filter((row) => row.axis === axis) })));
+const openGuide = ref<string | null>(null);
+
+function toggleGuide(id: string): void {
+  openGuide.value = openGuide.value === id ? null : id;
+}
+
+function toggle(row: Row): void {
+  emit("patch", { [row.flag]: !props.flags[row.flag] } as Partial<ChartIndicatorFlags>);
+}
+
+function varColor(token: string): string {
+  return `var(${token})`;
+}
+
+const lowerPanes = computed(() => (props.flags.obv ? 1 : 0) + (props.flags.rsi ? 1 : 0) + (props.flags.rs ? 1 : 0));
+const tooManyPanes = computed(() => lowerPanes.value >= 3);
+</script>
+
+<template>
+  <div class="tv-popover" role="group" aria-label="Индикаторы">
+    <div v-for="group in grouped" :key="group.axis">
+      <div class="tv-popover-axis">{{ group.label }}</div>
+      <div v-for="row in group.rows" :key="row.flag" class="tv-popover-item">
+        <label class="tv-popover-label">
+          <input type="checkbox" :checked="flags[row.flag]" @change="toggle(row)" />
+          <span class="tv-dot" :style="{ background: varColor(row.color) }" aria-hidden="true"></span>
+          {{ row.label }}
+        </label>
+        <template v-if="!row.plain">
+          <input type="color" class="tv-ma-color" :value="maStyles[row.flag as MaKey].color"
+            :aria-label="`Цвет ${row.label}`"
+            @input="emit('maStyle', row.flag as MaKey, { color: ($event.target as HTMLInputElement).value })" />
+          <select class="tv-ma-width" :value="maStyles[row.flag as MaKey].lineWidth"
+            :aria-label="`Толщина ${row.label}`"
+            @change="emit('maStyle', row.flag as MaKey, { lineWidth: Number(($event.target as HTMLSelectElement).value) as 1 | 2 | 3 | 4 })">
+            <option v-for="w in [1, 2, 3, 4]" :key="w" :value="w">{{ w }}px</option>
+          </select>
+        </template>
+        <button v-if="row.guide" type="button" class="tv-ind-help" :aria-expanded="openGuide === row.flag"
+          :aria-label="`Справка: ${row.label}`" @click="toggleGuide(row.flag)">?</button>
+        <div v-if="openGuide === row.flag && row.guide" class="tv-ind-guide">
+          <strong>{{ row.guide.summary }}</strong>
+          <span>Как читать: {{ row.guide.howToRead }}</span>
+          <span>С чем сочетать: {{ row.guide.pairsWith }}</span>
+        </div>
+        <template v-if="row.flag === 'obv' && flags.obv">
+          <label class="tv-popover-sub tv-popover-label">
+            <input type="checkbox" :checked="flags.obvFlowPct" @change="emit('patch', { obvFlowPct: !flags.obvFlowPct })" />
+            Поток % (−100..+100)
+          </label>
+          <label class="tv-popover-sub tv-popover-label">
+            <input type="checkbox" :checked="!flags.obvClassic" @change="emit('patch', { obvClassic: !flags.obvClassic })" />
+            Гибрид CLV (гасит тени и гэпы)
+          </label>
+          <label class="tv-popover-sub tv-popover-label">
+            <input type="checkbox" :checked="flags.obvVolCap" @change="emit('patch', { obvVolCap: !flags.obvVolCap })" />
+            Фильтр спайков ×3
+          </label>
+          <label class="tv-popover-sub tv-popover-label">
+            <input type="checkbox" :checked="flags.obvInvert" @change="emit('patch', { obvInvert: !flags.obvInvert })" />
+            Инвертировать Bull/Bear
+          </label>
+        </template>
+      </div>
+    </div>
+    <div v-if="tooManyPanes" class="tv-ind-warn">Открыто {{ lowerPanes }} нижние панели — на узком экране им тесно.</div>
+  </div>
+</template>

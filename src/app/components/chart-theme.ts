@@ -4,7 +4,7 @@
 
 import { ColorType, CrosshairMode, LineStyle, PriceScaleMode, type IChartApi, type ISeriesApi, type LineData, type PriceFormat, type Time, type WhitespaceData } from "lightweight-charts";
 import type { ChartUnit } from "@shared/candles-aggregate";
-import type { IndicatorPoint, RsPoint } from "@shared/indicators";
+import type { IndicatorPoint } from "@shared/indicators";
 
 export type ChartSeries = ISeriesApi<"Candlestick"> | ISeriesApi<"Line">;
 
@@ -19,25 +19,11 @@ interface ChartTheme {
   surfaceSubtle: string;
 }
 
-export type LowerPaneKind = "obv" | "obv-icalc" | "rs";
+export type LowerPaneKind = "obv-icalc" | "rsi" | "rs";
 
-export interface LowerSeries {
-  kind: LowerPaneKind;
-  series: ChartSeries;
-  /** Индекс панели серии (создаются в фиксированном порядке: obv=1, rs=2). */
-  paneIndex: number;
-  /** Данные серии актуальны для текущего тикера (скрытые серии не обновляются). */
-  loaded: boolean;
-}
-
-/** Token of an overlay line by its index (0 = EMA, 1 = SMA 50, 2 = SMA 200) — for legend dots. */
-export function overlayColor(index: number): string {
-  const tokens = ["--color-primary", "--color-fetch", "--color-warning"];
-  return readToken(tokens[index % tokens.length] ?? "--color-text-muted");
-}
-
-export function lowerColor(kind: LowerPaneKind): string {
-  const token = kind === "obv" ? "--color-secondary" : kind === "obv-icalc" ? "--color-warning" : "--color-fetch";
+/** Токен цвета нижней панели (для точки легенды). */
+export function lowerColor(kind: LowerPaneKind | "obv"): string {
+  const token = kind === "obv" || kind === "obv-icalc" ? "--color-secondary" : kind === "rsi" ? "--color-primary" : "--color-fetch";
   return readToken(token);
 }
 
@@ -151,8 +137,6 @@ export function applyChartTheme(
   candle: ISeriesApi<"Candlestick"> | null,
   line: ISeriesApi<"Line"> | null,
   overlays: Iterable<OverlaySlot>,
-  /** Lower panes with an explicit kind: RS must not get the OBV format/colour when OBV is off. */
-  lower: LowerSeries[],
   candleStyle?: CandleStyle,
 ): void {
   const t = readChartTheme();
@@ -160,10 +144,10 @@ export function applyChartTheme(
   candle?.applyOptions({
     upColor: candleStyle?.upColor ?? t.upColor,
     downColor: candleStyle?.downColor ?? t.downColor,
-    borderUpColor: candleStyle?.borderUpColor ?? t.upColor,
-    borderDownColor: candleStyle?.borderDownColor ?? t.downColor,
-    wickUpColor: candleStyle?.wickUpColor ?? t.upColor,
-    wickDownColor: candleStyle?.wickDownColor ?? t.downColor,
+    borderUpColor: candleStyle?.upColor ?? t.upColor,
+    borderDownColor: candleStyle?.downColor ?? t.downColor,
+    wickUpColor: candleStyle?.upColor ?? t.upColor,
+    wickDownColor: candleStyle?.downColor ?? t.downColor,
     borderVisible: candleStyle?.borderVisible ?? false,
     wickVisible: candleStyle?.wickVisible ?? true,
   });
@@ -175,13 +159,7 @@ export function applyChartTheme(
     priceLineVisible: false,
     crosshairMarkerVisible: false,
   });
-  lower.forEach(({ kind, series }) => series.applyOptions({
-    // OBV axes use k/M/b suffixes; the RS line is a plain 100-based index.
-    priceFormat: kind === "rs" ? { type: "price", precision: 1, minMove: 0.1 } : { type: "volume" },
-    color: lowerColor(kind),
-    lineWidth: 2,
-    priceLineVisible: false,
-  }));
+  // Нижние панели красит chart-render-panes.lowerPaneStyle (useChartRender.applyTheme).
 }
 
 /** Формат оси цены: проценты — «17.27 %», обычные значения — два знака. */
@@ -196,17 +174,4 @@ export function mainPriceFormat(unit: ChartUnit): PriceFormat {
 export function toLine(points: IndicatorPoint[]): Array<LineData | WhitespaceData> {
   return points.map((p) =>
     p.value === null ? { time: p.date as Time } : { time: p.date as Time, value: p.value });
-}
-
-/** Values series (OBV/RS): every point has a number. */
-export function toValues(points: RsPoint[]): LineData[] {
-  return points.map((p) => ({ time: p.date as Time, value: p.value }));
-}
-
-/** Значение + необязательный цвет точки (режим OBV-iCalc): точечная окраска линии. */
-export function toValuesStyled(points: RsPoint[]): LineData[] {
-  return points.map((p) => {
-    const color = (p as RsPoint & { color?: string }).color;
-    return color ? { time: p.date as Time, value: p.value, color } : { time: p.date as Time, value: p.value };
-  });
 }

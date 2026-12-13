@@ -7,8 +7,10 @@ import {
   normalizeCustomTicker,
 } from "./chart-tickers";
 import { liveQuoteSource } from "./chart-live-source";
+import ChartIndicatorsPopover from "./ChartIndicatorsPopover.vue";
+import type { ChartIndicatorFlags } from "./useChartIndicators";
 
-export type MaKey = "showEma20" | "showSma50" | "showSma200";
+export type MaKey = "ema20" | "sma50" | "sma200";
 export interface MaStyle {
   color: string;
   lineWidth: 1 | 2 | 3 | 4;
@@ -17,14 +19,12 @@ export interface MaStyle {
 const props = defineProps<{
   ticker: string;
   tf: ChartTimeframe;
-  showSma50: boolean;
-  showSma200: boolean;
-  showEma20: boolean;
-  showObv: boolean;
-  showObvICalc: boolean;
-  /** Инверсия сигналов OBV-iCalc: Bear-дивергенции выдаются как Bull и наоборот. */
-  obvICalcInvert: boolean;
-  showRs: boolean;
+  /** Все флаги индикаторов (localStorage) — из useChartIndicators. */
+  flags: ChartIndicatorFlags;
+  /** Сводный вердикт «Сигналов» — цвет точки на кнопке. */
+  verdict: "bullish" | "bearish" | "caution" | "neutral";
+  /** Открыта ли панель «Разбор сигналов». */
+  signalsOpen: boolean;
   seriesKind: "ohlc" | "line";
   maStyles: Record<MaKey, MaStyle>;
   loading: boolean;
@@ -46,13 +46,8 @@ const emit = defineEmits<{
   "update:ticker": [value: string];
   "update:tf": [value: ChartTimeframe];
   "update:provider": [value: string];
-  "update:showSma50": [value: boolean];
-  "update:showSma200": [value: boolean];
-  "update:showEma20": [value: boolean];
-  "update:showObv": [value: boolean];
-  "update:showObvICalc": [value: boolean];
-  "update:obvICalcInvert": [value: boolean];
-  "update:showRs": [value: boolean];
+  patch: [patch: Partial<ChartIndicatorFlags>];
+  "update:signalsOpen": [value: boolean];
   "update:customError": [value: string];
   "update:seriesKind": [value: "ohlc" | "line"];
   "update:maStyle": [key: MaKey, patch: Partial<MaStyle>];
@@ -71,32 +66,12 @@ const SOURCE_LABELS: Record<string, string> = {
 const custom = ref(""), indicatorsOpen = ref(false), providerOpen = ref(false);
 
 const PROVIDERS: ReadonlyArray<{ value: string; label: string }> = [
-  { value: "auto", label: "Авто" },
-  { value: "tv", label: "TradingView" },
-  { value: "moex", label: "MOEX ISS" },
-  { value: "yahoo", label: "Yahoo Finance" },
-  { value: "fmp", label: "FMP" },
-  { value: "twelvedata", label: "Twelve Data" },
-  { value: "fred", label: "FRED" },
-  { value: "tiingo", label: "Tiingo" },
-  { value: "stooq", label: "Stooq" },
+  { value: "auto", label: "Авто" }, { value: "tv", label: "TradingView" }, { value: "moex", label: "MOEX ISS" },
+  { value: "yahoo", label: "Yahoo Finance" }, { value: "fmp", label: "FMP" }, { value: "twelvedata", label: "Twelve Data" },
+  { value: "fred", label: "FRED" }, { value: "tiingo", label: "Tiingo" }, { value: "stooq", label: "Stooq" },
 ];
 
-function selectProvider(val: string): void {
-  providerOpen.value = false;
-  emit("update:provider", val);
-}
-
-type IndicatorKey = "showEma20" | "showSma50" | "showSma200" | "showObv" | "showObvICalc" | "showRs";
-/** Popover rows in legend order; colours are the chart tokens of `chart-theme.ts`. */
-const INDICATORS: Array<{ key: IndicatorKey; label: string; color: string }> = [
-  { key: "showEma20", label: "EMA 20", color: "var(--color-primary)" },
-  { key: "showSma50", label: "SMA 50", color: "var(--color-fetch)" },
-  { key: "showSma200", label: "SMA 200", color: "var(--color-warning)" },
-  { key: "showObv", label: "OBV", color: "var(--color-secondary)" },
-  { key: "showObvICalc", label: "OBV-iCalc", color: "var(--color-warning)" },
-  { key: "showRs", label: "IMOEX RS", color: "var(--color-fetch)" },
-];
+function selectProvider(val: string): void { providerOpen.value = false; emit("update:provider", val); }
 
 /** Пояснение в тултипе: последняя попытка и причина отставания. */
 const sourceTitle = computed((): string =>
@@ -104,17 +79,14 @@ const sourceTitle = computed((): string =>
     .concat(props.lagDays >= 2 ? ["данные отстают: провайдер отвечает с задержкой или недоступен"] : [])
     .join(" · "));
 
-const enabledCount = computed((): number => INDICATORS.filter((item) => props[item.key]).length);
+const enabledCount = computed((): number =>
+  Number(props.flags.ema20) + Number(props.flags.sma50) + Number(props.flags.sma200)
+  + Number(props.flags.volume) + Number(props.flags.obv) + Number(props.flags.rsi) + Number(props.flags.atr) + Number(props.flags.rs));
 
-function sourceText(source: string): string {
-  return SOURCE_LABELS[source] ?? source;
-}
+function sourceText(source: string): string { return SOURCE_LABELS[source] ?? source; }
 
 /** Источник последней живой котировки (может отличаться от источника истории). */
-const liveSourceText = computed((): string => {
-  const source = liveQuoteSource.value;
-  return source ? sourceText(source) : "";
-});
+const liveSourceText = computed((): string => (liveQuoteSource.value ? sourceText(liveQuoteSource.value) : ""));
 
 /** «по 10.12» — честнее, чем служебное слово «кеш». */
 function lastBarText(date: string): string {
@@ -124,26 +96,9 @@ function lastBarText(date: string): string {
 
 function submitCustom(): void {
   const value = normalizeCustomTicker(custom.value);
-  if (!value) {
-    emit("update:customError", CUSTOM_ERROR_TEXT);
-    return;
-  }
+  if (!value) { emit("update:customError", CUSTOM_ERROR_TEXT); return; }
   emit("update:customError", "");
   emit("update:ticker", value);
-}
-
-const TOGGLE_EVENTS = {
-  showEma20: "update:showEma20",
-  showSma50: "update:showSma50",
-  showSma200: "update:showSma200",
-  showObv: "update:showObv",
-  showObvICalc: "update:showObvICalc",
-  showRs: "update:showRs",
-} as const;
-
-function toggle(item: { key: IndicatorKey }): void {
-  const next = !props[item.key];
-  emit(TOGGLE_EVENTS[item.key], next);
 }
 
 function closeOnOutside(event: PointerEvent): void {
@@ -159,20 +114,14 @@ function onKeydown(event: KeyboardEvent): void {
   indicatorsOpen.value = false;
 }
 
-watch([indicatorsOpen, providerOpen], ([ind, prov]) => {
-  if (ind || prov) {
-    document.addEventListener("pointerdown", closeOnOutside, true);
-    window.addEventListener("keydown", onKeydown);
-  } else {
-    document.removeEventListener("pointerdown", closeOnOutside, true);
-    window.removeEventListener("keydown", onKeydown);
-  }
-});
+function syncPopoverListeners(open: boolean): void {
+  const toggle = open ? "addEventListener" : "removeEventListener";
+  document[toggle]("pointerdown", closeOnOutside, true);
+  window[toggle]("keydown", onKeydown);
+}
 
-onUnmounted(() => {
-  document.removeEventListener("pointerdown", closeOnOutside, true);
-  window.removeEventListener("keydown", onKeydown);
-});
+watch([indicatorsOpen, providerOpen], ([ind, prov]) => syncPopoverListeners(ind || prov));
+onUnmounted(() => syncPopoverListeners(false));
 
 /* Отсчёт до планового обновления котировок: тикаем раз в секунду, пока вкладка открыта. */
 const nowTick = ref(Date.now());
@@ -233,33 +182,17 @@ const timerFace = computed((): { offset: number; handX: number; handY: number; f
         <button type="button" class="btn btn-secondary btn-sm" :aria-expanded="indicatorsOpen"
           aria-haspopup="true" data-testid="chart-indicators-toggle"
           @click="indicatorsOpen = !indicatorsOpen">Индикаторы · {{ enabledCount }} ▾</button>
-        <div v-if="indicatorsOpen" class="tv-popover" role="group" aria-label="Индикаторы">
-          <div v-for="item in INDICATORS" :key="item.key" class="tv-popover-item">
-            <label class="tv-popover-label">
-              <input type="checkbox" :checked="props[item.key]" @change="toggle(item)" />
-              <span class="tv-dot" :style="{ background: item.key in props.maStyles ? props.maStyles[item.key].color : item.color }" aria-hidden="true"></span>
-              {{ item.label }}
-            </label>
-            <template v-if="item.key in props.maStyles">
-              <input type="color" class="tv-ma-color" :value="props.maStyles[item.key].color"
-                :aria-label="`Цвет ${item.label}`"
-                @input="emit('update:maStyle', item.key, { color: ($event.target as HTMLInputElement).value })" />
-              <select class="tv-ma-width" :value="props.maStyles[item.key].lineWidth"
-                :aria-label="`Толщина ${item.label}`"
-                @change="emit('update:maStyle', item.key, { lineWidth: Number(($event.target as HTMLSelectElement).value) as 1 | 2 | 3 | 4 })">
-                <option v-for="w in [1, 2, 3, 4]" :key="w" :value="w">{{ w }}px</option>
-              </select>
-            </template>
-            <label v-else-if="item.key === 'showObvICalc'" class="tv-popover-label tv-popover-sub">
-              <input type="checkbox" :checked="props.obvICalcInvert" aria-label="Инвертировать Bull/Bear"
-                @change="emit('update:obvICalcInvert', !props.obvICalcInvert)" />
-              Инвертировать Bull/Bear
-            </label>
-          </div>
-        </div>
+        <ChartIndicatorsPopover v-if="indicatorsOpen" :flags="flags" :ma-styles="maStyles"
+          @patch="emit('patch', $event)" @ma-style="(key, p) => emit('update:maStyle', key, p)" @close="indicatorsOpen = false" />
+
       </div>
     </div>
     <div class="tv-right">
+      <button type="button" class="btn btn-secondary btn-sm" :aria-expanded="signalsOpen"
+        aria-haspopup="true" data-testid="chart-signals-toggle" title="Разбор сигналов по 5 осям"
+        @click="emit('update:signalsOpen', !signalsOpen)">
+        <span class="tv-sig-dot" :class="verdict" aria-hidden="true"></span> Сигналы
+      </button>
       <!-- stale — служебный признак в data-атрибуте: в интерфейсе не показываем. -->
       <div v-if="sourceText(source)" class="tv-indwrap tv-provwrap">
         <button type="button" class="tv-source tv-source-btn" data-testid="chart-source"

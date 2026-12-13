@@ -1,39 +1,35 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { DRAWING_TOOL_POINTS } from "@shared/chart-geometry";
-import { calculateEMA, calculateOBV, calculateSMA, rsChangePct, type IndicatorPoint, type RsPoint } from "@shared/indicators";
-import { calculateObvICalc, OBV_ICALC_DEFAULTS } from "@shared/obv-icalc";
-import { formatDecimal } from "@shared/format";
+import type { IndicatorPoint, RsPoint } from "@shared/indicators";
 import ChartFloatingLegend, { type LegendIndicator } from "./ChartFloatingLegend.vue";
 import ChartToolbar, { type MaKey, type MaStyle } from "./ChartToolbar.vue";
+import ChartIndicatorsPopover from "./ChartIndicatorsPopover.vue";
+import ChartSignalPanel from "./ChartSignalPanel.vue";
 import ChartCrosshairOverlay from "./ChartCrosshairOverlay.vue";
-import ChartCandleStyleModal from "./ChartCandleStyleModal.vue";
 import type { CandleStyle } from "./chart-theme";
 import ChartToolRail from "./ChartToolRail.vue";
 import ChartDrawingStyleBar from "./ChartDrawingStyleBar.vue";
 import { hasRsPane, rsPeer } from "./chart-tickers";
 import { useChartQuotes } from "./useChartQuotes";
 import type { LiveQuote } from "@shared/quote-merge";
-import { lowerColor, regimeColor, type OverlayKey } from "./chart-theme";
+import { lowerColor } from "./chart-theme";
 import { useChartData } from "./useChartData";
 import { useChartDrawings } from "./useChartDrawings";
 import { useChartRender } from "./useChartRender";
 import { useChartVerticalPan } from "./useChartVerticalPan";
-import { clearCandleStyle, loadCandleStyle, loadMaStyles, saveCandleStyle, saveMaStyles } from "./chart-styles-storage";
+import { useChartIndicators } from "./useChartIndicators";
+import { buildLegendIndicators, buildToasts, legendCandleOf, rsWindowsText as rsWindowsTextOf, type Toast } from "./chart-view-model";
+import { loadCandleStyle, loadMaStyles, saveCandleStyle, saveMaStyles } from "./chart-styles-storage";
 
-const EMA_PERIOD = 20, SMA_FAST_PERIOD = 50, SMA_SLOW_PERIOD = 200;
 const DRAW_TOOL_LABELS = { trendline: "линия", channel: "канал", fib: "фибо" };
-/** Режим OBV-iCalc по-русски — для метки в легенде (как статус-панель Pine). */
-const ICALC_REGIME_RU = { "breakout-up": "Бычий пробой", "breakout-down": "Медвежий пробой", up: "Бычий", down: "Медвежий", neutral: "Нейтр." } as const;
-
 const { ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, lagDays, seriesKind, unit, refresh, rsPoints } = useChartData();
+const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, signalReport } =
+  useChartIndicators(candles, rsPoints, computed(() => hasRsPane(ticker.value)));
 
-const showEma20 = ref(false), showSma50 = ref(false), showSma200 = ref(false);
-const showObv = ref(false), showObvICalc = ref(false), obvICalcInvert = ref(false);
-/** Панель относительной силы (IMOEX RS) — включена по умолчанию там, где есть пара. */
-const showRs = ref(true);
 const isFullscreen = ref(false), customError = ref("");
-const candleModalOpen = ref(false), candleStyle = ref<CandleStyle>(loadCandleStyle());
+const signalsOpen = ref(false);
+
 const chartEl = ref<HTMLDivElement | null>(null);
 const { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar } = useChartRender(chartEl);
 const barDates = computed(() => candles.value.map((c) => c.date));
@@ -41,54 +37,45 @@ const drawings = useChartDrawings({ api, el: chartEl, ticker, barDates });
 const { tool, selectedId, selectedColor, selectedOpacity, selectedTool, draft } = drawings;
 useChartVerticalPan({ api, el: chartEl, tool });
 
-function updateCandleStyle(next: CandleStyle): void {
-  candleStyle.value = next;
-  saveCandleStyle(next);
-}
-
-function resetCandleStyle(): void {
-  candleStyle.value = {};
-  clearCandleStyle();
-}
+const candleModalOpen = ref(false), candleStyle = ref<CandleStyle>(loadCandleStyle());
+function updateCandleStyle(next: CandleStyle): void { candleStyle.value = next; saveCandleStyle(next); }
+function resetCandleStyle(): void { candleStyle.value = {}; saveCandleStyle({}); }
 
 const maStyles = ref<Record<MaKey, MaStyle>>(loadMaStyles());
-
-function updateMaStyle(key: MaKey, patch: Partial<MaStyle>): void {
-  const next = { ...maStyles.value, [key]: { ...maStyles.value[key], ...patch } };
-  maStyles.value = next;
-  saveMaStyles(next);
+function updateMaStyle(key: MaKey, patchStyle: Partial<MaStyle>): void {
+  maStyles.value = { ...maStyles.value, [key]: { ...maStyles.value[key], ...patchStyle } };
+  saveMaStyles(maStyles.value);
 }
 
-/** Enabled overlays in legend order; точки считаются только для включённых. */
 type Overlay = { key: OverlayKey; label: string; points: IndicatorPoint[]; style: MaStyle };
-// Без generic-вызова computed<T>(…): в <script setup> тип-аргумент съедается компилятором SFC.
 const overlays = computed((): Overlay[] => {
-  const list: Overlay[] = [];
-  if (showEma20.value) list.push({ key: "ema20", label: `EMA ${EMA_PERIOD}`, points: calculateEMA(candles.value, EMA_PERIOD), style: maStyles.value.showEma20 });
-  if (showSma50.value) list.push({ key: "sma50", label: `SMA ${SMA_FAST_PERIOD}`, points: calculateSMA(candles.value, SMA_FAST_PERIOD), style: maStyles.value.showSma50 });
-  if (showSma200.value) list.push({ key: "sma200", label: `SMA ${SMA_SLOW_PERIOD}`, points: calculateSMA(candles.value, SMA_SLOW_PERIOD), style: maStyles.value.showSma200 });
-  return list;
+  const defs: Array<[boolean, OverlayKey, string, IndicatorPoint[]]> = [
+    [flags.value.ema20, "ema20", "EMA 20", ema20.value],
+    [flags.value.sma50, "sma50", "SMA 50", sma50.value],
+    [flags.value.sma200, "sma200", "SMA 200", sma200.value],
+  ];
+  return defs.filter(([on]) => on).map(([key, label, points]) => ({ key, label, points, style: maStyles.value[key as MaKey] }));
 });
 
 /** Дата последнего бара ряда — её показываем рядом с источником. */
 const lastBarDate = computed(() => candles.value.at(-1)?.date ?? "");
-const obv = computed(() => calculateOBV(candles.value)), icalc = computed(() => calculateObvICalc(candles.value, { ...OBV_ICALC_DEFAULTS, invertSignals: obvICalcInvert.value }));
-const obvUnavailable = computed(() =>
-  (showObv.value && !obv.value.hasVolume) || (showObvICalc.value && !icalc.value.hasVolume));
-const rsShown = computed(() => showRs.value && hasRsPane(ticker.value) && rsPoints.value.length > 0);
+const obvShown = computed(() => flags.value.obv && obvICalc.value !== null);
+const rsShown = computed(() => flags.value.rs && hasRsPane(ticker.value) && rsPoints.value.length > 0);
 
 const chartInput = computed(() => ({
   candles: candles.value,
   overlays: overlays.value.map(({ key, points, style }) => ({ key, points, style })),
   candleStyle: candleStyle.value,
-  obv: showObv.value && obv.value.hasVolume ? obv.value.points : null,
-  obvICalc: showObvICalc.value && icalc.value.hasVolume ? icalc.value : null,
-  rs: showRs.value && hasRsPane(ticker.value) ? rsPoints.value : null,
+  obvICalc: obvShown.value ? obvICalc.value : null,
+  obvFlowPct: flags.value.obvFlowPct,
+  rsi: flags.value.rsi ? rsi.value : null,
+  rs: rsShown.value ? rsPoints.value : null,
+  volume: flags.value.volume ? volume.value : null,
   seriesKind: seriesKind.value,
   unit: unit.value,
 }));
 
-// O(1) lookups for the legend: bar date → index, RS date → value; RS pane only for IMOEX/RGBI.
+// O(1) lookups for the legend: bar date → index, RS date → value.
 const dateIndex = computed(() => new Map(candles.value.map((c, i) => [c.date, i])));
 const rsByDate = computed(() => new Map(rsPoints.value.map((p: RsPoint) => [p.date, p.value])));
 const activeIndex = computed((): number | null => {
@@ -99,76 +86,40 @@ const activeIndex = computed((): number | null => {
 
 /** Инкремент на `theme:changed`: цвета индикаторов в легенде идут из токенов. */
 const themeTick = ref(0);
-function legendValue(points: IndicatorPoint[] | RsPoint[], index: number): number | null {
-  return points[index]?.value ?? null;
-}
+
 const legendIndicators = computed((): LegendIndicator[] => {
   void themeTick.value;
   const index = activeIndex.value;
-  if (index === null) return [];
-  const list = overlays.value.map((item) => ({
-    label: item.label, value: legendValue(item.points, index), color: item.style.color,
-  }));
-  if (chartInput.value.obv) {
-    list.push({ label: "OBV", value: legendValue(chartInput.value.obv, index), color: lowerColor("obv") });
-  }
-  const icalcPoint = chartInput.value.obvICalc?.points[index];
-  if (icalcPoint) list.push({ label: `OBV-iCalc · ${ICALC_REGIME_RU[icalcPoint.regime]} · Z ${icalcPoint.zScore.toFixed(2)}σ`, value: icalcPoint.value, color: regimeColor(icalcPoint.regime) });
-  const date = candles.value[index]?.date ?? "";
-  if (rsShown.value) list.push({ label: "RS", value: rsByDate.value.get(date) ?? null, color: lowerColor("rs") });
-  return list;
+  const date = index === null ? "" : candles.value[index]?.date ?? "";
+  return buildLegendIndicators({
+    index,
+    overlays: overlays.value.map(({ label, points, style }) => ({ label, points, color: style.color })),
+    volume: volume.value, showVolume: flags.value.volume,
+    obvICalc: obvICalc.value, showObv: obvShown.value,
+    rsi: rsi.value, showRsi: flags.value.rsi,
+    atr: atr.value, showAtr: flags.value.atr,
+    rsPoints: rsPoints.value, showRs: rsShown.value,
+    date, rsByDate: rsByDate.value,
+  });
 });
 
-/** Окна метрики RS: стандартные 6 мес и ~30 недель — окно сканера брокера (214 дн). */
-const RS_SIX_MONTH_TEXT = "за 6 мес", RS_SCANNER_TEXT = "за 30 нед (окно сканера)";
-const RS_SCANNER_DAYS = 214;
-
-function fmtChange(change: number): string {
-  const sign = change > 0 ? "+" : change < 0 ? "−" : "";
-  return `${sign}${formatDecimal(Math.abs(change))} %`;
-}
-/** «RS …» в подсказке: изменение RS за несколько окон, в %. */
-const rsWindowsText = computed((): string => {
-  if (!rsShown.value) return "";
-  const parts: string[] = [];
-  const six = rsChangePct(rsPoints.value);
-  if (six !== null) parts.push(`${RS_SIX_MONTH_TEXT}: ${fmtChange(six)}`);
-  const scan = rsChangePct(rsPoints.value, RS_SCANNER_DAYS);
-  if (scan !== null) parts.push(`${RS_SCANNER_TEXT}: ${fmtChange(scan)}`);
-  return parts.join(" · ");
-});
-
-const legendCandle = computed(() => {
-  const index = activeIndex.value;
-  const candle = index === null ? undefined : candles.value[index];
-  if (!candle) return null;
-  const prevClose = index > 0 ? candles.value[index - 1]?.close : undefined;
-  return {
-    ...candle,
-    chgPct: prevClose ? (candle.close / prevClose - 1) * 100 : null,
-    chgAbs: prevClose === undefined ? null : candle.close - prevClose,
-  };
-});
+const rsWindowsText = computed((): string => (rsShown.value ? rsWindowsTextOf(rsPoints.value) : ""));
+const legendCandle = computed(() => legendCandleOf(candles.value, activeIndex.value));
 
 interface Toast { id: string; text: string; error: boolean }
 
-const toasts = computed((): Toast[] => {
-  const list: Toast[] = [];
-  if (tool.value) {
-    const arity = DRAWING_TOOL_POINTS[tool.value];
-    list.push({ id: "draft", error: false,
-      text: `${DRAW_TOOL_LABELS[tool.value]}: кликните по графику — точка ${draft.value.length + 1} из ${arity}` });
-  } else if (selectedId.value !== null) {
-    list.push({ id: "selected", error: false, text: "Перетащите точки · Del — удалить · Esc — снять выделение" });
-  }
-  if (obvUnavailable.value) list.push({ id: "obv", error: false, text: "Нет данных об объёме для данного инструмента" });
-  if (rsShown.value) list.push({ id: "rs", error: false,
-    text: `Относительная сила к ${rsPeer(ticker.value)}, старт = 100` + (rsWindowsText.value ? ` · ${rsWindowsText.value}` : "") });
-  for (const [id, text] of [["custom", customError.value], ["error", error.value], ["rs", rsError.value], ["drawing", drawings.error.value]] as const) {
-    if (text) list.push({ id, text, error: true });
-  }
-  return list;
-});
+const obvUnavailable = computed(() => flags.value.obv && obvICalc.value === null);
+/** Кнопка «Показать» в оси: toggleId совпадает с именем флага. */
+function showAxis(toggleId: string): void { patch({ [toggleId]: true }); }
+
+const toasts = computed((): Toast[] => buildToasts({
+  tool: tool.value, arity: tool.value ? DRAWING_TOOL_POINTS[tool.value] : undefined,
+  draftCount: draft.value.length, selected: selectedId.value !== null,
+  obvUnavailable: obvUnavailable.value, rsShown: rsShown.value,
+  rsPeerName: rsPeer(ticker.value), rsWindows: rsWindowsText.value,
+  customError: customError.value, error: error.value, rsError: rsError.value, drawingError: drawings.error.value,
+}));
+
 /** Mount + `theme:changed`: chart and drawing colours come from tokens. */
 function applyAllTheme(): void {
   applyTheme();
@@ -179,7 +130,6 @@ function applyAllTheme(): void {
 /** Активна ли вкладка «График» — от неё зависит авто-пуллинг котировок. */
 const tabActive = ref(false);
 
-/** The tab was display:none at mount → refit in the next frame. */
 function onTabChanged(event: Event): void {
   if ((event as CustomEvent<{ tab: string }>).detail?.tab === "chart") {
     tabActive.value = true;
@@ -196,19 +146,18 @@ function afterLayout(): void {
   });
 }
 
-/** Registered after the drawing handler, which consumes Escape while it has an interaction. */
+/** Приоритет Escape: панель Сигналов/поповер → рисунки → fullscreen. */
 function onFullscreenEscape(event: KeyboardEvent): void {
-  // The toolbar popover closes first; it is still in the DOM at this moment.
-  if (event.key === "Escape" && isFullscreen.value && !document.querySelector(".tv-popover")) {
-    isFullscreen.value = false;
-  }
+  if (event.key !== "Escape" || !isFullscreen.value) return;
+  if (signalsOpen.value || document.querySelector(".tv-popover")) return;
+  isFullscreen.value = false;
 }
 
 /** Настройка свечей не относится к линейным рядам (доходности, курсы). */
 function onCanvasDoubleClick(event: MouseEvent): void {
-  if (seriesKind.value !== "ohlc" || !chartEl.value || !api.value) return;
-  const paneH = api.value.chart.panes()[0]?.getHeight() ?? 0;
-  const inMainPlot = paneH > 0 && event.clientY - chartEl.value.getBoundingClientRect().top <= paneH;
+  const paneH = api.value?.chart.panes()[0]?.getHeight() ?? 0;
+  const inMainPlot = seriesKind.value === "ohlc" && chartEl.value !== null && paneH > 0
+    && event.clientY - chartEl.value.getBoundingClientRect().top <= paneH;
   if (inMainPlot) candleModalOpen.value = true;
 }
 
@@ -226,7 +175,6 @@ const { nextPollAt, lane: quoteLane, barUpdatedAt } = useChartQuotes({
 });
 
 onMounted(() => {
-  // График может быть открыт сразу при загрузке — tab:changed уже прошло.
   tabActive.value = document.querySelector(".tab-panel.active")?.dataset.tab === "chart";
   mount();
   applyAllTheme();
@@ -244,8 +192,7 @@ onUnmounted(() => {
 
 watch(isFullscreen, afterLayout);
 watch([ticker, tf], resetPriceScale);
-
-// Тема — после render: панели OBV/RS создаются внутри и нужно красить новые серии.
+// Тема — после render: панели OBV/RSI создаются внутри и нужно красить новые серии.
 watch(chartInput, (input) => {
   render(input);
   applyTheme();
@@ -254,12 +201,11 @@ watch(chartInput, (input) => {
 
 <template>
   <div class="tv-shell" :class="{ 'tv-fullscreen': isFullscreen }">
-    <ChartToolbar v-model:ticker="ticker" v-model:tf="tf" v-model:provider="provider" v-model:show-ema20="showEma20"
-      v-model:show-sma50="showSma50" v-model:show-sma200="showSma200" v-model:show-obv="showObv"
-      v-model:show-obv-i-calc="showObvICalc" v-model:obv-i-calc-invert="obvICalcInvert"
+    <ChartToolbar v-model:ticker="ticker" v-model:tf="tf" v-model:provider="provider"
       v-model:series-kind="seriesKind"
-      v-model:show-rs="showRs"
-      :ma-styles="maStyles" @update:ma-style="updateMaStyle"
+      v-model:signals-open="signalsOpen"
+      :flags="flags" :verdict="signalReport.verdict"
+      :ma-styles="maStyles" @update:ma-style="updateMaStyle" @patch="patch"
       v-model:custom-error="customError" :loading="loading" :source="source"
       :cached="cached" :stale="stale" :lag-days="lagDays" :last-trade-date="lastBarDate" :next-poll-at="nextPollAt" :quote-lane="quoteLane" :bar-updated-at="barUpdatedAt"
       @refresh="refresh(true)" />
@@ -272,19 +218,14 @@ watch(chartInput, (input) => {
           <p>{{ error || `Нет торговых данных для ${ticker} за выбранный период` }}</p>
           <button class="btn btn-secondary btn-sm" type="button" @click="refresh(true)">Обновить</button>
         </div>
+        <ChartSignalPanel v-if="signalsOpen" :report="signalReport" @show="showAxis" @close="signalsOpen = false" />
         <ChartCrosshairOverlay :crosshair="crosshair" :unit="unit" />
         <ChartCandleStyleModal v-if="candleModalOpen" :model-value="candleStyle"
           @update:model-value="updateCandleStyle" @reset="resetCandleStyle" @close="candleModalOpen = false" />
-        <ChartDrawingStyleBar
-          v-if="selectedId !== null"
-          :color="selectedColor"
-          :opacity="selectedOpacity"
-          :show-opacity="selectedTool === 'channel'"
-          @preview="drawings.previewSelectedColor"
-          @select="drawings.setSelectedColor"
-          @preview-opacity="drawings.previewSelectedOpacity"
-          @select-opacity="drawings.setSelectedOpacity"
-        />
+        <ChartDrawingStyleBar v-if="selectedId !== null" :color="selectedColor" :opacity="selectedOpacity"
+          :show-opacity="selectedTool === 'channel'" @preview="drawings.previewSelectedColor"
+          @select="drawings.setSelectedColor" @preview-opacity="drawings.previewSelectedOpacity"
+          @select-opacity="drawings.setSelectedOpacity" />
         <div class="tv-toast-layer" data-testid="chart-drawing-hint">
           <div v-for="item in toasts" :key="item.id" class="tv-toast"
             :class="{ 'tv-toast-error': item.error }" :role="item.error ? 'alert' : undefined">
