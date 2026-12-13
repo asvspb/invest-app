@@ -12,6 +12,8 @@ import {
   type SectorKey,
 } from "../src/shared/sector-rules";
 import { IMOEX_TICKER, backfillSectorHistory, fetchCurrent, getSeries, touchSeries } from "./sector-data";
+import { ensureFreshSectorCandles } from "./sector-candles";
+import { buildTrafficLightPayload, latest } from "./sector-payload";
 import type { SectorRow, SectorSignal } from "../src/shared/types";
 
 const DEFAULT_WEEKS = 26;
@@ -31,26 +33,6 @@ export function currentWeekIso(): string {
   const shift = (d.getUTCDay() + 6) % 7; // Monday = 0
   d.setUTCDate(d.getUTCDate() - shift);
   return d.toISOString().slice(0, 10);
-}
-
-const latest = (sector: string): SectorRow | undefined =>
-  getDb()
-    .prepare(
-      `SELECT si.*,
-              (SELECT e.id FROM sector_events e WHERE e.sector = si.sector
-               ORDER BY e.id DESC LIMIT 1) AS event_id
-       FROM sector_indicators si WHERE si.sector = ? ORDER BY si.week DESC LIMIT 1`,
-    )
-    .get(sector) as SectorRow | undefined;
-
-function previousRow(sector: string, week: string): SectorRow | undefined {
-  return getDb()
-    .prepare("SELECT * FROM sector_indicators WHERE sector = ? AND week < ? ORDER BY week DESC LIMIT 1")
-    .get(sector, week) as SectorRow | undefined;
-}
-
-function colorOf(row: SectorRow): SectorSignal["color"] {
-  return trafficLight({ row, previousColor: null }).color;
 }
 
 /** Weekly snapshot: current index values + RS from in-memory history (backfilled at start). */
@@ -115,40 +97,17 @@ export async function ensureWeekSnapshot(): Promise<void> {
   }
 }
 
-function signalFor(row: SectorRow): SectorSignal & { rsWindow?: { from: string; to: string } } {
-  const prev = previousRow(row.sector, row.week);
-  const sector = SECTOR_WATCHLIST.find((s) => s.key === row.sector);
-  return trafficLight({
-    row,
-    previousColor: prev ? colorOf(prev) : null,
-    inPortfolio: sector?.inPortfolio ?? false,
-  });
-}
-
 export function registerSectorRoutes(app: Express): void {
   app.get("/api/sector/traffic-light", async (_req: Request, res: Response) => {
     try {
       await ensureWeekSnapshot();
+      try {
+        await ensureFreshSectorCandles();
+      } catch (err) {
+        console.warn("Sector candles refresh failed:", (err as Error).message);
+      }
       const week = currentWeekIso();
-      const rows = getDb()
-        .prepare(
-          `SELECT si.*,
-                  (SELECT e.id FROM sector_events e WHERE e.sector = si.sector
-                   ORDER BY e.id DESC LIMIT 1) AS event_id
-           FROM sector_indicators si WHERE si.week = ? ORDER BY si.sector`,
-        )
-        .all(week) as SectorRow[];
-      const payload = SECTOR_WATCHLIST.map((sector) => {
-        const row = rows.find((r) => r.sector === sector.key) ?? latest(sector.key);
-        if (!row) return { sector: sector.key, ticker: sector.moexTicker, row: null, signal: null };
-        return {
-          sector: sector.key,
-          ticker: sector.moexTicker,
-          inPortfolio: sector.inPortfolio,
-          row,
-          signal: signalFor(row),
-        };
-      });
+      const payload = buildTrafficLightPayload(week);
       res.json({ week, sectors: payload });
     } catch (err) {
       console.error("Sector traffic-light failed:", (err as Error).message);

@@ -1,0 +1,21 @@
+/**
+ * @fileoverview Стили Pro-слоя светофора секторов (вердикт-чип, метки, сортируемые заголовки).
+ * calculators.css (251 стр.) не трогаем — живём отдельным файлом.
+ */
+
+.th-sort-btn { background: transparent; border: 0; padding: 0; cursor: pointer; color: inherit;
+  font: inherit; font-weight: 500; }
+.th-sort-btn:hover { color: var(--color-text-primary); }
+
+.traffic-pro { white-space: nowrap; }
+.traffic-pro-verdict { display: inline-block; padding: 0.1rem 0.4rem; border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border); font-size: 0.72rem; }
+.traffic-pro-verdict.traffic-bullish { color: var(--color-success); border-color: var(--color-success); }
+.traffic-pro-verdict.traffic-bearish { color: var(--color-danger); border-color: var(--color-danger); }
+.traffic-pro-verdict.traffic-caution { color: var(--color-warning); border-color: var(--color-warning); }
+.traffic-pro-verdict.traffic-neutral { color: var(--color-text-muted); }
+
+.traffic-tag { display: inline-block; margin-left: 0.25rem; padding: 0.05rem 0.35rem;
+  border-radius: var(--radius-sm); border: 1px solid var(--color-border);
+  color: var(--color-text-muted); font-size: 0.68rem; }
+.traffic-tag-warn { color: var(--color-warning); border-color: var(--color-warning); }

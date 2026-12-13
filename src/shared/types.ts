@@ -234,43 +234,13 @@ export interface ScoredForecast {
   note?: string;
 }
 
-export interface SectorSeriesPoint {
-  date: string;
-  value: number;
-}
-
-export interface SectorRow {
-  id: number;
-  sector: string;
-  week: string;
-  index_value: number;
-  imoex_value: number;
-  rs_6m: number | null;
-  margin_trend: "up" | "down" | "flat" | null;
-  margin_streak: number | null;
-  regulatory_flag: number;
-  regulatory_note: string | null;
-  /** id последнего события сектора (только в ответе traffic-light). */
-  event_id?: number | null;
-}
-
-export type TrafficLight = "red" | "yellow" | "green";
-
-/** Одна строка ответа GET /api/sector/traffic-light. */
-export interface SectorSnapshot {
-  sector: string;
-  ticker: string;
-  inPortfolio: boolean;
-  row: SectorRow;
-  signal: SectorSignal;
-}
-
-export interface SectorSignal {
-  color: TrafficLight;
-  provisional: boolean;
-  reasons: string[];
-  reminder: string;
-}
+export type {
+  SectorSeriesPoint,
+  SectorRow,
+  SectorSignal,
+  SectorSnapshot,
+  TrafficLight,
+} from "./sector-types";
 
 // --- MOEX ISS bond contracts (definitions live with the parser; re-exported here) ---
 export type {

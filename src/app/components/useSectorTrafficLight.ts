@@ -6,6 +6,7 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import type { SectorSnapshot } from "@shared/types";
 import { apiRequestJson } from "../api-client";
+import { formatBalance, formatSupertrend, proVerdictLabel } from "./sector-pro-format";
 
 const FETCH_TIMEOUT_MS = 8_000;
 const DISMISS_CONFIRM_MS = 5_000;
@@ -50,6 +51,40 @@ export function useSectorTrafficLight() {
     return result;
   });
 
+  /** Сортировка таблицы: default | status | rs | balance; строки без данных всегда внизу. */
+  const sortBy = ref<"default" | "status" | "rs" | "balance">("default");
+  const sortDir = ref<"asc" | "desc">("desc");
+  const STATUS_ORDER: Record<string, number> = { red: 0, yellow: 1, green: 2 };
+
+  function toggleSort(key: "status" | "rs" | "balance"): void {
+    if (sortBy.value === key) {
+      if (sortDir.value === "desc") sortDir.value = "asc";
+      else { sortBy.value = "default"; sortDir.value = "desc"; }
+      return;
+    }
+    sortBy.value = key;
+    sortDir.value = key === "status" ? "asc" : "desc";
+  }
+
+  const sortedSectors = computed(() => {
+    const list = [...sectors.value];
+    if (sortBy.value === "default") return list;
+    const dir = sortDir.value === "asc" ? 1 : -1;
+    const value = (item: SectorSnapshot): number | null => {
+      if (sortBy.value === "status") return STATUS_ORDER[item.signal.color] ?? 9;
+      if (sortBy.value === "rs") return item.row?.rs_6m ?? null;
+      return item.proSignal?.balancePct ?? null;
+    };
+    return list.sort((a, b) => {
+      const va = value(a);
+      const vb = value(b);
+      if (va === null && vb === null) return 0;
+      if (va === null) return 1;   // null всегда внизу
+      if (vb === null) return -1;
+      return (va - vb) * dir;
+    });
+  });
+
   async function load(): Promise<void> {
     loading.value = true;
     error.value = "";
@@ -58,9 +93,7 @@ export function useSectorTrafficLight() {
         "/api/sector/traffic-light",
       );
       week.value = data.week;
-      sectors.value = data.sectors.filter(
-        (item): item is SectorSnapshot => item.row !== null && item.signal !== null,
-      );
+      sectors.value = data.sectors;
     } catch (err) {
       error.value = err instanceof Error ? err.message : "не удалось загрузить светофор";
       console.error("Sector traffic-light failed:", err);
@@ -135,7 +168,7 @@ export function useSectorTrafficLight() {
   async function dismissEvent(sector: string): Promise<void> {
     armedSector.value = null;
     const item = sectors.value.find((s) => s.sector === sector);
-    const id = item?.row.event_id;
+    const id = item?.row?.event_id;
     if (id === undefined || id === null) return;
     try {
       await request(`/api/sector/event?id=${id}`, { method: "DELETE" });
@@ -146,11 +179,18 @@ export function useSectorTrafficLight() {
     }
   }
 
-  /** Text block for the advisor: all sectors with colours and reasons + the book rule. */
+  /** Text block for the advisor: all sectors with colours, reasons and the Pro layer + the book rule. */
   const advisorBlock = computed(() => {
-    const lines = sectors.value.map(
-      (item) => `${item.sector} — ${item.signal.color} (${item.signal.reasons.join("; ")})`,
-    );
+    const lines = sectors.value.map((item) => {
+      const pro = item.proSignal ? ` | Pro: ${proVerdictLabel(item.proSignal)}, баланс ${formatBalance(item.proSignal.balancePct)}` : "";
+      const st = item.proSignal?.supertrend ? `, ST ${formatSupertrend(item.proSignal.supertrend)}` : "";
+      const tags = [
+        item.proSignal?.squeeze.active ? "Пружина" : "",
+        item.proSignal?.exhaustion.active ? "Выдыхание" : "",
+      ].filter(Boolean).join(", ");
+      const tagText = tags ? ` (${tags})` : "";
+      return `${item.sector} — ${item.signal.color} (${item.signal.reasons.join("; ")})${pro}${st}${tagText}`;
+    });
     return [`Светофор (неделя ${week.value || "—"}):`, ...lines, COPY_RULE].join("\n");
   });
 
@@ -177,7 +217,8 @@ export function useSectorTrafficLight() {
   });
 
   return {
-    week, sectors, loading, error, counts,
+    week, sectors, sortedSectors, loading, error, counts,
+    sortBy, sortDir, toggleSort,
     mSector, mTrend, mStreak, mError, mBusy, saveMargin,
     eSector, eNote, eError, eBusy, createEvent,
     armedSector, armDismiss,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeRs6m, trafficLight, RS_6M_RED, RS_6M_YELLOW } from "@shared/sector-rules";
+import { computeRs6m, trafficLight, RS_6M_RED, RS_6M_YELLOW, SECTOR_LABELS_RU, SECTOR_WATCHLIST } from "@shared/sector-rules";
 import type { SectorSeriesPoint, SectorRow } from "@shared/types";
 
 const series = (base: string, baseValue: number, last: string, lastValue: number): SectorSeriesPoint[] => [
@@ -86,5 +86,49 @@ describe("trafficLight — правила цвета", () => {
 
   it("первый замер без предыдущего цвета → provisional", () => {
     expect(trafficLight({ row: row({ rs_6m: 2 }), previousColor: null }).provisional).toBe(true);
+  });
+});
+
+describe("лист секторов — состав и словарь", () => {
+  it("в листе есть химия и недвижимость, телеком не возвращён", () => {
+    const tickers = SECTOR_WATCHLIST.map((s) => s.moexTicker);
+    expect(tickers).toContain("MOEXCH");
+    expect(tickers).toContain("MREFTR");
+    expect(tickers).not.toContain("MOEXTL");
+  });
+
+  it("ключи и тикеры уникальны, у каждого сектора есть русское название", () => {
+    const keys = SECTOR_WATCHLIST.map((s) => s.key);
+    const tickers = SECTOR_WATCHLIST.map((s) => s.moexTicker);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(new Set(tickers).size).toBe(tickers.length);
+    for (const sector of SECTOR_WATCHLIST) {
+      expect(SECTOR_LABELS_RU[sector.key]).toBeTruthy();
+    }
+    expect(Object.keys(SECTOR_LABELS_RU).sort()).toEqual([...keys].sort());
+  });
+});
+
+describe("провизорность при короткой истории", () => {
+  it("rs === null и coverageDays 42 → provisional с причиной 42/180 (даже при previousColor yellow)", () => {
+    const s = trafficLight({
+      row: row({ rs_6m: null }), previousColor: "yellow", coverageDays: 42,
+    });
+    expect(s.color).toBe("yellow");
+    expect(s.provisional).toBe(true);
+    expect(s.reasons.join(" ")).toContain("42/180");
+  });
+
+  it("регуляторный флаг сильнее провизорности", () => {
+    const s = trafficLight({
+      row: row({ rs_6m: null, regulatory_flag: 1 }), previousColor: "yellow", coverageDays: 42,
+    });
+    expect(s.color).toBe("red");
+    expect(s.provisional).toBe(false);
+  });
+
+  it("без coverageDays — прежняя формулировка причины", () => {
+    const s = trafficLight({ row: row({ rs_6m: null }), previousColor: null });
+    expect(s.reasons.join(" ")).toContain("истории меньше 6 месяцев");
   });
 });

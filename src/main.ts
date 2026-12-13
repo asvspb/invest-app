@@ -5,6 +5,7 @@ import "./styles/sidebar.css";
 import "./styles/forms.css";
 import "./styles/components.css";
 import "./styles/calculators.css";
+import "./styles/sector-traffic.css";
 import "./styles/modal.css";
 import "./styles/advisor.css";
 import "./styles/gates.css";

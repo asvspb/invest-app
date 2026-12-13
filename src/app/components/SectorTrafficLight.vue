@@ -2,13 +2,16 @@
 import { ref } from "vue";
 import { formatDecimal } from "@shared/format";
 import type { SectorSnapshot } from "@shared/types";
+import { SECTOR_LABELS_RU } from "@shared/sector-rules";
 import { useSectorTrafficLight } from "./useSectorTrafficLight";
+import { formatBalance, formatSupertrend, proVerdictLabel } from "./sector-pro-format";
 import SectorActionDrawer from "./SectorActionDrawer.vue";
 import SkeletonBlock from "./ui/SkeletonBlock.vue";
 import { showToast } from "../../ui/toast";
 
 const {
-  week, sectors, loading, error, counts,
+  week, sectors, sortedSectors, loading, error, counts,
+  sortBy, sortDir, toggleSort,
   mSector, mTrend, mStreak, mError, mBusy, saveMargin,
   eSector, eNote, eError, eBusy, createEvent,
   armedSector, armDismiss,
@@ -18,33 +21,28 @@ const {
 const drawerMode = ref<"margin" | "event" | null>(null);
 const openDrawer = (mode: "margin" | "event"): void => { drawerMode.value = mode; };
 
-const SECTOR_NAMES: Record<string, string> = {
-  energy: "Электроэнергетика",
-  it: "ИТ",
-  oilgas: "Нефть и газ",
-  metals: "Металлургия",
-  consumer: "Потребительский сектор",
-  finance: "Финансы",
-};
-
 const COLOR_LABELS: Record<string, string> = { red: "Красный", yellow: "Жёлтый", green: "Зелёный" };
 const MARGIN_TRENDS: Record<string, string> = { down: "падает", flat: "ровно", up: "растёт" };
 
-const sectorName = (key: string): string => SECTOR_NAMES[key] ?? key;
+const sectorName = (key: string): string => SECTOR_LABELS_RU[key as keyof typeof SECTOR_LABELS_RU] ?? key;
 const colorLabel = (color: string): string => COLOR_LABELS[color] ?? color;
 
-const rsText = (item: SectorSnapshot): string =>
-  item.row.rs_6m === null
-    ? "—"
-    : (item.row.rs_6m > 0 ? "+" : "") + formatDecimal(item.row.rs_6m) + " %";
+const rsText = (item: SectorSnapshot): string => {
+  const rs = item.row?.rs_6m;
+  if (rs === null || rs === undefined) return "—";
+  return (rs > 0 ? "+" : "") + formatDecimal(rs) + " %";
+};
 
 const marginText = (item: SectorSnapshot): string => {
-  const trend = item.row.margin_trend;
+  const trend = item.row?.margin_trend;
   if (!trend) return "—";
   const label = MARGIN_TRENDS[trend] ?? trend;
-  const streak = item.row.margin_streak ?? 0;
+  const streak = item.row?.margin_streak ?? 0;
   return streak > 0 ? `${label} ×${streak}` : label;
 };
+
+const sortArrow = (key: "status" | "rs" | "balance"): string =>
+  sortBy === key ? (sortDir === "asc" ? " ▲" : " ▼") : "";
 
 async function submitMargin(): Promise<void> {
   await saveMargin();
@@ -96,27 +94,54 @@ async function copyForAdvisorWithToast(): Promise<void> {
       <table class="data-table">
         <thead>
           <tr>
-            <th>Сектор</th><th>Тикер</th><th class="num">RS 6м</th><th>Маржа</th><th>Флаг</th>
-            <th>Статус</th><th>Причина</th><th></th>
+            <th>Сектор</th><th>Тикер</th>
+            <th class="num"><button type="button" class="th-sort-btn" @click="toggleSort('rs')">RS 6м{{ sortArrow("rs") }}</button></th>
+            <th>Маржа</th><th>Флаг</th>
+            <th><button type="button" class="th-sort-btn" @click="toggleSort('status')">Статус{{ sortArrow("status") }}</button></th>
+            <th>Pro-сигнал</th>
+            <th class="num"><button type="button" class="th-sort-btn" @click="toggleSort('balance')">Баланс{{ sortArrow("balance") }}</button></th>
+            <th>Supertrend</th>
+            <th>Причина</th><th></th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="item in sectors" :key="item.sector">
+          <tr v-for="item in sortedSectors" :key="item.sector">
             <td>{{ sectorName(item.sector) }}
               <span class="data-empty">{{ item.inPortfolio ? "· портфель" : "· кандидат" }}</span></td>
             <td class="mono">{{ item.ticker }}</td>
-            <td class="num" :class="item.row.rs_6m === null ? '' : item.row.rs_6m > 0 ? 'num-pos' : 'num-neg'">
+            <td class="num" :class="item.row?.rs_6m == null ? '' : item.row.rs_6m > 0 ? 'num-pos' : 'num-neg'">
               {{ rsText(item) }}</td>
             <td>{{ marginText(item) }}</td>
-            <td :title="item.row.regulatory_note ?? ''">{{ item.row.regulatory_flag ? "есть" : "—" }}</td>
+            <td :title="item.row?.regulatory_note ?? ''">{{ item.row?.regulatory_flag ? "есть" : "—" }}</td>
             <td>
               <span class="traffic-badge" :class="`traffic-${item.signal.color}`">
                 {{ colorLabel(item.signal.color) }}</span>
               <span v-if="item.signal.provisional" class="data-empty"> предварительно</span>
             </td>
+            <td class="traffic-pro">
+              <template v-if="item.proSignal">
+                <span class="traffic-pro-verdict" :class="`traffic-${item.proSignal.verdict}`">
+                  {{ proVerdictLabel(item.proSignal) }}</span>
+                <span v-if="item.proSignal.squeeze.active" class="traffic-tag"
+                  :title="`Сжатие BB/Keltner (bwRank P${item.proSignal.squeeze.bwRank ?? '—'}) — вероятен сильный выход`">Пружина</span>
+                <span v-if="item.proSignal.exhaustion.active" class="traffic-tag traffic-tag-warn"
+                  :title="`Выдыхание-лайт (без объёма, цена + RSI): ${item.proSignal.exhaustion.reasons.join('; ')}`">Выдыхание</span>
+              </template>
+              <span v-else class="data-empty">—</span>
+            </td>
+            <td class="num" :class="item.proSignal && item.proSignal.balancePct > 0 ? 'num-pos'
+              : item.proSignal && item.proSignal.balancePct < 0 ? 'num-neg' : ''"
+              :title="item.proSignal ? `Взвешенный баланс по ${item.proSignal.availableAxes} из 5 осей (объём недоступен на индексах). ${item.proSignal.topInsights.join(' | ')}` : ''">
+              {{ item.proSignal ? formatBalance(item.proSignal.balancePct) : "—" }}
+            </td>
+            <td class="num" :class="item.proSignal?.supertrend?.dir === 1 ? 'num-pos'
+              : item.proSignal?.supertrend?.dir === -1 ? 'num-neg' : ''"
+              :title="item.proSignal?.supertrend ? 'Режим Pro Supertrend и дистанция до уровня отмены идеи' : ''">
+              {{ item.proSignal?.supertrend ? formatSupertrend(item.proSignal.supertrend) : "—" }}
+            </td>
             <td class="wrap traffic-reasons">{{ item.signal.reasons.join("; ") }}</td>
             <td>
-              <button v-if="item.row.event_id" type="button" class="btn btn-secondary btn-sm"
+              <button v-if="item.row?.event_id" type="button" class="btn btn-secondary btn-sm"
                 @click="armDismiss(item.sector)">
                 {{ armedSector === item.sector ? "Точно снять?" : "Снять событие" }}
               </button>

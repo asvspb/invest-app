@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { SECTOR_WATCHLIST } from "@shared/sector-rules";
+import { SECTOR_LABELS_RU, SECTOR_WATCHLIST } from "@shared/sector-rules";
 import AppDrawer from "./ui/AppDrawer.vue";
 
 defineProps<{
@@ -22,16 +22,7 @@ const mStreak = defineModel<string>("mStreak", { required: true });
 const eSector = defineModel<string>("eSector", { required: true });
 const eNote = defineModel<string>("eNote", { required: true });
 
-const SECTOR_NAMES: Record<string, string> = {
-  energy: "Электроэнергетика",
-  it: "ИТ",
-  oilgas: "Нефть и газ",
-  metals: "Металлургия",
-  consumer: "Потребительский сектор",
-  finance: "Финансы",
-};
-
-const sectorName = (key: string): string => SECTOR_NAMES[key] ?? key;
+const sectorName = (key: string): string => SECTOR_LABELS_RU[key as keyof typeof SECTOR_LABELS_RU] ?? key;
 </script>
 
 <template>

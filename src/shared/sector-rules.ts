@@ -13,9 +13,24 @@ export const SECTOR_WATCHLIST = [
   // MOEXTL не обновляется с 19.03.2026 (проверено 02.12.2026) — кандидат заменён на потребсектор.
   { key: "consumer", moexTicker: "MOEXCN", inPortfolio: false },
   { key: "finance", moexTicker: "MOEXFN", inPortfolio: false },
+  // MOEXINN (инновации) не добавляем: тематический индекс малой капитализации, пересекается с MOEXIT.
+  { key: "chemicals", moexTicker: "MOEXCH", inPortfolio: false },
+  { key: "realestate", moexTicker: "MREFTR", inPortfolio: false },
 ] as const;
 
 export type SectorKey = (typeof SECTOR_WATCHLIST)[number]["key"];
+
+/** Русские названия секторов — единый источник для UI (были продублированы в двух .vue). */
+export const SECTOR_LABELS_RU: Record<SectorKey, string> = {
+  energy: "Электроэнергетика",
+  it: "ИТ",
+  oilgas: "Нефть и газ",
+  metals: "Металлургия",
+  consumer: "Потребительский сектор",
+  finance: "Финансы",
+  chemicals: "Химия и нефтехимия",
+  realestate: "Недвижимость",
+};
 
 export const RS_WINDOW_DAYS = 183;
 export const MIN_COVERAGE_DAYS = 180;
@@ -101,6 +116,8 @@ export interface TrafficLightInput {
   row: Pick<SectorRow, "rs_6m" | "margin_streak" | "regulatory_flag">;
   previousColor: TrafficLight | null;
   inPortfolio?: boolean;
+  /** Накопленная история сектора в днях — для честной причины при короткой истории. */
+  coverageDays?: number | null;
 }
 
 const REMINDER =
@@ -121,7 +138,12 @@ export function trafficLight(input: TrafficLightInput): SectorSignal {
     reasons.push("регуляторное событие (флаг установлен вручную)");
   } else if (rs === null) {
     color = "yellow";
-    reasons.push("мало данных: истории меньше 6 месяцев");
+    const coverage = input.coverageDays;
+    if (typeof coverage === "number" && Number.isFinite(coverage) && coverage >= 0) {
+      reasons.push(`мало данных: накопление истории ${Math.floor(coverage)}/${MIN_COVERAGE_DAYS} дн.`);
+    } else {
+      reasons.push("мало данных: истории меньше 6 месяцев");
+    }
   } else if (rs <= RS_6M_RED && streak >= MARGIN_STREAK_RED) {
     color = "red";
     reasons.push(`RS ${rs}% ≤ ${RS_6M_RED}% к IMOEX за 6 мес`);
@@ -140,7 +162,8 @@ export function trafficLight(input: TrafficLightInput): SectorSignal {
     reasons.push(`RS ${rs}% к IMOEX за 6 мес в норме`);
   }
 
-  const provisional = !regulated && color !== previousColor;
+  // Сектор без полной 180-дневной истории всегда provisional (даже если цвет не менялся).
+  const provisional = !regulated && (rs === null || color !== previousColor);
   const reminder = color === "red" && input.inPortfolio !== false ? REMINDER : "";
 
   return { color, provisional, reasons, reminder };
