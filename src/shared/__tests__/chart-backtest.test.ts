@@ -116,4 +116,20 @@ describe("70/30 OOS и краевые случаи", () => {
     expect(result.metrics.totalTrades).toBeGreaterThanOrEqual(0);
     expect(JSON.stringify(result.metrics)).not.toMatch(/NaN/);
   });
+  // Сидированный случайный блуждание (LCG): реалистичные пробои/откаты для дефолтного конфига.
+  let seed = 42;
+  const rand = (): number => { seed = (seed * 1_664_525 + 1_013_904_223) % 4_294_967_296; return seed / 4_294_967_296; };
+  const walkCloses: number[] = [];
+  let walkPrice = 100;
+  for (let i = 0; i < 300; i += 1) {
+    walkPrice = Math.max(5, walkPrice + (rand() - 0.45) * 3);
+    walkCloses.push(walkPrice);
+  }
+
+  it("инвариант equityCurve[0]: strategyPct = 0 и buyHoldPct = 0 одновременно", () => {
+    const candles = mk(walkCloses).map((c, i) => ({ ...c, volume: i === 30 || i === 31 ? 5000 : 0 }));
+    const result = runProBacktest(candles, tf, { ...DEFAULT_BACKTEST_CONFIG });
+    expect(result.equityCurve[0]!.strategyPct).toBe(0);
+    expect(result.equityCurve[0]!.buyHoldPct).toBe(0);
+  });
 });

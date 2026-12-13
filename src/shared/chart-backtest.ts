@@ -98,7 +98,9 @@ function resolveSeries(candles: Candle[], ind: BacktestIndicators) {
     volume: ind.volume ?? volumePro(candles),
     obv: ind.obv !== undefined ? ind.obv : calculateObvICalc(candles),
     mansfield: ind.mansfieldByDate,
-    hasVol: candles.some((c) => (c.volume ?? 0) > 0),
+    // Реальный биржевой объём: покрытие >= 50 % истории (1–2 прокси-бара не считаются).
+    hasVol: candles.length > 0
+      && candles.filter((c) => (c.volume ?? 0) > 0).length / candles.length >= 0.5,
   };
 }
 
