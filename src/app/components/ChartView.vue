@@ -6,6 +6,7 @@ import ChartFloatingLegend, { type LegendIndicator } from "./ChartFloatingLegend
 import ChartToolbar, { type MaKey, type MaStyle } from "./ChartToolbar.vue";
 import ChartIndicatorsPopover from "./ChartIndicatorsPopover.vue";
 import ChartSignalPanel from "./ChartSignalPanel.vue";
+import ChartCandleStyleModal from "./ChartCandleStyleModal.vue";
 import ChartCrosshairOverlay from "./ChartCrosshairOverlay.vue";
 import type { CandleStyle } from "./chart-theme";
 import ChartToolRail from "./ChartToolRail.vue";
@@ -72,7 +73,7 @@ const overlays = computed((): Overlay[] => {
     [flags.value.sma200, "sma200", "SMA 200", sma200.value],
   ];
   return defs.filter(([on]) => on).map(([key, label, points]) =>
-    ({ key, label, points, style: maStyles.value[key as MaKey] }));
+    ({ key, label, points, style: maStyles.value[key as MaKey] ?? { color: "var(--color-primary)", lineWidth: 2 as const } }));
 });
 
 const lastBarDate = computed(() => candles.value.at(-1)?.date ?? "");
