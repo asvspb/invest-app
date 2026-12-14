@@ -5,6 +5,7 @@
 
 import { ASSET_ORDER } from "../src/shared/advisor-portfolio";
 import type { AssetClassId } from "../src/shared/advisor-types";
+import type { PreserveMode, RiskProfileInput } from "../src/shared/portfolio-types";
 import { StoreError } from "./portfolio-errors";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -60,4 +61,81 @@ export function optionalText(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const text = value.trim();
   return text ? text : null;
+}
+
+const WEIGHT_SUM_TOL = 1e-4;
+const BOUND_TOL = 1e-6;
+const POLICY_PROFILE_NUMBERS = [
+  "capitalRub", "externalCushionRub", "horizonYears", "annualNetWithdrawalRub",
+  "expectedInflation", "effectiveTaxRate", "feeDrag", "dTolerance", "dBuffer",
+  "maxDurationYears", "maxFxShare", "maxSingleFactorCvarShare", "maxEquityCvarShare",
+] as const;
+
+/** Policy weights: all 7 classes finite ≥ 0, Σ = 1, inside WEIGHT_BOUNDS. */
+export function requirePolicyWeights(
+  raw: unknown,
+  bounds: Record<AssetClassId, { low: number; high: number }>,
+): Record<AssetClassId, number> {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new StoreError(400, "invalid_weights: must be an object");
+  }
+  const source = raw as Record<string, unknown>;
+  const weights = {} as Record<AssetClassId, number>;
+  for (const id of ASSET_ORDER) {
+    const value = source[id];
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+      throw new StoreError(400, `invalid_weights: ${id} must be a finite non-negative number`);
+    }
+    weights[id] = value;
+  }
+  const sum = ASSET_ORDER.reduce((acc, id) => acc + weights[id], 0);
+  if (Math.abs(sum - 1) > WEIGHT_SUM_TOL) {
+    throw new StoreError(400, `weights_sum: Σw = ${sum.toFixed(6)} ≠ 1`);
+  }
+  for (const id of ASSET_ORDER) {
+    const bound = bounds[id];
+    if (weights[id] < bound.low - BOUND_TOL || weights[id] > bound.high + BOUND_TOL) {
+      throw new StoreError(400, `weights_bounds: ${id} = ${weights[id]} outside [${bound.low}, ${bound.high}]`);
+    }
+  }
+  return weights;
+}
+
+/** Policy profile: finite numeric fields and a known preserve mode. */
+export function requirePolicyProfile(raw: unknown, today: string): RiskProfileInput {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new StoreError(400, "invalid_profile: must be an object");
+  }
+  const source = raw as Record<string, unknown>;
+  for (const key of POLICY_PROFILE_NUMBERS) {
+    const value = source[key];
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      throw new StoreError(400, `invalid_profile: ${key} must be a finite number`);
+    }
+  }
+  if (!["real", "nominal", "target"].includes(String(source.preserveMode))) {
+    throw new StoreError(400, "invalid_profile: preserveMode must be real, nominal or target");
+  }
+  const target = source.targetTerminalCapitalRub;
+  if (target !== undefined && (typeof target !== "number" || !Number.isFinite(target))) {
+    throw new StoreError(400, "invalid_profile: targetTerminalCapitalRub must be finite");
+  }
+  return {
+    capitalRub: source.capitalRub as number,
+    externalCushionRub: source.externalCushionRub as number,
+    horizonYears: source.horizonYears as number,
+    annualNetWithdrawalRub: source.annualNetWithdrawalRub as number,
+    preserveMode: source.preserveMode as PreserveMode,
+    expectedInflation: source.expectedInflation as number,
+    effectiveTaxRate: source.effectiveTaxRate as number,
+    feeDrag: source.feeDrag as number,
+    dTolerance: source.dTolerance as number,
+    dBuffer: source.dBuffer as number,
+    ...(target !== undefined ? { targetTerminalCapitalRub: target as number } : {}),
+    asOfDate: typeof source.asOfDate === "string" ? source.asOfDate : today,
+    maxDurationYears: source.maxDurationYears as number,
+    maxFxShare: source.maxFxShare as number,
+    maxSingleFactorCvarShare: source.maxSingleFactorCvarShare as number,
+    maxEquityCvarShare: source.maxEquityCvarShare as number,
+  };
 }

@@ -24,9 +24,17 @@ const {
   summary, audit, tax, stress, binding, ceiling, reframing, deposit, report,
   planLabel, onShareChange, applyPreset, applyCut, refreshRate, copyReport,
   canonicalReport, optimizerOptions, gatesBusy, bootstrapLabel, riskThresholds,
-  historyLabel, policyMessage, approving, applyOptimizerWeights, runFullGates,
+  historyLabel, policyMessage, approving, canApprove, applyOptimizerWeights, runFullGates,
   approveCurrentPolicy,
 } = useAdvisor();
+
+const approveHint = computed(() => {
+  if (canApprove.value) return "";
+  if (gatesBusy.value) return "Идёт пересчёт гейтов — дождитесь результата";
+  if (riskThresholds.value?.feasibility === "INFEASIBLE") return "Профиль INFEASIBLE: цель недостижима";
+  if (canonicalReport.value?.overallStatus === "FAIL") return "Гейты G1–G8 терпят FAIL";
+  return "Утверждение недоступно";
+});
 
 const policyLabel = ref("v2.2");
 const activeTab = ref<"gates" | "stress" | "tax">("gates");
@@ -200,8 +208,8 @@ const TABS = computed(() => [
                   <label for="adv-policy-label">Метка версии политики</label>
                   <div class="input-with-btn">
                     <input id="adv-policy-label" type="text" class="form-control" v-model="policyLabel">
-                    <button type="button" class="btn btn-primary" :disabled="gatesBusy || approving"
-                      @click="handleApprove">
+                    <button type="button" class="btn btn-primary" :disabled="!canApprove"
+                      :title="approveHint" @click="handleApprove">
                       {{ approving ? "Сохранение…" : "Утвердить политику" }}
                     </button>
                   </div>

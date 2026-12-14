@@ -6,6 +6,7 @@
 import type { Express, Request, Response } from "express";
 import { getDb } from "./db";
 import { isRecord } from "./http";
+import { loadPolicyHistory, validatePolicyForActivation } from "./portfolio-policy-guard";
 import {
   StoreError,
   activatePolicy,
@@ -25,7 +26,11 @@ import {
 
 function sendError(res: Response, error: unknown): void {
   if (error instanceof StoreError) {
-    res.status(error.status).json({ error: error.message });
+    res.status(error.status).json(
+      error.details === undefined
+        ? { error: error.message }
+        : { error: error.message, details: error.details },
+    );
     return;
   }
   console.error("portfolio route failed", (error as Error).message);
@@ -120,7 +125,17 @@ export function registerPortfolioRoutes(app: Express): void {
 
   app.post("/api/portfolio/policies", (req: Request, res: Response) => {
     try {
-      res.status(201).json({ policy: approvePolicy(getDb(), policyInput(bodyOf(req))) });
+      const input = policyInput(bodyOf(req));
+      const report = validatePolicyForActivation({
+        weights: input.weights,
+        profile: input.profile,
+        anchorKeyRate: input.anchorKeyRate,
+        dStop: input.dStop,
+        dBuffer: input.dBuffer,
+        history: loadPolicyHistory(),
+      });
+      const policy = approvePolicy(getDb(), { ...input, gates: report });
+      res.status(201).json({ policy });
     } catch (error) {
       sendError(res, error);
     }
@@ -129,7 +144,19 @@ export function registerPortfolioRoutes(app: Express): void {
   // PATCH .../activate has no body: bodyOf(req) is intentionally not called here.
   app.patch("/api/portfolio/policies/:id/activate", (req: Request, res: Response) => {
     try {
-      res.json(activatePolicy(getDb(), parsePositiveId(req, "policy")));
+      const db = getDb();
+      const policyId = parsePositiveId(req, "policy");
+      const target = listPolicies(db).find((row) => row.id === policyId);
+      if (!target) throw new StoreError(404, "policy not found");
+      validatePolicyForActivation({
+        weights: JSON.parse(target.weights_json),
+        profile: JSON.parse(target.profile_json),
+        anchorKeyRate: target.anchor_key_rate,
+        dStop: target.d_stop,
+        dBuffer: target.d_buffer,
+        history: loadPolicyHistory(),
+      });
+      res.json(activatePolicy(db, policyId));
     } catch (error) {
       sendError(res, error);
     }

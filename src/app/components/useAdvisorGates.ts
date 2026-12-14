@@ -4,15 +4,14 @@
  * recompute is debounced 250 ms, stale results are dropped by runId.
  */
 
-import { onUnmounted, ref, watch, type Ref } from "vue";
-import { ASSET_ORDER } from "@shared/advisor-portfolio";
+import { computed, onUnmounted, ref, watch, type Ref } from "vue";
 import type {
   AdvisorInputs,
   AdvisorReinvestConfig,
   Allocation,
 } from "@shared/advisor-types";
 import { optimizerAllocation } from "@shared/portfolio-optimizer";
-import { DEFAULT_MU_INPUTS } from "@shared/portfolio-mu";
+import { boundsVectors } from "@shared/portfolio-presets";
 import {
   runGates,
   type GatesRunRequest,
@@ -23,48 +22,14 @@ import {
 } from "@shared/portfolio-gates-run";
 import { apiRequestJson } from "../api-client";
 import { useAdvisorHistory } from "./useAdvisorHistory";
+import { buildProfile, weightsOf } from "./advisor-gate-profile";
 import type {
   CanonicalStressReport,
   OptimizerResult,
-  RiskProfileInput,
-  Weights,
 } from "@shared/portfolio-types";
 
 const DEBOUNCE_MS = 250;
-const ADVISOR_TAX = 0.13;
-const ADVISOR_FEE_DRAG = 0.003;
 const WORKER_TIMEOUT_MS = 20_000;
-
-const weightsOf = (allocation: Allocation): Weights => {
-  const weights = {} as Weights;
-  for (const id of ASSET_ORDER) weights[id] = (allocation[id] ?? 0) / 100;
-  return weights;
-};
-
-function buildProfile(input: AdvisorInputs): RiskProfileInput {
-  return {
-    capitalRub: input.capitalRub,
-    externalCushionRub: input.externalCushionRub,
-    horizonYears: input.horizonYears,
-    annualNetWithdrawalRub: input.annualNetWithdrawalRub,
-    preserveMode: input.preserveMode,
-    // Режим "target": терминальная цель = IRR-якорь требуемой доходности.
-    // В real/nominal цель не передаём — там режим задаёт её сам (инфляция/номинал).
-    ...(input.preserveMode === "target"
-      ? { targetTerminalCapitalRub: Math.max(0, input.targetCapitalRub) }
-      : {}),
-    expectedInflation: DEFAULT_MU_INPUTS.piRub,
-    effectiveTaxRate: ADVISOR_TAX,
-    feeDrag: ADVISOR_FEE_DRAG,
-    dTolerance: Math.abs(input.stopPercent) / 100,
-    dBuffer: 0.02,
-    asOfDate: new Date().toISOString().slice(0, 10),
-    maxDurationYears: 4,
-    maxFxShare: 0.3,
-    maxSingleFactorCvarShare: 0.45,
-    maxEquityCvarShare: 0.35,
-  };
-}
 
 export interface AdvisorGateState {
   canonicalReport: Ref<CanonicalStressReport | null>;
@@ -75,6 +40,7 @@ export interface AdvisorGateState {
   historyLabel: Ref<string>;
   policyMessage: Ref<string>;
   approving: Ref<boolean>;
+  canApprove: Ref<boolean>;
   applyOptimizerWeights: (method: "ERC" | "HRP" | "CVAR") => void;
   runFullGates: () => void;
   approveCurrentPolicy: (versionLabel: string) => Promise<void>;
@@ -92,6 +58,13 @@ export function useAdvisorGates(
   const riskThresholds = ref<GatesThresholds | null>(null);
   const policyMessage = ref("");
   const approving = ref(false);
+  const canApprove = computed(() => (
+    !gatesBusy.value
+    && !approving.value
+    && canonicalReport.value !== null
+    && canonicalReport.value.overallStatus !== "FAIL"
+    && riskThresholds.value?.feasibility !== "INFEASIBLE"
+  ));
   const { history, historyLabel } = useAdvisorHistory(() => schedule());
   let timer: ReturnType<typeof setTimeout> | null = null;
   let workerTimer: ReturnType<typeof setTimeout> | null = null;
@@ -130,6 +103,8 @@ export function useAdvisorGates(
     workerBroken = true;
     worker?.terminate();
     worker = null;
+    // Debounce timer active: compute() will fall back synchronously on the fresh request.
+    if (timer !== null) return;
     if (pending) runSync(pending);
   }
 
@@ -148,7 +123,7 @@ export function useAdvisorGates(
       }
       worker.onmessage = (event: MessageEvent<GatesWorkerResponse>) => {
         const message = event.data;
-        if (message.runId !== runId) return;
+        if (message.runId !== runId || timer !== null) return;
         if (message.result) {
           clearWorkerTimer();
           applyResult(message.result);
@@ -163,6 +138,10 @@ export function useAdvisorGates(
   }
 
   function compute(mode: "express" | "full"): void {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
     const input = inputs.value;
     if (!input) {
       runId += 1;
@@ -198,12 +177,14 @@ export function useAdvisorGates(
     }
     if (workerTimer) clearTimeout(workerTimer);
     workerTimer = setTimeout(() => {
-      if (gatesBusy.value) fallbackFromWorker("timeout");
+      if (gatesBusy.value && timer === null) fallbackFromWorker("timeout");
     }, WORKER_TIMEOUT_MS);
   }
 
   function schedule(): void {
     if (timer) clearTimeout(timer);
+    // Сменились веса/профиль: блокируем утверждение сразу, не дожидаясь debounce.
+    gatesBusy.value = true;
     timer = setTimeout(() => compute("express"), DEBOUNCE_MS);
   }
 
@@ -220,7 +201,7 @@ export function useAdvisorGates(
 
   function applyOptimizerWeights(method: "ERC" | "HRP" | "CVAR"): void {
     const option = optimizerOptions.value.find((item) => item.method === method);
-    const next = optimizerAllocation(option);
+    const next = optimizerAllocation(option, { bounds: boundsVectors() });
     if (next) allocation.value = next;
   }
 
@@ -235,6 +216,18 @@ export function useAdvisorGates(
     const thresholds = riskThresholds.value;
     if (!input || !report || !thresholds) {
       policyMessage.value = "Расчёт ещё не готов — дождитесь результата гейтов";
+      return;
+    }
+    if (gatesBusy.value) {
+      policyMessage.value = "Расчёт гейтов ещё идёт — дождитесь результата";
+      return;
+    }
+    if (report.overallStatus === "FAIL") {
+      policyMessage.value = "Гейты G1–G8: FAIL — утверждение политики заблокировано";
+      return;
+    }
+    if (thresholds.feasibility === "INFEASIBLE") {
+      policyMessage.value = "Профиль INFEASIBLE — утверждение политики заблокировано";
       return;
     }
     approving.value = true;
@@ -277,6 +270,7 @@ export function useAdvisorGates(
     historyLabel,
     policyMessage,
     approving,
+    canApprove,
     applyOptimizerWeights,
     runFullGates,
     approveCurrentPolicy,

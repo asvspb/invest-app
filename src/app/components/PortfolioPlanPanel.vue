@@ -9,8 +9,13 @@ const props = defineProps<{
   busy: boolean;
   message: string;
   errorText: string;
+  cashRub: string;
 }>();
-const emit = defineEmits<{ confirm: [] }>();
+const emit = defineEmits<{
+  confirm: [];
+  recalc: [];
+  "update:cashRub": [value: string];
+}>();
 
 const SEVERITY_LABEL: Record<PortfolioEvent["severity"], string> = {
   critical: "Критично",
@@ -29,6 +34,13 @@ const warnings = (order: PlanOrder): string => order.warnings.join(", ") || "—
 
 const ordersTotal = computed(() => props.plan?.orders.reduce((sum, order) => sum + order.amountRub, 0) ?? 0);
 const taxTotal = computed(() => props.plan?.orders.reduce((sum, order) => sum + order.estimatedTaxRub, 0) ?? 0);
+const canConfirm = computed(() => (
+  !!props.plan
+  && !props.busy
+  && props.plan.feasible
+  && props.plan.orders.length > 0
+  && props.plan.gatesAfter?.overallStatus !== "FAIL"
+));
 </script>
 
 <template>
@@ -52,11 +64,22 @@ const taxTotal = computed(() => props.plan?.orders.reduce((sum, order) => sum + 
         <h3>План ребалансировки</h3>
       </div>
       <p v-if="props.errorText" class="form-error" role="alert">{{ props.errorText }}</p>
+      <div class="pf-plan-cash">
+        <label for="pf-cash-rub">Свободный кэш для пополнения, ₽</label>
+        <input id="pf-cash-rub" type="number" min="0" step="1000" class="form-control"
+          :value="props.cashRub"
+          @input="emit('update:cashRub', ($event.target as HTMLInputElement).value)"
+          @keyup.enter="emit('recalc')">
+        <button type="button" class="btn btn-secondary btn-sm" @click="emit('recalc')">Пересчитать</button>
+      </div>
       <template v-if="props.plan">
         <p class="pf-section-meta">
           Триггер: {{ props.plan.trigger }} ·
           Гейты после: {{ props.plan.gatesAfter?.overallStatus ?? "—" }} ·
           План: {{ props.plan.feasible ? "исполним" : "не исполним" }}
+        </p>
+        <p v-if="props.plan.residualCashRub > 1" class="pf-section-meta">
+          Остаток кэша после сделок: {{ money(props.plan.residualCashRub) }} ₽ (учтён в money_market)
         </p>
         <p v-if="props.plan.violations.length" class="form-error" role="alert">
           {{ props.plan.violations.join("; ") }}
@@ -90,7 +113,7 @@ const taxTotal = computed(() => props.plan?.orders.reduce((sum, order) => sum + 
         </div>
         <div class="pf-plan-actions">
           <button type="button" class="btn btn-primary"
-            :disabled="props.busy || !props.plan.feasible || props.plan.orders.length === 0"
+            :disabled="!canConfirm"
             @click="emit('confirm')">Подтвердить план</button>
         </div>
         <p v-if="props.message" class="pf-section-meta">{{ props.message }}</p>

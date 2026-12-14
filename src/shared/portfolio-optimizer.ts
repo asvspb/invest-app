@@ -18,6 +18,12 @@ import {
 } from "./portfolio-projection";
 import { solveMinCvarVector } from "./portfolio-cvar";
 import { mulberry32 } from "./portfolio-stress";
+import {
+  ALLOCATION_TOL,
+  allocationConstraintViolation,
+  constrainedAllocation,
+  type AllocationConstraints,
+} from "./portfolio-allocation";
 import type { Allocation } from "./advisor-types";
 import type { OptimizerResult, Weights } from "./portfolio-types";
 
@@ -60,30 +66,29 @@ export function vectorToWeights(vector: number[]): Weights {
   return weights;
 }
 
-/** Exact fractions → whole percents with Σ = 100 (largest remainder). */
-export function weightsToAllocation(weights: Weights): Allocation {
-  const exact = ASSET_ORDER.map((id) => ({ id, value: (weights[id] ?? 0) * 100 }));
-  const result = {} as Allocation;
-  let assigned = 0;
-  const remainders: { id: (typeof ASSET_ORDER)[number]; fraction: number }[] = [];
-  for (const item of exact) {
-    const floor = Math.floor(item.value);
-    result[item.id] = floor;
-    assigned += floor;
-    remainders.push({ id: item.id, fraction: item.value - floor });
-  }
-  remainders.sort((a, b) => b.fraction - a.fraction);
-  for (let i = 0; i < 100 - assigned; i += 1) {
-    const target = remainders[i % remainders.length];
-    if (target) result[target.id] = (result[target.id] ?? 0) + 1;
-  }
-  return result;
+/**
+ * Exact fractions → whole percents with Σ = 100. Without constraints this is the
+ * legacy largest remainder in [0, 100]; with constraints it respects integer bounds
+ * and repairs active duration / required-return constraints by ±1 p.p. swaps.
+ */
+export function weightsToAllocation(
+  weights: Weights,
+  constraints?: AllocationConstraints,
+): Allocation {
+  return constrainedAllocation(weights, constraints);
 }
 
 /** Allocation of a feasible optimizer candidate; null when it violates constraints. */
-export function optimizerAllocation(option: OptimizerResult | undefined): Allocation | null {
+export function optimizerAllocation(
+  option: OptimizerResult | undefined,
+  constraints?: AllocationConstraints,
+): Allocation | null {
   if (!option?.feasible) return null;
-  return weightsToAllocation(option.weights);
+  const allocation = weightsToAllocation(option.weights, constraints);
+  if (constraints && allocationConstraintViolation(allocation, constraints) > ALLOCATION_TOL) {
+    return null;
+  }
+  return allocation;
 }
 
 function weightsToVector(weights: Weights): number[] {

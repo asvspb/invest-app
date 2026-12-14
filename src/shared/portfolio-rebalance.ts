@@ -25,6 +25,7 @@ export interface RebalancePlanCore {
   asOfDate: string; trigger: "drift" | "calendar" | "none";
   before: Record<AssetClassId, number>; after: Record<AssetClassId, number>;
   orders: RebalanceOrder[]; feasible: boolean; violations: string[];
+  residualCashRub: number; totalTaxRub: number; totalFeeRub: number;
 }
 
 export interface RebalanceInput {
@@ -180,7 +181,11 @@ export function buildRebalancePlan(input: RebalanceInput): RebalancePlanCore {
     : driftTriggered(before, target, input.minCorridorPp, input.relativeCorridor) ? "drift" : "none";
   const violations: string[] = [];
   if (trigger === "none" || total <= 0) {
-    return { asOfDate: input.asOfDate, trigger, before, after: { ...before }, orders: [], feasible: true, violations };
+    return {
+      asOfDate: input.asOfDate, trigger, before, after: { ...before },
+      orders: [], feasible: true, violations,
+      residualCashRub: 0, totalTaxRub: 0, totalFeeRub: 0,
+    };
   }
   const orders: RebalanceOrder[] = [];
   const deltas = zeroWeights();
@@ -207,13 +212,27 @@ export function buildRebalancePlan(input: RebalanceInput): RebalancePlanCore {
     violations.push(`недостаточно средств: нужно ${round2(buys.needed)} ₽, доступно ${round2(buys.budget)} ₽`);
   }
 
-  const scale = total + initialCash;
-  const after = zeroWeights();
-  for (const id of ASSET_ORDER) after[id] = (before[id] ?? 0) * total / scale;
-  // Остаток кэша от целочисленных лотов (Math.ceil) и фрикции не размазывается по after → Σ after ≤ 1.
+  const totalTaxRub = round2(orders.reduce((sum, order) => sum + order.estimatedTaxRub, 0));
+  const totalFeeRub = round2(orders.reduce((sum, order) => sum + order.feeRub, 0));
+  const residualCashRub = round2((pools.get("IIS3") ?? 0) + (pools.get("BROKER") ?? 0));
+  // Стоимость активов после сделок (в рублях): кэш-остаток относится к money_market,
+  // капитал уменьшается на налоги/комиссии → нормируем after на фактический капитал.
+  const valueAfter = zeroWeights();
+  for (const id of ASSET_ORDER) valueAfter[id] = (before[id] ?? 0) * total;
   for (const order of orders) {
-    const shift = (order.side === "sell" ? -order.amountRub : order.amountRub) / scale;
-    after[order.assetClass] = (after[order.assetClass] ?? 0) + shift;
+    valueAfter[order.assetClass] = (valueAfter[order.assetClass] ?? 0)
+      + (order.side === "sell" ? -order.amountRub : order.amountRub);
   }
-  return { asOfDate: input.asOfDate, trigger, before, after, orders, feasible: violations.length === 0, violations };
+  valueAfter.money_market = (valueAfter.money_market ?? 0) + residualCashRub;
+  for (const id of ASSET_ORDER) valueAfter[id] = Math.max(0, valueAfter[id] ?? 0);
+  const postTradeCapitalRub = ASSET_ORDER.reduce((sum, id) => sum + valueAfter[id], 0);
+  const after = zeroWeights();
+  if (postTradeCapitalRub > 0) {
+    for (const id of ASSET_ORDER) after[id] = (valueAfter[id] ?? 0) / postTradeCapitalRub;
+  }
+  return {
+    asOfDate: input.asOfDate, trigger, before, after, orders,
+    feasible: violations.length === 0, violations,
+    residualCashRub, totalTaxRub, totalFeeRub,
+  };
 }

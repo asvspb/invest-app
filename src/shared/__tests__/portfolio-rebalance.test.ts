@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { buildRebalancePlan, driftTriggered, type RebalanceLot } from "@shared/portfolio-rebalance";
 import { addCalendarYears } from "@shared/portfolio-rebalance-tax";
+import { ASSET_ORDER } from "@shared/advisor-portfolio";
+import { WEIGHT_BOUNDS } from "@shared/portfolio-presets";
+import { evaluateGates, type GateInputs } from "@shared/portfolio-gates";
 
 const AS_OF = "2026-12-04";
 
@@ -191,5 +194,96 @@ describe("TD-38: календарное ЛДВ, сальдирование БС 
     const sells = plan.orders.filter((o) => o.side === "sell");
     expect(sells.find((o) => o.lotId === 1)!.estimatedTaxRub).toBe(0);
     expect(sells.find((o) => o.lotId === 2)!.estimatedTaxRub).toBe(2_600);
+  });
+});
+
+describe("Батч 1 §2.3: нормализация after, остаток кэша и фрикции", () => {
+  it("after нормирован к 1 при ненулевых налогах, комиссиях и целочисленных лотах; G1 не падает", () => {
+    const plan = buildRebalancePlan(input({
+      currentWeights: { ofz_pd_ladder: 0.6, corporate_bonds: 0.4 },
+      targetWeights: { money_market: 0.5, ofz_pd_ladder: 0.2, corporate_bonds: 0.2, gold: 0.1 },
+      lots: [
+        lot({ id: 1, accountType: "BROKER", quantity: 600, avgBuyPrice: 900, priceRub: 1_000, buyDate: "2025-06-01" }),
+        lot({
+          id: 2, accountType: "BROKER", assetClass: "corporate_bonds", secid: "RU000A",
+          quantity: 400, avgBuyPrice: 900, priceRub: 1_000, buyDate: "2025-06-01",
+        }),
+      ],
+    }));
+    expect(plan.totalTaxRub).toBeGreaterThan(0);
+    expect(plan.totalFeeRub).toBeGreaterThan(0);
+    expect(plan.residualCashRub).toBeGreaterThanOrEqual(0);
+    const sum = ASSET_ORDER.reduce((acc, id) => acc + (plan.after[id] ?? 0), 0);
+    expect(Math.abs(sum - 1)).toBeLessThan(1e-6);
+    const weights = plan.after;
+    const inputs: GateInputs = {
+      weights,
+      bounds: WEIGHT_BOUNDS,
+      portfolioDuration: 0,
+      maxDurationYears: 1,
+      fxShare: weights.replacement_bonds,
+      maxFxShare: 0.3,
+      maxFactorCvarShare: 0,
+      maxSingleFactorCvarShare: 0.45,
+      equityCvarShare: 0,
+      maxEquityCvarShare: 0.35,
+      expectedNetReturn: 1,
+      rReqNetNom: 0,
+      dStop: 0.15,
+      dTest: 0.13,
+      historicalWorstMdd: 0,
+      bootstrapProbExceedStop: 0,
+      bootstrapCvar95Mdd: 0,
+      syntheticWorstLoss: 0,
+      reverseStress: { shockVector: weights, mahalanobisDistance: 3, passesDistanceGate: true },
+      perturbedWorstLoss: 0,
+      riskBudget: {
+        volAnnual: 0, cvar95: 0, rcVol: weights, rcCvar: weights,
+        portfolioDuration: 0, maxFactorCvarShare: 0, equityCvarShare: 0,
+      },
+    };
+    expect(evaluateGates(inputs).gates.find((gate) => gate.id === "G1")?.status).toBe("PASS");
+  });
+
+  it("остаток кэша от целочисленного ceil и фрикций учтён в money_market", () => {
+    // Нечётные цены лотов дают остаток кэша после продажи.
+    const plan = buildRebalancePlan(input({
+      lots: [lot({ id: 1, accountType: "IIS3", quantity: 3, avgBuyPrice: 900, priceRub: 333.33 })],
+      currentWeights: { ofz_pd_ladder: 0.3, corporate_bonds: 0.7 },
+      targetWeights: { ofz_pd_ladder: 0.1, corporate_bonds: 0.9 },
+      totalValueRub: 1_000,
+    }));
+    expect(plan.orders.length).toBeGreaterThan(0);
+    const sum = ASSET_ORDER.reduce((acc, id) => acc + (plan.after[id] ?? 0), 0);
+    expect(Math.abs(sum - 1)).toBeLessThan(1e-6);
+  });
+
+  it("регрессия 15+: 30 лотов продажи — без ложного «недостаточно средств», налог/комиссии ненулевые", () => {
+    const lots: RebalanceLot[] = Array.from({ length: 30 }, (_, i) => lot({
+      id: i + 1, accountType: "BROKER", quantity: 10, avgBuyPrice: 800,
+      priceRub: 1_000, buyDate: "2025-06-01",
+    }));
+    const plan = buildRebalancePlan({
+      asOfDate: AS_OF,
+      totalValueRub: 1_000_000,
+      currentWeights: { ofz_pd_ladder: 0.6, corporate_bonds: 0.4 },
+      targetWeights: { ofz_pd_ladder: 0.3, corporate_bonds: 0.7 },
+      lots,
+    });
+    expect(plan.orders.length).toBeGreaterThanOrEqual(15);
+    expect(plan.feasible).toBe(true);
+    expect(plan.violations.join(" ")).not.toContain("недостаточно средств");
+    expect(plan.totalTaxRub).toBeCloseTo(7_800, 0);
+    expect(plan.totalFeeRub).toBeGreaterThan(0);
+    const sum = ASSET_ORDER.reduce((acc, id) => acc + (plan.after[id] ?? 0), 0);
+    expect(Math.abs(sum - 1)).toBeLessThan(1e-6);
+  });
+
+  it("истинная нехватка средств (лотов меньше нужного) по-прежнему даёт violation", () => {
+    const plan = buildRebalancePlan(input({
+      lots: [lot({ id: 1, accountType: "BROKER", quantity: 10, avgBuyPrice: 900, priceRub: 1_000, buyDate: "2025-06-01" })],
+    }));
+    expect(plan.feasible).toBe(false);
+    expect(plan.violations.join(" ")).toContain("не хватает лотов");
   });
 });

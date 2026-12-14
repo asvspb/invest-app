@@ -44,6 +44,7 @@ import type {
 } from "./advisor-types";
 import type {
   CanonicalStressReport,
+  Feasibility,
   OptimizerResult,
   RiskProfileInput,
   Weights,
@@ -146,7 +147,12 @@ export interface GatesRunRequest {
   reinvest?: AdvisorReinvestConfig;
 }
 
-export interface GatesThresholds { dCapacity: number; dTolerance: number; dTest: number; }
+export interface GatesThresholds {
+  dCapacity: number;
+  dTolerance: number;
+  dTest: number;
+  feasibility: Feasibility;
+}
 
 export interface GatesRunResult {
   report: CanonicalStressReport;
@@ -278,6 +284,7 @@ export function runGates(request: GatesRunRequest): GatesRunResult {
       dCapacity: derivedRisk.dCapacity,
       dTolerance: profile.dTolerance,
       dTest: derivedRisk.dTest,
+      feasibility: derivedRisk.feasibility,
     },
     bootstrapLabel: mode === "express"
       ? "Предварительный экспресс-расчёт: 1 000 траекторий (нажмите «Полный прогон»)"

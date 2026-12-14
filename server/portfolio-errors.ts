@@ -3,7 +3,7 @@
  */
 
 export class StoreError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly details?: unknown) {
     super(message);
   }
 }

@@ -31,6 +31,9 @@ export interface RebalancePlan {
   orders: PlanOrder[];
   feasible: boolean;
   violations: string[];
+  residualCashRub: number;
+  totalTaxRub: number;
+  totalFeeRub: number;
   gatesAfter: { overallStatus: string };
   disclaimerRu: string;
 }
@@ -56,10 +59,13 @@ export function usePortfolioPlan(reload: () => Promise<void>) {
   const planBusy = ref(false);
   const planMessage = ref("");
   const planError = ref("");
+  const cashRubInput = ref("0");
+  let appliedCashRub = 0;
 
   async function loadPlan(): Promise<void> {
     try {
-      const { status, body, networkError } = await fetchJson("/api/portfolio/rebalance-plan");
+      const query = appliedCashRub > 0 ? `?cashRub=${encodeURIComponent(String(appliedCashRub))}` : "";
+      const { status, body, networkError } = await fetchJson(`/api/portfolio/rebalance-plan${query}`);
       if (status === 409) {
         plan.value = null;
         return;
@@ -70,6 +76,17 @@ export function usePortfolioPlan(reload: () => Promise<void>) {
       planError.value = (error as Error).message;
       plan.value = null;
     }
+  }
+
+  async function recalcPlan(): Promise<void> {
+    const parsed = Number(cashRubInput.value.trim() || "0");
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      planError.value = "Свободный кэш должен быть неотрицательным числом";
+      return;
+    }
+    appliedCashRub = parsed;
+    planError.value = "";
+    await loadPlan();
   }
 
   async function loadEvents(): Promise<void> {
@@ -124,5 +141,8 @@ export function usePortfolioPlan(reload: () => Promise<void>) {
 
   void refreshAll();
 
-  return { plan, events, planBusy, planMessage, planError, loadPlan, loadEvents, refreshAll, confirmPlan };
+  return {
+    plan, events, planBusy, planMessage, planError, cashRubInput,
+    loadPlan, loadEvents, refreshAll, confirmPlan, recalcPlan,
+  };
 }

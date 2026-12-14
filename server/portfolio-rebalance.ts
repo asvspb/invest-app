@@ -4,39 +4,42 @@
  * in one SQLite transaction. No automatic trading.
  */
 
-import crypto from "node:crypto";
 import type Database from "better-sqlite3";
 import type { Express, Request, Response } from "express";
 import { getDb } from "./db";
 import { isRecord } from "./http";
 import { StoreError } from "./portfolio-errors";
+import {
+  computeLotsHash,
+  deletePlanSnapshot,
+  newPlanId,
+  savePlanSnapshot,
+  verifyPlanForConfirm,
+} from "./portfolio-plan-cache";
+import {
+  DEFAULT_INSTRUMENTS,
+  calendarDue,
+  mskToday,
+  parseCashRub,
+  parseWeights,
+  planOrder,
+  representativesFor,
+  type Representative,
+} from "./portfolio-rebalance-inputs";
 import { listLots, listPolicies } from "./portfolio-store";
 import { getValuation } from "./portfolio-valuation";
-import { fetchSecurityQuote, type MarketKind } from "./portfolio-prices";
 import { readHistoryRows } from "./market-history";
 import { assembleHistoryMatrix, buildPresetFallback } from "./history-matrix";
 import { buildRebalancePlan, type RebalanceOrder } from "../src/shared/portfolio-rebalance";
-import { ASSET_ORDER } from "../src/shared/advisor-portfolio";
 import { runGates } from "../src/shared/portfolio-gates-run";
 import type { AssetClassId } from "../src/shared/advisor-types";
 import type { RiskProfileInput } from "../src/shared/portfolio-types";
 
+export type { Representative } from "./portfolio-rebalance-inputs";
+
 const PLAN_DISCLAIMER_RU =
   "План — предложение для человека, а не рекомендация и не исполнение. "
   + "Налоги оценочные (TD-17); решение и подтверждение за владельцем.";
-
-const DEFAULT_INSTRUMENTS: Partial<Record<AssetClassId, { secid: string; market: MarketKind }>> = {
-  money_market: { secid: "LQDT", market: "shares" },
-  index_equities: { secid: "TMOS", market: "shares" },
-  gold: { secid: "GLDRUB_TOM", market: "currency" },
-  ofz_pd_ladder: { secid: "SU26242RMFS6", market: "bonds" },
-};
-
-export interface Representative {
-  secid: string;
-  title: string;
-  priceRub: number;
-}
 
 export interface ConfirmInput {
   planId: string;
@@ -44,10 +47,6 @@ export interface ConfirmInput {
   orders: RebalanceOrder[];
   representatives: Map<string, Representative>;
   today: string;
-}
-
-function mskToday(): string {
-  return new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
 }
 
 function sendError(res: Response, error: unknown): void {
@@ -61,49 +60,6 @@ function sendError(res: Response, error: unknown): void {
 
 function activePolicy() {
   return listPolicies(getDb()).find((row) => row.is_active === 1) ?? null;
-}
-
-function calendarDue(approvedAt: string): boolean {
-  const approved = Date.parse(approvedAt);
-  if (!Number.isFinite(approved)) return false;
-  return Date.now() - approved >= 180 * 86_400_000;
-}
-
-function parseWeights(json: string): Record<AssetClassId, number> {
-  const parsed = JSON.parse(json) as Record<string, number>;
-  return Object.fromEntries(ASSET_ORDER.map((id) => [id, parsed[id] ?? 0])) as Record<AssetClassId, number>;
-}
-
-function planOrder(value: unknown): RebalanceOrder {
-  if (!isRecord(value)) throw new StoreError(400, "order must be an object");
-  const side = value.side;
-  if (side !== "buy" && side !== "sell") throw new StoreError(400, "order.side must be buy or sell");
-  const assetClass = typeof value.assetClass === "string" ? value.assetClass : "";
-  if (!(ASSET_ORDER as readonly string[]).includes(assetClass)) {
-    throw new StoreError(400, `order.assetClass must be one of: ${ASSET_ORDER.join(", ")}`);
-  }
-  const amountRub = Number(value.amountRub);
-  if (!Number.isFinite(amountRub) || amountRub <= 0) throw new StoreError(400, "order.amountRub must be positive");
-  const quantity = Number(value.quantity);
-  if (!Number.isFinite(quantity) || quantity < 0) throw new StoreError(400, "order.quantity must be non-negative");
-  if (side === "sell" && quantity <= 0) throw new StoreError(400, "sell order requires quantity");
-  const lotId = value.lotId === null || value.lotId === undefined ? null : Number(value.lotId);
-  if (side === "sell" && (!Number.isInteger(lotId) || (lotId ?? 0) <= 0)) {
-    throw new StoreError(400, "sell order requires lotId");
-  }
-  return {
-    lotId,
-    accountType: value.accountType === "IIS3" || value.accountType === "DEPOSIT" ? value.accountType : "BROKER",
-    assetClass: assetClass as AssetClassId,
-    secid: typeof value.secid === "string" ? value.secid : "",
-    side,
-    quantity,
-    amountRub,
-    estimatedTaxRub: Number(value.estimatedTaxRub) || 0,
-    feeRub: Number(value.feeRub) || 0,
-    reason: "drift",
-    warnings: [],
-  };
 }
 
 /** Transactional confirmation; testable on an in-memory database. */
@@ -168,30 +124,10 @@ export function confirmRebalance(db: Database.Database, input: ConfirmInput): vo
   write();
 }
 
-async function representativesFor(
-  lots: ReturnType<typeof listLots>,
-  valuation: Awaited<ReturnType<typeof getValuation>>,
-): Promise<Map<string, Representative>> {
-  const map = new Map<string, Representative>();
-  for (const lot of lots) {
-    if (map.has(lot.asset_class)) continue;
-    const priced = valuation.lots.find((item) => item.lotId === lot.id);
-    map.set(lot.asset_class, { secid: lot.secid, title: lot.title, priceRub: priced?.priceRub ?? lot.avg_buy_price });
-  }
-  for (const [id, instrument] of Object.entries(DEFAULT_INSTRUMENTS)) {
-    if (map.has(id) || !instrument) continue;
-    const quote = await fetchSecurityQuote(instrument.secid, instrument.market);
-    if (!quote) continue;
-    const face = quote.faceValue ?? 1_000;
-    const priceRub = instrument.market === "bonds" ? (face * quote.price) / 100 : quote.price;
-    map.set(id, { secid: instrument.secid, title: quote.shortName ?? instrument.secid, priceRub });
-  }
-  return map;
-}
-
 export function registerPortfolioRebalanceRoutes(app: Express): void {
-  app.get("/api/portfolio/rebalance-plan", async (_req: Request, res: Response) => {
+  app.get("/api/portfolio/rebalance-plan", async (req: Request, res: Response) => {
     try {
+      const cashRub = parseCashRub(req.query.cashRub);
       const policy = activePolicy();
       if (!policy) {
         res.status(409).json({ error: "no_active_policy" });
@@ -200,7 +136,8 @@ export function registerPortfolioRebalanceRoutes(app: Express): void {
       const valuation = await getValuation(false);
       const weights = parseWeights(policy.weights_json);
       const profile = JSON.parse(policy.profile_json) as RiskProfileInput;
-      const lots = listLots(getDb(), "open").map((lot) => ({
+      const rawLots = listLots(getDb(), "open");
+      const lots = rawLots.map((lot) => ({
         id: lot.id,
         accountType: lot.account_type as "IIS3" | "BROKER" | "DEPOSIT",
         assetClass: lot.asset_class as AssetClassId,
@@ -219,7 +156,7 @@ export function registerPortfolioRebalanceRoutes(app: Express): void {
         currentWeights,
         targetWeights: weights,
         lots,
-        cashRub: 0,
+        cashRub,
         calendarDue: calendarDue(policy.approved_at),
         purchasableClasses: [
           ...new Set([
@@ -239,8 +176,18 @@ export function registerPortfolioRebalanceRoutes(app: Express): void {
         keyRatePercent: policy.anchor_key_rate,
         history,
       });
+      const planId = newPlanId();
+      savePlanSnapshot({
+        planId,
+        createdAt: Date.now(),
+        policyVersionId: policy.id,
+        lotsHash: computeLotsHash(rawLots, policy.id),
+        orders: plan.orders,
+        gatesAfterStatus: gatesAfter.report.overallStatus,
+        feasible: plan.feasible,
+      });
       res.json({
-        planId: crypto.randomUUID(),
+        planId,
         policyVersionId: policy.id,
         ...plan,
         gatesAfter: gatesAfter.report,
@@ -258,15 +205,28 @@ export function registerPortfolioRebalanceRoutes(app: Express): void {
       if (!planId) throw new StoreError(400, "planId is required");
       const policyVersionId = Number(req.body.policyVersionId);
       if (!Number.isInteger(policyVersionId)) throw new StoreError(400, "policyVersionId is required");
-      if (!Array.isArray(req.body.orders)) throw new StoreError(400, "orders must be an array");
-      const orders = req.body.orders.map(planOrder);
+      if (req.body.orders !== undefined && !Array.isArray(req.body.orders)) {
+        throw new StoreError(400, "orders must be an array");
+      }
+      const clientOrders = Array.isArray(req.body.orders)
+        ? req.body.orders.map(planOrder)
+        : undefined;
       const db = getDb();
-      const lots = listLots(db, "open");
+      const rawLots = listLots(db, "open");
+      const active = activePolicy();
+      const orders = verifyPlanForConfirm({
+        planId,
+        policyVersionId,
+        clientOrders,
+        activePolicyVersionId: active?.id ?? null,
+        lotsHash: active ? computeLotsHash(rawLots, active.id) : "",
+      });
       const valuation = await getValuation(false);
-      const representatives = await representativesFor(lots, valuation);
+      const representatives = await representativesFor(rawLots, valuation);
       confirmRebalance(db, {
         planId, policyVersionId, orders, representatives, today: mskToday(),
       });
+      deletePlanSnapshot(planId);
       res.json({ confirmed: true, planId });
     } catch (error) {
       sendError(res, error);

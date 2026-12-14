@@ -91,6 +91,8 @@ function normalInv(p: number): number {
  * DSR: probability that the true Sharpe exceeds zero after accounting for
  * `trials` tried configurations and the variance of their Sharpe estimates.
  * `sr`/`nObs` are daily-frequency OOS values. For a single trial SR0 = 0.
+ * `kurt` is raw kurtosis (3 for a normal distribution), not excess — Bailey &
+ * López de Prado (2014), eq. 2: 1 − skew·SR + ((kurt − 1)/4)·SR².
  */
 export function deflatedSharpeRatio(
   sr: number,
@@ -108,7 +110,7 @@ export function deflatedSharpeRatio(
     sr0 = Math.sqrt(trialsSharpeVar)
       * ((1 - gamma) * normalInv(1 - 1 / m) + gamma * normalInv(1 - 1 / (m * Math.E)));
   }
-  const inside = 1 - skew * sr + ((kurt - 3) / 4) * sr * sr;
+  const inside = 1 - skew * sr + ((kurt - 1) / 4) * sr * sr;
   if (!(inside > 1e-12)) return 0;
   const denom = Math.sqrt(inside);
   return normalCdf(((sr - sr0) * Math.sqrt(nObs - 1)) / denom);

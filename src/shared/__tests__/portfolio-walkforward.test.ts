@@ -113,6 +113,23 @@ describe("deflatedSharpeRatio — поправка на M кандидатов",
     expect(deflatedSharpeRatio(0.05, 1, 1)).toBe(0);
   });
 
+  it("raw kurtosis в знаменателе: sr=0.1, n=252, skew=-0.5, kurt=5 → √1.06, не √1.055", () => {
+    // Bailey & López de Prado (2014), eq. 2: 1 − skew·SR + ((kurt − 1)/4)·SR².
+    const erf = (x: number): number => {
+      const t = 1 / (1 + 0.3275911 * Math.abs(x));
+      const poly = ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t
+        - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+      return x >= 0 ? 1 - poly : poly - 1;
+    };
+    const normalCdf = (z: number): number => 0.5 * (1 + erf(z / Math.SQRT2));
+    const numerator = 0.1 * Math.sqrt(252 - 1);
+    const expected = normalCdf(numerator / Math.sqrt(1.06));
+    const oldDenom = normalCdf(numerator / Math.sqrt(1.055));
+    const actual = deflatedSharpeRatio(0.1, 252, 1, 0, -0.5, 5);
+    expect(actual).toBeCloseTo(expected, 5);
+    expect(Math.abs(actual - oldDenom)).toBeGreaterThan(1e-4);
+  });
+
   it("excess Sharpe: портфель 11 % при money_market 16 % получает отрицательный Sharpe и DSR < 0.5", () => {
     const days = WF_TRAIN_DAYS_MIN + 252;
     const series = {} as Record<AssetClassId, number[]>;

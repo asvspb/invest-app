@@ -30,8 +30,10 @@ const {
   money, round2,
 } = usePortfolio();
 
-const { plan, events, planBusy, planMessage, planError, confirmPlan, refreshAll } =
-  usePortfolioPlan(() => load(true));
+const {
+  plan, events, planBusy, planMessage, planError, cashRubInput,
+  confirmPlan, refreshAll, recalcPlan,
+} = usePortfolioPlan(() => load(true));
 
 const {
   points: navPoints, current: navCurrent, trigger: navTrigger,
@@ -233,7 +235,9 @@ async function confirmCloseLot(): Promise<void> {
     </template>
     <template v-else-if="activeTab === 'rebalance'">
       <PortfolioPlanPanel :plan="plan" :events="events" :busy="planBusy"
-        :message="planMessage" :error-text="planError" @confirm="confirmPlan" />
+        :message="planMessage" :error-text="planError" :cash-rub="cashRubInput"
+        @update:cash-rub="cashRubInput = $event" @recalc="recalcPlan"
+        @confirm="confirmPlan" />
     </template>
     <template v-else-if="activeTab === 'policies'">
       <PortfolioPolicyHistory :policies="policies" :active-policy="activePolicy"
