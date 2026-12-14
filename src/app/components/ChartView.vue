@@ -49,7 +49,7 @@ const isFullscreen = ref(false), customError = ref("");
 const chartEl = ref<HTMLDivElement | null>(null);
 const { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar, setTradeMarkers, scrollToDate } = useChartRender(chartEl);
 const barDates = computed(() => candles.value.map((c) => c.date));
-const drawings = useChartDrawings({ api, el: chartEl, ticker, barDates });
+const drawings = useChartDrawings({ api, el: chartEl, ticker, barDates, tf });
 const { tool, selectedId, selectedColor, selectedOpacity, selectedTool, draft } = drawings;
 useChartVerticalPan({ api, el: chartEl, tool });
 

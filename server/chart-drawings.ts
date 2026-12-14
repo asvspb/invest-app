@@ -25,6 +25,9 @@ import {
 
 const MAX_DRAWINGS_PER_TICKER = 100;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** Anchor dates further in the future than that are rejected (clock skew tolerance). */
+export const MAX_FUTURE_DAYS = 7;
+const MS_PER_DAY = 86_400_000;
 
 interface DrawingRow {
   id: string;
@@ -55,6 +58,22 @@ function parsePoints(raw: unknown): DrawingPoint[] | null {
   return points;
 }
 
+/**
+ * True when the anchor date lies further in the future than today + MAX_FUTURE_DAYS.
+ * The client snaps an anchor dragged past the right edge to the last bar, so a date
+ * far in the future means a broken client — the drawing is rejected with 400.
+ */
+export function isBeyondDateLimit(time: string, now: Date = new Date()): boolean {
+  const ms = Date.parse(`${time}T00:00:00Z`);
+  if (Number.isNaN(ms)) return false;
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return ms > today + MAX_FUTURE_DAYS * MS_PER_DAY;
+}
+
+function hasFutureAnchor(points: DrawingPoint[]): boolean {
+  return points.some((point) => isBeyondDateLimit(point.time));
+}
+
 /** Full drawing on create; `id` is assigned by the route. */
 export function validateNewDrawing(body: unknown): DrawingValidation {
   if (typeof body !== "object" || body === null) return { ok: false, status: 400, error: "body required" };
@@ -68,6 +87,9 @@ export function validateNewDrawing(body: unknown): DrawingValidation {
   const points = parsePoints(rawPoints);
   if (!points || points.length !== DRAWING_TOOL_POINTS[tool_type as ChartDrawingTool]) {
     return { ok: false, status: 400, error: `points must contain ${DRAWING_TOOL_POINTS[tool_type as ChartDrawingTool]} items` };
+  }
+  if (hasFutureAnchor(points)) {
+    return { ok: false, status: 400, error: `point date is more than ${MAX_FUTURE_DAYS} days in the future` };
   }
   const style = validateDrawingStyleJson(style_json);
   if (style === undefined) return { ok: false, status: 400, error: "style_json must be a JSON string" };
@@ -91,6 +113,9 @@ export function validateDrawingPatch(tool: ChartDrawingTool, body: unknown): Dra
   const points = rawPoints === undefined ? null : parsePoints(rawPoints);
   if (rawPoints !== undefined && (!points || points.length !== DRAWING_TOOL_POINTS[tool])) {
     return { ok: false, status: 400, error: `points must contain ${DRAWING_TOOL_POINTS[tool]} items` };
+  }
+  if (points && hasFutureAnchor(points)) {
+    return { ok: false, status: 400, error: `point date is more than ${MAX_FUTURE_DAYS} days in the future` };
   }
   const style = validateDrawingStyleJson(style_json);
   if (style === undefined) return { ok: false, status: 400, error: "style_json must be a JSON string" };

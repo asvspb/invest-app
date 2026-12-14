@@ -115,6 +115,22 @@ describe("chart-drawings: CRUD", () => {
     expect((await call("PATCH", `/api/chart/drawings/${id}`, { style_json: '{"color":"#2962ff","x":1}' })).status).toBe(400);
   });
 
+  it("дата якоря дальше сегодня + 7 дней — 400 (POST и PATCH)", async () => {
+    const today = new Date();
+    const iso = (offsetDays: number): string => new Date(Date.UTC(
+      today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + offsetDays,
+    )).toISOString().slice(0, 10);
+    const post = async (body: unknown): Promise<number> => (await call("POST", "/api/chart/drawings", body)).status;
+    expect(await post({ ...DRAWING, points: [{ time: iso(8), price: 2500 }, { time: iso(1), price: 2200 }] })).toBe(400);
+    expect(await post({ ...DRAWING, points: [{ time: iso(3), price: 2500 }, { time: iso(1), price: 2200 }] })).toBe(201);
+
+    const id = await create();
+    const patched = await call("PATCH", `/api/chart/drawings/${id}`, {
+      points: [{ time: iso(8), price: 2500 }, { time: iso(1), price: 2200 }],
+    });
+    expect(patched.status).toBe(400);
+  });
+
   it("битый points_json в БД не роняет GET", async () => {
     const id = await create();
     db.prepare("UPDATE chart_drawings SET points_json = ? WHERE id = ?").run("{not json", id);

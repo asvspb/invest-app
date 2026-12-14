@@ -48,11 +48,14 @@ export function createStage2Overlays(chart: IChartApi): Stage2Handle {
 
   function applySupertrend(points: SupertrendPoint[] | null, dataChanged: boolean): void {
     if (points && st.length === 0) ensure(chart, st, 2);
-    if (!points || st.length === 0) {
-      st.forEach((s) => s.applyOptions({ visible: points !== null ? s.options().visible : false }));
-      if (!points) { st.forEach((s) => s.applyOptions({ visible: false })); return; }
+    if (!points) {
+      // Выключенный индикатор: сначала чистим данные (иначе шкала времени хранит
+      // даты прошлого тикера/TF), потом прячем серии.
+      st.forEach((s) => { s.setData([]); s.applyOptions({ visible: false }); });
+      lastSt = null;
+      return;
     }
-    st.forEach((s) => s.applyOptions({ visible: points !== null }));
+    st.forEach((s) => s.applyOptions({ visible: true }));
     if (points === lastSt && !dataChanged) return;
     lastSt = points;
     const bull = token(ST_BULL), bear = token(ST_BEAR);
@@ -64,7 +67,11 @@ export function createStage2Overlays(chart: IChartApi): Stage2Handle {
 
   function applyDonchian(points: DonchianPoint[] | null, dataChanged: boolean): void {
     if (points && dc.length === 0) ensure(chart, dc, 3);
-    if (!points || dc.length === 0) { dc.forEach((s) => s.applyOptions({ visible: false })); return; }
+    if (!points) {
+      dc.forEach((s) => { s.setData([]); s.applyOptions({ visible: false }); });
+      lastDc = null;
+      return;
+    }
     dc.forEach((s) => s.applyOptions({ visible: true }));
     if (points === lastDc && !dataChanged) return;
     lastDc = points;
@@ -83,7 +90,11 @@ export function createStage2Overlays(chart: IChartApi): Stage2Handle {
 
   function applyBb(points: BollingerPoint[] | null, dataChanged: boolean): void {
     if (points && bb.length === 0) ensure(chart, bb, 2);
-    if (!points || bb.length === 0) { bb.forEach((s) => s.applyOptions({ visible: false })); return; }
+    if (!points) {
+      bb.forEach((s) => { s.setData([]); s.applyOptions({ visible: false }); });
+      lastBb = null;
+      return;
+    }
     bb.forEach((s) => s.applyOptions({ visible: true }));
     if (points === lastBb && !dataChanged) return;
     lastBb = points;

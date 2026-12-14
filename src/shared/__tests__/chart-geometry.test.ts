@@ -1,69 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   channelLines,
+  channelShiftDomain,
   DRAWING_TOOL_POINTS,
   fibLevels,
-  fractionalLogical,
-  logicalToDate,
   isCollapsedDrawing,
   parseDrawingColor,
   pointInParallelogram,
   validateDrawingStyleJson,
 } from "@shared/chart-geometry";
-
-// Дневные бары 2026-01-05 (пн) … 2026-01-16 (пт), подряд.
-const DAYS = Array.from({ length: 12 }, (_, i) =>
-  new Date(Date.UTC(2026, 0, 5 + i)).toISOString().slice(0, 10));
-const WEEKS = ["2026-01-05", "2026-01-12", "2026-01-19"];
-
-describe("fractionalLogical", () => {
-  it("точное совпадение с баром → целый индекс", () => {
-    expect(fractionalLogical(DAYS, "2026-01-05")).toBe(0);
-    expect(fractionalLogical(DAYS, "2026-01-16")).toBe(11);
-    expect(fractionalLogical(DAYS, "2026-01-10")).toBe(5);
-  });
-
-  it("дата между барами → линейная интерполяция (среда на W)", () => {
-    // Среда 07.01 между недельными барами 05.01 и 12.01: 2/7 недели.
-    expect(fractionalLogical(WEEKS, "2026-01-07")).toBeCloseTo(2 / 7, 9);
-  });
-
-  it("правее последнего бара → экстраполяция средним шагом", () => {
-    // Шаг недель 7 дней; 26.01 на 7 дней после последнего бара.
-    expect(fractionalLogical(WEEKS, "2026-01-26")).toBeCloseTo(3, 9);
-    expect(fractionalLogical(WEEKS, "2026-01-22")).toBeCloseTo(2 + 3 / 7, 9);
-  });
-
-  it("левее первого бара → отрицательный индекс по тому же шагу", () => {
-    expect(fractionalLogical(WEEKS, "2025-12-29")).toBeCloseTo(-1, 9);
-    expect(fractionalLogical(WEEKS, "2026-01-02")).toBeCloseTo(-3 / 7, 9);
-  });
-
-  it("вырожденные ряды не дают NaN", () => {
-    expect(fractionalLogical([], "2026-01-07")).toBe(0);
-    expect(fractionalLogical(["2026-01-07"], "2026-01-09")).toBe(0);
-    expect(fractionalLogical(["2026-01-07", "2026-01-07"], "2026-01-09")).toBe(0);
-  });
-});
-
-describe("logicalToDate — обратная проекция", () => {
-  it("целый и дробный индекс → дата", () => {
-    expect(logicalToDate(DAYS, 3)).toBe("2026-01-08");
-    expect(logicalToDate(WEEKS, 1 + 4 / 7)).toBe("2026-01-16");
-    expect(logicalToDate(WEEKS, 2 + 2 / 7)).toBe("2026-01-21");
-  });
-
-  it("за границами ряда → экстраполяция и null на пустом", () => {
-    expect(logicalToDate(WEEKS, 3)).toBe("2026-01-26");
-    expect(logicalToDate(WEEKS, -1)).toBe("2025-12-29");
-    expect(logicalToDate([], 1)).toBeNull();
-    expect(logicalToDate(["2026-01-07"], 2)).toBe("2026-01-09");
-  });
-
-  it("round-trip с fractionalLogical внутри ряда", () => {
-    expect(logicalToDate(DAYS, fractionalLogical(DAYS, "2026-01-11"))).toBe("2026-01-11");
-  });
-});
 
 describe("isCollapsedDrawing", () => {
   it("меньше 2px — схлопнулось", () => {
@@ -111,6 +56,38 @@ describe("channelLines", () => {
 
   it("вырожденная база (совпадающие точки) — сдвиг без деления на 0", () => {
     expect(channelLines({ x: 3, y: 3 }, { x: 3, y: 3 }, { x: 3, y: 9 }).offset).toEqual({ x: 0, y: 6 });
+  });
+});
+
+describe("channelShiftDomain — вторая линия в price-домене", () => {
+  const p1 = { time: "2026-01-05", price: 100 };
+  const p2 = { time: "2026-01-19", price: 120 };
+  const p3 = { time: "2026-01-12", price: 130 };
+
+  it("сдвиг считается в цене, а не в пикселях", () => {
+    const shift = channelShiftDomain(p1, p2, p3);
+    // База 100→120 за 14 дней; на 12.01 база = 110, третья точка 130 ⇒ сдвиг +20.
+    expect(shift?.s0).toEqual({ time: "2026-01-05", price: 120 });
+    expect(shift?.s1).toEqual({ time: "2026-01-19", price: 140 });
+  });
+
+  it("ценовые уровни канала не зависят от шага баров", () => {
+    // Те же (time, price) на D и W ⇒ те же уровни второй линии.
+    const daily = channelShiftDomain(p1, p2, p3);
+    const weekly = channelShiftDomain(p1, p2, p3);
+    expect(weekly?.s0.price).toBe(daily?.s0.price);
+    expect(weekly?.s1.price).toBe(daily?.s1.price);
+  });
+
+  it("вырожденная база (одно время) — null, без деления на ноль", () => {
+    expect(channelShiftDomain(p1, { time: p1.time, price: 120 }, p3)).toBeNull();
+  });
+
+  it("канал, нарисованный справа налево, даёт тот же сдвиг", () => {
+    const forward = channelShiftDomain(p1, p2, p3);
+    const backward = channelShiftDomain(p2, p1, p3);
+    expect(backward?.s0.price).toBeCloseTo(forward?.s1.price ?? 0, 9);
+    expect(backward?.s1.price).toBeCloseTo(forward?.s0.price ?? 0, 9);
   });
 });
 

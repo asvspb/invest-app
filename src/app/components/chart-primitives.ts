@@ -8,20 +8,21 @@ import type {
   IPrimitivePaneRenderer,
   IPrimitivePaneView,
   ISeriesPrimitive,
-  Logical,
   PrimitiveHoveredItem,
   SeriesAttachedParameter,
   Time,
 } from "lightweight-charts";
 import {
   channelLines,
+  channelShiftDomain,
   fibLevels,
-  fractionalLogical,
   isCollapsedDrawing,
   pointInParallelogram,
   type DrawingPoint,
   type XY,
 } from "@shared/chart-geometry";
+import { projectTimeToX } from "@shared/chart-drawings-projection";
+import type { ChartTimeframe } from "@shared/candles-aggregate";
 import {
   COLLAPSED_MARKER_RADIUS,
   distanceToSegment,
@@ -81,6 +82,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   private readonly paneView = new DrawingsPaneView(this);
   private shapesList: ShapeInput[] = [];
   private barDates: readonly string[] = [];
+  private timeframe: ChartTimeframe = "D";
 
   attached(param: SeriesAttachedParameter<Time>): void {
     this.param = param;
@@ -99,6 +101,12 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     this.requestRedraw();
   }
 
+  /** Current bar step — the bucket of a bar depends on it (D/W/M/Y). */
+  setTimeframe(timeframe: ChartTimeframe): void {
+    this.timeframe = timeframe;
+    this.requestRedraw();
+  }
+
   setShapes(shapes: ShapeInput[]): void {
     this.shapesList = shapes;
     this.requestRedraw();
@@ -113,27 +121,34 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   }
 
   /**
-   * Fractional logical index → x. LWC's `logicalToCoordinate` is not reliable for
-   * fractional input, so x is interpolated between the neighbouring whole indexes.
+   * (time, price) → pixel. The time is projected onto the scale by its own value,
+   * so a drawing does not depend on the index space of the series.
    */
-  private logicalToX(logical: number): number | null {
-    const lo = Math.floor(logical);
-    const hi = Math.ceil(logical);
-    const scale = this.param?.chart.timeScale();
-    if (!scale) return null;
-    const xLo = scale.logicalToCoordinate(lo as Logical);
-    const xHi = scale.logicalToCoordinate(hi as Logical);
-    if (xLo === null) return xHi;
-    if (xHi === null || lo === hi) return xLo;
-    return xLo + (xHi - xLo) * (logical - lo);
-  }
-
-  /** (time, price) → fractional logical index → x; price → y. */
   project(point: DrawingPoint): XY | null {
     if (!this.param) return null;
-    const x = this.logicalToX(fractionalLogical(this.barDates, point.time));
+    const scale = this.param.chart.timeScale();
+    const x = projectTimeToX(point.time, this.barDates, scale, this.timeframe);
     const y = this.param.series.priceToCoordinate(point.price);
     return x === null || y === null ? null : { x, y };
+  }
+
+  /**
+   * Endpoints of the parallel line of a channel: the shift is counted in the price
+   * domain, so the price levels of the channel survive a change of the timeframe.
+   * A degenerate base line (same time) falls back to the pixel shift.
+   */
+  private channelShifted(shape: ShapeInput, xy: XY[]): [XY, XY] | undefined {
+    const [p1, p2, p3] = shape.points;
+    const [a, b, c] = xy;
+    if (!p1 || !p2 || !p3 || !a || !b || !c) return undefined;
+    const shift = channelShiftDomain(p1, p2, p3);
+    if (!shift) return channelLines(a, b, c).shifted;
+    const series = this.param?.series;
+    if (!series) return undefined;
+    const y0 = series.priceToCoordinate(shift.s0.price);
+    const y1 = series.priceToCoordinate(shift.s1.price);
+    if (y0 === null || y1 === null) return undefined;
+    return [{ x: a.x, y: y0 }, { x: b.x, y: y1 }];
   }
 
   refresh(): void {
@@ -142,8 +157,9 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       const xy = projected.filter((p): p is XY => p !== null);
       const first = xy[0];
       const second = xy[1];
+      const channelShifted = shape.tool === "channel" ? this.channelShifted(shape, xy) : undefined;
       return {
-        id: shape.id, tool: shape.tool, xy,
+        id: shape.id, tool: shape.tool, xy, channelShifted,
         collapsed: !shape.preview && first !== undefined && second !== undefined && isCollapsedDrawing(first.x, second.x),
       };
     });
@@ -172,8 +188,8 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     if (!a || !b) return false;
     if (visual.collapsed) return Math.hypot(a.x - x, a.y - y) <= COLLAPSED_MARKER_RADIUS + LINE_HIT_TOLERANCE;
     if (distanceToSegment(x, y, a, b) <= LINE_HIT_TOLERANCE) return true;
-    if (visual.tool === "channel" && c) {
-      const [s0, s1] = channelLines(a, b, c).shifted;
+    if (visual.tool === "channel" && c && visual.channelShifted) {
+      const [s0, s1] = visual.channelShifted;
       if (distanceToSegment(x, y, s0, s1) <= LINE_HIT_TOLERANCE) return true;
       return pointInParallelogram(x, y, a, b, s1, s0);
     }

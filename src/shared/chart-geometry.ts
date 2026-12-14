@@ -40,61 +40,6 @@ function toMs(date: string): number {
   return Date.parse(`${date}T00:00:00Z`);
 }
 
-/**
- * Fractional logical index of `time` on a series of bar dates (ascending).
- * Inside the series — linear interpolation between the neighbouring bars;
- * outside — extrapolation by the average bar step, so the slope is preserved.
- */
-export function fractionalLogical(barDates: readonly string[], time: string): number {
-  const count = barDates.length;
-  if (count === 0) return 0;
-  if (count === 1) return 0;
-  const t = toMs(time);
-  const firstMs = toMs(barDates[0] as string);
-  const lastMs = toMs(barDates[count - 1] as string);
-  const avgStep = (lastMs - firstMs) / (count - 1);
-  if (avgStep <= 0) return 0;
-  if (t <= firstMs) return (t - firstMs) / avgStep;
-  if (t >= lastMs) return (count - 1) + (t - lastMs) / avgStep;
-  let lo = 0;
-  let hi = count - 1;
-  // First bar strictly after `time`.
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (toMs(barDates[mid] as string) <= t) lo = mid;
-    else hi = mid;
-  }
-  const loMs = toMs(barDates[lo] as string);
-  const span = toMs(barDates[hi] as string) - loMs;
-  return span > 0 ? lo + (t - loMs) / span : lo;
-}
-
-const MS_PER_DAY = 86_400_000;
-
-/**
- * Inverse of `fractionalLogical`: ISO date of a (fractional) logical index,
- * rounded to a whole day. Returns null for an empty series.
- */
-export function logicalToDate(barDates: readonly string[], logical: number): string | null {
-  const count = barDates.length;
-  const first = barDates[0];
-  if (!first) return null;
-  const last = barDates[count - 1] ?? first;
-  const avgStep = count > 1 ? (toMs(last) - toMs(first)) / (count - 1) : MS_PER_DAY;
-  let ms: number;
-  if (logical <= 0 || count === 1) {
-    ms = toMs(first) + logical * avgStep;
-  } else if (logical >= count - 1) {
-    ms = toMs(last) + (logical - (count - 1)) * avgStep;
-  } else {
-    const lo = Math.floor(logical);
-    const loMs = toMs(barDates[lo] ?? first);
-    const hiMs = toMs(barDates[lo + 1] ?? last);
-    ms = loMs + (logical - lo) * (hiMs - loMs);
-  }
-  return new Date(Math.round(ms / MS_PER_DAY) * MS_PER_DAY).toISOString().slice(0, 10);
-}
-
 const COLLAPSED_MIN_PX = 2;
 
 /** On a coarse timeframe two anchors can land on (almost) the same pixel. */
@@ -136,6 +81,37 @@ export function channelLines(a: XY, b: XY, c: XY): { base: [XY, XY]; shifted: [X
     base: [a, b],
     shifted: [{ x: a.x, y: a.y + dy }, { x: b.x, y: b.y + dy }],
     offset,
+  };
+}
+
+/** Endpoints of the parallel line of a channel in the (time, price) domain. */
+export interface ChannelShift {
+  s0: DrawingPoint;
+  s1: DrawingPoint;
+}
+
+/**
+ * Parallel line of a channel in the PRICE domain: the base line p1→p2 is continued
+ * to the time of p3 and then shifted so that it passes through p3. The price levels
+ * of the channel stay the same on every timeframe (a pixel shift would not).
+ * Null for a degenerate base line (p1 and p2 at the same time).
+ */
+export function channelShiftDomain(
+  p1: DrawingPoint,
+  p2: DrawingPoint,
+  p3: DrawingPoint,
+): ChannelShift | null {
+  const t1 = toMs(p1.time);
+  const t2 = toMs(p2.time);
+  const t3 = toMs(p3.time);
+  if (Number.isNaN(t1) || Number.isNaN(t2) || Number.isNaN(t3)) return null;
+  const span = t2 - t1;
+  if (span === 0) return null;
+  const u = (t3 - t1) / span;
+  const dPrice = p3.price - (p1.price + (p2.price - p1.price) * u);
+  return {
+    s0: { time: p1.time, price: p1.price + dPrice },
+    s1: { time: p2.time, price: p2.price + dPrice },
   };
 }
 

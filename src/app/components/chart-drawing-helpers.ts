@@ -3,9 +3,12 @@
  * and the "is the pointer inside the main plot" rule (pane 0, left of the price scale).
  */
 
-import { logicalToDate, type ChartDrawing, type ChartDrawingTool, type DrawingPoint } from "@shared/chart-geometry";
+import { type ChartDrawing, type ChartDrawingTool, type DrawingPoint } from "@shared/chart-geometry";
+import { snapDateToBars } from "@shared/chart-drawings-projection";
+import type { ChartTimeframe } from "@shared/candles-aggregate";
 import { apiFetchRaw, type ApiResponse } from "../api-client";
 import { readToken } from "./chart-theme";
+import { extractIsoTime } from "./chart-render-panes";
 import { refreshTrendPalette } from "./chart-trend-colors";
 import type { DrawingsPrimitive } from "./chart-primitives";
 import type { ChartRenderApi } from "./useChartRender";
@@ -59,18 +62,36 @@ export function inMainPlot(api: ChartRenderApi | null, el: HTMLElement | null, x
   return y >= 0 && y <= paneHeight && x >= 0 && x <= plotWidth;
 }
 
-/** (x, y) in the main plot → { time, price }; null when the scale cannot resolve it. */
+/**
+ * (x, y) in the main plot → { time, price }; null when the scale cannot resolve it.
+ * The time comes from the scale itself, so an anchor beyond the right edge snaps
+ * to the last bar instead of running into the future.
+ */
 export function pointFromEvent(
   api: ChartRenderApi | null,
   point: LocalPoint,
   barDates: readonly string[],
+  tf: ChartTimeframe,
 ): DrawingPoint | null {
-  if (!api) return null;
-  const logical = api.chart.timeScale().coordinateToLogical(point.x);
+  if (!api || barDates.length === 0) return null;
   const price = api.series.coordinateToPrice(point.y);
-  if (logical === null || price === null || price <= 0) return null;
-  const time = logicalToDate(barDates, logical);
-  return time ? { time, price } : null;
+  if (price === null || price <= 0) return null;
+  const scale = api.chart.timeScale();
+  const time = extractIsoTime(scale.coordinateToTime(point.x) ?? undefined)
+    ?? edgeBarDate(scale, point.x, barDates);
+  const snapped = snapDateToBars(time, barDates, tf);
+  return snapped ? { time: snapped, price } : null;
+}
+
+/** Beyond the scale: the side of the pointer decides the first or the last bar. */
+function edgeBarDate(
+  scale: { timeToCoordinate(time: string): number | null },
+  x: number,
+  barDates: readonly string[],
+): string {
+  const xFirst = scale.timeToCoordinate(barDates[0] as string);
+  if (xFirst !== null && x < xFirst) return barDates[0] as string;
+  return barDates[barDates.length - 1] as string;
 }
 
 export function fetchDrawings(ticker: string): Promise<ApiResponse<{ drawings: ChartDrawing[] }>> {

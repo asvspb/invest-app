@@ -208,13 +208,15 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     tradeMarkers?.setMarkers(markers);
   }
 
-  /** Центрирование графика на дате сделки (±30 баров вокруг неё). */
+  /** Центрирование графика на дате сделки (±30 баров вокруг неё).
+   *  Индекс берётся у шкалы времени (она одна на весь график), а не у главной серии. */
   function scrollToDate(isoDate: string, dates: string[]): void {
     if (!chart) return;
-    let idx = dates.indexOf(isoDate);
-    if (idx < 0) idx = dates.findIndex((d) => d >= isoDate);
-    if (idx < 0) idx = dates.length - 1;
-    chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, idx - 30), to: idx + 30 });
+    const scale = chart.timeScale();
+    const idx = scale.timeToIndex(isoDate as Time, true);
+    const fallback = idx ?? dates.length - 1;
+    if (fallback < 0) return;
+    scale.setVisibleLogicalRange({ from: Math.max(0, fallback - 30), to: fallback + 30 });
   }
 
   function fit(): void { chart?.timeScale().fitContent(); }

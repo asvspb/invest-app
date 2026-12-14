@@ -9,6 +9,7 @@ import {
   DRAWING_TOOL_POINTS,
   type ChartDrawing, type ChartDrawingTool, type DrawingPoint,
 } from "@shared/chart-geometry";
+import type { ChartTimeframe } from "@shared/candles-aggregate";
 import { DrawingsPrimitive } from "./chart-primitives";
 import { drawingColor, drawingOpacity } from "./chart-drawing-style";
 import { useDrawingStyleActions } from "./chart-drawing-style-actions";
@@ -25,9 +26,11 @@ export interface DrawingComposableInput {
   el: Ref<HTMLDivElement | null>;
   ticker: Ref<string>;
   barDates: ComputedRef<string[]>;
+  /** Current bar step — the bucket of a bar (and the snapping) depends on it. */
+  tf: Ref<ChartTimeframe>;
 }
 
-export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposableInput) {
+export function useChartDrawings({ api, el, ticker, barDates, tf }: DrawingComposableInput) {
   const primitive = new DrawingsPrimitive();
   const tool = ref<ChartDrawingTool | null>(null);
   const drawings = ref<ChartDrawing[]>([]);
@@ -42,7 +45,7 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
 
   function toPoint(event: PointerEvent): DrawingPoint | null {
     const local = localPoint(event, el.value);
-    return local ? pointFromEvent(api.value, local, barDates.value) : null;
+    return local ? pointFromEvent(api.value, local, barDates.value, tf.value) : null;
   }
 
   /** Saved drawings + the live preview of the shape being created (id ""). */
@@ -227,6 +230,7 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
   watch(shapes, syncPrimitive);
   watch(selectedId, syncPrimitive);
   watch(barDates, (dates) => primitive.setBars(dates));
+  watch(tf, (value) => primitive.setTimeframe(value), { immediate: true });
   watch(ticker, () => {
     resetInteraction();
     selectedId.value = null;

@@ -7,7 +7,7 @@ type Context2D = CanvasRenderingContext2D;
 
 import { formatDecimal } from "@shared/format";
 import { readToken } from "./chart-theme";
-import { channelLines, fibLevels, type ChartDrawingTool, type DrawingPoint, type XY } from "@shared/chart-geometry";
+import { fibLevels, type ChartDrawingTool, type DrawingPoint, type XY } from "@shared/chart-geometry";
 import { FILL_ALPHA, hexToRgba } from "./chart-drawing-helpers";
 import { channelShapeColor } from "./chart-trend-colors";
 
@@ -35,6 +35,8 @@ export interface ShapeVisual {
   tool: ChartDrawingTool;
   xy: XY[];
   collapsed: boolean;
+  /** Channel only: the parallel line, already shifted in the price domain. */
+  channelShifted?: [XY, XY];
 }
 
 const LINE_WIDTH = 2;
@@ -102,23 +104,23 @@ function drawHandles(context: Context2D, xy: XY[], colors: DrawingColors): void 
 
 function drawChannel(
   context: Context2D,
-  xy: XY[],
+  visual: ShapeVisual,
   style: ShapeStyle,
   colors: DrawingColors,
 ): void {
+  const xy = visual.xy;
   const [a, b, c] = xy;
   if (!a) return;
   if (!b) {
     if (style.withHandles) drawHandles(context, xy, colors);
     return;
   }
-  if (!c) {
+  if (!c || !visual.channelShifted) {
     line(context, a, b, style.color, style.lineWidth);
     if (style.withHandles) drawHandles(context, xy, colors);
     return;
   }
-  const { shifted } = channelLines(a, b, c);
-  const [s0, s1] = shifted;
+  const [s0, s1] = visual.channelShifted;
   // Fill between the lines: a → b → shifted(b) → shifted(a).
   context.fillStyle = style.fill;
   context.beginPath();
@@ -253,7 +255,7 @@ export function drawShape(
     if (a && b) line(context, a, b, style.color, style.lineWidth);
     if (style.withHandles) drawHandles(context, visual.xy, colors);
   } else if (visual.tool === "channel") {
-    drawChannel(context, visual.xy, style, colors);
+    drawChannel(context, visual, style, colors);
   } else {
     drawFib(context, visual, shape, style, colors, priceY);
   }

@@ -141,9 +141,21 @@ export function createVolumeHandle(chart: IChartApi): VolumeHandle {
   let loaded = false;
   return {
     apply(points, dataChanged): void {
-      histogram.applyOptions({ visible: points !== null });
-      base.applyOptions({ visible: points !== null });
-      if (points === null || (loaded && !dataChanged && points === lastPoints)) return;
+      if (points === null) {
+        // Выключенный объём: сначала чистим данные, потом прячем серии.
+        if (loaded) {
+          histogram.setData([]);
+          base.setData([]);
+        }
+        histogram.applyOptions({ visible: false });
+        base.applyOptions({ visible: false });
+        lastPoints = null;
+        loaded = false;
+        return;
+      }
+      histogram.applyOptions({ visible: true });
+      base.applyOptions({ visible: true });
+      if (loaded && !dataChanged && points === lastPoints) return;
       lastPoints = points;
       loaded = true;
       const up = "--color-success", down = "--color-danger", mut = "--color-text-muted";
@@ -221,7 +233,14 @@ export function syncOverlays(
     });
   }
   for (const slot of slots.values()) {
-    if (!active.has(slot.key)) slot.series.applyOptions({ visible: false });
+    if (active.has(slot.key)) continue;
+    // Выключенный индикатор: сначала чистим данные (иначе шкала времени хранит
+    // даты прошлого тикера/TF), потом прячем серию.
+    if (slot.loaded) {
+      slot.series.setData([]);
+      slot.loaded = false;
+    }
+    slot.series.applyOptions({ visible: false });
   }
 }
 
