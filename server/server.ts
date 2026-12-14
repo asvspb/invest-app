@@ -237,6 +237,11 @@ app.use("/api", (_req: Request, res: Response) => {
   res.status(404).json({ error: "API route not found" });
 });
 
+// Скомпилированный бэк в dist/ не должен раздаваться как публичная статика.
+app.use(["/server", "/src", "/scripts"], (_req: Request, res: Response) => {
+  res.status(404).end();
+});
+
 /**
  * Serve built static files from dist/ (production). In dev, Vite serves the client.
  */
