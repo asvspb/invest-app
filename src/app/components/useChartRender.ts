@@ -20,7 +20,7 @@ import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
 import type { LiveQuote } from "@shared/quote-merge";
 import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, type CandleStyle, type ChartSeries, type LowerPaneKind, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
 import { calendarStepDays, computeFitLogicalRange } from "@shared/chart-drawings-projection";
-import { extractIsoTime, applyLowerPaneData, createVolumeHandle, lowerPaneLevels, lowerPaneStyle, lowerSeriesCount, rsPaneLevels, syncOverlays, syncPriceLines, type LowerPaneState, type VolumeHandle } from "./chart-render-panes";
+import { extractIsoTime, applyLowerPaneData, createVolumeHandle, lowerPaneLevels, lowerPaneStyle, lowerSeriesCount, restoreVisibleRange, rsPaneLevels, syncOverlays, syncPriceLines, type LowerPaneState, type VolumeHandle } from "./chart-render-panes";
 
 const MAIN_STRETCH = 4, LOWER_STRETCH = 1;
 
@@ -148,7 +148,8 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     const kindChanged = mainKind !== prevKind;
     const series = mainSeries();
     if (!series) return;
-    const prevRange = chart.timeScale().getVisibleLogicalRange();
+    const timeScale = chart.timeScale();
+    const prevRange = timeScale.getVisibleLogicalRange();
     const dataChanged = input.candles !== lastCandles;
     const seriesChanged = seriesSignatureChanged(lastCandles, input.candles);
     lastCandles = input.candles;
@@ -191,7 +192,12 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     lastRsi = paneState.lastRsi;
     volume?.apply(input.volume, dataChanged);
     stage2?.apply({ supertrend: input.supertrend, donchian: input.donchian, bb: input.bb }, dataChanged);
-    if (dataChanged && (!prevRange || seriesChanged)) fitWithMargin();
+    if (dataChanged && (!prevRange || seriesChanged)) {
+      fitWithMargin();
+    } else if (!seriesChanged && !kindChanged && prevRange) {
+      // TD-56: setData/setData([])/ensureLower при toggle индикаторов не должны сдвигать окно.
+      restoreVisibleRange(timeScale, prevRange);
+    }
   }
 
   /** Точечное обновление последнего бара живой котировкой — без setData и сброса масштаба. */

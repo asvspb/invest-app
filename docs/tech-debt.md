@@ -16,13 +16,6 @@
 - **⚠️ Воспроизведение симптома:** на HEAD `ca0dfb7` (и на срезе `1d20a51`) дефект **не воспроизводится** — прямые загрузки `/#chart` (dev и прод-сборка, чистый `localStorage`), `/#nonexistent`, `/#screener`, `/#bank → #chart`, круговой переход — данные грузятся, двойного маунта нет (замеры: 19 canvas, `#chart-root.childElementCount = 1`). Заявленные «0 запросов `/api/chart`» не подтверждаются; отдельно проверено, что `performance.getEntriesByType("resource")` в этом приложении **не пишет** записи `/api/chart` даже при отрисованных свечах — метод даёт ложные нули, смотреть нужно DevTools → Network.
 - **Почему всё равно оставлено открытым:** исходный триггер не пойман (возможен зомби-стенд/устаревший dev-сервер — класс инцидентов из `docs/incident-log.md`, либо провайдер/429). Фикс-гарантия внесена превентивно; если владелец воспроизведёт — нужен снимок Network + консоли и точная последовательность. Не инцидент данных/безопасности — `docs/incident-log.md` не заводить (решение архитектора 14.12.2026).
 
-### TD-56 · График: переключение индикаторов меняет видимый диапазон
-- **Где:** `src/app/components/ChartView.vue` (тумблеры индикаторов), `src/app/components/chart-render-panes.ts`, очистка скрытых серий `setData([])`.
-- **Суть:** включение/выключение индикатора сдвигает видимую область — набор серий меняется, LWC пересчитывает авто-масштаб/диапазон. Отдельный риск: новый `setData([])` для скрытых серий (в первую очередь RS-панель) может конфликтовать с фиксом сохранения позиции `40d661b`/`c07b054`.
-- **Почему P2:** после фикса смещения рисунков (`378598d`) аннотации привязаны к датам и не едут; страдает только удобство (пользователь возвращает масштаб рукой).
-- **Корневая причина (проверено по коду 14.12.2026):** `src/app/components/useChartRender.ts:140` снимает `prevRange = getVisibleLogicalRange()`, но **нигде его не восстанавливает** — значение используется только как флаг `if (!prevRange && dataChanged) fitContent()`. Добавление/удаление панели в `ensureLower(kinds)` перестраивает раскладку, а `setData([])` в `chart-render-panes.ts:147/148/240` и `chart-render-overlays.ts:54/71/94` приходится на тот же кадр — окно «уезжает». Сохранение позиции из `40d661b`/`c07b054` закрывает только случай смены данных, не смену набора серий/панелей.
-- **Как закрыть:** после любых `setData`/`setData([])` и изменений `ensureLower` восстанавливать `chart.timeScale().setVisibleLogicalRange(prevRange)` (при `prevRange !== null`) + `rightOffset`; тест «диапазон не меняется при toggle индикатора» и «RS: очистка серии не сбрасывает окно».
-
 ### TD-53 · Сборка эмитит tooling и тесты в `dist/`, который раздаётся статикой
 - **Где:** `tsconfig.node.json` (include `server`, `scripts/docs-*.ts`), `server/server.ts` (`express.static("dist")`), `Dockerfile`.
 - **Суть:** `pnpm build` кладёт `dist/scripts/docs-*.js` и `dist/server/__tests__/*.js` в `dist/`; сервер раздаёт весь `dist/` через `express.static`, Docker копирует его в runtime-образ. В dev-only режиме не критично, но tooling и тесты не должны попадать в прод-вывод.
@@ -327,6 +320,11 @@
 - **Связано:** `docs/ai/spec-fx-bank-vs-exchange.md` §3, Блокеры п. 2–3.
 
 ## Закрыто
+
+### TD-56. График: диапазон не сдвигается при переключении индикаторов — ЗАКРЫТО 14.12.2026 (d525c9d)
+- **Где (было):** `src/app/components/useChartRender.ts` (`render`), `chart-render-panes.ts`.
+- **Причина:** `prevRange` снимался, но не восстанавливался; `setData([])` скрытых серий и `ensureLower`/`setVisible` меняли набор точек общей шкалы времени и сдвигали окно.
+- **Закрыто:** `restoreVisibleRange(scale, prev)` в `chart-render-panes.ts` (не дёргает `setVisibleLogicalRange`, если диапазон не изменился); в `render()` после всех `setData`/`ensureLower`/оверлеев диапазон восстанавливается при `!seriesChanged && !kindChanged && prevRange` (при смене тикера/ТФ/fit — прежний путь `fitWithMargin`). Юнит-тесты `src/app/__tests__/chart-range-restore.test.ts`; браузерный смок SBER.TQBR (D): включение/выключение RSI, Mansfield RS off/on, Mansfield→classic — диапазон 2022…июль 2026 сохраняется (скриншоты `.playwright-mcp/td56-*.png`).
 
 ### TD-57. Дивиденды в «Песочнице» и «Рейтинге» на dohod.ru — ЗАКРЫТО 14.12.2026 (ba17d45)
 - **Где (было):** `server/sandbox-iss.ts` (`loadEquityDivYield`), `server/screener-equities-iss.ts` (`fetchDividends`) читали мёртвый ISS `/securities/{secid}/dividends.json`.

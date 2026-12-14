@@ -10,6 +10,22 @@ import type { RsiProPoint, VolumeProPoint } from "@shared/indicators-pro";
 import type { ObvICalcResult } from "@shared/obv-icalc";
 import { regimeColor, type LowerPaneKind } from "./chart-theme";
 
+export interface VisibleRange { from: number; to: number; }
+
+/**
+ * Восстановить видимый логический диапазон после setData/setData([])/ensureLower (TD-56).
+ * Не дёргает setVisibleLogicalRange, если диапазон не изменился; true — восстановление было.
+ */
+export function restoreVisibleRange(
+  scale: { getVisibleLogicalRange(): VisibleRange | null; setVisibleLogicalRange(range: VisibleRange): void },
+  prev: VisibleRange,
+): boolean {
+  const cur = scale.getVisibleLogicalRange();
+  if (cur && Math.abs(cur.from - prev.from) < 1e-6 && Math.abs(cur.to - prev.to) < 1e-6) return false;
+  scale.setVisibleLogicalRange({ from: prev.from, to: prev.to });
+  return true;
+}
+
 /** Сколько серий в панели: obv-icalc = линия+EMA+BB±, rsi = RSI+EMA9, остальные — одна. */
 export function lowerSeriesCount(kind: LowerPaneKind): number {
   return kind === "obv-icalc" ? 4 : kind === "rsi" ? 2 : kind === "rs" ? 3 : 1;
