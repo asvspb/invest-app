@@ -10,7 +10,7 @@
 .traffic-pro { white-space: nowrap; }
 /* Verdict chip-link: one style and size for all verdicts — only the background changes. */
 .traffic-pro-verdict { display: inline-flex; align-items: center; justify-content: center;
-  min-width: 84px; height: 22px; padding: 0 8px; border-radius: 999px;
+  width: 96px; height: 22px; padding: 0; border-radius: 999px;
   font-size: 0.72rem; font-weight: 600; text-decoration: none; cursor: pointer; }
 .traffic-pro-verdict:hover { filter: brightness(1.08); }
 .traffic-pro-verdict:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
