@@ -26,11 +26,12 @@ const BACKUP_DIR = process.env.BACKUP_DIR ?? "backups";
 const CHART_API = process.env.CHART_API ?? "http://127.0.0.1:7777";
 const SOURCE = path.resolve(DATA_DIR, "invest.db");
 /**
- * Порог совпадает с серверным правилом `MAX_FUTURE_DAYS = 7`
- * (`server/chart-drawings.ts`): якорь дальше «сегодня + 7 дней» сервер отклоняет
- * на PATCH (400) ⇒ такая фигура нередактируема, то есть битая.
+ * Порог совпадает с серверным правилом `MAX_FUTURE_DAYS = MAX_PROJECTION_DAYS`
+ * (`server/chart-drawings.ts` ← `src/shared/chart-drawings-projection.ts`):
+ * после фичи проекции канала вправо сервер принимает якоря до 10 лет (3650 дней);
+ * якорь дальше — признак битых данных (раньше давало 2042/2115).
  */
-const MAX_FUTURE_DAYS = 7;
+const MAX_FUTURE_DAYS = 3650;
 const MS_PER_DAY = 86_400_000;
 const CORRUPT_DATE_THRESHOLD = new Date(Date.now() + MAX_FUTURE_DAYS * MS_PER_DAY).toISOString().slice(0, 10);
 const FETCH_TIMEOUT_MS = 15_000;
