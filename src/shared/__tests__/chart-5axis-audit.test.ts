@@ -100,14 +100,16 @@ describe("obv-icalc — стационарный flowZScore (fix F21/F-13)", () 
     closes.map((close, i) => ({
       date: `d${String(i).padStart(3, "0")}`, open: close, high: close + 1, low: close - 1, close, volume: 100,
     }));
-  it("линейно растущий OBV при постоянном потоке не зашкаливает |z| > 2", () => {
-    const closes = Array.from({ length: 80 }, (_, i) => 10 + i); // OBV растёт линейно
+  it("линейно растущий OBV при постоянном потоке не зашкаливает |z| > 1.5", () => {
+    const closes = Array.from({ length: 200 }, (_, i) => 10 + i); // OBV растёт линейно
     const points = calculateObvICalc(rows(closes), { ...OBV_ICALC_DEFAULTS, volCap: false, weight: "classic" }).points;
     const last = points.at(-1)!;
-    // Поток постоянен (шаг = +100), flowPct сходится к 100: старый накопительный
-    // zScore на 300-барном рампе тоже был ограничен (~1.6), новый EMA-z сходится
-    // к масштабно-инвариантным ≈ 1.84 (NAHODKA: строгие 1.5 недостижимы для EMA-z).
-    expect(Math.abs(last.flowZScore ?? 0)).toBeLessThanOrEqual(2);
+    // Поток постоянен (шаг = +100), flowPct сходится к 100: floor flowStd (1 п.п.)
+    // гасит аналитический предел ≈ 1.84 микро-хвоста stdev (ревью Этапа A).
+    expect(Math.abs(last.flowZScore ?? 0)).toBeLessThanOrEqual(1.5);
+    // Стационарный хвост: поток на плато, flowStd < floor → |z| затухает < 0.5.
+    const tailZ = points.slice(150).map((p) => Math.abs(p.flowZScore ?? 0));
+    for (const z of tailZ) expect(z).toBeLessThan(0.5);
     // Ровный постоянный поток (шаг строго 0 после референс-бара) → stdev 0 → null.
     const flatFlow = calculateObvICalc(rows(Array.from({ length: 80 }, () => 10)),
       { ...OBV_ICALC_DEFAULTS, volCap: false, weight: "classic" }).points.at(-1)!;

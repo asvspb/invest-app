@@ -16,6 +16,9 @@ const FLOW_EMA_PERIOD = 50;
 const FLOW_Z_PERIOD = 20;
 /** ε-порги для делений в потоковом блоке. */
 const FLOW_EPS = 1e-12;
+/** Пол flowStd для flowZScore (1 п.п. на шкале [−100, +100]): микро-хвост stdev
+ * не должен делить суббазисный дрейф на аналитический предел ≈ 1.84 (ревью Этапа A). */
+const FLOW_STD_FLOOR = 1.0;
 
 export type ObvICalcWeight = "hybrid" | "clv" | "body" | "classic";
 export type ObvICalcMode = "cumulative" | "ema" | "normalized" | "rolling";
@@ -69,7 +72,7 @@ export interface ObvICalcPoint {
   flowMa: number | null;
   /** Популяционное stdev(flowPct, 20); null до посева. */
   flowStd: number | null;
-  /** (flowPct − flowMa)/flowStd; null при stdev ≤ 1e-12. Не зависит от режима графика. */
+  /** (flowPct − flowMa)/max(flowStd, FLOW_STD_FLOOR); null при stdev ≤ 1e-12. Не зависит от режима графика. */
   flowZScore: number | null;
   /** true = объём бара срезан Lag-1 фильтром спайков. */
   isCapped: boolean;
@@ -248,7 +251,7 @@ export function calculateObvICalc(candles: Candle[], params: ObvICalcParams = OB
       flowPct: fp,
       flowMa: fMa,
       flowStd: fSd,
-      flowZScore: fSd !== null && fSd > FLOW_EPS && fMa !== null ? (fp - fMa) / fSd : null,
+      flowZScore: fSd !== null && fSd > FLOW_EPS && fMa !== null ? (fp - fMa) / Math.max(fSd, FLOW_STD_FLOOR) : null,
       isCapped: capped[i] ?? false,
       cleanVol: clean[i] ?? 0,
     };
