@@ -5,8 +5,8 @@
  * Percentile, Pro Mansfield RS. Переиспользуют applyLag1SpikeCap/atrPro.
  */
 
-import { applyLag1SpikeCap, calculateEMA, calculateSMA, type Candle } from "./indicators";
-import { atrPro } from "./indicators-pro";
+import { applyLag1SpikeCap, calculateEMA, calculateSMA, percentileMidRank, type Candle } from "./indicators";
+import { ATR_FLOOR_WINDOW, atrPro, computeEffAtr, TR_SPIKE_CAP_MULT } from "./indicators-pro";
 
 export interface SupertrendPoint { date: string; value: number | null; dir: 1 | -1; effAtr: number | null; flipped: boolean }
 
@@ -18,19 +18,19 @@ const SUPERTREND_DEFAULTS: Required<SupertrendOpt> = {
 
 /**
  * Pro Supertrend: Robust ATR (Lag-1 winsorized TR) + Volatility Floor
- * (0.75 × medTr60) + защёлка стопа + гистерезис 0.25 ATR.
+ * (0.75 × medTr60, единый computeEffAtr из atrPro) + защёлка стопа + гистерезис 0.25 ATR.
  */
 export function supertrendPro(candles: Candle[], opt: SupertrendOpt = {}, robustAtrSeries?: Array<number | null>): SupertrendPoint[] {
   const p = { ...SUPERTREND_DEFAULTS, ...opt };
   const robust = robustAtrSeries
     ? robustAtrSeries.map((r) => ({ robustAtr: r }))
-    : atrPro(candles, p.atrLen, 120, 3.0);
+    : atrPro(candles, p.atrLen, 120, TR_SPIKE_CAP_MULT);
   const rawTr = candles.map((c, i) => {
     if (i === 0) return c.high - c.low;
     const prev = candles[i - 1]!.close;
     return Math.max(c.high - c.low, Math.abs(c.high - prev), Math.abs(c.low - prev));
   });
-  const cleanTr = applyLag1SpikeCap(rawTr, 20, 3.0).map((x) => x.clean);
+  const cleanTr = applyLag1SpikeCap(rawTr, 20, TR_SPIKE_CAP_MULT).map((x) => x.clean);
   const out: SupertrendPoint[] = [];
   let dir: 1 | -1 = 1;
   let lower = 0;
@@ -42,9 +42,9 @@ export function supertrendPro(candles: Candle[], opt: SupertrendOpt = {}, robust
     const c = candles[i]!;
     const robustAtr = robust[i]?.robustAtr ?? null;
     if (robustAtr === null) { out.push({ date: c.date, value: null, dir, effAtr: null, flipped: false }); continue; }
-    const medTr60 = cleanTr.slice(Math.max(0, i + 1 - p.floorWindow), i + 1);
-    const floor = p.floorFactor * medianOf(medTr60);
-    const effAtr = Math.max(robustAtr, floor);
+    const medTr60 = cleanTr.slice(Math.max(0, i + 1 - Math.max(p.floorWindow, ATR_FLOOR_WINDOW)), i + 1);
+    // robustAtr !== null → computeEffAtr не null; ?? для TS 7 (без as-приведений).
+    const effAtr = computeEffAtr(robustAtr, medTr60, p.floorFactor) ?? robustAtr;
     const hl2 = (c.high + c.low) / 2;
     const basicUp = hl2 + p.mult * effAtr;
     const basicDn = hl2 - p.mult * effAtr;
@@ -71,13 +71,6 @@ export function supertrendPro(candles: Candle[], opt: SupertrendOpt = {}, robust
     prevClose = c.close;
   }
   return out;
-}
-
-function medianOf(values: number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  const odd = sorted.length % 2 === 1;
-  return odd ? sorted[mid] ?? 0 : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
 }
 
 /** O(n) скользящий lag-1 экстремум [i−win..i−1] на монотонном деке (head-индекс, без shift). */
@@ -134,9 +127,12 @@ export function donchianPro(candles: Candle[], entryLen = 55, exitLen = 20, robu
     const loLifted = prevEntryLow !== null && lo !== null && lo > prevEntryLow;
     const atrNow = atr[i] ?? null;
     const mid = hi !== null && lo !== null ? (hi + lo) / 2 : null;
-    const posPct = hi !== null && lo !== null && hi > lo
-      ? Math.min(100, Math.max(0, ((c.close - lo) / (hi - lo)) * 100))
-      : null;
+    // Плоский канал (hi−lo ≤ 1e-12) → нейтральные 50, а не NaN; нет канала → null.
+    const posPct = hi === null || lo === null
+      ? null
+      : hi - lo <= 1e-12
+        ? 50
+        : Math.min(100, Math.max(0, ((c.close - lo) / (hi - lo)) * 100));
     const bullBreak = hi !== null && atrNow !== null && c.close > hi + BREAK_ATR_BUFFER * atrNow && !hiDropped;
     const bearBreak = lo !== null && atrNow !== null && c.close < lo - BREAK_ATR_BUFFER * atrNow && !loLifted;
     out.push({
@@ -192,7 +188,7 @@ export function bollingerSqueezePro(
       const bw = raw[j]!.bandwidth;
       if (bw !== null) window.push(bw);
     }
-    raw[i]!.bwRank = window.length >= MIN_RANK_POINTS ? (100 * window.filter((v) => v <= value).length) / window.length : null;
+    raw[i]!.bwRank = window.length >= MIN_RANK_POINTS ? percentileMidRank(window, value) : null;
   }
   return raw;
 }

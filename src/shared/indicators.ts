@@ -51,6 +51,10 @@ export function applyLag1SpikeCap(values: number[], period = 20, mult = 3.0): Sp
       const med = median(prevWin);
       const winMean = prevWin.reduce((a, b) => a + b, 0) / prevWin.length;
       base = med > 0 ? med : winMean > 0 ? winMean : i > 0 ? cumClean / i : 0;
+    } else if (i >= 3) {
+      // Прогрев 3..period-1: медиана окна защищает от заражения выбросом на баре 0.
+      const med = median(prevWin);
+      base = med > 0 ? med : cumClean / i;
     } else if (i > 0) {
       base = cumClean / i;
     }
@@ -62,6 +66,22 @@ export function applyLag1SpikeCap(values: number[], period = 20, mult = 3.0): Sp
     out.push({ clean, base, isCapped });
   }
   return out;
+}
+
+/**
+ * Ранг текущего значения в окне, 0..100, середина интервала:
+ * ((less + 0.5 × equal) / len) × 100. Пустое окно → 50.
+ * Инвариант: постоянный ряд даёт ровно 50 (нейтрально), а не 100.
+ */
+export function percentileMidRank(values: number[], current: number): number {
+  if (values.length === 0) return 50;
+  let less = 0;
+  let equal = 0;
+  for (const v of values) {
+    if (v < current) less += 1;
+    else if (v === current) equal += 1;
+  }
+  return ((less + 0.5 * equal) / values.length) * 100;
 }
 
 /** Simple moving average of close; first period-1 points are null. */

@@ -6,8 +6,16 @@
  * Чистые функции: DOM не трогают.
  */
 
-import { OBV_MIN_VOLUME_SHARE, type Candle } from "./indicators";
+import { median, OBV_MIN_VOLUME_SHARE, type Candle } from "./indicators";
 import { emaSeries, smaSeries, smoothSeries, stdevSeries, type MaSeriesKind } from "./ma-series";
+import { findDivergences } from "./obv-divergences";
+
+/** Период EMA потока (flowPct). */
+const FLOW_EMA_PERIOD = 50;
+/** Период EMA/stdev для стационарного z-score потока. */
+const FLOW_Z_PERIOD = 20;
+/** ε-порги для делений в потоковом блоке. */
+const FLOW_EPS = 1e-12;
 
 export type ObvICalcWeight = "hybrid" | "clv" | "body" | "classic";
 export type ObvICalcMode = "cumulative" | "ema" | "normalized" | "rolling";
@@ -55,6 +63,14 @@ export interface ObvICalcPoint {
   bbUpper: number | null;
   bbLower: number | null;
   zScore: number;
+  /** Стационарный поток: EMA50(step)/EMA50(cleanVol) × 100, ∈ [−100, +100]. */
+  flowPct: number;
+  /** EMA(flowPct, 20); null до посева. */
+  flowMa: number | null;
+  /** Популяционное stdev(flowPct, 20); null до посева. */
+  flowStd: number | null;
+  /** (flowPct − flowMa)/flowStd; null при stdev ≤ 1e-12. Не зависит от режима графика. */
+  flowZScore: number | null;
   /** true = объём бара срезан Lag-1 фильтром спайков. */
   isCapped: boolean;
   cleanVol: number;
@@ -76,17 +92,9 @@ export interface ObvICalcResult {
 
 const SIGN = { UP: 1, DOWN: -1, FLAT: 0 } as const;
 const HYBRID_CLV_SHARE = 0.5;
-const PIVOT_LEFT = 5;
-const PIVOT_RIGHT = 3;
-const PIVOT_MIN_DIST = 5;
-const PIVOT_MAX_DIST = 60;
 
-function median(values: number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  const odd = sorted.length % 2 === 1;
-  return odd ? sorted[mid] ?? 0 : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
-}
+// Публичный ре-экспорт: внешние потребители и тесты импортируют из obv-icalc.
+export { findDivergences };
 
 /** Лаг-1 фильтр: база считается строго по предыдущим уже очищенным барам. */
 export function cleanVolumes(candles: Candle[], params: ObvICalcParams): { clean: number[]; capped: boolean[] } {
@@ -162,50 +170,46 @@ function regimeOf(value: number, ma: number | null, bbUpper: number | null, bbLo
   return value >= ma ? "up" : "down";
 }
 
-function isPivot(values: number[], index: number, left: number, right: number, low: boolean): boolean {
-  const value = values[index];
-  if (value === undefined) return false;
-  for (let j = 1; j <= left; j += 1) {
-    const other = values[index - j];
-    if (other === undefined) return false;
-    if (low ? value > other : value < other) return false;
-  }
-  for (let j = 1; j <= right; j += 1) {
-    const other = values[index + j];
-    if (other === undefined) return false;
-    if (low ? value > other : value < other) return false;
-  }
-  return true;
+/** Популяционное stdev (для стационарного z-score потока). */
+function popStdev(values: number[]): number {
+  const mean = values.reduce((a, b) => a + b, 0) / values.length;
+  return Math.sqrt(values.reduce((acc, v) => acc + (v - mean) ** 2, 0) / values.length);
 }
 
 /**
- * Дивергенции по подтверждённым пивотам (right баров после — без перерисовки).
- * Обычные: цена делает ниже лоу, OBV — выше (бычья) и наоборот (медвежья).
- * Возвращает индексы пивотов — даты проставляет вызывающий.
+ * Стационарный поток (не зависит от визуального режима графика, fix F21/F-13):
+ * flowPct = EMA50(step)/EMA50(cleanVol) × 100 ∈ [−100, +100];
+ * flowMa = EMA20(flowPct) с посевом SMA по валидным точкам; flowStd = stdev(flowPct, 20).
  */
-export function findDivergences(obv: number[], lows: number[], highs: number[]): Array<{ index: number; kind: "bull" | "bear" }> {
-  const result: Array<{ index: number; kind: "bull" | "bear" }> = [];
-  let prevLow: { index: number; obv: number; price: number } | null = null;
-  let prevHigh: { index: number; obv: number; price: number } | null = null;
-  for (let i = 0; i < obv.length; i += 1) {
-    if (isPivot(obv, i, PIVOT_LEFT, PIVOT_RIGHT, true)) {
-      const price = lows[i] ?? 0;
-      if (prevLow && i - prevLow.index >= PIVOT_MIN_DIST && i - prevLow.index <= PIVOT_MAX_DIST
-        && price < prevLow.price && (obv[i] ?? 0) > prevLow.obv) {
-        result.push({ index: i, kind: "bull" });
-      }
-      prevLow = { index: i, obv: obv[i] ?? 0, price };
-    }
-    if (isPivot(obv, i, PIVOT_LEFT, PIVOT_RIGHT, false)) {
-      const price = highs[i] ?? 0;
-      if (prevHigh && i - prevHigh.index >= PIVOT_MIN_DIST && i - prevHigh.index <= PIVOT_MAX_DIST
-        && price > prevHigh.price && (obv[i] ?? 0) < prevHigh.obv) {
-        result.push({ index: i, kind: "bear" });
-      }
-      prevHigh = { index: i, obv: obv[i] ?? 0, price };
-    }
+function flowStats(steps: number[], clean: number[]): { pct: number[]; ma: Array<number | null>; std: Array<number | null> } {
+  const emaStep = emaSeries(steps, FLOW_EMA_PERIOD);
+  const emaVol = emaSeries(clean, FLOW_EMA_PERIOD);
+  const pct: number[] = [];
+  const ok: boolean[] = [];
+  for (let i = 0; i < steps.length; i += 1) {
+    const stepEma = emaStep[i];
+    const valid = stepEma !== null && (emaVol[i] ?? 0) > FLOW_EPS;
+    ok.push(valid);
+    const raw = valid ? ((stepEma! / (emaVol[i] ?? 0)) * 100) : 0;
+    pct.push(Math.max(-100, Math.min(100, raw)));
   }
-  return result;
+  const k = 2 / (FLOW_Z_PERIOD + 1);
+  const ma: Array<number | null> = [];
+  const std: Array<number | null> = [];
+  const win: number[] = [];
+  let seedSum = 0;
+  let prev: number | null = null;
+  for (let i = 0; i < pct.length; i += 1) {
+    if (!ok[i]) { ma.push(null); std.push(null); continue; }
+    const v = pct[i]!;
+    win.push(v);
+    seedSum += v;
+    if (prev === null && win.length >= FLOW_Z_PERIOD) prev = seedSum / FLOW_Z_PERIOD;
+    else if (prev !== null) prev = v * k + prev * (1 - k);
+    ma.push(prev);
+    std.push(win.length >= FLOW_Z_PERIOD ? popStdev(win.slice(-FLOW_Z_PERIOD)) : null);
+  }
+  return { pct, ma, std };
 }
 
 /** Полный расчёт OBV-iCalc; при отсутствии объёмов — hasVolume = false. */
@@ -223,12 +227,16 @@ export function calculateObvICalc(candles: Candle[], params: ObvICalcParams = OB
   const obv = accumulate(steps, clean, params);
   const ma = smoothSeries(obv, clean, params);
   const stdev = stdevSeries(obv, params.maLen);
+  const flow = flowStats(steps, clean);
   const points = candles.map((candle, i) => {
     const value = obv[i] ?? 0;
     const maValue = ma[i] ?? null;
     const sd = stdev[i] ?? null;
     const bbUpper = maValue !== null && sd !== null && params.ma !== "none" ? maValue + params.bbMult * sd : null;
     const bbLower = maValue !== null && sd !== null && params.ma !== "none" ? maValue - params.bbMult * sd : null;
+    const fp = flow.pct[i] ?? 0;
+    const fMa = flow.ma[i] ?? null;
+    const fSd = flow.std[i] ?? null;
     return {
       date: candle.date,
       value,
@@ -237,6 +245,10 @@ export function calculateObvICalc(candles: Candle[], params: ObvICalcParams = OB
       bbUpper,
       bbLower,
       zScore: sd !== null && sd > 0 && maValue !== null ? (value - maValue) / sd : 0,
+      flowPct: fp,
+      flowMa: fMa,
+      flowStd: fSd,
+      flowZScore: fSd !== null && fSd > FLOW_EPS && fMa !== null ? (fp - fMa) / fSd : null,
       isCapped: capped[i] ?? false,
       cleanVol: clean[i] ?? 0,
     };

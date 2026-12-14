@@ -4,7 +4,29 @@
  * Вынесено из indicators.ts ради бюджета < 250 строк (отклонение от ТЗ §2.3).
  */
 
-import { applyLag1SpikeCap, type Candle } from "./indicators";
+import { applyLag1SpikeCap, median, percentileMidRank, type Candle } from "./indicators";
+
+/** Потолок TR-спайка для ATR-семейства (volumePro/obv оставляют ×3.0). */
+export const TR_SPIKE_CAP_MULT = 5.0;
+
+/** ε-порог: значения ниже считаются нулевыми (защита от деления на 0). */
+export const ATR_EPS = 1e-12;
+
+/** Пол effAtr: множитель к медиане TR за 60 баров. */
+export const ATR_FLOOR_FACTOR = 0.75;
+
+/** Окно медианы TR для пола effAtr. */
+export const ATR_FLOOR_WINDOW = 60;
+
+/**
+ * Единый floored effAtr: max(robustAtr, floor × medTr60). Один источник для
+ * atrPro и supertrendPro — расчёт пола не дублируется (fix F-11).
+ */
+export function computeEffAtr(robustAtr: number | null, cleanTrWindow: number[], floorFactor = ATR_FLOOR_FACTOR): number | null {
+  if (robustAtr === null) return null;
+  if (cleanTrWindow.length === 0) return robustAtr;
+  return Math.max(robustAtr, floorFactor * median(cleanTrWindow));
+}
 
 export interface VolumeProPoint {
   date: string;
@@ -97,18 +119,21 @@ export interface AtrProPoint {
   robustAtr: number | null;
   atrPct: number | null;
   volRank: number | null;
+  /** floored effAtr = max(robustAtr, 0.75 × medTr60); null до прогрева Wilder. */
+  effAtr: number | null;
 }
 
 const MIN_RANK_POINTS = 20;
 
-/** Pro ATR: сырой и Winsorized (Lag-1 cap ×3 на TR) Wilder ATR + VolRank 0..100 за 120 баров. */
-export function atrPro(candles: Candle[], period = 14, rankWindow = 120, capMult = 3.0): AtrProPoint[] {
+/** Pro ATR: сырой и Winsorized (Lag-1 cap ×5 на TR) Wilder ATR + VolRank 0..100 за 120 баров. */
+export function atrPro(candles: Candle[], period = 14, rankWindow = 120, capMult = TR_SPIKE_CAP_MULT): AtrProPoint[] {
   const rawTr = candles.map((candle, i) => {
     if (i === 0) return candle.high - candle.low;
     const prevClose = candles[i - 1]!.close;
     return Math.max(candle.high - candle.low, Math.abs(candle.high - prevClose), Math.abs(candle.low - prevClose));
   });
   const capped = applyLag1SpikeCap(rawTr, 20, capMult);
+  const cleanTr = capped.map((c) => c.clean);
   const wilder = (src: number[]): Array<number | null> => {
     const out: Array<number | null> = [];
     let sum = 0;
@@ -122,7 +147,7 @@ export function atrPro(candles: Candle[], period = 14, rankWindow = 120, capMult
     return out;
   };
   const atr = wilder(rawTr);
-  const robust = wilder(capped.map((c) => c.clean));
+  const robust = wilder(cleanTr);
   const atrPct = candles.map((candle, i) => {
     const r = robust[i] ?? null;
     return candle.close > 0 && r !== null ? (r / candle.close) * 100 : null;
@@ -131,10 +156,11 @@ export function atrPro(candles: Candle[], period = 14, rankWindow = 120, capMult
     if (value === null) return null;
     const window = atrPct.slice(Math.max(0, i + 1 - rankWindow), i + 1).filter((v): v is number => v !== null);
     if (window.length < MIN_RANK_POINTS) return null;
-    return (100 * window.filter((v) => v <= value).length) / window.length;
+    return percentileMidRank(window, value);
   });
   return candles.map((candle, i) => ({
     date: candle.date, atr: atr[i] ?? null, robustAtr: robust[i] ?? null,
     atrPct: atrPct[i] ?? null, volRank: volRank[i] ?? null,
+    effAtr: computeEffAtr(robust[i] ?? null, cleanTr.slice(Math.max(0, i + 1 - ATR_FLOOR_WINDOW), i + 1)),
   }));
 }
