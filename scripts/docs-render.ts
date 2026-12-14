@@ -1,6 +1,6 @@
 /**
  * @fileoverview Рендер машинных блоков документации и генерируемой страницы
- * `docs/project-state.md`. Только форматирование — без чтения файлов.
+ * `docs/project-state.md`. Только форматирование — без чтения файлов и времени.
  */
 
 import type { DocsFacts } from "./docs-facts";
@@ -15,18 +15,18 @@ export function autoEnd(kind: string): string {
   return `<!-- docs:auto:end ${kind} -->`;
 }
 
-function testLine(facts: DocsFacts): string {
-  const { total, recordedAt } = facts.tests;
-  const value = total === null ? "н/д — запусти `pnpm docs:sync`" : `${total}`;
-  const at = recordedAt ? ` (прогон ${recordedAt})` : "";
-  return `${facts.counts.testFiles.total} / ${value}${at}`;
-}
-
 function tabLabels(facts: DocsFacts): string {
   return facts.tabs.map((t) => t.label).join(", ");
 }
 
-/** Полный блок для AGENTS.md (§ авто-факты). */
+function testFilesLine(facts: DocsFacts): string {
+  const t = facts.counts.testFiles;
+  const parts = [`shared ${t.shared}`, `server ${t.server}`, `app ${t.app}`];
+  if (t.other > 0) parts.push(`other ${t.other}`);
+  return `**${t.total}** (${parts.join(" / ")})`;
+}
+
+/** Полный блок для AGENTS.md. */
 export function renderAgentsBlock(facts: DocsFacts): string {
   const c = facts.counts;
   return [
@@ -38,9 +38,9 @@ export function renderAgentsBlock(facts: DocsFacts): string {
     `| Корни \`*-root\` | **${facts.roots.length}** |`,
     `| Модули \`src/shared\` / \`server\` | **${c.sharedModules}** / **${c.serverModules}** |`,
     `| Vue SFC / композаблы | **${c.vueComponents}** / **${c.composables}** |`,
-    `| Тест-файлы / тесты | **${testLine(facts)}** |`,
+    `| Тест-файлы | ${testFilesLine(facts)} |`,
     `| Таблицы SQLite | **${c.sqliteTables}** |`,
-    `| API-префиксы | **${facts.apiPrefixes.length}** (перечень — \`docs/project-state.md\`) |`,
+    `| API-маршруты | **${facts.apiRoutes.length}** (перечень — \`docs/project-state.md\`) |`,
     `| Скрипты \`package.json\` | ${facts.scripts.map((s) => `\`${s}\``).join(", ")} |`,
     autoEnd("agents"),
   ].join("\n");
@@ -54,7 +54,7 @@ export function renderReadmeBlock(facts: DocsFacts): string {
     NOTICE,
     `- Вкладок: **${facts.tabs.length}** (${tabLabels(facts)}); Vue SFC: **${c.vueComponents}**; ` +
       `модулей \`src/shared\`: **${c.sharedModules}**, \`server\`: **${c.serverModules}**.`,
-    `- Тесты: **${testLine(facts)}** — сверяй \`pnpm test\`.`,
+    `- Тест-файлов: ${testFilesLine(facts)}; фактический счёт кейсов печатает \`pnpm test\`.`,
     autoEnd("readme"),
   ].join("\n");
 }
@@ -67,8 +67,8 @@ export function renderProjectState(facts: DocsFacts): string {
   return [
     "# Состояние проекта (автогенерируется)",
     "",
-    `> Сгенерировано \`pnpm docs:sync\` **${facts.date}**. Не редактировать вручную.`,
-    "> Источник: код репозитория + `docs/.docs-facts.json`; правила — `AGENTS.md`.",
+    "> Сгенерировано `pnpm docs:sync` (scripts/docs-sync.ts). Не редактировать вручную.",
+    "> Источник: код репозитория; правила — `AGENTS.md`.",
     "",
     "## Объёмы",
     "",
@@ -82,10 +82,8 @@ export function renderProjectState(facts: DocsFacts): string {
     `| Композаблы | ${c.composables} |`,
     `| CSS-файлы | ${c.styles} |`,
     `| Таблицы SQLite | ${c.sqliteTables} |`,
-    `| API-префиксы | ${facts.apiPrefixes.length} |`,
+    `| API-маршруты | ${facts.apiRoutes.length} |`,
     `| Тест-файлы | ${c.testFiles.total} (shared ${c.testFiles.shared}, server ${c.testFiles.server}, app ${c.testFiles.app}) |`,
-    `| Статические декларации тестов | ${c.staticTestDecls} |`,
-    `| Тестов в прогоне | ${facts.tests.total ?? "н/д"}${facts.tests.recordedAt ? ` (${facts.tests.recordedAt})` : ""} |`,
     "",
     "## Вкладки",
     "",
@@ -97,9 +95,9 @@ export function renderProjectState(facts: DocsFacts): string {
     "",
     ...facts.tables.map((t) => `- \`${t}\``),
     "",
-    "## API-префиксы (`server/*.ts`)",
+    "## API-маршруты (`server/*.ts`)",
     "",
-    ...facts.apiPrefixes.map((p) => `- \`${p}\``),
+    ...facts.apiRoutes.map((r) => `- \`${r}\``),
     "",
     "## Зависимости",
     "",
@@ -127,5 +125,6 @@ export function extractBlock(text: string, kind: string): string | null {
 export function replaceBlock(text: string, kind: string, block: string): string {
   const existing = extractBlock(text, kind);
   if (!existing) return `${text.replace(/\s*$/, "")}\n\n${block}\n`;
-  return text.replace(existing, block);
+  // callback: иначе `$&`/`$'`/`$$` в тексте блока трактуются как подстановки RegExp.
+  return text.replace(existing, () => block);
 }

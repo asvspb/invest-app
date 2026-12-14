@@ -1,7 +1,7 @@
 /**
- * @fileoverview Сбор фактов о репозитории для авто-обновления документации.
- * Читает index.html, каталоги исходников, package.json и docs/.docs-facts.json.
- * Ничего не пишет — запись в `docs-sync.ts`.
+ * @fileoverview Сбор детерминированных фактов о репозитории для авто-документации.
+ * Только файловая система и package.json: без запуска тестов, без сети, без времени.
+ * Запись — `docs-sync.ts`.
  */
 
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -13,10 +13,11 @@ export interface TabFact {
   root: string | null;
 }
 
-export interface TestCounts {
+export interface TestFileCounts {
   shared: number;
   server: number;
   app: number;
+  other: number;
   total: number;
 }
 
@@ -27,33 +28,17 @@ export interface DocsCounts {
   composables: number;
   styles: number;
   sqliteTables: number;
-  testFiles: TestCounts;
-  staticTestDecls: number;
-}
-
-export interface DocsTests {
-  total: number | null;
-  recordedAt: string | null;
+  testFiles: TestFileCounts;
 }
 
 export interface DocsFacts {
-  date: string;
   tabs: TabFact[];
   roots: string[];
   counts: DocsCounts;
   tables: string[];
-  apiPrefixes: string[];
+  apiRoutes: string[];
   scripts: string[];
   deps: { runtime: string[]; dev: string[] };
-  tests: DocsTests;
-}
-
-const FACTS_PATH = "docs/.docs-facts.json";
-
-interface RecordedFacts {
-  generatedAt?: string;
-  tests?: DocsTests;
-  counts?: { staticTestDecls?: number };
 }
 
 function readText(root: string, rel: string): string {
@@ -66,55 +51,44 @@ function listFiles(root: string, rel: string, ext: string): string[] {
   return readdirSync(dir).filter((f) => f.endsWith(ext) && statSync(join(dir, f)).isFile());
 }
 
-function countVue(root: string): number {
-  let n = 0;
-  const walk = (rel: string): void => {
-    const dir = join(root, rel);
-    if (!existsSync(dir)) return;
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const child = `${rel}/${entry.name}`;
-      if (entry.isDirectory()) walk(child);
-      else if (entry.name.endsWith(".vue")) n += 1;
-    }
-  };
-  walk("src/app");
-  return n;
+/** Рекурсивный обход каталога с фильтром по имени файла. */
+function walkFiles(root: string, rel: string, accept: (name: string) => boolean): string[] {
+  const out: string[] = [];
+  const dir = join(root, rel);
+  if (!existsSync(dir)) return out;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const child = `${rel}/${entry.name}`;
+    if (entry.isDirectory()) out.push(...walkFiles(root, child, accept));
+    else if (accept(entry.name)) out.push(child);
+  }
+  return out;
 }
 
-function readRecorded(root: string): RecordedFacts | null {
-  const path = join(root, FACTS_PATH);
-  if (!existsSync(path)) return null;
-  try {
-    return JSON.parse(readFileSync(path, "utf8")) as RecordedFacts;
-  } catch {
-    return null;
-  }
-}
+const isTestFile = (name: string): boolean => name.endsWith(".test.ts");
 
-/** Статические объявления тестов — детектор «набор кейсов изменился». */
-export function countStaticTestDecls(root: string): number {
-  const dirs = ["src/shared/__tests__", "server/__tests__", "src/app/__tests__"];
-  const re = /^\s*(it|test)(\.(each|skip|only|todo|concurrent|fails|sequential))?\s*\(/gm;
-  let total = 0;
-  for (const dir of dirs) {
-    for (const file of listFiles(root, dir, ".ts")) {
-      total += readText(root, `${dir}/${file}`).match(re)?.length ?? 0;
-    }
+function countTestFiles(root: string): TestFileCounts {
+  const all = [...walkFiles(root, "src", isTestFile), ...walkFiles(root, "server", isTestFile)];
+  const counts: TestFileCounts = { shared: 0, server: 0, app: 0, other: 0, total: all.length };
+  for (const file of all) {
+    if (file.startsWith("src/shared/")) counts.shared += 1;
+    else if (file.startsWith("src/app/")) counts.app += 1;
+    else if (file.startsWith("server/")) counts.server += 1;
+    else counts.other += 1;
   }
-  return total;
+  return counts;
 }
 
 function parseTabs(root: string): { tabs: TabFact[]; roots: string[] } {
-  const html = readText(root, "index.html");
-  const nav = /<nav[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
+  // Комментарии выкидываем: закомментированная кнопка не должна попадать в факты.
+  const html = readText(root, "index.html").replace(/<!--[\s\S]*?-->/g, "");
+  const nav = /<nav[^>]*(?:sidebar-nav|role="tablist")[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
   const tabs: TabFact[] = [];
-  // Режем по кнопкам: между data-tab и подписью стоит SVG-иконка (сотни символов),
-  // поэтому «жадный» поиск по расстоянию ненадёжен.
   for (const chunk of nav.split("<button").slice(1)) {
     const id = /data-tab="([^"]+)"/.exec(chunk)?.[1];
     const label = /<span class="nav-label">([^<]+)<\/span>/.exec(chunk)?.[1];
     if (!id || !label) continue;
-    const panel = new RegExp(`id="panel-${id}"[\\s\\S]*?<\\/section>`).exec(html)?.[0] ?? "";
+    const panelRe = new RegExp(`id="panel-${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[\\s\\S]*?</section>`);
+    const panel = panelRe.exec(html)?.[0] ?? "";
     const root = /id="([a-z0-9-]+)-root"/.exec(panel)?.[1] ?? null;
     tabs.push({ id, label: label.trim(), root });
   }
@@ -124,64 +98,52 @@ function parseTabs(root: string): { tabs: TabFact[]; roots: string[] } {
   return { tabs, roots };
 }
 
-function parseServerFacts(root: string): { tables: string[]; apiPrefixes: string[] } {
-  const files = listFiles(root, "server", ".ts");
+function parseServerFacts(root: string): { tables: string[]; apiRoutes: string[] } {
   const tables = new Set<string>();
-  const prefixes = new Set<string>();
-  for (const file of files) {
+  const routes = new Set<string>();
+  // Только регистрации маршрутов: app/router.get|post|put|patch|delete("/api/...").
+  // app.use(...) — middleware (защита записи), не эндпоинт.
+  const routeRe = /\b(?:app|router)\.(get|post|put|patch|delete)\(\s*["'`](\/api\/[^"'`$]+)["'`]/g;
+  const tableRe = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["'`]?(\w+)["'`]?/gi;
+  for (const file of listFiles(root, "server", ".ts")) {
     const text = readText(root, `server/${file}`);
-    for (const m of text.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)) {
+    for (const m of text.matchAll(tableRe)) {
       if (m[1]) tables.add(m[1]);
     }
-    for (const m of text.matchAll(/"(\/api\/[^"$]+)"/g)) {
-      const raw = m[1];
-      if (!raw) continue;
-      prefixes.add(raw.replace(/\/$/, ""));
+    for (const m of text.matchAll(routeRe)) {
+      if (m[1] && m[2]) routes.add(`${m[1].toUpperCase()} ${m[2].replace(/\/$/, "")}`);
     }
   }
-  return { tables: [...tables].sort(), apiPrefixes: [...prefixes].sort() };
+  return { tables: [...tables].sort(), apiRoutes: [...routes].sort() };
 }
 
-/** Собирает факты. Дата и счёт тестов берутся из зафиксированного снапшота. */
+/** Собирает факты из ФС. Функция детерминирована для неизменного дерева. */
 export function collectFacts(root: string): DocsFacts {
-  const recorded = readRecorded(root);
   const pkg = JSON.parse(readText(root, "package.json")) as {
     scripts?: Record<string, string>;
     dependencies?: Record<string, string>;
     devDependencies?: Record<string, string>;
   };
   const { tabs, roots } = parseTabs(root);
-  const { tables, apiPrefixes } = parseServerFacts(root);
-  const testFiles: TestCounts = {
-    shared: listFiles(root, "src/shared/__tests__", ".test.ts").length,
-    server: listFiles(root, "server/__tests__", ".test.ts").length,
-    app: listFiles(root, "src/app/__tests__", ".test.ts").length,
-    total: 0,
-  };
-  testFiles.total = testFiles.shared + testFiles.server + testFiles.app;
+  const { tables, apiRoutes } = parseServerFacts(root);
   return {
-    date: recorded?.generatedAt ?? new Date().toISOString().slice(0, 10),
     tabs,
     roots,
     counts: {
       sharedModules: listFiles(root, "src/shared", ".ts").filter((f) => !f.endsWith(".test.ts")).length,
       serverModules: listFiles(root, "server", ".ts").filter((f) => !f.endsWith(".test.ts")).length,
-      vueComponents: countVue(root),
-      composables: listFiles(root, "src/app/components", ".ts").filter((f) => f.startsWith("use")).length,
+      vueComponents: walkFiles(root, "src/app", (f) => f.endsWith(".vue")).length,
+      composables: walkFiles(root, "src/app", (f) => /^use[A-Z].*\.ts$/.test(f) && !isTestFile(f)).length,
       styles: listFiles(root, "src/styles", ".css").length,
       sqliteTables: tables.length,
-      testFiles,
-      staticTestDecls: countStaticTestDecls(root),
+      testFiles: countTestFiles(root),
     },
     tables,
-    apiPrefixes,
+    apiRoutes,
     scripts: Object.keys(pkg.scripts ?? {}).sort(),
     deps: {
       runtime: Object.keys(pkg.dependencies ?? {}).sort(),
       dev: Object.keys(pkg.devDependencies ?? {}).sort(),
     },
-    tests: recorded?.tests ?? { total: null, recordedAt: null },
   };
 }
-
-export { FACTS_PATH, readRecorded };

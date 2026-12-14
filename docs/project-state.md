@@ -1,7 +1,7 @@
 # Состояние проекта (автогенерируется)
 
-> Сгенерировано `pnpm docs:sync` **2026-12-14**. Не редактировать вручную.
-> Источник: код репозитория + `docs/.docs-facts.json`; правила — `AGENTS.md`.
+> Сгенерировано `pnpm docs:sync` (scripts/docs-sync.ts). Не редактировать вручную.
+> Источник: код репозитория; правила — `AGENTS.md`.
 
 ## Объёмы
 
@@ -14,11 +14,9 @@
 | Vue SFC | 68 |
 | Композаблы | 30 |
 | CSS-файлы | 21 |
-| Таблицы SQLite | 13 |
-| API-префиксы | 42 |
+| Таблицы SQLite | 14 |
+| API-маршруты | 50 |
 | Тест-файлы | 85 (shared 55, server 28, app 2) |
-| Статические декларации тестов | 863 |
-| Тестов в прогоне | 866 (2026-12-14) |
 
 ## Вкладки
 
@@ -40,6 +38,7 @@
 
 ## Таблицы SQLite
 
+- `IF`
 - `chart_candles_daily`
 - `chart_drawings`
 - `chart_feed_meta`
@@ -54,50 +53,58 @@
 - `sector_events`
 - `sector_indicators`
 
-## API-префиксы (`server/*.ts`)
+## API-маршруты (`server/*.ts`)
 
-- `/api/auth/session`
-- `/api/bonds/:secid`
-- `/api/bonds/board`
-- `/api/bonds/search`
-- `/api/cbr-key-rate`
-- `/api/cbr-metals`
-- `/api/cbr-rates`
-- `/api/chart`
-- `/api/chart/drawings`
-- `/api/chart/drawings/:id`
-- `/api/fc`
-- `/api/fc/forecasts`
-- `/api/fc/forecasts/:id`
-- `/api/fc/observations`
-- `/api/fc/score`
-- `/api/moex-gold`
-- `/api/moex-rate`
-- `/api/portfolio`
-- `/api/portfolio/events`
-- `/api/portfolio/history-matrix`
-- `/api/portfolio/liquidity`
-- `/api/portfolio/lots`
-- `/api/portfolio/lots/:id`
-- `/api/portfolio/nav`
-- `/api/portfolio/nav/recompute`
-- `/api/portfolio/policies`
-- `/api/portfolio/policies/:id/activate`
-- `/api/portfolio/rebalance-plan`
-- `/api/portfolio/rebalance/confirm`
-- `/api/portfolio/transactions`
-- `/api/portfolio/valuation`
-- `/api/portfolio/walkforward`
-- `/api/profile`
-- `/api/quotes`
-- `/api/sandbox/resolve`
-- `/api/sandbox/search`
-- `/api/screener`
-- `/api/sector`
-- `/api/sector/event`
-- `/api/sector/fundamentals`
-- `/api/sector/history`
-- `/api/sector/traffic-light`
+- `DELETE /api/auth/session`
+- `DELETE /api/chart/drawings/:id`
+- `DELETE /api/fc/forecasts/:id`
+- `DELETE /api/portfolio/lots/:id`
+- `DELETE /api/sector/event`
+- `GET /api/auth/session`
+- `GET /api/bonds/:secid`
+- `GET /api/bonds/board`
+- `GET /api/bonds/search`
+- `GET /api/cbr-key-rate`
+- `GET /api/cbr-metals`
+- `GET /api/cbr-rates`
+- `GET /api/chart`
+- `GET /api/chart/drawings`
+- `GET /api/fc/forecasts`
+- `GET /api/fc/observations`
+- `GET /api/fc/score`
+- `GET /api/moex-gold`
+- `GET /api/moex-rate`
+- `GET /api/portfolio/events`
+- `GET /api/portfolio/history-matrix`
+- `GET /api/portfolio/liquidity`
+- `GET /api/portfolio/lots`
+- `GET /api/portfolio/nav`
+- `GET /api/portfolio/policies`
+- `GET /api/portfolio/rebalance-plan`
+- `GET /api/portfolio/transactions`
+- `GET /api/portfolio/valuation`
+- `GET /api/portfolio/walkforward`
+- `GET /api/profile`
+- `GET /api/quotes`
+- `GET /api/sandbox/resolve`
+- `GET /api/sandbox/search`
+- `GET /api/screener`
+- `GET /api/sector/history`
+- `GET /api/sector/traffic-light`
+- `PATCH /api/chart/drawings/:id`
+- `PATCH /api/portfolio/lots/:id`
+- `PATCH /api/portfolio/policies/:id/activate`
+- `POST /api/auth/session`
+- `POST /api/chart/drawings`
+- `POST /api/fc/forecasts`
+- `POST /api/fc/observations`
+- `POST /api/portfolio/lots`
+- `POST /api/portfolio/nav/recompute`
+- `POST /api/portfolio/policies`
+- `POST /api/portfolio/rebalance/confirm`
+- `POST /api/portfolio/transactions`
+- `POST /api/sector/event`
+- `POST /api/sector/fundamentals`
 
 ## Зависимости
 

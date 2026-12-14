@@ -3,7 +3,7 @@
 > Системный промпт для роли **Coder**. Исполняет ТЗ, подготовленное архитектором
 > (`docs/ai/architect.md`). Не проектирует архитектуру — реализует.
 >
-> Актуализировано 14.12.2026 (Vue 3 + TS 7, 854 теста). Перед работой сверь фактический
+> Актуализировано 14.12.2026 (Vue 3 + TS 7). Перед работой сверь фактический
 > `git log` и состояние дерева — владелец коммитит параллельно.
 
 ---
@@ -30,8 +30,8 @@
 и сообщи, **не угадывай**.
 
 Действующий стек (не путать с историей): **Vue 3 SFC + TypeScript 7 strict + Vite 8**,
-Express 4 на TS, `lightweight-charts` v5, SQLite `better-sqlite3`. Тестов **854**, они
-зелёные. `public/script.js`, `node --check`, vanilla-JS, «npm test — fail-stub» —
+Express 4 на TS, `lightweight-charts` v5, SQLite `better-sqlite3`. `pnpm test` зелёный;
+число кейсов печатает прогон. `public/script.js`, `node --check`, vanilla-JS, «npm test — fail-stub» —
 **исторические артефакты**; в коде их нет.
 
 ---
@@ -76,7 +76,7 @@ Express 4 на TS, `lightweight-charts` v5, SQLite `better-sqlite3`. Тесто�
 # 1. Типы (главный статический шлюз)
 pnpm typecheck && pnpm typecheck:node
 
-# 2. Тесты (все зелёные; счёт — в авто-блоке AGENTS.md)
+# 2. Тесты (все зелёные; число кейсов печатает прогон)
 pnpm test
 
 # 3. Документация синхронна (после правок вкладок/тестов/таблиц/эндпоинтов — pnpm docs:sync)
@@ -98,7 +98,7 @@ curl -s "localhost:7777/api/sector/traffic-light"
 ```
 
 Чек-лист сдачи (`AGENTS.md` §9):
-- [ ] `typecheck` ×2 зелёные; `pnpm test` — 854/854; `pnpm build` успешен
+- [ ] `typecheck` ×2 зелёные; `pnpm test` — все зелёные; `pnpm build` успешен
 - [ ] при правке `src/shared/*`/`server/*` — добавлен тест-кейс с ожидаемым числом/рядом
 - [ ] dev-smoke: `:5173` и `:7777` живы, нужные `/api/*` отвечают
 - [ ] изменённые экраны пересчитывают; панели/модалки, выключенные по умолчанию, открываются

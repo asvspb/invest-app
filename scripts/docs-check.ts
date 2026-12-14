@@ -1,12 +1,14 @@
 /**
  * @fileoverview Проверка актуальности документации: авто-блоки, генерируемая
- * страница состояния и «набор тестов не менялся». Используется CLI (`--check`)
+ * страница состояния, отсутствие legacy-путей. Используется CLI (`docs:check`)
  * и vitest-гейтом (`server/__tests__/docs-freshness.test.ts`).
+ *
+ * Только детерминированные факты ФС: ни времени, ни запуска тестов.
  */
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { FACTS_PATH, collectFacts, readRecorded } from "./docs-facts";
+import { collectFacts, type DocsFacts } from "./docs-facts";
 import { extractBlock, renderAgentsBlock, renderProjectState, renderReadmeBlock } from "./docs-render";
 
 export interface CheckResult {
@@ -14,13 +16,16 @@ export interface CheckResult {
   problems: string[];
 }
 
-const LIVE: ReadonlyArray<readonly [string, string, (facts: ReturnType<typeof collectFacts>) => string]> = [
+type Renderer = (facts: DocsFacts) => string;
+
+const LIVE: ReadonlyArray<readonly [string, string, Renderer]> = [
   ["AGENTS.md", "agents", renderAgentsBlock],
   ["README.md", "readme", renderReadmeBlock],
 ];
 
 const STATE_PAGE = "docs/project-state.md";
 const LEGACY_REFS = /public\/script\.js|node --check/;
+const SYNC_HINT = "pnpm docs:sync";
 
 export function checkDocs(root: string): CheckResult {
   const facts = collectFacts(root);
@@ -35,9 +40,9 @@ export function checkDocs(root: string): CheckResult {
     const text = readFileSync(path, "utf8");
     const block = extractBlock(text, kind);
     if (!block) {
-      problems.push(`${file}: нет маркеров docs:auto ${kind} — вставь блок и запусти pnpm docs:sync --write`);
+      problems.push(`${file}: нет маркеров docs:auto ${kind} — вставь блок и запусти ${SYNC_HINT}`);
     } else if (block !== render(facts)) {
-      problems.push(`${file}: авто-блок устарел — pnpm docs:sync --write`);
+      problems.push(`${file}: авто-блок устарел — ${SYNC_HINT}`);
     }
     if (LEGACY_REFS.test(text)) {
       problems.push(`${file}: ссылка на удалённые артефакты (public/script.js / node --check)`);
@@ -46,18 +51,9 @@ export function checkDocs(root: string): CheckResult {
 
   const statePath = join(root, STATE_PAGE);
   if (!existsSync(statePath)) {
-    problems.push(`${STATE_PAGE}: нет файла — pnpm docs:sync --write`);
+    problems.push(`${STATE_PAGE}: нет файла — ${SYNC_HINT}`);
   } else if (readFileSync(statePath, "utf8") !== renderProjectState(facts)) {
-    problems.push(`${STATE_PAGE}: устарел — pnpm docs:sync --write`);
-  }
-
-  const recorded = readRecorded(root);
-  if (!recorded) {
-    problems.push(`${FACTS_PATH}: нет снапшота — pnpm docs:sync --write`);
-  } else if (recorded.counts?.staticTestDecls !== facts.counts.staticTestDecls) {
-    problems.push(
-      `набор тестов изменился: деклараций ${facts.counts.staticTestDecls}, в снапшоте ${recorded.counts?.staticTestDecls ?? "—"} — pnpm docs:sync`,
-    );
+    problems.push(`${STATE_PAGE}: устарел — ${SYNC_HINT}`);
   }
 
   return { ok: problems.length === 0, problems };

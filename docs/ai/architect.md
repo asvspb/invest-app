@@ -4,7 +4,7 @@
 > Применяется в Codex CLI / Claude Code / Cursor / ZCode / Antigravity как system-prompt
 > или постоянная инструкция сессии.
 >
-> Актуализировано 14.12.2026 (Vue 3 + TS 7, 854 теста). Перед работой сверь фактический
+> Актуализировано 14.12.2026 (Vue 3 + TS 7). Перед работой сверь фактический
 > `git log` и состояние дерева — владелец коммитит параллельно.
 
 ---
@@ -31,8 +31,8 @@
 Факты, на которые опирайся (не угадывай):
 - **Vue 3 SFC + TypeScript 7 strict + Vite 8** на фронте; Express 4 + TS на бэке;
   `lightweight-charts` v5; SQLite `better-sqlite3`.
-- **13 вкладок**, 86 модулей `src/shared/`, 63 модуля `server/`, 68 SFC, 30 композаблов.
-- **Тестов — 854 в 84 файлах**; `pnpm test` зелёный.
+- Объёмы (вкладки, модули `src/shared`/`server`, SFC, композаблы) — в авто-блоке `AGENTS.md`.
+- Тесты — `pnpm test` (число кейсов печатает прогон; тест-файлы — в авто-блоке).
 - `public/script.js`, `node --check`, «npm test — fail-stub», vanilla-JS, Node 18 —
   **исторические артефакты**. В коде этого нет; ТЗ на них — дефект.
 
@@ -101,7 +101,7 @@
 ```bash
 git diff --stat            # сверь с заявленным объёмом
 pnpm typecheck && pnpm typecheck:node
-pnpm test                  # все зелёные; счёт — в авто-блоке AGENTS.md
+pnpm test                  # все зелёные
 pnpm docs:check            # документация синхронна с кодом
 pnpm build
 # smoke (если трогал API):

@@ -7,6 +7,12 @@
 
 ## Открытые
 
+### TD-53 · Сборка эмитит tooling и тесты в `dist/`, который раздаётся статикой
+- **Где:** `tsconfig.node.json` (include `server`, `scripts/docs-*.ts`), `server/server.ts` (`express.static("dist")`), `Dockerfile`.
+- **Суть:** `pnpm build` кладёт `dist/scripts/docs-*.js` и `dist/server/__tests__/*.js` в `dist/`; сервер раздаёт весь `dist/` через `express.static`, Docker копирует его в runtime-образ. В dev-only режиме не критично, но tooling и тесты не должны попадать в прод-вывод.
+- **Почему допустимо сейчас:** проект dev-only, прод-сервер и Docker не используются.
+- **Как закрыть:** завести `tsconfig.build.json` (extends `tsconfig.node.json`, `exclude: ["server/__tests__", "scripts"]`) для `pnpm build`; `pnpm typecheck:node` оставить на полном конфиге. При возврате к Docker — раздавать `dist/client` и собирать сервер отдельно.
+
 ### TD-52 · График: подпись выбора тикера рассинхронизирована с полем ручного ввода
 - **Где:** `src/app/components/ChartToolbar.vue` (список тикеров `tv-ticker` и поле ручного ввода `tv-custom-input`)
 - **Суть:** список тикеров отражает активный тикер (в т.ч. добавленную опцию для тикера вне групп), а поле ручного ввода показывает/держит иной текст — при переключении котировки подпись и поле расходятся, и пользователь не видит, какой именно инструмент открыт.
