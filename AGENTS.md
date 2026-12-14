@@ -1,229 +1,273 @@
 # AGENTS.md — Invest App
 
 > **Единый источник правды (SSOT) для ИИ-агентов.** Если любой ролевой промпт
-> (`docs/ai/*.md`) конфликтует с этим файлом — **главнее этот файл**.
+> (`docs/ai/*.md`), ТЗ или README конфликтует с этим файлом — **главнее этот файл**.
 > Все роли читают его целиком до начала работы.
+>
+> Сверено с кодом: 14.12.2026, 84 тест-файла / 854 теста (ориентир; сверяй `pnpm test`).
+> Хеш HEAD не фиксируется: владелец коммитит параллельно — сверяй `git log` сам.
+> При расхождении текста с кодом побеждает код — и этот файл правится.
 
 ---
 
 ## 1. Что за проект
 
-Инвестиционный калькулятор: **банковский**, **розничный**, **валютный** и **драгметаллов**
-(Au/Ag/Pt/Pd) калькуляторы с расчётом прибыли, доходности и НДФЛ (прогрессивные ставки).
-**Vite + TypeScript** фронт (модульный `src/`) + Express-прокси на TypeScript к официальным
-данным ЦБ РФ. Деплой — Docker (multi-stage).
+Инвестиционное веб-приложение: расчётные калькуляторы, методика стрессоустойчивого
+портфеля, учёт реальных лотов и таблицы рынка. 13 вкладок:
 
-Подробно: `README.md`.
+**Активы и расчёты**
+- **Банковский** — вклад: прибыль, доходность, НДФЛ (прогрессия), сценарии.
+- **Ретейл** — розничные продукты, налоги, метрики.
+- **Валюта** — «банк vs биржа», спреды/комиссии, break-even.
+- **Драгметаллы** — Au/Ag/Pt/Pd: ЦБ vs банк, НДС (только серебро), каналы.
+- **Недвижимость** — аренда/продажа, ЛДВ, вычеты, ипотечные упрощения (этап 1).
+- **Облигации** — YTM нетто/брутто, налоги по годам, реинвест купонов, XIRR.
+- **Лестница** — конструктор лестницы вкладов/облигаций, режимы, докупка ступени.
+
+**Портфель и советник**
+- **Портфель** — политики (веса + снимок гейтов), реальные лоты, дневной NAV/HWM,
+  ребалансировка, журнал, «Модельный конструктор» (sandbox: симуляция без БД).
+- **Советник** — методика портфеля: μ/стресс/гейты G1–G8, оптимизатор, налоги ИИС-3.
+
+**Рынок и данные**
+- **Рынок** — ставка ЦБ, курсы, металлы + **светофор секторов** (базовый слой и Pro-сигналы).
+- **Рейтинг** (скринер) — облигации / акции / фонды и золото / индексы; HtM-режим,
+  Радар перекладки, чипы A/B/C/R.
+- **График** — свечи 25+ инструментов (индексы, валюты, КБД, акции, секторы ICS),
+  индикаторы (базовые + Pro 5-Axis), «Сигналы», рисунки (тренд/канал/фибо),
+  **Тестер стратегий**, минутный живой бар.
+- **Книга прогнозов** — прогнозы/наблюдения с Brier-скорингом.
+
+Подробно: `README.md`; источники данных — `docs/data-sources.md`.
 
 ## 2. Стек (фактический, из `package.json` и исходников)
 
 | Слой | Технологии |
 |---|---|
-| Фронт | **Vite 8 + TypeScript 7** (strict) + **Vue 3** (`@vitejs/plugin-vue`): калькуляторы, советник, «Портфель», «Рынок», «Книга», «График» — SFC + композаблы в `src/app/` |
-| Бэк | **Node 22 + Express 4** на TypeScript (`server/server.ts`), компилируется в CJS `dist/server/server.js`, порт `process.env.PORT \|\| 7777` |
-| Интеграции | ЦБ РФ (ставка/курсы/металлы), MOEX ISS (котировки, индексы, история, ADV), Polymarket/Metaculus (опц.); книга, светофор и портфель — SQLite |
-| Дев-режим | `npm run dev` = Vite `:5173` (HMR) + `tsx watch server/server.ts`; Vite проксирует `/api/*` → Express `:7777` |
-| Деплой | Docker multi-stage (`Dockerfile`), `docker-compose.yml`; runtime-образ = prod-deps + `dist/` |
-| Дев-зависимости | `vite`, `typescript`, `tsx`, `concurrently`, `vitest`, `@vitejs/plugin-vue`, `@types/node`, `@types/express` |
+| Фронт | **Vite 8 + TypeScript 7** (strict, `noUncheckedIndexedAccess`) + **Vue 3** (`@vitejs/plugin-vue`): 68 SFC + 30 композаблов `use*.ts`; отдельный `createApp` на блок (`src/app/mount.ts`) |
+| Бэк | **Node 22 + Express 4** на TypeScript (`server/server.ts` → CJS `dist/server/server.js`), порт `process.env.PORT \|\| 7777`; 63 модуля, доменная нарезка `chart-*`, `quote-*`, `portfolio-*`, `screener-*`, `sandbox-*`, `sector-*` |
+| Данные | ЦБ РФ (ставка/курсы/металлы/КБД), MOEX ISS (котировки, индексы, история, ADV, секторы), Yahoo/Stooq (внешние тикеры), Binance CDN (PAXG), Polymarket/Metaculus (опц.), `lightweight-charts` v5 |
+| Хранение | SQLite `better-sqlite3` (`data/invest.db`, WAL), схема — `CREATE TABLE IF NOT EXISTS` при старте; sandbox не пишет в БД (localStorage/Vue-store) |
+| Тесты | `vitest`: 84 файла / **854 теста** — `src/shared/*`, чистые/HTTP-модули `server/*`, 2 теста `src/app/*` (гигиена серий, sandbox-store) |
+| Пакетный менеджер | **pnpm** (`pnpm-lock.yaml`); команды из `package.json` работают и через `npm run …` |
+| Дев-режим | `pnpm dev` = Vite `:5173` (HMR) + `tsx watch server/server.ts`; `/api/*` проксируется на `:7777` |
+| Деплой | Docker multi-stage есть, но **не используется** (dev-only с 02.12.2026); прод — `pnpm build` + `pnpm start` |
 
 ## 3. Структура репозитория
 
 ```
-src/                          # TypeScript-исходники фронта (entrypoint: src/main.ts)
-├── shared/                   # чистая логика: tax, asset, deposit, realestate, retail-*,
-│                             #   fx/metals-channels, advisor-*, portfolio-* (profile/matrix/
-│                             #   stress/optimizer/gates/rebalance/nav), sector-rules
-├── app/                      # Vue: mount.ts, components/ — все вкладки, советник,
-│                             #   «Недвижимость», «Портфель», «Рынок», «Книга», «График»
-│                             #   (+ композаблы)
-├── ui/                       # табы, тема
-├── cbr.ts                    # fetchCbrRate/fetchCbrRateValue/fetchCbrRatesValue, CBR_RATE_INPUTS
-└── main.ts                   # entrypoint: bootstrap — стили, монтирование Vue, привязка кнопок
-server/
-├── server.ts                 # Express на TS → компилируется в dist/server/server.js
-├── db.ts                     # SQLite (better-sqlite3): forecasts/observations/sector_*
-├── forecastRoutes.ts         # REST /api/fc/* + скоринг
-├── snapshots.ts              # часовые снапшоты ЦБ/MOEX/Polymarket/Metaculus
-├── sectorRoutes.ts           # светофор /api/sector/*, недельные снапшоты
-├── sector-data.ts            # ISS: текущие значения и истории секторов
-├── portfolio-*.ts            # ledger, valuation/G8, history-matrix, rebalance, events, nav
-├── write-access.ts           # requireWriteAccess (DATA_TOKEN или loopback)
-├── market-history.ts         # market_history_daily, ADV
-└── cbr-parse.ts, http.ts, moex.ts, moex-gold.ts, score.ts
-index.html                    # корневой шаблон Vite (type=module src=/src/main.ts)
-styles.css                    # стили (импортируется в main.ts)
-vite.config.ts                # proxy /api → :7777, alias @shared/@calc
-tsconfig.json                 # фронт: strict, DOM-libs, noUncheckedIndexedAccess
-tsconfig.node.json            # сервер: NodeNext, компиляция в dist/
-Dockerfile                    # multi-stage: builder (build) → runtime (dist/ + prod-deps)
-docker-compose.yml
-docs/                         # планы задач (plan-*.md) + docs/ai/ (ролевые промпты и ТЗ)
-                              # docs/data-sources.md — реестр источников данных и логика
-                              # docs/investment-plan-v2.md — SSOT утверждённого портфеля (план v2.1)
-                              # docs/portfolio-construction-methodology.md — методика сборки портфеля
-                              # docs/tech-debt.md — реестр долга (правило §6.8)
-                              # docs/incident-log.md — журнал происшествий (разборы сбоев)
-                              # docs/audit-gemini-carbon-2026-12-10.md — внешний аудит ядра
-                              #   и стресс-тестов (не верифицирован локально)
-scripts/                      # бэктест, стресс-история, backup-db.mjs (SQLite backup + integrity_check)
+src/
+├── shared/          # 86 чистых модулей (без DOM): ядро расчётов и контракты
+│   ├── tax.ts, asset.ts, deposit.ts, realestate.ts, retail-*.ts
+│   ├── fx-channels.ts, metals-channels.ts, bonds*.ts, bond-*.ts (даты/график/NKD/XIRR/лестница)
+│   ├── advisor-*.ts, portfolio-*.ts (profile/matrix/stress/optimizer/gates/rebalance/nav/mu/…)
+│   ├── chart-*.ts, indicators*.ts, obv-*.ts, channel-trend.ts (математика «Графика»)
+│   ├── screener-*.ts, sector-rules.ts, sector-signals.ts, regime-signals.ts
+│   ├── sandbox-*.ts, quote-merge.ts, candles-aggregate.ts, format.ts, types.ts
+│   └── __tests__/  # 56 файлов юнит-тестов
+├── app/
+│   ├── mount.ts      # createApp на каждый корень (#bank-root … #screener-root)
+│   ├── api-client.ts # fetch с AbortController/таймаутом
+│   ├── components/   # SFC всех вкладок + композаблы use*.ts + хелперы chart-*.ts
+│   │   └── ui/       # ToastHost и общие UI-компоненты
+│   └── __tests__/    # chart-series-hygiene, sandbox-store
+├── styles/           # 21 CSS-файл по доменам (tokens/base/layout/…/chart-*)
+├── ui/               # tabs.ts, theme.ts, toast.ts
+└── main.ts           # bootstrap: стили → монтирование Vue-блоков → табы/тема
+server/               # 63 модуля
+├── server.ts              # сборка Express: CBR/MOEX/золото + регистрация роутеров
+├── db.ts, snapshots.ts, market-history.ts, backups.ts, http.ts
+├── forecastRoutes.ts, score.ts                # Книга прогнозов
+├── sectorRoutes.ts, sector-data.ts, sector-candles.ts, sector-payload.ts
+├── chartRoutes.ts, chart-feed.ts, chart-store.ts, chart-schema.ts,
+│   chart-cbr.ts, chart-cbr-parse.ts, chart-moex.ts, chart-zcyc-deepen.ts,
+│   chart-drawings.ts, chart-scheduler.ts, chart-session.ts, tv-candles.ts,
+│   external-candles*.ts
+├── quoteRoutes.ts, quote-providers.ts, quote-routing.ts, quote-scheduler.ts,
+│   quote-slow-lane.ts, quote-iss-parse.ts
+├── screener-routes.ts, screener-iss.ts, screener-parse.ts, screener-equities-iss.ts
+├── sandbox-routes.ts, sandbox-iss.ts, sandbox-bond-iss.ts
+├── portfolio-*.ts (routes/store/schema/validate/valuation/g8/prices/rebalance/events/nav)
+├── history-matrix.ts, walkforward-routes.ts
+├── profile-routes.ts, write-access.ts, write-session.ts
+├── bonds.ts, moex.ts, moex-gold.ts, cbr-parse.ts
+└── __tests__/    # 26 файлов
+index.html             # 13 табов + корни монтирования + каркас (sidebar/topbar)
+vite.config.ts         # proxy /api → :7777, alias @shared
+tsconfig.json          # фронт: strict, DOM-libs, noUncheckedIndexedAccess
+tsconfig.node.json     # сервер: NodeNext → dist/
+docs/                  # SSOT плана, методика, ТЗ, реестры, ролевые промпты
+scripts/               # backtest*, stress_history*, backup-db.mjs, cleanup-corrupt-drawings.mjs
 ```
+
+**Таблицы SQLite:** `forecasts`, `observations`, `sector_indicators`, `sector_events`,
+`policy_versions`, `portfolio_lots`, `portfolio_transactions`, `portfolio_nav`,
+`rebalance_confirmations`, `market_history_daily`, `chart_candles_daily`,
+`chart_drawings`, `chart_feed_meta`.
 
 ## 4. ⚠️ Чего в проекте НЕТ (не галлюцинируй эти инструменты)
 
-Этого **нет** (и ссылки на это в промптах/ТЗ — критический дефект):
+- **Миграция UI завершена:** все 13 экранов на Vue 3 (SFC + композаблы). **React/Svelte
+  в чужих ТЗ — дефект; Vue 3 — действующий стек.**
+- ORM и миграционного фреймворка: только `better-sqlite3`, схема создаётся кодом при старте.
+- ESLint, Prettier (форматирование ручное), CI/CD (`.github/` нет), Sonar, coverage,
+  e2e (Playwright — только ad-hoc смоки в `.playwright-mcp/`, не в CI).
+- Тест-раннера для **Vue-компонентов**; `vitest` покрывает чистые `src/shared/*`, модули
+  `server/*` (включая HTTP-роуты) и два `src/app/*`-теста.
+- i18n-фреймворка и логгера (Pino/Winston) — только `console.*`.
+- `.env`, секретов, API-ключей — всё состояние публичное, кроме серверных исключений:
+  `DATA_TOKEN` (запись/сессии), `METACULUS_TOKEN` (Forecast Book), `PROFILE_*`
+  (приватный профиль владельца — только серверный `.env`, отдаётся через `GET /api/profile`).
 
-- **Миграция UI завершена:** все экраны на Vue 3 (SFC + композаблы, отдельный `createApp`
-  на блок), TD-11 закрыт. **React/Svelte в чужих ТЗ — дефект; Vue 3 — действующий стек.**
-- ORM и миграционного фреймворка: хранилище — `better-sqlite3` (`data/invest.db`, WAL),
-  схема создаётся `CREATE TABLE IF NOT EXISTS` при старте сервера
-- ESLint, Prettier (форматирование — ручное); `tsconfig` **есть**, но только для TS-компиляции
-- Тест-раннера для **Vue-компонентов (калькуляторы и советник) и сервера**; `vitest`
-  покрывает чистые `src/shared/*` и `server/*` (442 теста на 10.12.2026; TD-4 закрыт 02.12.2026); e2e и coverage нет
-- CI/CD (`.github/` отсутствует), Sonar, depcruise, Codegraph MCP
-- `.env`, секретов, API-ключей — **всё состояние публичное**, кроме исключений на сервере:
-  `DATA_TOKEN` (запись в SQLite), `METACULUS_TOKEN` (решение владельца 02.12.2026, Forecast
-  Book) и приватного профиля владельца `PROFILE_*` (точные суммы капитала/резерва/ИИС-3/
-  изъятий/цели — только серверный `.env`, вне git, `public/` и клиентского бандла;
-  отдаются только через `GET /api/profile` по границе доступа)
-- i18n-фреймворка, логгера (Pino/Winston) — только голый `console.*`
-
-> **Историческая справка:** до миграции (см. `docs/plan-vite-ts-migration.md`) проект был на
-> vanilla-JS без сборщика. TS/Vite теперь **разрешены и активны** — не отвергай их на ревью.
-
-## 5. Команды (только РЕАЛЬНО работающие)
+## 5. Команды (только реально работающие)
 
 | Действие | Команда | Что проверяет |
 |---|---|---|
-| Дев | `npm run dev` | Vite `:5173` (HMR) + tsx-watch сервер `:7777`; `/api` проксируется |
-| Сборка | `npm run build` | `vite build` (фронт → `dist/`) + `tsc` (сервер → `dist/server/`) |
-| Запуск (прод) | `npm start` (=`node dist/server/server.js`) | сервер на :7777, раздаёт `dist/` + `/api/*` |
-| Бэкап БД | `npm run db:backup` | online-копия SQLite + `integrity_check`, ротация `BACKUP_KEEP` |
-| Проверка типов | `npm run typecheck` / `npm run typecheck:node` | TS strict на фронте / сервере — **главный статический шлюз** |
-| Тесты | `npm test` (=`vitest run`) | 438 тестов на `src/shared/*` и чистые `server/*` (на 10.12.2026): `tax`, `asset`, `fx-channels`, `retail-tax`, `advisor`, `deposit`, `bonds`, `bonds-v2`, `bond-moex`, `bond-board`, `bond-ladder`, `bond-ladder-rung`, `bond-ladder-modes`, `retail-metrics`, `metals-channels`, `realestate`, `sector-rules`, `portfolio-profile`, `portfolio-stats`, `portfolio-presets`, `portfolio-mu`, `portfolio-projection`, `portfolio-stress`, `portfolio-optimizer`, `portfolio-gates`, `portfolio-gate-inputs`, `portfolio-gates-run`, `portfolio-rebalance`, `portfolio-nav`, `advisor-stress-presets` (TD-4) |
-| Сборка образа | `docker build .` | **не используется** в текущем режиме (dev-only с 02.12.2026); только по отдельной задаче о деплое |
-| Smoke эндпоинтов | `curl -s localhost:7777/api/cbr-key-rate` и `/api/cbr-rates`, `/api/cbr-metals` | ручная проверка прокси |
+| Дев | `pnpm dev` | Vite `:5173` (HMR) + tsx-watch `:7777`; `/api` проксируется |
+| Сборка | `pnpm build` | `vite build` (фронт → `dist/`) + `tsc` (сервер → `dist/server/`) |
+| Запуск (прод) | `pnpm start` | один процесс `:7777`, статика `dist/` + `/api/*` |
+| Типы (фронт) | `pnpm typecheck` | TS strict по `src/` (**не проверяет `<script setup>` и шаблоны `.vue`** — см. §12) |
+| Типы (сервер) | `pnpm typecheck:node` | TS strict по `server/` |
+| Тесты | `pnpm test` (=`vitest run`) | **854 теста / 84 файла** (ориентир на 14.12.2026, ~65 с; сверяй прогон) |
+| Точечно | `pnpm test <путь>` | прогон одного файла |
+| Бэкап БД | `pnpm db:backup` | online-копия SQLite + `integrity_check`, ротация `BACKUP_KEEP` |
+| Smoke API | `curl -s localhost:7777/api/cbr-key-rate`, `/api/quotes`, `/api/sector/traffic-light` | ручная проверка прокси |
+| Docker | `docker build .` | **не требуется** (dev-only); только по явной задаче о деплое |
 
-`npm test` = `vitest run`; тесты покрывают **чистые функции** `src/shared/*` (расчётное ядро).
-Vue-компоненты и серверные `/api/*` тестами не покрыты → их изменения проверяются
-**ручными кейсами** (входные числа → ожидаемые суммы) и `npm run typecheck`.
-При правке расчётной логики: сначала тест (кейс с ожидаемым числом), затем код — тест
-не подгонять под текущее поведение, а расхождение оформлять находкой (§6.7).
+`npm run <script>` — эквивалент. Тесты покрывают **чистые функции** и серверные модули;
+Vue-компоненты проверяются `typecheck` (осторожно: слепое пятно `.vue`), `build` и ручными
+кейсами (входные числа → ожидаемые суммы). При правке расчётной логики: сначала тест
+(кейс с ожидаемым числом), затем код — тест не подгонять под текущее поведение,
+расхождение оформлять находкой (§6.8).
 
 ## 6. Конвенции кода (Hard rules)
 
 1. **Размер:** новый/изменённый файл **< 300 строк**, функция **< 80 строк** — иначе реджект.
-   Все модули `src/` < 300 строк (крупнейшие: `app/components/useAdvisor.ts` 247,
-   `app/components/useCurrencyCalculator.ts` 236).
-2. **Чистая бизнес-логика.** Функции-расчётчики (`calculateTax`, `calculateAssetRoundTrip`,
-   `calculateRetailMetrics`) принимают число/объект, возвращают типизированный объект и **не трогают**
-   `document.*`. Образец — `src/shared/tax.ts`, `src/shared/asset.ts`. DOM читается/пишется
-   только в Vue-компонентах через `ref`/`v-model` (прямого `document.*` нет).
-3. **DOM-ID не используется как контракт.** `index.html` содержит только табы и корни
-   монтирования (`#bank-root`, `#retail-root`, `#currency-root`, `#metals-root`,
-   `#advisor-root`); id внутри компонентов служат лишь для `label for` и не читаются
-   из JS — данные идут через `ref`/`v-model`.
-4. **Магические числа → именованные константы** вверху модуля. Образец: `TAX_FREE_MAX = 1_000_000`,
-   `RATE_13 = 0.13` (`src/shared/tax.ts`). Дефолты сервера (`DEFAULT_PORT = 7777`, `cachedKeyRate = 21`,
-   `CBR_UA`, `CBR_TIMEOUT_MS`) — то же самое (`server/server.ts`).
-5. **Типы — контракт.** Все данные между слоями (server↔client, shared↔calculators) описаны
-   интерфейсами в `src/shared/types.ts` (`TaxResult`, `AssetRoundTripResult`, `CbrMetalsResponse` и др.).
+   Известные превышения-легаси: `useBondCalculator.ts` (308), `BondCalculator.vue` (303),
+   `src/styles/chart-workspace.css` (398) — не расти дальше, дробить при касании.
+2. **Чистая бизнес-логика.** Расчётчики (`calculateTax`, `calculateAssetRoundTrip`,
+   `calculateRetailMetrics`, `portfolio-*`, индикаторы `chart-*`) принимают число/объект,
+   возвращают типизированный объект и **не трогают** `document.*`/Vue. Образцы:
+   `src/shared/tax.ts`, `src/shared/asset.ts`, `src/shared/quote-merge.ts`.
+   DOM — только в Vue через `ref`/`v-model`; прямой `document.*` — в `mount.ts`/`ui/*`.
+3. **DOM-ID не контракт.** В `index.html` — табы, секции панелей и корни монтирования
+   (`#bank-root` … `#screener-root`). Внутри компонентов id служат только для `label for`
+   и не читаются из JS.
+4. **Магические числа → именованные константы** вверху модуля. Образцы: `TAX_FREE_MAX`,
+   `RATE_13` (`src/shared/tax.ts`), `DEFAULT_PORT`, `CBR_TIMEOUT_MS` (`server/`),
+   `RS_SCANNER_DAYS`, `BR_SECID_TTL_MS`.
+5. **Типы — контракт.** Межслойные данные описаны интерфейсами в `src/shared/types.ts`,
+   `portfolio-types.ts`, `screener-types.ts`, `sandbox-types.ts`, `chart-*.ts`.
    Запрещены `as any` / `@ts-ignore` — реджект на ревью.
-6. **UI-текст без хардкода вразброс** — единый объект `const UI_TEXT = {...}` (без i18n-фреймворка;
-   сейчас строки локализованы inline, централизация — future task).
-7. **Минимальный диф (ponytail-правило).** Перед сдачей ответь себе: «что в этом диффе можно
-   НЕ писать?» — переиспользуй существующие хелперы/типы/константы вместо новых; вычеркни код,
-   без которого задача работает. Но **не резать**: валидацию, обработку ошибок, таймауты внешних
-   вызовов, доступность. Код мал, потому что необходим, — не «загольфен».
-8. **Осознанные упрощения — маркер `shortcut:` (ponytail-debt).** Пошёл на компромисс (отложенная
-   ветка, временный хак, «проще, но хуже») — оставь в коде комментарий
-   `// shortcut: <что и почему> → docs/tech-debt.md` и заведи/обнови запись в `docs/tech-debt.md`
-   (реестр: `grep -rn "shortcut:" src/ server/`). Упрощение без записи в реестре — потерянный
-   долг, дефект на ревью.
+6. **UI-текст** — единый объект `UI_TEXT`/`SECTOR_LABELS_RU` и т.п. в модуле, без
+   разбросанного хардкода (i18n-фреймворка нет).
+7. **Минимальный диф (ponytail-правило).** Спроси: «что можно НЕ писать?» — переиспользуй
+   существующие хелперы/типы/константы. Не резать: валидацию, обработку ошибок, таймауты
+   внешних вызовов, доступность.
+8. **Осознанные упрощения — маркер `shortcut:` (ponytail-debt).** Комментарий
+   `// shortcut: <что и почему> → docs/tech-debt.md` + запись в `docs/tech-debt.md`
+   (реестр: `grep -rn "shortcut:" src/ server/`). Упрощение без записи — потерянный долг.
 
 ## 7. Запреты (редижект на ревью)
 
-- `alert()` в продакшен-путях (валидация форм) → заменить на inline-сообщение в DOM.
-- `element.innerHTML = ...` с непроверенным/пользовательским/внешним контентом.
-- `fetch(...)` без `AbortController`/таймаута — внешние вызовы могут зависнуть.
+- `alert()` в продакшен-путях → inline-сообщение/тост в UI.
+- `innerHTML`/`v-html` с непроверенным пользовательским или внешним контентом.
+- `fetch(...)` без `AbortController`/таймаута (образцы — `src/app/api-client.ts`, `server/http.ts`).
 - Тихие `.catch(() => {})` — всегда контекст или пользовательское сообщение.
 - `console.log` пользовательских данных (PII).
-- Секреты/env в `public/` — попадут в браузер. Секреты (`DATA_TOKEN`, `METACULUS_TOKEN`)
-  и приватные данные профиля владельца (`PROFILE_*`: точные суммы капитала, резерва,
-  ИИС-3, изъятий, целевой суммы, внепортфельных активов и доходов) живут только в
-  серверных env / `.env`, вне git, `public/` и клиентского бандла.
-  `.env.example` содержит только имена переменных (`DATA_TOKEN=`, `METACULUS_TOKEN=`,
-  `PROFILE_*=`) с пустыми значениями. Значения секретов и `PROFILE_*` запрещено логировать
-  (`console.*`) и сохранять в localStorage/sessionStorage; `GET /api/profile` отдаёт значения
-  из env только при валидной сессии/Bearer (если задан `DATA_TOKEN`) или с loopback
-  (если `DATA_TOKEN` не задан), с `Cache-Control: no-store`. В публичных документах
-  (`docs/`) для профиля владельца допустимы только диапазоны и доли (%) со ссылкой на env.
+- Секреты/env в `public/` и клиентском бандле. `DATA_TOKEN`, `METACULUS_TOKEN`, `PROFILE_*`
+  живут только в серверных env/`.env`, вне git, `public/`, логов и localStorage.
+  `.env.example` — только имена с пустыми значениями. `GET /api/profile` — по границе
+  доступа (`Bearer`/сессия либо loopback), `Cache-Control: no-store`.
+- Ручные `series.setData()`/пересборка ряда на живом тике «Графика» (сброс масштаба) —
+  живой бар вливается точечно (`applyLiveBarInPlace`, TD-50).
+- Запись прокси-котировок (BR/PAXG) в `chart_candles_daily` — чужая шкала (TD-49).
 
-## 8. Известные дефекты / техдолг (по приоритету)
+## 8. Известные дефекты / техдолг
 
-> История закрытия: §8.1/§8.2/§8.5/§8.3 и §8.6 закрыты миграцией на Vite+TS + предшествующими задачами.
+Реестр — `docs/tech-debt.md` (правило §6.8: `shortcut:` ↔ запись). Ниже — только
+то, что важно агенту до чтения реестра.
 
-1. ✅ ~~`fetch` к ЦБ без `AbortController`/таймаута~~ — закрыто: все 3 fetch защищены через
-   `fetchWithTimeout()` (`server/server.ts`).
-2. ✅ ~~`/api/cbr-rates` бьёт ЦБ на каждый запрос (нет кеша)~~ — закрыто: TTL-кеш + stale-fallback.
-3. ✅ ~~`showModal()` льёт строку в `innerHTML`~~ — закрыто: DOM API (`createTextNode`), XSS невозможен по построению.
-4. ⬜ Гонка `?refresh=true` на `cachedKeyRate`/`ratesCache`/`metalsCache` (параллельные запросы) —
-   low-risk для справочных данных; in-flight Promise-dedup как future task.
-5. ✅ ~~Валидация форм через `alert()`~~ — закрыто: inline-сообщения в DOM (`messageEl.textContent`).
-6. ✅ ~~`script.js` 741 строка — дробить~~ — закрыто: разбит на 11 модулей `src/` (все < 300 строк).
+1. ⬜ **TD-1:** гонка `?refresh=true` на серверных кешах ЦБ (low-risk для справочных данных).
+2. ⬜ **TD-31:** нет rate-limit на `POST /api/auth/session`.
+3. ⬜ **TD-32:** `onUnmounted` вне `setup()` в трёх модульных композаблах — cleanup не регистрируется.
+4. ⬜ **TD-33:** `apiFetchRaw` не перехватывает сетевые ошибки → необработанный rejection.
+5. ⬜ **TD-48/49/50/51:** «График» — HTML-источник КБД, прокси живого бара, точечный live-ряд,
+   зашитые дефолты OBV-iCalc (осознанные упрощения с условиями закрытия).
+6. ⬜ **TD-36…TD-47:** налоговые/портфельные упрощения (см. реестр).
 
-**Открытые (не из §8)** — вынесены в реестр `docs/tech-debt.md` (правило §6.8), дублируются здесь
-для видимости:
-- ✅ ~~`onclick="..."` → `addEventListener`~~ — закрыто 02.12.2026: inline-обработчики и
-  `window`-реестр удалены; после миграции на Vue кнопки — обработчики в SFC.`
-- ✅ ~~README и второй обзорный документ описывали старый стек~~ — закрыто 02.12.2026: обзор удалён, README переписан под Vue 3.
+Закрыто исторически (не воскрешать): `fetch` без таймаута, кеш `/api/cbr-rates`,
+`innerHTML` в модалке, `alert()` в валидации, монолит `script.js`, inline `onclick`,
+тест-каркас TD-4. Миграция на Vite+TS и Vue 3 завершена (TD-11 закрыт).
 
 ## 9. Definition of Done (обязательно для исполнителя)
 
-- [ ] `npm run typecheck` **и** `npm run typecheck:node` — exit 0 (главный статический шлюз)
-- [ ] `npm test` — все тесты зелёные (442 на 10.12.2026); при правке `src/shared/*` — добавлен кейс
-- [ ] `npm run build` succeeds → `dist/` (фронт) + `dist/server/server.js` созданы
-- [ ] dev-smoke: `pnpm dev` поднимает `:5173` и `:7777`; `GET /` = 200, `/api/*` отвечают
-      (`npm start` и прод-сервер в текущем режиме не запускаются)
-- [ ] `docker build .` — **не требуется** (dev-only с 02.12.2026); только по явной задаче о деплое
-- [ ] все 4 калькулятора пересчитывают; модалка «Показать вычисление» открывается
-- [ ] в `index.html` нет id, кроме корней монтирования; компоненты проверяются ручными кейсами
-- [ ] `grep -rn "as any\|@ts-ignore" src/ server/` → 0 (нет заглушек типов)
-- [ ] секреты только из `.env` и только на сервере (`PORT`, `DATA_DIR`, `DATA_TOKEN`,
-      `METACULUS_TOKEN`, `PROFILE_*` — секреты не отдаются в `/api`; `PROFILE_*` отдаются
-      только через `GET /api/profile` по границе доступа; значений нет в git, `public/`
-      и логах; `.env.example` — только имена без значений);
-      в git, `public/` и ответах `/api` их нет
-- [ ] для правок **расчётной логики** — ручные кейсы «входные числа → ожидаемые суммы»
-- [ ] диф минимален: проверено, что переиспользованы существующие хелперы/типы, ничего лишнего
-      не написано (§6.7)
-- [ ] все `shortcut:`-маркеры из диффа имеют записи в `docs/tech-debt.md` (§6.8)
-- [ ] реплика исполнителя заканчивается списком пропущенного и оставшихся рисков
-      (что не сделано, что не проверено, где может сломаться) — не только «всё готово»
+- [ ] `pnpm typecheck` **и** `pnpm typecheck:node` — exit 0 (главный статический шлюз)
+- [ ] `pnpm test` — все зелёные (ориентир — 854 на 14.12.2026); при правке `src/shared/*`/`server/*` — добавлен кейс
+- [ ] `pnpm build` succeeds → `dist/` + `dist/server/server.js`
+- [ ] dev-smoke: `pnpm dev` поднимает `:5173` и `:7777`; `GET /` = 200, нужные `/api/*` отвечают
+- [ ] `docker build .` — **не требуется** (dev-only); только по явной задаче о деплое
+- [ ] изменённые экраны пересчитывают; панели/модалки, выключенные по умолчанию, открываются
+      (`.vue` не проверяется `typecheck` — см. §12, смокать руками)
+- [ ] `grep -rn "as any\|@ts-ignore" src/ server/` → 0
+- [ ] секреты только из серверного `.env`; `PROFILE_*` — только `GET /api/profile`
+- [ ] расчётная логика — ручные кейсы «входные числа → ожидаемые суммы»
+- [ ] диф минимален (§6.7); все `shortcut:`-маркеры имеют записи в `docs/tech-debt.md`
+- [ ] отчёт исполнителя заканчивается списком пропущенного и оставшихся рисков
 
 ## 10. Роли (см. `docs/ai/`)
 
 | Роль | Файл | Зона |
 |---|---|---|
 | Architect & TechLead | `docs/ai/architect.md` | анализ, blast radius, ТЗ, параноид-ревью. **Кода не пишет.** |
-| Coder (исполнитель) | `docs/ai/coder.md` | пишет код строго по ТЗ архитектора. **Архитектуру не ломает.** |
-
-Эталонный ТЗ (few-shot): `docs/ai/example-spec.md`.
+| Coder (исполнитель) | `docs/ai/coder.md` | код строго по ТЗ архитектора. **Архитектуру не ломает.** |
+| Память роли | `docs/ai/ARCHLEAD-MEMORY.md` | текущая фаза, блокеры, решения |
+| Эталон ТЗ | `docs/ai/example-spec.md` | формат вывода (пути в примере — исторические) |
 
 ## 11. Migration notes (Vite + TypeScript)
 
-> Проект мигрирован с vanilla-JS на Vite 8 + TypeScript 7 (см. `docs/plan-vite-ts-migration.md`).
-> Этот раздел — для агентов, которые могут помнить старую структуру.
+- **Фронт:** `index.html` — 13 табов, панели и корни; всё внутри — Vue 3 SFC, монтируется
+  отдельными `createApp` из `src/app/mount.ts`. `src/app/vue-shim.d.ts` **обязателен**
+  (`vue-tsc` несовместим с TS 7; `.vue` типизируется шимом).
+- **Бэк:** `server/server.ts` → CJS `dist/server/server.js`; роутеры регистрируются
+  функциями `register*Routes(app)`.
+- **Dev = 2 процесса** (Vite + tsx), **prod = 1 процесс** (`pnpm start`).
+- `type="module"` → CORS на `file://`: фронт только через dev-server или собранный `dist/`.
 
-- **Фронт:** `index.html` содержит табы и корни монтирования (`#bank-root`, `#retail-root`,
-  `#currency-root`, `#metals-root`, `#realestate-root`) + секцию советника. Все четыре калькулятора — Vue 3
-  (`src/app/components/*.vue` + композаблы `use*Calculator.ts`), каждый монтируется
-  отдельным `createApp` из `src/app/mount.ts`. `src/app/vue-shim.d.ts` **обязателен**:
-  `vue-tsc` несовместим с TS 7, поэтому `.vue` типизируется шимом, а SFC проверяется сборкой.
-- **Советник на Vue** вместе с калькуляторами (`AdvisorCalculator.vue` + `useAdvisor.ts`);
-  `src/calculators/` и `src/ui/actions.ts` удалены — все кнопки живут в SFC.
-  `window`-реестра и inline `onclick` нет (TD-2 закрыт 02.12.2026).
-- **Бэк** — `server/server.ts`, компилируется в CJS `dist/server/server.js`.
-- **Dev = 2 процесса:** Vite `:5173` (HMR) + `tsx watch` сервер `:7777`, `/api/*` проксируется.
-  **Prod = 1 процесс:** `npm build` → `dist/`, `npm start` раздаёт статику + `/api/*`.
-- **`type="module"` = CORS на `file://`** — фронт работает только через dev-server или
-  собранный `dist/`, не через прямой `file://`-доступ.
+## 12. Карта подсистем и инварианты (перед правкой — прочти свой раздел)
+
+**«График» (`chart-*`).**
+- Данные: `server/chart-feed.ts` (ЦБ/MOEX), `external-candles*` (Yahoo→Stooq),
+  `chart-cbr.ts` (КБД, HTML), `tv-candles.ts` (TV-источник), история в `chart_candles_daily`.
+- Рисунки: `chart_drawings` + `src/shared/chart-drawings-projection.ts` — проекция
+  **по времени**, не по индексу (иначе смещение при смене TF/тикера).
+- Живой бар: `quote-*` (fast 1 мин / slow 10 мин), слияние `quote-merge.ts` точечно.
+- Индикаторы: `indicators.ts` (базовые), `indicators-pro.ts` + `obv-icalc.ts` +
+  `chart-trend-indicators.ts` (Pro 5-Axis), сигналы `chart-signal-guide.ts`.
+- Тестер: `chart-backtest*.ts`; метрики — IS/OOS, Sharpe/Sortino, MAR (полировка — Этап B).
+- **Слепое пятно TS 7:** `<script setup>`/шаблоны `.vue` не проверяются `typecheck`.
+  Нетривиальную сборку данных выносить в `.ts`; не использовать позиционные кортежи;
+  после правки `.vue` смокать выключенные тумблеры и модалки.
+
+**Котировки (`quote-*`).** `quote-routing.ts` — выбор источника; прокси BR/PAXG не
+пишутся в историю; снимок ISS с датой выходного отбрасывается (`toTradingDay`);
+батчи изолированы (`safeBatch`).
+
+**Скринер (`screener-*`).** `screener-routes.ts` → ISS (`screener-iss.ts`,
+`screener-equities-iss.ts`) → чистые расчёты `src/shared/screener-*.ts`; HtM-гейты
+`screener-htm.ts`, реестры `screener-registry.ts`/`screener-equity-registry.ts`.
+
+**Светофор (`sector-*`).** Базовый слой `sector-rules.ts`; Pro-слой `sector-signals.ts`
+поверх (дополняет, не заменяет); OHLC-кеш `server/sector-candles.ts` (плоские бары
+TR-индексов `O=H=L=C`); провизорность при `N/180`.
+
+**Портфель (`portfolio-*`).** Политики + лоты + транзакции + NAV; запись — `requireWriteAccess`;
+оценка — `portfolio-prices.ts` (fallback на цену покупки + `stale`); G8 —
+`portfolio-g8.ts`; sandbox — без БД, отдельный store.
+
+**Советник (`advisor-*`).** μ — `portfolio-mu.ts`; гейты — `portfolio-gates*.ts`
+(эталон политики — v2.8, id 14); оптимизатор — `portfolio-optimizer.ts`. Налоги —
+`advisor-tax.ts` (ИИС-3, прогрессия).
+
+**Книга прогнозов (`forecastRoutes.ts`, `score.ts`).** Запись — `requireWriteAccess`
+(`DATA_TOKEN` или loopback); Brier — серверный скоринг.
