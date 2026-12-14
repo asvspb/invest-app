@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, type AxisState, type InsightKind, type SignalReport } from "vue";
 import { AXIS_LABELS, type AxisId } from "@shared/chart-indicator-guide-text";
+import { VOLATILITY_REGIME_LABELS } from "@shared/chart-signal-guide";
 
 const props = defineProps<{ report: SignalReport; flags: Record<string, boolean> }>();
 const emit = defineEmits<{ toggle: [toggleId: string]; close: [] }>();
@@ -28,6 +29,7 @@ const axes = computed(() => props.report.axes);
 function axisLabel(id: AxisId): string { return AXIS_LABELS[id]; }
 function showLabel(axis: AxisState): string { return SHOW_LABEL[axis.toggleId] ?? axis.toggleId; }
 function axisBadge(axis: AxisState): string {
+  if (axis.role === "modifier") return "Режим · риск";
   return axis.role === "filter" ? "Фильтр · 10%" : `${axis.weightPct}%`;
 }
 </script>
@@ -39,7 +41,7 @@ function axisBadge(axis: AxisState): string {
       <span class="tv-sig-verdict">{{ report.verdictText }}</span>
       <button type="button" class="tv-sig-close" aria-label="Закрыть разбор сигналов" @click="emit('close')">✕</button>
     </div>
-    <div class="tv-sig-count">Согласованность: {{ report.availableAxes }} из {{ axes.length }} осей · Баланс: {{ report.weightedScorePct > 0 ? "+" : "" }}{{ report.weightedScorePct }} %</div>
+    <div class="tv-sig-count">Согласованность: {{ report.availableAxes }} из {{ axes.length }} осей · Баланс: {{ report.weightedScorePct > 0 ? "+" : "" }}{{ report.weightedScorePct }} %<template v-if="report.volatilityRegime"> · Режим · риск: {{ VOLATILITY_REGIME_LABELS[report.volatilityRegime] }}</template></div>
     <div v-if="report.stopLevel" class="tv-sig-card tv-sig-kind-warning">
       <div class="tv-sig-card-title">Уровень отмены идеи (Pro Supertrend)</div>
       <p>{{ stopLevelText }}<template v-if="report.donchianPosPct !== null"> · DC {{ Math.round(report.donchianPosPct) }} %</template><template v-if="report.isSqueeze"> · Squeeze</template></p>

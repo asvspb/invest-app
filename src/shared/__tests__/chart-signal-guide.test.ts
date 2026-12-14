@@ -4,7 +4,7 @@ import { atrPro, rsiPro, volumePro } from "../indicators-pro";
 import { calculateObvICalc } from "../obv-icalc";
 import { buildSignalReport, evaluateAxisStates, isFlatMarket } from "../chart-signal-guide";
 import { evaluateConfluence, type ConfluenceContext } from "../chart-confluence";
-import { overallVerdict } from "../chart-confluence";
+import { isExtremeOverheat, overallVerdict } from "../chart-confluence";
 import { weightedScorePct } from "../chart-signal-guide";
 import { AXIS_WEIGHTS } from "../chart-signal-guide";
 
@@ -30,7 +30,7 @@ function baseCtx(over: Partial<ConfluenceContext>): ConfluenceContext {
   return {
     axes: [], close: 100, ema: 99, sma200v: 90, rsi: 60, rsiSlope: 1, rsi20Ago: 58, close20Ago: 95,
     maxHigh20: 105, minLow20: 90, distAtr: 0.5, volRank: 40, isFlat: false,
-    hasVolume: true, volumeTone: "bullish", obvZScore: 0.8, rvol: 1.2,
+    hasVolume: true, volumeTone: "bullish", flowZScore: 0.8, rvol: 1.2,
     supertrend: null, donchian: null, bb: null, mansfieldPct: null, ...over,
   };
 }
@@ -41,7 +41,7 @@ describe("evaluateConfluence — 7 правил", () => {
     expect(evaluateConfluence(baseCtx({ axes, rsi: 60 })).map((i) => i.id)).toContain("confirmed_uptrend");
   });
   it("healthy_pullback: откат к EMA20, RSI 40–54, деньги не уходят", () => {
-    const ctx = baseCtx({ sma200v: 90, close: 98, ema: 99, distAtr: -0.3, rsi: 45, obvZScore: 0 });
+    const ctx = baseCtx({ sma200v: 90, close: 98, ema: 99, distAtr: -0.3, rsi: 45, flowZScore: 0 });
     expect(evaluateConfluence(ctx).map((i) => i.id)).toContain("healthy_pullback");
   });
   it("overheated_chase: distAtr > 2 в бычьем тренде", () => {
@@ -104,16 +104,17 @@ describe("Роль объёма — мягкий фильтр ~10% (Этап к�
       role: id === "volume" ? "filter" : "primary", tone: tone as never, title: "", detail: "",
     })) as never;
 
-  it("AXIS_WEIGHTS: сумма 100, volume = 10 и role = filter", () => {
+  it("AXIS_WEIGHTS: направленная сумма 85, volatility = 0 (modifier), volume = 10 (filter)", () => {
     const sum = Object.values(AXIS_WEIGHTS).reduce((a, b) => a + b, 0);
-    expect(sum).toBe(100);
+    expect(sum).toBe(85);
     expect(AXIS_WEIGHTS.volume).toBe(10);
+    expect(AXIS_WEIGHTS.volatility).toBe(0);
   });
   it("confirmed_uptrend проходит при нейтральном объёме, блокируется при оттоке", () => {
     const axes = withAxes({ trend: "bullish", volume: "neutral" });
-    expect(evaluateConfluence(baseCtx({ axes, rsi: 60, obvZScore: 0, volumeTone: "neutral" })).map((i) => i.id)).toContain("confirmed_uptrend");
+    expect(evaluateConfluence(baseCtx({ axes, rsi: 60, flowZScore: 0, volumeTone: "neutral" })).map((i) => i.id)).toContain("confirmed_uptrend");
     const bear = withAxes({ trend: "bullish", volume: "bearish" });
-    expect(evaluateConfluence(baseCtx({ axes: bear, rsi: 60, obvZScore: -0.8, volumeTone: "bearish" })).map((i) => i.id)).not.toContain("confirmed_uptrend");
+    expect(evaluateConfluence(baseCtx({ axes: bear, rsi: 60, flowZScore: -0.8, volumeTone: "bearish" })).map((i) => i.id)).not.toContain("confirmed_uptrend");
   });
   it("hidden_accumulation не срабатывает от одного OBV при rsiSlope <= 0", () => {
     const axes = withAxes({ trend: "bearish", volume: "bullish" });
@@ -194,5 +195,101 @@ describe("SignalReport — устойчивость", () => {
     const rep = report(zigzagPullback(series(Array.from({ length: 200 }, (_, i) => 50 + i * 0.4))), false);
     expect(rep.verdict).toBe("bullish");
     for (const axis of rep.axes) expect([axis.title, axis.detail].join(" ")).not.toMatch(/NaN/);
+  });
+});
+
+describe("Ремедиация 5-Axis A2 (fix A01–A08, F9–F13)", () => {
+  const mkAxes = (over: Record<string, string>): never =>
+    Object.entries(over).map(([id, tone]) => ({
+      id, toggleId: id, weightPct: AXIS_WEIGHTS[id as keyof typeof AXIS_WEIGHTS],
+      role: id === "volume" ? "filter" : id === "volatility" ? "modifier" : "primary",
+      tone: tone as never, title: "", detail: "",
+    })) as never;
+
+  it("A.3.4: 4 направленные bullish + volatility caution → 100; 3 neutral + volume bullish → 12; caution в знаменателе (40/85 → 47)", () => {
+    expect(weightedScorePct(mkAxes({ trend: "bullish", momentum: "bullish", rs: "bullish", volume: "bullish", volatility: "caution" }))).toBe(100);
+    expect(weightedScorePct(mkAxes({ trend: "neutral", momentum: "neutral", rs: "neutral", volume: "bullish" }))).toBe(12);
+    expect(weightedScorePct(mkAxes({ trend: "bullish", momentum: "caution", rs: "neutral", volume: "neutral" }))).toBe(47);
+  });
+
+  /** Ось RS на изолированных входах: 25 баров (тренд доступен), RS-ряд и Mansfield заданы. */
+  function rsAxisTone(rsValues: number[], mansfieldPct: number | null): string | undefined {
+    const candles = series(Array.from({ length: 25 }, (_, i) => 100 + (i % 2)));
+    const axes = evaluateAxisStates({
+      candles, ema20: calculateEMA(candles, 20), sma50: calculateSMA(candles, 50), sma200: calculateSMA(candles, 200),
+      rsi: [], atr: [], volume: [], obv: null,
+      rs: rsValues.map((v, i) => ({ date: `r${i}`, value: v })),
+      mansfieldRs: mansfieldPct === null ? [] : [{ date: "r20", ratio: 1, ratioSma: 1, mansfieldPct }],
+    });
+    return axes.find((a) => a.id === "rs")!.tone;
+  }
+  const rsUp = (pct: number): number[] => [...Array(20).fill(100), 100 * (1 + pct / 100)];
+  it("A.3.5: mansfield −5, rsDelta +3 → neutral (восстановление отставшего)", () => {
+    expect(rsAxisTone(rsUp(3), -5)).toBe("neutral");
+  });
+  it("A.3.5: mansfield +4, rsDelta +2 → bullish (устойчивое лидерство)", () => {
+    expect(rsAxisTone(rsUp(2), 4)).toBe("bullish");
+  });
+  it("A.3.5: mansfield +4 при rsDelta ≤ 0 → neutral (лидерство ослабевает)", () => {
+    expect(rsAxisTone(rsUp(-1), 4)).toBe("neutral");
+  });
+  it("A.3.5: фолбэк без mansfield: rsDelta −3 → bearish", () => {
+    expect(rsAxisTone(rsUp(-3), null)).toBe("bearish");
+  });
+
+  /** Ось импульса с заданным RSI в выбранном режиме рынка. */
+  function momentumTone(rsiValue: number, mode: "bull" | "bear" | "neutral"): string | undefined {
+    const candles = series(Array.from({ length: 25 }, (_, i) => 100 + (i % 2)));
+    const emaVals = mode === "bull" ? 100 : mode === "bear" ? 80 : 90;
+    const sma50Vals = mode === "bear" ? 90 : 90;
+    const sma200 = mode === "neutral" ? [] : calculateSMA(series(Array.from({ length: 25 }, () => (mode === "bull" ? 90 : 120))), 200);
+    const axes = evaluateAxisStates({
+      candles, ema20: candles.map((c) => ({ date: c.date, value: emaVals })), sma50: candles.map((c) => ({ date: c.date, value: sma50Vals })),
+      sma200, rsi: [{ date: "r", value: rsiValue, signal: rsiValue, slope: 0 }], atr: [], volume: [], obv: null, rs: [],
+    });
+    return axes.find((a) => a.id === "momentum")!.tone;
+  }
+  it("A.3.6: границы RSI бычьего режима: 75→caution, 55→bullish, 40→neutral, 39.9→bearish", () => {
+    expect(momentumTone(75, "bull")).toBe("caution");
+    expect(momentumTone(74.9, "bull")).toBe("bullish");
+    expect(momentumTone(55, "bull")).toBe("bullish");
+    expect(momentumTone(54.9, "bull")).toBe("neutral");
+    expect(momentumTone(40, "bull")).toBe("neutral");
+    expect(momentumTone(39.9, "bull")).toBe("bearish");
+  });
+  it("A.3.6: границы медвежьего режима: 58→caution, 57.9→bearish, 30→caution, 30.1→bearish", () => {
+    expect(momentumTone(58, "bear")).toBe("caution");
+    expect(momentumTone(57.9, "bear")).toBe("bearish");
+    expect(momentumTone(30, "bear")).toBe("caution");
+    expect(momentumTone(30.1, "bear")).toBe("bearish");
+  });
+  it("A.3.6: нейтральный режим: 70→caution, 60→neutral, 60.1→bullish, 40→neutral, 39.9→bearish, 30→caution", () => {
+    expect(momentumTone(70, "neutral")).toBe("caution");
+    expect(momentumTone(69.9, "neutral")).toBe("bullish");
+    expect(momentumTone(60, "neutral")).toBe("neutral");
+    expect(momentumTone(40, "neutral")).toBe("neutral");
+    expect(momentumTone(39.9, "neutral")).toBe("bearish");
+    expect(momentumTone(30.1, "neutral")).toBe("bearish");
+    expect(momentumTone(30, "neutral")).toBe("caution");
+  });
+
+  it("A.3.7: healthy_pullback — distAtr −2.5 → false; isFlat → false; −0.5 + ST вверх → true", () => {
+    expect(evaluateConfluence(baseCtx({ close: 98, distAtr: -2.5, rsi: 45 })).map((i) => i.id)).not.toContain("healthy_pullback");
+    expect(evaluateConfluence(baseCtx({ close: 98, distAtr: -0.5, rsi: 45, isFlat: true })).map((i) => i.id)).not.toContain("healthy_pullback");
+    expect(evaluateConfluence(baseCtx({
+      close: 98, distAtr: -0.5, rsi: 45, supertrend: { value: 95, dir: 1 },
+    })).map((i) => i.id)).toContain("healthy_pullback");
+  });
+
+  it("A.3.8: true_breakout + distAtr 2.2 → bullish; distAtr 3.5 → caution", () => {
+    const axes = mkAxes({ trend: "bullish" });
+    const mkCtx = (dist: number) => baseCtx({
+      axes, supertrend: { value: 95, dir: 1 }, donchian: { bullBreak: true, posPct: 100 }, rvol: 1.5, distAtr: dist,
+    });
+    const ok = evaluateConfluence(mkCtx(2.2));
+    expect(ok.map((i) => i.id)).toContain("true_breakout");
+    expect(overallVerdict(axes, ok, isExtremeOverheat(mkCtx(2.2))).verdict).toBe("bullish");
+    const hot = evaluateConfluence(mkCtx(3.5));
+    expect(overallVerdict(axes, hot, isExtremeOverheat(mkCtx(3.5))).verdict).toBe("caution");
   });
 });
