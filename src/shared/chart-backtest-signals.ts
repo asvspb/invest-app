@@ -129,7 +129,7 @@ export function signalAt(i: number, candles: Candle[], ctx: SignalCtx, config: B
     config.entrySystem === "combined" || config.entrySystem === system;
   const breakoutSignal = config.entryMode === "supertrend"
     ? st.flipped && st.dir === 1
-    : dc.bullBreak || (st.flipped && st.dir === 1);
+    : config.entryMode === "donchian55" ? dc.bullBreak : dc.bullBreak || (st.flipped && st.dir === 1);
   const breakoutLong = breakoutSignal && st.dir === 1 && rvolOk && flatBreakOk && useSystem("breakout");
   const pullbackLong = sma200Long && st.dir === 1 && ema !== null
     && (candles[i]!.low <= ema * 1.005 || (distAtr !== null && Math.abs(distAtr) <= 0.8)) && close > ema
@@ -145,7 +145,7 @@ export function signalAt(i: number, candles: Candle[], ctx: SignalCtx, config: B
     const rsShort = !config.useRsFilter || mansfieldPct === null || mansfieldPct < 0;
     const breakoutShortSignal = config.entryMode === "supertrend"
       ? st.flipped && st.dir === -1
-      : dc.bearBreak || (st.flipped && st.dir === -1);
+      : config.entryMode === "donchian55" ? dc.bearBreak : dc.bearBreak || (st.flipped && st.dir === -1);
     const breakoutShort = breakoutShortSignal && st.dir === -1 && rvolOk && flatBreakOk && useSystem("breakout");
     const pullbackShort = sma200Short && st.dir === -1 && ema !== null
       && (candles[i]!.high >= ema * 0.995 || (distAtr !== null && Math.abs(distAtr) <= 0.8)) && close < ema

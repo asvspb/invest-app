@@ -81,6 +81,13 @@ describe("C4: окна, склейка OOS, DSR", () => {
     expect(base.adaptive.dsr).toBeLessThanOrEqual(1);
   });
 
+  it("дневная шкала trialsSharpeVar: srDaily 0.03, nObs 4000, trials 6, var=(0.15/√252)² → 0.5 < DSR < 0.99", () => {
+    const excess = Array.from({ length: 4000 }, (_, i) => (i % 2 === 0 ? 1.03 : -0.97)); // mean 0.03, sd ≈ 1
+    const dsr = walkDsr(excess, 6, Math.pow(0.15 / Math.sqrt(252), 2));
+    expect(dsr).toBeGreaterThan(0.5);
+    expect(dsr).toBeLessThan(0.99);
+  });
+
   it("zero-leakage: мутация цен/дивидендов/RUONIA после testStart не меняет выбор профиля на train", () => {
     const cut = WFO_TRAIN_BARS;
     const mutated = candles.map((c, i) => (i >= cut

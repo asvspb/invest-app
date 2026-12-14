@@ -17,6 +17,8 @@ import type { Candle } from "./indicators";
 
 const TF: ChartTf = "D";
 export const WFO_TRAIN_BARS = 756;
+/** Прогрев индикаторов (SMA200) до начала rolling-train окна. */
+export const WFO_TRAIN_WARMUP_BARS = 250;
 export const WFO_TEST_BARS = 252;
 export const WFO_STEP_BARS = 252;
 export const WFO_MIN_HISTORY = WFO_TRAIN_BARS + WFO_TEST_BARS;
@@ -177,19 +179,25 @@ export function runChartWalkForward(
   const trainSharpes = new Map<string, number[]>();
   let idx = 0;
   for (let testStart = WFO_TRAIN_BARS; testStart + WFO_TEST_BARS <= candles.length; testStart += WFO_STEP_BARS, idx += 1) {
-    const trainCandles = candles.slice(0, testStart);
+    // Rolling train = ровно WFO_TRAIN_BARS свежих баров до testStart (+ прогрев индикаторов до trainStart).
+    const trainStart = testStart - WFO_TRAIN_BARS;
+    const warmupStart = Math.max(0, trainStart - WFO_TRAIN_WARMUP_BARS);
+    const trainCandles = candles.slice(warmupStart, testStart);
+    const trainStartDate = candles[trainStart]!.date;
     const trainLastDate = trainCandles[trainCandles.length - 1]!.date;
     const trainDivs = dividends.filter((d) => d.registryCloseDate <= trainLastDate);
     const trainRuonia = ruonia.filter((p) => p.date <= trainLastDate);
     let best: { profile: ChartWalkProfile; cfg: BacktestConfig } | null = null;
     let bestSharpe = -Infinity;
     for (const profile of WFO_DEFAULT_GRID) {
-      const cfg = { ...base, ...profile.config };
+      const profileCfg = { ...base, ...profile.config };
+      const cfg = trainStart > 0 ? { ...profileCfg, startDate: trainStartDate } : profileCfg;
       const r = runProBacktest(trainCandles, TF, cfg, {}, trainDivs, trainRuonia);
       const sr = r.metrics.sharpe;
       if (sr !== null) {
+        // DSR работает в дневной шкале: ann. Sharpe / √252.
         const list = trainSharpes.get(profile.id) ?? [];
-        list.push(sr);
+        list.push(sr / Math.sqrt(BARS_PER_YEAR));
         trainSharpes.set(profile.id, list);
       }
       if (r.metrics.totalTrades >= MIN_TRAIN_TRADES && sr !== null && sr > bestSharpe) {
