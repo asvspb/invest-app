@@ -13,12 +13,13 @@ import type { ChartTimeframe } from "@shared/candles-aggregate";
 import { DrawingsPrimitive } from "./chart-primitives";
 import { drawingColor, drawingOpacity } from "./chart-drawing-style";
 import { useDrawingStyleActions } from "./chart-drawing-style-actions";
+import { buildDrawingShapes, handleDrawingKey } from "./chart-drawing-preview";
+import { createDrawingAutoScroll } from "./chart-drag-autoscroll";
 import {
   ERROR_TEXT, applyDrawingColors, createDrawing, deleteDrawing,
-  fetchDrawings, inMainPlot, localPoint, patchDrawing, pointFromEvent,
+  fetchDrawings, inMainPlot, localPoint, patchDrawing, plotBounds, pointFromEvent,
 } from "./chart-drawing-helpers";
 import type { ChartRenderApi } from "./useChartRender";
-const BLOCKED_KEYS = new Set(["INPUT", "TEXTAREA", "SELECT"]);
 
 export interface DrawingComposableInput {
   api: Ref<ChartRenderApi | null>;
@@ -43,21 +44,28 @@ export function useChartDrawings({ api, el, ticker, barDates, tf }: DrawingCompo
 
   const readDrawingColors = (): void => applyDrawingColors(primitive);
 
-  function toPoint(event: PointerEvent): DrawingPoint | null {
-    const local = localPoint(event, el.value);
-    return local ? pointFromEvent(api.value, local, barDates.value, tf.value) : null;
+  function pointAt(x: number, y: number): DrawingPoint | null {
+    return pointFromEvent(api.value, { x, y }, barDates.value, tf.value);
   }
 
-  /** Saved drawings + the live preview of the shape being created (id ""). */
-  const shapes = computed(() => {
-    const list = drawings.value.map((d) => ({
-      id: d.id, tool: d.tool_type, points: d.points, color: drawingColor(d.style_json), fillOpacity: drawingOpacity(d.style_json),
-    }));
-    if (!tool.value || draft.value.length === 0) return list;
-    const arity = DRAWING_TOOL_POINTS[tool.value];
-    const points = cursor.value ? [...draft.value, cursor.value].slice(0, arity) : draft.value;
-    return [...list, { id: "", tool: tool.value, points, preview: true }];
+  function toPoint(event: PointerEvent): DrawingPoint | null {
+    const local = localPoint(event, el.value);
+    return local ? pointAt(local.x, local.y) : null;
+  }
+
+  /** Точка под указателем после автопрокрутки: двигает ручку или превью-курсор. */
+  function applyAutoScrollPoint(x: number, y: number): void {
+    const point = pointAt(x, y);
+    if (!point) return;
+    if (dragging) moveDraggedPoint(point);
+    else if (tool.value && draft.value.length > 0) cursor.value = point;
+  }
+
+  const autoScroll = createDrawingAutoScroll({
+    api, el, barDates, tf, onPoint: applyAutoScrollPoint,
   });
+
+  const shapes = computed(() => buildDrawingShapes(drawings.value, tool.value, draft.value, cursor.value));
 
   const selectedDrawing = computed(() => drawings.value.find((item) => item.id === selectedId.value) ?? null);
   const selectedColor = computed(() => selectedDrawing.value ? drawingColor(selectedDrawing.value.style_json) : null);
@@ -80,6 +88,7 @@ export function useChartDrawings({ api, el, ticker, barDates, tf }: DrawingCompo
   }
 
   function resetInteraction(): void {
+    autoScroll.stop();
     draft.value = [];
     cursor.value = null;
     tool.value = null;
@@ -104,35 +113,41 @@ export function useChartDrawings({ api, el, ticker, barDates, tf }: DrawingCompo
 
   function place(event: PointerEvent): void {
     const kind = tool.value;
-    if (!kind) return;
-    const point = toPoint(event);
-    if (!point) return;
+    const local = localPoint(event, el.value);
+    const point = local ? pointAt(local.x, local.y) : null;
+    if (!kind || !local || !point) return;
     const points = [...draft.value, point];
     if (points.length >= DRAWING_TOOL_POINTS[kind]) void create(points);
-    else draft.value = points;
+    else { draft.value = points; autoScroll.begin(local.x); }
   }
 
   /** Ends a drag without saving (pointercancel / Escape / unmount) and unlocks scrolling. */
   function cancelDrag(): void {
     const current = dragging;
     dragging = null;
+    autoScroll.stop();
     setScrollLock(false);
-    if (current) {
-      drawings.value = drawings.value.map((d) =>
-        d.id === current.id ? { ...d, points: savedPoints } : d);
-    }
+    if (current) drawings.value = drawings.value.map((d) => (d.id === current.id ? { ...d, points: savedPoints } : d));
   }
 
   function setScrollLock(locked: boolean): void {
     api.value?.chart.applyOptions({ handleScroll: !locked, handleScale: !locked });
   }
 
-  function startDrag(id: string, index: number): void {
+  function moveDraggedPoint(point: DrawingPoint): void {
+    const current = dragging;
+    if (!current) return;
+    drawings.value = drawings.value.map((d) =>
+      d.id === current.id ? { ...d, points: d.points.map((p, i) => (i === current.index ? point : p)) } : d);
+  }
+
+  function startDrag(id: string, index: number, x: number): void {
     const drawing = drawings.value.find((d) => d.id === id);
     if (!drawing) return;
     dragging = { id, index };
     savedPoints = drawing.points;
     setScrollLock(true);
+    autoScroll.begin(x);
   }
 
   /** Drawings live in the main plot: no points from the RS/OBV pane or the price scale. */
@@ -152,28 +167,38 @@ export function useChartDrawings({ api, el, ticker, barDates, tf }: DrawingCompo
     const handle = primitive.hitHandle(x, y);
     if (handle) {
       selectedId.value = handle.id;
-      startDrag(handle.id, handle.index);
+      startDrag(handle.id, handle.index, x);
       return;
     }
     selectedId.value = primitive.hitShape(x, y);
   }
 
   function onPointerMove(event: PointerEvent): void {
-    const point = toPoint(event);
-    if (tool.value) cursor.value = point;
-    const current = dragging;
-    if (!current || !point) return;
-    // A drag must not pull the anchor into the RS/OBV pane.
-    if (el.value && !insidePlot(event.clientX - el.value.getBoundingClientRect().left,
-      event.clientY - el.value.getBoundingClientRect().top)) return;
-    drawings.value = drawings.value.map((d) =>
-      d.id === current.id ? { ...d, points: d.points.map((p, i) => (i === current.index ? point : p)) } : d);
+    const box = el.value?.getBoundingClientRect();
+    if (!box) return;
+    const rawX = event.clientX - box.left;
+    const rawY = event.clientY - box.top;
+    if (dragging) {
+      // Ручка не уходит в RS/OBV по вертикали, но у правого края не замирает:
+      // за пределами плейта работает автопрокрутка, точка клампится в границы.
+      autoScroll.update(rawX, rawY);
+      const point = pointAt(rawX, rawY);
+      if (!point) return;
+      const bounds = plotBounds(api.value, el.value);
+      if (bounds && rawY >= 0 && rawY <= bounds.height) moveDraggedPoint(point);
+      return;
+    }
+    if (tool.value) {
+      cursor.value = toPoint(event);
+      if (draft.value.length > 0) autoScroll.update(rawX, rawY);
+    }
   }
 
   async function onPointerUp(): Promise<void> {
     const current = dragging;
     if (!current) return;
     dragging = null;
+    autoScroll.stop();
     setScrollLock(false);
     error.value = "";
     const drawing = drawings.value.find((d) => d.id === current.id);
@@ -204,17 +229,12 @@ export function useChartDrawings({ api, el, ticker, barDates, tf }: DrawingCompo
   }
 
   function onKeydown(event: KeyboardEvent): void {
-    if (BLOCKED_KEYS.has((document.activeElement?.tagName ?? ""))) return;
-    if (event.key === "Escape") {
-      if (!hasActiveInteraction()) return; // let the next handler act (e.g. exit fullscreen)
-      event.stopImmediatePropagation();
-      cancelDrag();
-      resetInteraction();
-      selectedId.value = null;
-    } else if ((event.key === "Delete" || event.key === "Backspace") && selectedId.value) {
-      event.preventDefault();
-      void removeSelected();
-    }
+    handleDrawingKey(event, {
+      active: hasActiveInteraction(),
+      selected: selectedId.value !== null,
+      onEscape: () => { cancelDrag(); resetInteraction(); selectedId.value = null; },
+      onDelete: () => void removeSelected(),
+    });
   }
 
   /** True while a tool, a selection or a drag is active — Escape belongs to drawings then. */
