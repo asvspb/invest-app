@@ -31,6 +31,8 @@ export const TQBR_BOARD = "TQBR";
 const SECID_PATTERN = /^[A-Z0-9]{1,12}$/;
 
 const ISS_HISTORY = "http://iss.moex.com/iss/history";
+/** Самая ранняя история индексов в ISS: IMOEX с 1997-09-22 (до 2002-11 — только CLOSE). */
+export const MOEX_INDEX_HISTORY_START = "1997-01-01";
 const PAGE_SIZE = 100;
 /** Предохранитель пагинации: 160 страниц ≈ 16 000 торговых дней (60+ лет). */
 const MAX_PAGES = 160;
@@ -104,14 +106,22 @@ export function parseIssHistoryPage(raw: unknown): IssHistoryPage {
     const high = row[idx.high];
     const low = row[idx.low];
     const close = row[idx.close];
-    if (![open, high, low, close].every((v) => typeof v === "number" && Number.isFinite(v))) continue;
+    if (typeof close !== "number" || !Number.isFinite(close)) continue;
+    const hasOhlc = [open, high, low].every((v) => typeof v === "number" && Number.isFinite(v));
+    // До 2002-11 индексы MOEX в ISS отдают только CLOSE (OPEN/HIGH/LOW = null):
+    // это дневное закрытие ⇒ плоский бар O=H=L=C (как у TR-индексов в секторах).
+    const closeOnly = open == null && high == null && low == null;
+    if (!hasOhlc && !closeOnly) continue;
+    const o = hasOhlc ? (open as number) : close;
+    const h = hasOhlc ? (high as number) : close;
+    const l = hasOhlc ? (low as number) : close;
     // Нулевые бары (санкционный период) и отрицательные значения — не котировки.
-    if (open <= 0 || high <= 0 || low <= 0 || close <= 0) continue;
+    if (o <= 0 || h <= 0 || l <= 0 || close <= 0) continue;
     const candle: DailyCandle = {
       date,
-      open,
-      high: Math.max(open, high, low, close),
-      low: Math.min(open, high, low, close),
+      open: o,
+      high: Math.max(o, h, l, close),
+      low: Math.min(o, h, l, close),
       close,
     };
     const volume = idx.volume >= 0 ? row[idx.volume] : undefined;

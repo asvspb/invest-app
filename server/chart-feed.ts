@@ -14,7 +14,7 @@ import {
   type DailyCandle,
 } from "../src/shared/candles-aggregate";
 import { fetchExternalByProvider, fetchExternalDaily, isExternalTicker } from "./external-candles";
-import { fetchMoexDaily, incrementalFrom, isMoexFxTicker, isMoexIndexTicker, isTqbrTicker } from "./chart-moex";
+import { fetchMoexDaily, incrementalFrom, isMoexFxTicker, isMoexIndexTicker, isTqbrTicker, MOEX_INDEX_HISTORY_START } from "./chart-moex";
 import {
   CBR_FX_SOURCE,
   CBR_ZCYC_BACKFILL_DAYS,
@@ -131,8 +131,11 @@ export function nextFetchFrom(
   firstStored: string | null,
   lastStored: string | null,
   historyDays: number,
+  deepStart: string | null = null,
 ): string {
   const start = windowStart(historyDays);
+  // Глубокая история (индексы MOEX с 1997): вызывающий передаёт её один раз, пока полнота не отмечена.
+  if (deepStart !== null) return deepStart;
   if (!lastStored) return start;
   // The cache does not reach far enough back → backfill from the window start.
   if (!reachesWindow(firstStored, historyDays)) return start;
@@ -235,7 +238,9 @@ async function loadChartSeriesInner(
     };
   }
   try {
-    const from = nextFetchFrom(firstTradeDate, lastTradeDate, historyDays);
+    // Глубокая история: индексы MOEX тянем с 1997, пока полнота не отмечена.
+    const deepStart = isMoexIndexTicker(ticker) && !historyComplete ? MOEX_INDEX_HISTORY_START : null;
+    const from = nextFetchFrom(firstTradeDate, lastTradeDate, historyDays, deepStart);
     const fresh = await fetchFresh(db, ticker, from, options.provider);
     // Провайдер КБД пишет в SQLite сам (все пять сроков за один запрос).
     const alreadyWritten = fresh.alreadyWritten === true;

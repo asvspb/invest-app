@@ -41,6 +41,28 @@ describe("chart-moex: разбор страницы ISS", () => {
     expect(page.candles[0]!.low).toBe(8);
   });
 
+  it("до 2002-11 индексы с null OHLC (только CLOSE) ⇒ плоский бар O=H=L=C", () => {
+    const page = parseIssHistoryPage({
+      history: {
+        columns: ["TRADEDATE", "OPEN", "HIGH", "LOW", "CLOSE"],
+        data: [["1997-09-22", null, null, null, 100], ["1997-09-23", null, null, null, null]],
+      },
+    });
+    expect(page.rawCount).toBe(2);
+    expect(page.candles).toHaveLength(1);
+    expect(page.candles[0]).toMatchObject({ date: "1997-09-22", open: 100, high: 100, low: 100, close: 100 });
+  });
+
+  it("частичный null (есть OPEN, нет HIGH) по-прежнему отбрасывается", () => {
+    const page = parseIssHistoryPage({
+      history: {
+        columns: ["TRADEDATE", "OPEN", "HIGH", "LOW", "CLOSE"],
+        data: [["2020-01-03", 10, null, 9, 11]],
+      },
+    });
+    expect(page.candles).toEqual([]);
+  });
+
   it("битый ответ → пустая страница без падения", () => {
     expect(parseIssHistoryPage({}).candles).toEqual([]);
     expect(parseIssHistoryPage({ history: { columns: [], data: [] } }).rawCount).toBe(0);

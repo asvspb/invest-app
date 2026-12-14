@@ -41,6 +41,15 @@ describe("chart-feed: граница догрузки", () => {
     expect(nextFetchFrom("2026-10-01", "2026-12-10", 550)).toBe(windowStart(550));
   });
 
+  it("deepStart (индексы с 1997): пустой/короткий кэш ⇒ с глубокой даты", () => {
+    expect(nextFetchFrom(null, null, 2000, "1997-01-01")).toBe("1997-01-01");
+    expect(nextFetchFrom("2007-01-11", "2026-12-10", 2000, "1997-01-01")).toBe("1997-01-01");
+  });
+
+  it("deepStart не передан ⇒ обычное правило (хвост с перекрытием)", () => {
+    expect(nextFetchFrom("1997-09-22", "2026-12-10", 2000)).toBe("2026-12-07");
+  });
+
   it("кэш без первой даты → догрузка с начала окна", () => {
     expect(nextFetchFrom(null, "2026-12-10", 550)).toBe(windowStart(550));
   });
