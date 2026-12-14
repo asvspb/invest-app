@@ -18,6 +18,8 @@ export interface ChartSeriesMeta {
  */
 export function seriesMetaFor(ticker: string): ChartSeriesMeta {
   if (isCbrZcycTicker(ticker)) return { seriesKind: "line", unit: "%" };
+  // RUSFAR — ставка о/н (% годовых): линия в процентах, как КБД.
+  if (ticker === "RUSFAR") return { seriesKind: "line", unit: "%" };
   if (isCbrFxTicker(ticker) || ticker === "MCFTR" || ticker === "MREFTR") return { seriesKind: "line", unit: "" };
   return { seriesKind: "ohlc", unit: "" };
 }

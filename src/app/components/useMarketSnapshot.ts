@@ -10,6 +10,7 @@ import type {
   CbrRatesResponse,
   MoexRateResponse,
 } from "@shared/types";
+import type { MoneyMarketPayload } from "@shared/implied-money-rate";
 
 export type Loadable<T> = {
   data: T | null;
@@ -44,6 +45,7 @@ export function useMarketSnapshot() {
   const keyRate = reactive(empty<number>());
   const cbrRates = reactive(empty<Record<string, number>>());
   const metals = reactive(empty<CbrMetalPrice>());
+  const moneyMarket = reactive(empty<MoneyMarketPayload>());
   const moex = reactive<Record<MoexCode, Loadable<number>>>(
     Object.fromEntries(MOEX_CODES.map((code) => [code, empty<number>()])) as Record<
       MoexCode,
@@ -63,7 +65,7 @@ export function useMarketSnapshot() {
   let controllers: AbortController[] = [];
 
   function markLoading(): void {
-    for (const group of [keyRate, cbrRates, metals]) {
+    for (const group of [keyRate, cbrRates, metals, moneyMarket]) {
       group.loading = true;
       group.error = null;
     }
@@ -123,6 +125,23 @@ export function useMarketSnapshot() {
     }
   }
 
+  async function loadMoneyMarket(id: number, signal: AbortSignal): Promise<void> {
+    try {
+      const data = await getJson<MoneyMarketPayload>("/api/money-market/implied", signal);
+      if (id !== refreshId) return;
+      moneyMarket.data = data;
+      moneyMarket.date = data.asOf ?? "";
+      moneyMarket.error = null;
+    } catch (err) {
+      if (id !== refreshId) return;
+      moneyMarket.error = "нет данных";
+      moneyMarket.detail = cause(err);
+      console.error("Market: implied money rate failed:", err);
+    } finally {
+      if (id === refreshId) moneyMarket.loading = false;
+    }
+  }
+
   async function loadMoex(code: MoexCode, id: number, signal: AbortSignal): Promise<void> {
     try {
       const data = await getJson<MoexRateResponse>(
@@ -153,10 +172,10 @@ export function useMarketSnapshot() {
 
     // Abort the previous round; a late answer is additionally filtered by refreshId.
     for (const controller of controllers) controller.abort();
-    // 1 key rate + 1 CBR rates + 1 metals + one per MOEX code.
-    controllers = Array.from({ length: 3 + MOEX_CODES.length }, () => new AbortController());
-    const [cbrSignal, ratesSignal, metalsSignal, ...moexSignals] = controllers;
-    if (!cbrSignal || !ratesSignal || !metalsSignal) return;
+    // 1 key rate + 1 CBR rates + 1 metals + 1 implied money rate + one per MOEX code.
+    controllers = Array.from({ length: 4 + MOEX_CODES.length }, () => new AbortController());
+    const [cbrSignal, ratesSignal, metalsSignal, moneySignal, ...moexSignals] = controllers;
+    if (!cbrSignal || !ratesSignal || !metalsSignal || !moneySignal) return;
 
     markLoading();
     refreshing.value = true;
@@ -170,6 +189,7 @@ export function useMarketSnapshot() {
       loadKeyRate(id, cbrSignal.signal),
       loadCbrRates(id, ratesSignal.signal),
       loadMetals(id, metalsSignal.signal),
+      loadMoneyMarket(id, moneySignal.signal),
       ...MOEX_CODES.map((code, i) => {
         const signal = moexSignals[i]?.signal;
         return signal ? loadMoex(code, id, signal) : Promise.resolve();
@@ -191,6 +211,7 @@ export function useMarketSnapshot() {
     keyRate,
     cbrRates,
     metals,
+    moneyMarket,
     moex,
     moexMeta,
     lastUpdated,

@@ -14,6 +14,9 @@ export const MOEX_INDEX_TICKERS = [
   "MOEXEU", "MOEXOG", "MOEXMM", "MOEXFN", "MOEXCN", "MOEXCH", "MOEXINN",
   // Индекс недвижимости (TR): плоские бары O=H=L=C, борд RTSI.
   "MREFTR",
+  // Ставка денежного рынка RUSFAR (ставка о/н по репо с НКЦ, % годовых):
+  // в ISS лежит на том же борде index, что и индексы; история — с 2018.
+  "RUSFAR",
 ] as const;
 export type MoexIndexTicker = (typeof MOEX_INDEX_TICKERS)[number];
 

@@ -4,7 +4,7 @@ import { useMarketSnapshot } from "./useMarketSnapshot";
 import SectorTrafficLight from "./SectorTrafficLight.vue";
 import SkeletonBlock from "./ui/SkeletonBlock.vue";
 
-const { MOEX_CODES, keyRate, cbrRates, metals, moex, moexMeta, lastUpdated, refreshing, refreshAll } =
+const { MOEX_CODES, keyRate, cbrRates, metals, moneyMarket, moex, moexMeta, lastUpdated, refreshing, refreshAll } =
   useMarketSnapshot();
 
 const METAL_NAMES: Record<string, string> = { Au: "Золото", Ag: "Серебро", Pt: "Платина", Pd: "Палладий" };
@@ -39,6 +39,18 @@ const moexTitle = (code: (typeof MOEX_CODES)[number]): string => {
 
 const metalPrice = (code: string): string =>
   metals.data?.[code] !== undefined ? formatDecimal(metals.data[code]) + " ₽/г" : "—";
+
+/** «1 год» / «2 года» / «5 лет». */
+const tenorWord = (years: number): string => {
+  const mod10 = years % 10;
+  const mod100 = years % 100;
+  if (mod10 === 1 && mod100 !== 11) return `${years} год`;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${years} года`;
+  return `${years} лет`;
+};
+
+const numText = (value: number | null): string =>
+  value === null ? "—" : formatDecimal(value) + " %";
 </script>
 
 <template>
@@ -121,6 +133,41 @@ const metalPrice = (code: string): string =>
         </div>
       </section>
     </div>
+
+    <section class="data-section">
+      <div class="data-section-head">
+        <h3>Денежный рынок: implied-ставка из КБД</h3>
+        <span v-if="moneyMarket.date" class="data-section-sub">КБД ЦБ · на {{ moneyMarket.date }}</span>
+      </div>
+      <p class="data-section-sub">
+        Оценка средней ставки денежного рынка на горизонт N = доходность ОФЗ (КБД) − премия за срок
+        (константа). Зеркало кривой, не прогноз.
+      </p>
+      <p v-if="moneyMarket.error" class="data-empty" :title="moneyMarket.detail">нет данных</p>
+      <div v-else-if="moneyMarket.data === null" class="table-scroll">
+        <SkeletonBlock variant="table" :rows="5" />
+      </div>
+      <div v-else class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Горизонт</th>
+              <th class="num">ОФЗ (КБД)</th>
+              <th class="num">Премия за срок</th>
+              <th class="num">Implied ставка</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in moneyMarket.data.items" :key="row.tenorYears">
+              <td>{{ tenorWord(row.tenorYears) }}</td>
+              <td class="num">{{ numText(row.ytmPercent) }}</td>
+              <td class="num">{{ formatDecimal(row.premiumPp) }} п.п.</td>
+              <td class="num">{{ numText(row.impliedPercent) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
 
     <SectorTrafficLight />
   </div>

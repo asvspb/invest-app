@@ -52,6 +52,12 @@ export const CHART_TICKER_GROUPS: ChartTickerGroup[] = [
     ],
   },
   {
+    label: "Денежный рынок",
+    items: [
+      { value: "RUSFAR", label: "RUSFAR — ставка о/н (репо с НКЦ), % годовых" },
+    ],
+  },
+  {
     label: "Акции MOEX",
     items: [
       { value: "SBER.TQBR", label: "Сбербанк (SBER)" },
