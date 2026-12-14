@@ -101,7 +101,8 @@
 ```bash
 git diff --stat            # сверь с заявленным объёмом
 pnpm typecheck && pnpm typecheck:node
-pnpm test                  # ожидается 854/854
+pnpm test                  # все зелёные; счёт — в авто-блоке AGENTS.md
+pnpm docs:check            # документация синхронна с кодом
 pnpm build
 # smoke (если трогал API):
 pnpm dev &                 # или отдельные vite + tsx watch

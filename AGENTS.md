@@ -4,9 +4,26 @@
 > (`docs/ai/*.md`), ТЗ или README конфликтует с этим файлом — **главнее этот файл**.
 > Все роли читают его целиком до начала работы.
 >
-> Сверено с кодом: 14.12.2026, 84 тест-файла / 854 теста (ориентир; сверяй `pnpm test`).
 > Хеш HEAD не фиксируется: владелец коммитит параллельно — сверяй `git log` сам.
 > При расхождении текста с кодом побеждает код — и этот файл правится.
+>
+> **Цифры ниже — только в авто-блоке.** Он генерируется `pnpm docs:sync` и проверяется
+> тестом `docs-freshness` в `pnpm test`; вручную не правится. Полная инвентаризация —
+> `docs/project-state.md`.
+
+<!-- docs:auto:start agents -->
+<!-- Сгенерировано `pnpm docs:sync` (scripts/docs-sync.ts). Не редактировать вручную. -->
+| Факт | Значение |
+|---|---|
+| Вкладки | **13** — Портфель, Советник, Облигации, Лестница, Рынок, Рейтинг, График, Книга прогнозов, Банковский, Ретейл, Валюта, Драгметаллы, Недвижимость |
+| Корни `*-root` | **14** |
+| Модули `src/shared` / `server` | **87** / **63** |
+| Vue SFC / композаблы | **68** / **30** |
+| Тест-файлы / тесты | **85 / 866 (прогон 2026-12-14)** |
+| Таблицы SQLite | **13** |
+| API-префиксы | **42** (перечень — `docs/project-state.md`) |
+| Скрипты `package.json` | `build`, `db:backup`, `dev`, `dev:client`, `dev:server`, `docs:check`, `docs:sync`, `start`, `test`, `test:watch`, `typecheck`, `typecheck:node` |
+<!-- docs:auto:end agents -->
 
 ---
 
@@ -44,11 +61,11 @@
 
 | Слой | Технологии |
 |---|---|
-| Фронт | **Vite 8 + TypeScript 7** (strict, `noUncheckedIndexedAccess`) + **Vue 3** (`@vitejs/plugin-vue`): 68 SFC + 30 композаблов `use*.ts`; отдельный `createApp` на блок (`src/app/mount.ts`) |
-| Бэк | **Node 22 + Express 4** на TypeScript (`server/server.ts` → CJS `dist/server/server.js`), порт `process.env.PORT \|\| 7777`; 63 модуля, доменная нарезка `chart-*`, `quote-*`, `portfolio-*`, `screener-*`, `sandbox-*`, `sector-*` |
+| Фронт | **Vite 8 + TypeScript 7** (strict, `noUncheckedIndexedAccess`) + **Vue 3** (`@vitejs/plugin-vue`): SFC + композаблы `use*.ts`; отдельный `createApp` на блок (`src/app/mount.ts`) |
+| Бэк | **Node 22 + Express 4** на TypeScript (`server/server.ts` → CJS `dist/server/server.js`), порт `process.env.PORT \|\| 7777`; доменная нарезка `chart-*`, `quote-*`, `portfolio-*`, `screener-*`, `sandbox-*`, `sector-*` |
 | Данные | ЦБ РФ (ставка/курсы/металлы/КБД), MOEX ISS (котировки, индексы, история, ADV, секторы), Yahoo/Stooq (внешние тикеры), Binance CDN (PAXG), Polymarket/Metaculus (опц.), `lightweight-charts` v5 |
 | Хранение | SQLite `better-sqlite3` (`data/invest.db`, WAL), схема — `CREATE TABLE IF NOT EXISTS` при старте; sandbox не пишет в БД (localStorage/Vue-store) |
-| Тесты | `vitest`: 84 файла / **854 теста** — `src/shared/*`, чистые/HTTP-модули `server/*`, 2 теста `src/app/*` (гигиена серий, sandbox-store) |
+| Тесты | `vitest`: `src/shared/*`, чистые/HTTP-модули `server/*`, `src/app/*` (гигиена серий, sandbox-store); объём — в авто-блоке |
 | Пакетный менеджер | **pnpm** (`pnpm-lock.yaml`); команды из `package.json` работают и через `npm run …` |
 | Дев-режим | `pnpm dev` = Vite `:5173` (HMR) + `tsx watch server/server.ts`; `/api/*` проксируется на `:7777` |
 | Деплой | Docker multi-stage есть, но **не используется** (dev-only с 02.12.2026); прод — `pnpm build` + `pnpm start` |
@@ -57,24 +74,24 @@
 
 ```
 src/
-├── shared/          # 86 чистых модулей (без DOM): ядро расчётов и контракты
+├── shared/          # чистые модули (без DOM): ядро расчётов и контракты
 │   ├── tax.ts, asset.ts, deposit.ts, realestate.ts, retail-*.ts
 │   ├── fx-channels.ts, metals-channels.ts, bonds*.ts, bond-*.ts (даты/график/NKD/XIRR/лестница)
 │   ├── advisor-*.ts, portfolio-*.ts (profile/matrix/stress/optimizer/gates/rebalance/nav/mu/…)
 │   ├── chart-*.ts, indicators*.ts, obv-*.ts, channel-trend.ts (математика «Графика»)
 │   ├── screener-*.ts, sector-rules.ts, sector-signals.ts, regime-signals.ts
 │   ├── sandbox-*.ts, quote-merge.ts, candles-aggregate.ts, format.ts, types.ts
-│   └── __tests__/  # 56 файлов юнит-тестов
+│   └── __tests__/  # юнит-тесты
 ├── app/
 │   ├── mount.ts      # createApp на каждый корень (#bank-root … #screener-root)
 │   ├── api-client.ts # fetch с AbortController/таймаутом
 │   ├── components/   # SFC всех вкладок + композаблы use*.ts + хелперы chart-*.ts
 │   │   └── ui/       # ToastHost и общие UI-компоненты
 │   └── __tests__/    # chart-series-hygiene, sandbox-store
-├── styles/           # 21 CSS-файл по доменам (tokens/base/layout/…/chart-*)
+├── styles/           # CSS по доменам (tokens/base/layout/…/chart-*)
 ├── ui/               # tabs.ts, theme.ts, toast.ts
 └── main.ts           # bootstrap: стили → монтирование Vue-блоков → табы/тема
-server/               # 63 модуля
+server/
 ├── server.ts              # сборка Express: CBR/MOEX/золото + регистрация роутеров
 ├── db.ts, snapshots.ts, market-history.ts, backups.ts, http.ts
 ├── forecastRoutes.ts, score.ts                # Книга прогнозов
@@ -91,13 +108,14 @@ server/               # 63 модуля
 ├── history-matrix.ts, walkforward-routes.ts
 ├── profile-routes.ts, write-access.ts, write-session.ts
 ├── bonds.ts, moex.ts, moex-gold.ts, cbr-parse.ts
-└── __tests__/    # 26 файлов
+└── __tests__/    # тесты серверных модулей
 index.html             # 13 табов + корни монтирования + каркас (sidebar/topbar)
 vite.config.ts         # proxy /api → :7777, alias @shared
 tsconfig.json          # фронт: strict, DOM-libs, noUncheckedIndexedAccess
 tsconfig.node.json     # сервер: NodeNext → dist/
-docs/                  # SSOT плана, методика, ТЗ, реестры, ролевые промпты
-scripts/               # backtest*, stress_history*, backup-db.mjs, cleanup-corrupt-drawings.mjs
+docs/                  # SSOT плана, методика, ТЗ, реестры, ролевые промпты,
+                       #   project-state.md (авто) и .docs-facts.json (снапшот счёта тестов)
+scripts/               # docs-facts/render/check/sync.ts, backtest*, stress_history*, backup-db.mjs
 ```
 
 **Таблицы SQLite:** `forecasts`, `observations`, `sector_indicators`, `sector_events`,
@@ -107,7 +125,7 @@ scripts/               # backtest*, stress_history*, backup-db.mjs, cleanup-corr
 
 ## 4. ⚠️ Чего в проекте НЕТ (не галлюцинируй эти инструменты)
 
-- **Миграция UI завершена:** все 13 экранов на Vue 3 (SFC + композаблы). **React/Svelte
+- **Миграция UI завершена:** все экраны на Vue 3 (SFC + композаблы). **React/Svelte
   в чужих ТЗ — дефект; Vue 3 — действующий стек.**
 - ORM и миграционного фреймворка: только `better-sqlite3`, схема создаётся кодом при старте.
 - ESLint, Prettier (форматирование ручное), CI/CD (`.github/` нет), Sonar, coverage,
@@ -128,7 +146,7 @@ scripts/               # backtest*, stress_history*, backup-db.mjs, cleanup-corr
 | Запуск (прод) | `pnpm start` | один процесс `:7777`, статика `dist/` + `/api/*` |
 | Типы (фронт) | `pnpm typecheck` | TS strict по `src/` (**не проверяет `<script setup>` и шаблоны `.vue`** — см. §12) |
 | Типы (сервер) | `pnpm typecheck:node` | TS strict по `server/` |
-| Тесты | `pnpm test` (=`vitest run`) | **854 теста / 84 файла** (ориентир на 14.12.2026, ~65 с; сверяй прогон) |
+| Тесты | `pnpm test` (=`vitest run`) | все тесты зелёные; счёт и файлы — в авто-блоке (~1 мин) |
 | Точечно | `pnpm test <путь>` | прогон одного файла |
 | Бэкап БД | `pnpm db:backup` | online-копия SQLite + `integrity_check`, ротация `BACKUP_KEEP` |
 | Smoke API | `curl -s localhost:7777/api/cbr-key-rate`, `/api/quotes`, `/api/sector/traffic-light` | ручная проверка прокси |
@@ -203,7 +221,7 @@ Vue-компоненты проверяются `typecheck` (осторожно:
 ## 9. Definition of Done (обязательно для исполнителя)
 
 - [ ] `pnpm typecheck` **и** `pnpm typecheck:node` — exit 0 (главный статический шлюз)
-- [ ] `pnpm test` — все зелёные (ориентир — 854 на 14.12.2026); при правке `src/shared/*`/`server/*` — добавлен кейс
+- [ ] `pnpm test` — все зелёные (счёт — в авто-блоке); при правке `src/shared/*`/`server/*` — добавлен кейс
 - [ ] `pnpm build` succeeds → `dist/` + `dist/server/server.js`
 - [ ] dev-smoke: `pnpm dev` поднимает `:5173` и `:7777`; `GET /` = 200, нужные `/api/*` отвечают
 - [ ] `docker build .` — **не требуется** (dev-only); только по явной задаче о деплое
@@ -213,6 +231,8 @@ Vue-компоненты проверяются `typecheck` (осторожно:
 - [ ] секреты только из серверного `.env`; `PROFILE_*` — только `GET /api/profile`
 - [ ] расчётная логика — ручные кейсы «входные числа → ожидаемые суммы»
 - [ ] диф минимален (§6.7); все `shortcut:`-маркеры имеют записи в `docs/tech-debt.md`
+- [ ] документация синхронна: `pnpm docs:check` зелёный (после правок вкладок, тестов,
+      таблиц/эндпоинтов — `pnpm docs:sync`, см. §13)
 - [ ] отчёт исполнителя заканчивается списком пропущенного и оставшихся рисков
 
 ## 10. Роли (см. `docs/ai/`)
@@ -271,3 +291,27 @@ TR-индексов `O=H=L=C`); провизорность при `N/180`.
 
 **Книга прогнозов (`forecastRoutes.ts`, `score.ts`).** Запись — `requireWriteAccess`
 (`DATA_TOKEN` или loopback); Brier — серверный скоринг.
+
+## 13. Документация: авто-синхронизация (не править цифры руками)
+
+Источник истины — код. Цифры в документах генерируются, а не поддерживаются вручную.
+
+| Что | Где | Кто обновляет |
+|---|---|---|
+| Авто-блок фактов | `AGENTS.md` §вверху, `README.md` (маркеры `docs:auto`) | `pnpm docs:sync` |
+| Полная инвентаризация | `docs/project-state.md` (вкладки, таблицы, API, deps, скрипты) | `pnpm docs:sync` |
+| Снапшот счёта тестов | `docs/.docs-facts.json` (коммитится) | `pnpm docs:sync` |
+| Гейт | `server/__tests__/docs-freshness.test.ts` | падает в `pnpm test` |
+
+**Команды:**
+- `pnpm docs:check` — быстрая сверка (без прогона тестов), exit 1 при дрейфе;
+- `pnpm docs:sync` — прогоняет тесты, обновляет счёт, авто-блоки и `project-state.md`;
+- `pnpm docs:sync --fast` — без прогона тестов (структурные факты, старый счёт).
+
+**Когда запускать `docs:sync`:** добавлена/удалена вкладка, корень монтирования, тест-файл
+или тест-кейс, таблица SQLite, API-эндпоинт, npm-скрипт/зависимость. Руками авто-блоки
+и `project-state.md` не правятся — тест всё равно откатит расхождение.
+
+**Что гейт ловит:** устаревшие авто-блоки и `project-state.md`; изменение числа статических
+деклараций тестов; ссылки на удалённые артефакты старого vanilla-JS-стека
+в живых документах. Проза вне маркеров не проверяется — её правь осмысленно.

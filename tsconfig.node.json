@@ -19,6 +19,10 @@
   },
   "include": [
     "server",
+    "scripts/docs-facts.ts",
+    "scripts/docs-render.ts",
+    "scripts/docs-check.ts",
+    "scripts/docs-sync.ts",
     "src/shared/types.ts",
     "src/shared/bond-moex.ts",
     "src/shared/bond-dates.ts",

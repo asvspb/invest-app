@@ -114,6 +114,7 @@ function requestBase(): GatesRunRequest {
 }
 
 describe("portfolio-gates-run: угловые решения (§7.4)", () => {
+  // runGates тяжёлый (как соседние кейсы файла, 8–12 с) — дефолтные 5 с не хватает.
   it("кандидаты сообщают pinnedShare и согласованный флаг cornered", () => {
     const result = runGates(request("express"));
     expect(result.options).toHaveLength(3);
@@ -122,7 +123,7 @@ describe("portfolio-gates-run: угловые решения (§7.4)", () => {
       expect(option.pinnedShare).toBeLessThanOrEqual(1);
       expect(option.cornered).toBe(option.pinnedShare > 0.5);
     }
-  });
+  }, 20_000);
 });
 
 describe("portfolio-gates-run: форвардная r_f(H-1), box-simplex и живой G7", () => {

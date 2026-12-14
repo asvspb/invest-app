@@ -76,19 +76,22 @@ Express 4 на TS, `lightweight-charts` v5, SQLite `better-sqlite3`. Тесто�
 # 1. Типы (главный статический шлюз)
 pnpm typecheck && pnpm typecheck:node
 
-# 2. Тесты (ожидается 854/854)
+# 2. Тесты (все зелёные; счёт — в авто-блоке AGENTS.md)
 pnpm test
 
-# 3. Сборка
+# 3. Документация синхронна (после правок вкладок/тестов/таблиц/эндпоинтов — pnpm docs:sync)
+pnpm docs:check
+
+# 4. Сборка
 pnpm build
 
-# 4. Заглушки типов
+# 5. Заглушки типов
 grep -rn "as any\|@ts-ignore" src/ server/    # ожидается 0
 
-# 5. Реестр упрощений (если добавлял shortcut:)
+# 6. Реестр упрощений (если добавлял shortcut:)
 grep -rn "shortcut:" src/ server/
 
-# 6. Smoke API (если трогал сервер)
+# 7. Smoke API (если трогал сервер)
 pnpm dev &   # vite:5173 + tsx:7777
 curl -s localhost:7777/api/cbr-key-rate
 curl -s "localhost:7777/api/sector/traffic-light"
