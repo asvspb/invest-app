@@ -39,6 +39,10 @@ import { initTheme } from "./ui/theme";
 
 function bootstrap(): void {
   mountToastHost();
+  // Вкладки активируются ПЕРВЫМИ: отложенные маунты (график, рейтинг) решают по
+  // `.tab-panel.active`, а не только по событию `tab:changed` — прямой вход по
+  // /#chart не должен зависеть от порядка регистрации слушателей (TD-54).
+  initTabs();
   mountBankCalculator();
   mountBondsCalculator();
   mountBondLadder();
@@ -53,7 +57,6 @@ function bootstrap(): void {
   mountSessionAuth();
   mountChartView();
   mountScreenerView();
-  initTabs();
   initTheme();
 }
 
