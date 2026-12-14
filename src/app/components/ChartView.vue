@@ -36,7 +36,7 @@ const { config: btConfig, patch: patchBt, resetConfig: resetBt, isOpen: btOpen, 
     rsi: rsi.value, atr: atr.value, volume: volume.value, obv: obvICalc.value,
     // Страховка: кешированный IMOEX не подмешиваем к не-MOEX тикерам (dx.f, xauusd).
     mansfieldByDate: isMoexShareNow.value ? new Map(mansfield.value.map((p) => [p.date, p.mansfieldPct ?? 0])) : undefined,
-  }), ticker));
+  })), ticker);
 // useRsFilter активен + открыт Тестер на акции MOEX → ленивая подгрузка IMOEX.
 watch(() => [btConfig.value.useRsFilter, btOpen.value, isMoexShareNow.value] as const,
   ([useRs, open, moex]) => { if (useRs && open && moex) void ensureBenchmark(); }, { immediate: true });
