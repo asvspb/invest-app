@@ -94,6 +94,7 @@ const chartInput = computed(() => ({
   bb: flags.value.bb ? bb.value : null,
   seriesKind: seriesKind.value,
   unit: unit.value,
+  tf: tf.value,
 }));
 
 const dateIndex = computed(() => new Map(candles.value.map((c, i) => [c.date, i])));

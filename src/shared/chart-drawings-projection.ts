@@ -33,6 +33,10 @@ export const MIN_RIGHT_MARGIN_BARS = 20;
 export interface TimeScalePort {
   /** Pixel of a time present on the scale; null when it is absent. */
   timeToCoordinate(time: string): number | null;
+  /** Nearest integer index (axis whitespace included); optional — fallback is the step formula. */
+  timeToIndex?(time: string, findNearest: boolean): number | null;
+  /** Pixel of an integer logical index; integer idx avoids the fractional-logical bug of LWC. */
+  logicalToCoordinate?(logical: number): number | null;
 }
 
 function toMs(date: string): number {
@@ -150,6 +154,16 @@ export function projectTimeToX(
       return xLeft + frac * (xRight - xLeft);
     }
   }
+  // Будущая зона: ближайшая ЦЕЛАЯ точка шкалы (axis-серия) — биекция без скачков на
+  // выходных (FIX NOW #3); целочисленный idx обходит баг дробного logical в LWC.
+  // Формула barsAhead/stepDays ниже остаётся фолбэком за пределами axis-ряда.
+  if (timeMs > lastMs) {
+    const idx = scale.timeToIndex?.(time, true);
+    if (idx !== undefined && idx !== null && Number.isInteger(idx)) {
+      const snapped = scale.logicalToCoordinate?.(idx);
+      if (snapped !== null && snapped !== undefined) return snapped;
+    }
+  }
   // Inside the last bar (fresh quote on W/M/Y) — not "outside the range".
   if (timeMs > lastMs && timeMs <= toMs(bucketEnd(lastDate, tf))) {
     return scale.timeToCoordinate(lastDate);
@@ -210,6 +224,50 @@ export function projectFutureDate(
   const todayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const limitMs = todayMs + MAX_PROJECTION_DAYS * DAY_MS;
   return toIso(Math.min(lastMs + deltaDays * DAY_MS, limitMs));
+}
+
+/**
+ * Точки оси времени правее последнего бара (будущие годы и месяцы).
+ * Календарь без дублей и дырок (FIX NOW #1): M — 1-е числа месяцев, Y — 1 января,
+ * W — якоря недельных бакетов (+7 д), D — будни для 5-дневных рынков и каждый
+ * день для 24/7. Горизонт — `MAX_PROJECTION_DAYS` от последнего бара.
+ */
+export function futureAxisDates(barDates: readonly string[], tf: ChartTimeframe): string[] {
+  if (barDates.length === 0) return [];
+  const lastDate = barDates[barDates.length - 1] as string;
+  const lastMs = toMs(lastDate);
+  const limitMs = lastMs + MAX_PROJECTION_DAYS * DAY_MS;
+  const out: string[] = [];
+  const push = (ms: number): void => {
+    const iso = toIso(ms);
+    if (ms > lastMs && iso !== out[out.length - 1]) out.push(iso);
+  };
+  if (tf === "M") {
+    const from = new Date(lastMs);
+    for (let i = 1; i <= 120; i += 1) {
+      const ms = Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + i, 1);
+      if (ms > limitMs) break;
+      push(ms);
+    }
+  } else if (tf === "Y") {
+    const y = new Date(lastMs).getUTCFullYear();
+    for (let i = 1; i <= 10; i += 1) push(Date.UTC(y + i, 0, 1));
+  } else if (tf === "W") {
+    for (let i = 1; i <= 522; i += 1) push(lastMs + i * 7 * DAY_MS);
+  } else {
+    // D: 5-дневные рынки — только будни; 24/7 (крипта) — каждый календарный день.
+    const fiveDay = calendarStepDays(barDates, "D") > 1.15;
+    let ms = lastMs;
+    let guard = 0;
+    while (ms < limitMs && guard < 4200) {
+      ms += DAY_MS;
+      guard += 1;
+      const dow = new Date(ms).getUTCDay();
+      if (fiveDay && (dow === 0 || dow === 6)) continue;
+      push(ms);
+    }
+  }
+  return out;
 }
 
 /** Логический диапазон после fitContent: история + поля справа (25 % ширины). */

@@ -97,6 +97,15 @@ function toLine(points: IndicatorPoint[]): Array<{ time: Time; value?: number }>
  * Точечная заливка данных панели. obv-icalc пересчитывается по ссылке результата
  * (меняется и от флагов), rsi — по ссылке ряда; остальные — при смене свечей.
  */
+type RenderCandle = { date: string; open: number; high: number; low: number; close: number };
+
+/** Смена тикера/TF (новый ряд) против живого тика (тот же ряд ± пара баров). */
+export function seriesSignatureChanged(prev: RenderCandle[] | null, next: RenderCandle[]): boolean {
+  if (!prev || prev.length === 0 || next.length === 0) return true;
+  if (prev[0]?.date !== next[0]?.date || prev[0]?.open !== next[0]?.open) return true;
+  return Math.abs(next.length - prev.length) > 2;
+}
+
 export function applyLowerPaneData(
   kind: LowerPaneKind,
   series: ISeriesApi<"Line">[],

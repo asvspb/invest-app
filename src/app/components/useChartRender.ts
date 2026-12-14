@@ -20,7 +20,9 @@ import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
 import type { LiveQuote } from "@shared/quote-merge";
 import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, type CandleStyle, type ChartSeries, type LowerPaneKind, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
 import { calendarStepDays, computeFitLogicalRange } from "@shared/chart-drawings-projection";
-import { extractIsoTime, applyLowerPaneData, createVolumeHandle, lowerPaneLevels, lowerPaneStyle, lowerSeriesCount, restoreVisibleRange, rsPaneLevels, syncOverlays, syncPriceLines, type LowerPaneState, type VolumeHandle } from "./chart-render-panes";
+import type { ChartTimeframe } from "@shared/candles-aggregate";
+import { extractIsoTime, applyLowerPaneData, createVolumeHandle, lowerPaneLevels, lowerPaneStyle, lowerSeriesCount, restoreVisibleRange, rsPaneLevels, seriesSignatureChanged, syncOverlays, syncPriceLines, type LowerPaneState, type VolumeHandle } from "./chart-render-panes";
+import { createFutureAxis, type FutureAxisController } from "./chart-axis-future";
 
 const MAIN_STRETCH = 4, LOWER_STRETCH = 1;
 
@@ -46,15 +48,7 @@ export interface ChartRenderInput {
   bb: BollingerPoint[] | null;
   seriesKind: ChartSeriesKind;
   unit: ChartUnit;
-}
-
-type RenderCandle = { date: string; open: number; high: number; low: number; close: number };
-
-/** Смена тикера/TF (новый ряд) против живого тика (тот же ряд ± пара баров). */
-function seriesSignatureChanged(prev: RenderCandle[] | null, next: RenderCandle[]): boolean {
-  if (!prev || prev.length === 0 || next.length === 0) return true;
-  if (prev[0]?.date !== next[0]?.date || prev[0]?.open !== next[0]?.open) return true;
-  return Math.abs(next.length - prev.length) > 2;
+  tf: ChartTimeframe;
 }
 
 interface LowerSlot {
@@ -89,6 +83,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   let volume: VolumeHandle | null = null;
   let stage2: Stage2Handle | null = null;
   let tradeMarkers: ISeriesMarkersPluginApi<Time> | null = null;
+  let futureAxis: FutureAxisController | null = null;
 
   function mainSeries(): ChartSeries | null { return mainKind === "line" ? lineSeries : candleSeries; }
 
@@ -172,6 +167,8 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
         slot.series.forEach((s, j) => { if (j > 0 || !kinds.includes(slot.kind)) s.setData([]); });
       }
       syncOverlays(chart, overlaySlots, input.overlays, dataChanged);
+      // Ось времени продолжается будущими месяцами/годами (whitespace-серия).
+      futureAxis?.sync(input.candles.map((c) => c.date), input.tf);
     }
     ensureLower(kinds);
     series.applyOptions({ priceFormat: mainPriceFormat(input.unit) });
@@ -204,9 +201,14 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   function updateLastBar(bar: LiveQuote): void {
     const series = mainSeries();
     if (!series) return;
+    const scale = chart?.timeScale();
+    const prevRange = scale?.getVisibleLogicalRange() ?? null;
+    // Первый живой бар нового торгового дня: whitespace правее него снимается до update.
+    const axisGrew = futureAxis?.trimPast(bar.date) === true;
     const point = { time: bar.date as Time, open: bar.open, high: bar.high, low: bar.low, close: bar.close };
     if (mainKind === "line") (series as ISeriesApi<"Line">).update({ time: point.time, value: bar.close });
     else (series as ISeriesApi<"Candlestick">).update(point);
+    if (axisGrew && scale && prevRange) restoreVisibleRange(scale, prevRange);
   }
 
   function mount(): void {
@@ -218,6 +220,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     chart.panes()[0]?.setStretchFactor(MAIN_STRETCH);
     volume = createVolumeHandle(chart);
     stage2 = createStage2Overlays(chart);
+    futureAxis = createFutureAxis(chart);
     api.value = { chart, series: candleSeries };
   }
 
@@ -273,6 +276,8 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     chart = null;
     candleSeries = null;
     lineSeries = null;
+    futureAxis?.dispose();
+    futureAxis = null;
     overlaySlots.clear();
     lower.length = 0;
     divMarkers.clear();

@@ -5,6 +5,7 @@ import {
   calendarStepDays,
   computeFitLogicalRange,
   projectTimeToX,
+  futureAxisDates,
   projectFutureDate,
   snapDateToBars,
   type TimeScalePort,
@@ -201,3 +202,112 @@ describe("computeFitLogicalRange: история + 25 % полей справа"
 function dateAfter(iso: string, days: number): string {
   return new Date(Date.parse(`${iso}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 }
+
+describe("futureAxisDates", () => {
+  const DEC2026 = ["2026-12-01"];
+
+  it("M: 1-е числа месяцев, без дубля декабря и без пропуска февраля 2027 (FIX NOW #1)", () => {
+    const dates = futureAxisDates(DEC2026, "M");
+    expect(dates[0]).toBe("2027-01-01");
+    expect(dates[1]).toBe("2027-02-01");
+    expect(dates).not.toContain("2026-12-31");
+    expect(dates).not.toContain("2026-12-01");
+    expect(new Set(dates).size).toBe(dates.length);
+    for (const d of dates) expect(d.endsWith("-01")).toBe(true);
+  });
+
+  it("Y: 1 января без двоения 2028 года", () => {
+    const dates = futureAxisDates(["2026-01-01"], "Y");
+    expect(dates).toEqual([
+      "2027-01-01", "2028-01-01", "2029-01-01", "2030-01-01", "2031-01-01",
+      "2032-01-01", "2033-01-01", "2034-01-01", "2035-01-01", "2036-01-01",
+    ]);
+  });
+
+  it("W: якоря недельных бакетов +7 дн.", () => {
+    const dates = futureAxisDates(["2026-01-05"], "W");
+    expect(dates[0]).toBe("2026-01-12");
+    expect(dates[1]).toBe("2026-01-19");
+  });
+
+  it("D, 5-дневный рынок (шаг > 1.15): будни без суббот и воскресений", () => {
+    const dates = futureAxisDates(["2026-01-09"], "D"); // пятница
+    expect(dates[0]).toBe("2026-01-12"); // понедельник, без выходных
+    for (const d of dates) {
+      const dow = new Date(`${d}T00:00:00Z`).getUTCDay();
+      expect(dow === 0 || dow === 6).toBe(false);
+    }
+  });
+
+  it("D, 24/7 (шаг ≤ 1.15): каждый календарный день", () => {
+    const daily = ["2026-01-09", "2026-01-10"];
+    const dates = futureAxisDates(daily, "D");
+    expect(dates[0]).toBe("2026-01-11"); // воскресенье присутствует
+    expect(dates).toContain("2026-01-17");
+  });
+
+  it("горизонт 3650 дней и пустой ряд", () => {
+    const dates = futureAxisDates(DEC2026, "M");
+    const last = dates[dates.length - 1] as string;
+    const span = (Date.parse(`${last}T00:00:00Z`) - Date.parse("2026-12-01T00:00:00Z")) / DAY_MS;
+    expect(span).toBeLessThanOrEqual(3650 + 31);
+    expect(futureAxisDates([], "D")).toEqual([]);
+  });
+});
+
+describe("projectTimeToX: ближайшая целая точка шкалы в будущей зоне (FIX NOW #3)", () => {
+  const realBars = ["2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08"];
+  // axis-серия: будни праве последнего бара (шаг 1 д для простоты координат).
+  const axis = ["2026-01-09", "2026-01-12", "2026-01-13", "2026-01-14"];
+  const onScale = new Set([...realBars, ...axis]);
+  const PX = 10;
+  const scale: TimeScalePort = {
+    timeToCoordinate(time: string): number | null {
+      if (!onScale.has(time)) return null;
+      return (Date.parse(`${time}T00:00:00Z`) - Date.parse("2026-01-05T00:00:00Z")) / DAY_MS * PX;
+    },
+    timeToIndex(time: string, findNearest: boolean): number | null {
+      const all = [...realBars, ...axis];
+      const ms = Date.parse(`${time}T00:00:00Z`);
+      if (onScale.has(time)) return all.indexOf(time);
+      if (!findNearest) return null;
+      let best = 0;
+      let bestDist = Number.POSITIVE_INFINITY;
+      all.forEach((d, i) => {
+        const dist = Math.abs(Date.parse(`${d}T00:00:00Z`) - ms);
+        if (dist < bestDist) { bestDist = dist; best = i; }
+      });
+      return best;
+    },
+    logicalToCoordinate(logical: number): number | null {
+      return logical * PX;
+    },
+  };
+
+  it("суббота в будущей зоне — координата ближайшей точки оси, а не формула", () => {
+    // Суббота 2026-01-10: своей точки нет; ближайшая axis-точка — пятница 2026-01-09 → x = 40.
+    // Формула шага 1 д/бар дала бы xLast(30) + 2·10 = 50 — скачок на 1 бар (FIX NOW #3).
+    const x = projectTimeToX("2026-01-10", realBars, scale, "D");
+    expect(x).toBe(40);
+  });
+
+  it("точка на самой axis-дате — точное попадание", () => {
+    expect(projectTimeToX("2026-01-12", realBars, scale, "D")).toBe(70);
+  });
+
+  it("внутри данных между барами интерполяция сохранена", () => {
+    // Среда 2026-01-07 между барами пн/пт (не в будущей зоне): пиксельная интерполяция
+    // между 01-05 (x=0) и 01-09 (x=40) → x=20, а не ближайший индекс.
+    const gapBars = ["2026-01-05", "2026-01-09"];
+    const port: TimeScalePort = {
+      timeToCoordinate(time: string): number | null {
+        if (time === "2026-01-05") return 0;
+        if (time === "2026-01-09") return 40;
+        return null;
+      },
+    };
+    const x = projectTimeToX("2026-01-07", gapBars, port, "D");
+    expect(x).toBe(20);
+  });
+});
+

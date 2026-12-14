@@ -85,9 +85,12 @@ export function pointFromEvent(
   const scale = api.chart.timeScale();
   const lastDate = barDates[barDates.length - 1] as string;
   const resolved = extractIsoTime(scale.coordinateToTime(point.x) ?? undefined);
-  // Правее последнего бара — проекция: ширина бара × расстояние (биекция к projectTimeToX).
+  // Правее последнего бара — проекция в будущее. Биекция к axis-серии (FIX NOW #3):
+  // дата ближайшей точки шкалы первична; формула шириной бара — только когда
+  // координата правее конца axis-ряда (resolved === null).
   const xLast = scale.timeToCoordinate(lastDate);
   if (xLast !== null && point.x > xLast) {
+    if (resolved !== null && resolved > lastDate) return { time: resolved, price };
     const px = barWidthPx(barDates, scale);
     if (px !== null) return { time: projectFutureDate(barDates, tf, (point.x - xLast) / px), price };
   }
