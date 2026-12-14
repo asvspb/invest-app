@@ -31,6 +31,7 @@
 3. **P1 (параллельно) — `TD-31`** (`server/write-session.ts` rate-limit). ✅ Актуализация ролей (`architect.md`, `coder.md`) и SSOT выполнена 14.12.2026.
 4. **P2 — Полировка `chart-backtest-metrics.ts` (аннуализация `Sharpe/Sortino` и мультипликативный `IS/OOS netProfitPct` — **перенесено в Этап B Плана-ТЗ `docs/plan-chart-5axis-audit-remediation.md`**) + разбиение `src/styles/chart-workspace.css` (398 стр. > 300) + `TD-30`, `TD-36`…`TD-50` + унификация 8 GET-only модулей на `api-client.ts`.**
 5. **Этап 4 родмапа (`Pro AVWAP/TWAP`, ATR-дивергенции `OBV + RSI`): ЗАМОРОЖЕН** (единогласно 4/4 моделей аудита, 2026-12-14) до закрытия Этапов A–B и кросс-секционной валидации (Этап C).
+6. **Отложено владельцем до закрытия Этапа C (напоминание 14.12.2026):** после приёмки Этапа C вернуться к (а) доработке Channel/Fib + цвета разметки (`docs/ai/spec-chart-drawings-v2.md`, сверить с `378598d`); (б) TD-56 — переключение индикаторов меняет видимый диапазон (корневая причина: `useChartRender.ts` снимает `prevRange`, но не восстанавливает его после `setData`/`ensureLower`, см. `ca0dfb7`).
 
 ## Открытые вопросы владельцу
 
