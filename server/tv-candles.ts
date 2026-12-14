@@ -15,6 +15,10 @@ const TV_SYMBOLS: Record<string, string> = {
   "btc.v": "BITSTAMP:BTCUSD",
   "USDRUB.CETS": "FX_IDC:USDRUB",
   "USDRUB.CBR": "FX_IDC:USDRUB",
+  "CNYRUB.CETS": "FX_IDC:CNYRUB",
+  "CNYRUB.CBR": "FX_IDC:CNYRUB",
+  "EURRUB.CETS": "FX_IDC:EURRUB",
+  "EURRUB.CBR": "FX_IDC:EURRUB",
 };
 
 export function resolveTvSymbol(ticker: string): string | null {
