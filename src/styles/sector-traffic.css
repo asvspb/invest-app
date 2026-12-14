@@ -8,12 +8,16 @@
 .th-sort-btn:hover { color: var(--color-text-primary); }
 
 .traffic-pro { white-space: nowrap; }
-.traffic-pro-verdict { display: inline-block; padding: 0.1rem 0.4rem; border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border); font-size: 0.72rem; }
-.traffic-pro-verdict.traffic-bullish { color: var(--color-success); border-color: var(--color-success); }
-.traffic-pro-verdict.traffic-bearish { color: var(--color-danger); border-color: var(--color-danger); }
-.traffic-pro-verdict.traffic-caution { color: var(--color-warning); border-color: var(--color-warning); }
-.traffic-pro-verdict.traffic-neutral { color: var(--color-text-muted); }
+/* Verdict chip-link: one style and size for all verdicts — only the background changes. */
+.traffic-pro-verdict { display: inline-flex; align-items: center; justify-content: center;
+  min-width: 84px; height: 22px; padding: 0 8px; border-radius: 999px;
+  font-size: 0.72rem; font-weight: 600; text-decoration: none; cursor: pointer; }
+.traffic-pro-verdict:hover { filter: brightness(1.08); }
+.traffic-pro-verdict:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.traffic-pro-verdict.traffic-bullish { background: color-mix(in srgb, var(--color-success) 82%, var(--color-surface)); color: var(--color-surface); }
+.traffic-pro-verdict.traffic-bearish { background: color-mix(in srgb, var(--color-danger) 82%, var(--color-surface)); color: var(--color-surface); }
+.traffic-pro-verdict.traffic-caution { background: color-mix(in srgb, var(--color-warning) 82%, var(--color-surface)); color: var(--color-surface); }
+.traffic-pro-verdict.traffic-neutral { background: color-mix(in srgb, var(--color-text-muted) 30%, var(--color-surface)); color: var(--color-text-secondary); }
 
 .traffic-tag { display: inline-block; margin-left: 0.25rem; padding: 0.05rem 0.35rem;
   border-radius: var(--radius-sm); border: 1px solid var(--color-border);

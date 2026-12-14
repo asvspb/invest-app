@@ -54,6 +54,9 @@ async function fetchChart(
 
 const TICKER_KEY = "chart-ticker";
 
+/** document-event: чип Pro-сигнала просит график открыть тикер (см. SectorTrafficLight). */
+export const CHART_OPEN_TICKER_EVENT = "chart:open-ticker";
+
 /** RAM-кеш бенчмарка IMOEX на сессию: ключ `${tf}` → агрегированные свечи. */
 const imoexCache = new Map<string, Candle[]>();
 let imoexInFlight: Promise<Candle[]> | null = null;
@@ -219,12 +222,19 @@ export function useChartData() {
     }
     void refresh();
   });
+  /** Cross-component deep link: another tab's chip asks the chart to open a ticker. */
+  const onOpenTicker = (event: Event): void => {
+    const detail = (event as CustomEvent<{ ticker?: unknown }>).detail;
+    if (typeof detail?.ticker === "string" && detail.ticker) ticker.value = detail.ticker;
+  };
   onMounted(() => {
+    document.addEventListener(CHART_OPEN_TICKER_EVENT, onOpenTicker);
     // Без принудительного обновления: сервер сам решает, отстают ли данные
     // (провайдеры лимитируют частоту запросов — лишний запрос = 429).
     void refresh();
   });
   onUnmounted(() => {
+    document.removeEventListener(CHART_OPEN_TICKER_EVENT, onOpenTicker);
     requestSeq += 1;
     controller?.abort();
     if (staleRetryTimer) clearTimeout(staleRetryTimer);

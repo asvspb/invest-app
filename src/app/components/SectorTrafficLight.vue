@@ -8,6 +8,7 @@ import { formatBalance, formatSupertrend, proVerdictLabel } from "./sector-pro-f
 import SectorActionDrawer from "./SectorActionDrawer.vue";
 import SectorSignalBars from "./SectorSignalBars.vue";
 import SectorSignalGuideDrawer from "./SectorSignalGuideDrawer.vue";
+import { CHART_OPEN_TICKER_EVENT } from "./useChartData";
 import SkeletonBlock from "./ui/SkeletonBlock.vue";
 import { showToast } from "../../ui/toast";
 
@@ -26,6 +27,11 @@ const openDrawer = (mode: "margin" | "event"): void => { drawerMode.value = mode
 const MARGIN_TRENDS: Record<string, string> = { down: "падает", flat: "ровно", up: "растёт" };
 
 const sectorName = (key: string): string => SECTOR_LABELS_RU[key as keyof typeof SECTOR_LABELS_RU] ?? key;
+
+/** Чип вердикта — ссылка на график: событие задаёт тикер, href="#chart" переключает вкладку. */
+const openChart = (ticker: string): void => {
+  document.dispatchEvent(new CustomEvent(CHART_OPEN_TICKER_EVENT, { detail: { ticker } }));
+};
 
 const guideSector = ref<string | null>(null);
 const guideItem = computed<SectorSnapshot | null>(
@@ -130,8 +136,10 @@ async function copyForAdvisorWithToast(): Promise<void> {
             </td>
             <td class="traffic-pro">
               <template v-if="item.proSignal">
-                <span class="traffic-pro-verdict" :class="`traffic-${item.proSignal.verdict}`">
-                  {{ proVerdictLabel(item.proSignal) }}</span>
+                <a class="traffic-pro-verdict" :class="`traffic-${item.proSignal.verdict}`"
+                  href="#chart" :title="`Открыть график ${item.ticker}`"
+                  @click="openChart(item.ticker)">
+                  {{ proVerdictLabel(item.proSignal) }}</a>
                 <span v-if="item.proSignal.squeeze.active" class="traffic-tag"
                   :title="`Сжатие BB/Keltner (bwRank P${item.proSignal.squeeze.bwRank ?? '—'}) — вероятен сильный выход`">Пружина</span>
                 <span v-if="item.proSignal.exhaustion.active" class="traffic-tag traffic-tag-warn"
