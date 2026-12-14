@@ -200,20 +200,6 @@
   проаудировать остальные места вызовов.
 - **Расследование:** `docs/incident-log.md` → INC-001 (09.12.2026), следствие INC-001-B.
 
-### TD-31. Отсутствует rate-limit на `POST /api/auth/session`
-
-- **Где:** `server/write-session.ts` (маркер `shortcut: TD-31`), ТЗ
-  `docs/ai/spec-write-session.md`.
-- **Что:** эндпоинт обмена `DATA_TOKEN` на HttpOnly cookie-сессию не ограничивает частоту
-  неудачных попыток входа по IP/сессии (нет sliding-window rate-limit и экспоненциальной задержки).
-- **Почему:** минимальный диф для снятия блокера записи из браузера; инструмент однопользовательский,
-  сравнение токена выполняется через `crypto.timingSafeEqual`, а сам `DATA_TOKEN` предполагается
-  высокоэнтропийным.
-- **Риск:** при публичном экспонировании URL и слабом `DATA_TOKEN` возможен онлайн-перебор.
-- **Решение:** добавить in-memory token-bucket / sliding-window лимитер (например, 5 неудачных
-  попыток за 15 мин с `429 Retry-After`) отдельной задачей после снятия блокера сессий.
-- **Связано:** TD-13 (закрыт), `docs/ai/spec-write-session.md`.
-
 ### TD-30. Калькулятор недвижимости: налоговые и потоковые упрощения (этап 1)
 
 - **Где:** `src/shared/realestate.ts` (маркеры `shortcut:`), ТЗ
@@ -320,6 +306,10 @@
 - **Связано:** `docs/ai/spec-fx-bank-vs-exchange.md` §3, Блокеры п. 2–3.
 
 ## Закрыто
+
+### TD-31. Rate-limit на `POST /api/auth/session` — ЗАКРЫТО 14.12.2026 (bd7ceb4)
+- **Где (было):** `server/write-session.ts` (маркер `shortcut: TD-31`).
+- **Закрыто:** `server/auth-rate-limit.ts` — in-memory sliding-window лимитер (5 неудачных попыток за 15 мин на IP, `Retry-After`, `reset(key)`; карта ограничена 10 000 ключей); `POST /api/auth/session` после CSRF-проверки отдаёт `429 { error: "rate_limited", retryAfterSec }` + `Retry-After`, считает только `invalid_token`, успешный вход сбрасывает счётчик. Тесты `server/__tests__/auth-rate-limit.test.ts` (+4: окно/сброс/изоляция ключей, 429 + Retry-After на маршруте, сброс после успеха).
 
 ### TD-56. График: диапазон не сдвигается при переключении индикаторов — ЗАКРЫТО 14.12.2026 (d525c9d)
 - **Где (было):** `src/app/components/useChartRender.ts` (`render`), `chart-render-panes.ts`.

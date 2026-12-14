@@ -6,6 +6,7 @@
 
 import crypto from "node:crypto";
 import type { Request, Response } from "express";
+import { createAuthRateLimiter } from "./auth-rate-limit";
 
 export const SESSION_COOKIE_NAME = "invest_wsid";
 export const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 h
@@ -145,6 +146,10 @@ function extractToken(body: unknown): string | null {
   return token;
 }
 
+function clientKey(req: Request): string {
+  return req.ip ?? req.socket?.remoteAddress ?? "unknown";
+}
+
 function dataToken(): string | null {
   const value = process.env.DATA_TOKEN?.trim();
   return value === undefined || value === "" ? null : value;
@@ -176,6 +181,8 @@ function csrfFromReq(req: Request): { ok: boolean; reason: string } {
 }
 
 const sessionStore = createSessionStore();
+/** TD-31: 5 неудачных попыток входа за 15 минут на IP → 429 с Retry-After. */
+const authRateLimiter = createAuthRateLimiter();
 
 /** Register /api/auth/session routes. Must run before the /api 404 fallback. */
 export function registerWriteSessionRoutes(app: import("express").Express): void {
@@ -189,7 +196,6 @@ export function registerWriteSessionRoutes(app: import("express").Express): void
     res.json({ required: true, authenticated: sessionStore.verify(sid), mode: "token" });
   });
 
-  // shortcut: TD-31 — без rate-limit на POST /api/auth/session (однопользовательский инстанс, timingSafeEqual) → docs/tech-debt.md
   app.post("/api/auth/session", (req: Request, res: Response) => {
     const token = dataToken();
     if (token === null) {
@@ -201,15 +207,24 @@ export function registerWriteSessionRoutes(app: import("express").Express): void
       res.status(403).json({ error: "csrf_forbidden", reason: csrf.reason });
       return;
     }
+    const key = clientKey(req);
+    const decision = authRateLimiter.check(key);
+    if (!decision.allowed) {
+      res.setHeader("Retry-After", String(decision.retryAfterSec));
+      res.status(429).json({ error: "rate_limited", retryAfterSec: decision.retryAfterSec });
+      return;
+    }
     const provided = extractToken(req.body);
     if (provided === null) {
       res.status(400).json({ error: "token_required" });
       return;
     }
     if (!timingSafeMatch(provided.trim(), token)) {
+      authRateLimiter.recordFailure(key);
       res.status(401).json({ error: "invalid_token" });
       return;
     }
+    authRateLimiter.reset(key);
     const sid = sessionStore.issue();
     res.setHeader("Set-Cookie", buildSessionCookie(sid, { secure: isSecureRequest(req), maxAgeSeconds: SESSION_TTL_MS / 1000 }));
     res.json({ required: true, authenticated: true, mode: "token" });
@@ -228,4 +243,4 @@ export function registerWriteSessionRoutes(app: import("express").Express): void
   });
 }
 
-export { sessionStore };
+export { sessionStore, authRateLimiter };

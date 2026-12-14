@@ -6,9 +6,12 @@
  * only the drawings whose anchor is beyond CORRUPT_DATE_THRESHOLD.
  *
  * Usage:
- *   node scripts/cleanup-corrupt-drawings.mjs --dry-run    # only print (default)
- *   node scripts/cleanup-corrupt-drawings.mjs --apply      # delete the candidates
- *   node scripts/cleanup-corrupt-drawings.mjs --apply --allow-no-backup
+ *   node scripts/cleanup-corrupt-drawings.mjs --dry-run [--db <path>]   # only print (default)
+ *   node scripts/cleanup-corrupt-drawings.mjs --apply --db <copy> --confirm-delete
+ *   node scripts/cleanup-corrupt-drawings.mjs --apply --db <copy> --confirm-delete --allow-no-backup
+ *
+ * INC-002 guard: --apply разрешён ТОЛЬКО на копии БД (--db <path>, не живая data/invest.db),
+ * строго с явным --confirm-delete и свежим бэкапом живой БД (если не --allow-no-backup).
  *
  * Env: DATA_DIR (default "data"), BACKUP_DIR (default "backups"),
  *      CHART_API (default "http://127.0.0.1:7777") — the same source as /api/chart.
@@ -21,7 +24,7 @@ import path from "node:path";
 const DATA_DIR = process.env.DATA_DIR ?? "data";
 const BACKUP_DIR = process.env.BACKUP_DIR ?? "backups";
 const CHART_API = process.env.CHART_API ?? "http://127.0.0.1:7777";
-const SOURCE = path.join(DATA_DIR, "invest.db");
+const SOURCE = path.resolve(DATA_DIR, "invest.db");
 /**
  * Порог совпадает с серверным правилом `MAX_FUTURE_DAYS = 7`
  * (`server/chart-drawings.ts`): якорь дальше «сегодня + 7 дней» сервер отклоняет
@@ -36,13 +39,18 @@ const args = process.argv.slice(2);
 const APPLY = args.includes("--apply");
 const DRY_RUN = args.includes("--dry-run") || !APPLY;
 const ALLOW_NO_BACKUP = args.includes("--allow-no-backup");
+const CONFIRM_DELETE = args.includes("--confirm-delete");
+const dbArgIndex = args.indexOf("--db");
+const DB_ARG = dbArgIndex >= 0 ? args[dbArgIndex + 1] : undefined;
+const DB_PATH = path.resolve(DB_ARG ?? SOURCE);
 
 function fail(message, code = 1) {
   console.error(`cleanup failed: ${message}`);
   process.exit(code);
 }
 
-if (!fs.existsSync(SOURCE)) fail(`source database not found: ${SOURCE}`);
+if (dbArgIndex >= 0 && (!DB_ARG || DB_ARG.startsWith("--"))) fail("--db requires a path");
+if (!fs.existsSync(DB_PATH)) fail(`database not found: ${DB_PATH}`);
 
 /** Last bar of the D series of a ticker — the same source as the server's /api/chart. */
 async function lastBarDate(ticker) {
@@ -69,7 +77,7 @@ function hasFreshBackup() {
     .some((name) => fs.statSync(path.join(BACKUP_DIR, name)).mtimeMs >= dbMtime);
 }
 
-const db = new Database(SOURCE, { readonly: true, fileMustExist: true });
+const db = new Database(DB_PATH, { readonly: true, fileMustExist: true });
 const rows = db.prepare("SELECT id, ticker, tool_type, points_json FROM chart_drawings").all();
 db.close();
 
@@ -96,6 +104,7 @@ for (const row of rows) {
   candidates.push({ id: row.id, ticker: row.ticker, tool: row.tool_type, dates, lastBar: range?.date ?? null });
 }
 
+console.log(`db: ${DB_PATH}${DB_PATH === SOURCE ? " (live)" : " (copy)"}`);
 console.log(`drawings: ${rows.length}, tickers: ${tickers.length}, candidates: ${candidates.length}`);
 console.log(`threshold: anchor date > ${CORRUPT_DATE_THRESHOLD}`);
 if (skipped.length > 0) console.log(`no bar range for: ${skipped.join(", ")}`);
@@ -109,11 +118,18 @@ if (DRY_RUN) {
   process.exit(0);
 }
 
+// INC-002-A/B: --apply только с явным подтверждением и только на копии БД (живую не трогаем).
+if (!CONFIRM_DELETE) {
+  fail("--apply requires explicit --confirm-delete (dry-run first and inspect the candidate list)");
+}
+if (DB_PATH === SOURCE) {
+  fail(`--apply on live DB is forbidden: copy the DB and pass --db <copy> (target=${DB_PATH})`);
+}
 if (!hasFreshBackup() && !ALLOW_NO_BACKUP) {
   fail(`no fresh backup in ${BACKUP_DIR} — run "npm run db:backup" first (or pass --allow-no-backup)`);
 }
 
-const writable = new Database(SOURCE, { fileMustExist: true });
+const writable = new Database(DB_PATH, { fileMustExist: true });
 const remove = writable.prepare("DELETE FROM chart_drawings WHERE id = ?");
 writable.transaction(() => {
   for (const item of candidates) remove.run(item.id);
