@@ -19,3 +19,44 @@
   border-radius: var(--radius-sm); border: 1px solid var(--color-border);
   color: var(--color-text-muted); font-size: 0.68rem; }
 .traffic-tag-warn { color: var(--color-warning); border-color: var(--color-warning); }
+
+/* --- Индикатор уровня сигнала (3 растущие полоски) --- */
+
+.sector-signal-btn { display: inline-flex; align-items: center; gap: 0.35rem;
+  background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm);
+  padding: 0.15rem 0.35rem; cursor: pointer; }
+.sector-signal-btn:hover { background: var(--color-surface-hover); }
+.sector-signal-btn:focus-visible { outline: 2px solid var(--color-primary);
+  outline-offset: 1px; }
+.sector-signal-btn--prov { border: 1px dashed var(--color-border); }
+
+.sector-signal-bars { display: inline-flex; align-items: flex-end; gap: 2px; }
+.sector-signal-bar { width: 4px; border-radius: 1.5px; }
+.sector-signal-bars--sm .sector-signal-bar:nth-child(1) { height: 6px; }
+.sector-signal-bars--sm .sector-signal-bar:nth-child(2) { height: 11px; }
+.sector-signal-bars--sm .sector-signal-bar:nth-child(3) { height: 16px; }
+.sector-signal-bars--lg .sector-signal-bar:nth-child(1) { height: 9px; }
+.sector-signal-bars--lg .sector-signal-bar:nth-child(2) { height: 16px; }
+.sector-signal-bars--lg .sector-signal-bar:nth-child(3) { height: 23px; }
+
+.sector-signal-bar--off { background: var(--color-border); }
+.sector-signal-green .sector-signal-bar--on { background: var(--color-success); }
+.sector-signal-yellow .sector-signal-bar--on { background: var(--color-warning); }
+.sector-signal-red .sector-signal-bar--on { background: var(--color-danger); }
+
+.sector-signal-prov { color: var(--color-text-muted); font-size: 0.7rem; }
+
+/* --- Шторка подсказки светофора --- */
+
+.sector-guide-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem; }
+.sector-guide-prov { color: var(--color-text-muted); font-size: 0.72rem;
+  border: 1px dashed var(--color-border); border-radius: var(--radius-sm); padding: 0.05rem 0.35rem; }
+.sector-guide-list { margin: 0.25rem 0 0.75rem; padding-left: 1.1rem; }
+.sector-guide-list li { margin-bottom: 0.2rem; }
+.sector-guide-warn { color: var(--color-warning); border: 1px dashed var(--color-warning);
+  border-radius: var(--radius-sm); padding: 0.4rem 0.6rem; font-size: 0.85rem; }
+.sector-guide-actions { display: flex; gap: 0.5rem; margin: 0.75rem 0; }
+.sector-guide-legend { list-style: none; margin: 0.25rem 0 0; padding: 0; }
+.sector-guide-legend li { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.3rem; }
+.sector-guide-legend li span { font-size: 0.82rem; color: var(--color-text-muted); }
+

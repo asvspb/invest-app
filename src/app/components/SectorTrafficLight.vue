@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { formatDecimal } from "@shared/format";
 import type { SectorSnapshot } from "@shared/types";
 import { SECTOR_LABELS_RU } from "@shared/sector-rules";
 import { useSectorTrafficLight } from "./useSectorTrafficLight";
 import { formatBalance, formatSupertrend, proVerdictLabel } from "./sector-pro-format";
 import SectorActionDrawer from "./SectorActionDrawer.vue";
+import SectorSignalBars from "./SectorSignalBars.vue";
+import SectorSignalGuideDrawer from "./SectorSignalGuideDrawer.vue";
 import SkeletonBlock from "./ui/SkeletonBlock.vue";
 import { showToast } from "../../ui/toast";
 
@@ -21,11 +23,19 @@ const {
 const drawerMode = ref<"margin" | "event" | null>(null);
 const openDrawer = (mode: "margin" | "event"): void => { drawerMode.value = mode; };
 
-const COLOR_LABELS: Record<string, string> = { red: "Красный", yellow: "Жёлтый", green: "Зелёный" };
 const MARGIN_TRENDS: Record<string, string> = { down: "падает", flat: "ровно", up: "растёт" };
 
 const sectorName = (key: string): string => SECTOR_LABELS_RU[key as keyof typeof SECTOR_LABELS_RU] ?? key;
-const colorLabel = (color: string): string => COLOR_LABELS[color] ?? color;
+
+const guideSector = ref<string | null>(null);
+const guideItem = computed<SectorSnapshot | null>(
+  () => sectors.value.find((s) => s.sector === guideSector.value) ?? null,
+);
+const openGuideFrom = (kind: "openMargin" | "openEvent", sector: string): void => {
+  guideSector.value = null;
+  if (kind === "openMargin") { mSector.value = sector; drawerMode.value = "margin"; }
+  else { eSector.value = sector; drawerMode.value = "event"; }
+};
 
 const rsText = (item: SectorSnapshot): string => {
   const rs = item.row?.rs_6m;
@@ -114,9 +124,9 @@ async function copyForAdvisorWithToast(): Promise<void> {
             <td>{{ marginText(item) }}</td>
             <td :title="item.row?.regulatory_note ?? ''">{{ item.row?.regulatory_flag ? "есть" : "—" }}</td>
             <td>
-              <span class="traffic-badge" :class="`traffic-${item.signal.color}`">
-                {{ colorLabel(item.signal.color) }}</span>
-              <span v-if="item.signal.provisional" class="data-empty"> предварительно</span>
+              <SectorSignalBars :color="item.signal.color" :provisional="item.signal.provisional"
+                interactive size="sm" :sector-name="sectorName(item.sector)"
+                @activate="guideSector = item.sector" />
             </td>
             <td class="traffic-pro">
               <template v-if="item.proSignal">
@@ -150,6 +160,10 @@ async function copyForAdvisorWithToast(): Promise<void> {
         </tbody>
       </table>
     </div>
+
+    <SectorSignalGuideDrawer :open="guideSector !== null" :item="guideItem" @close="guideSector = null"
+      @open-margin="(sector) => openGuideFrom('openMargin', sector)"
+      @open-event="(sector) => openGuideFrom('openEvent', sector)" />
 
     <SectorActionDrawer :mode="drawerMode" :m-error="mError" :m-busy="mBusy" :e-error="eError" :e-busy="eBusy"
       v-model:m-sector="mSector" v-model:m-trend="mTrend" v-model:m-streak="mStreak"
