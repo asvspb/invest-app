@@ -58,6 +58,8 @@ function readChartTheme(): ChartTheme {
 
 /** Правый отступ графика, бары (задаётся один раз при создании). */
 const DEFAULT_RIGHT_OFFSET = 54;
+/** Поля справа в барах после fitContent: место под проекции канала в будущее. */
+export const RIGHT_OFFSET_BARS = DEFAULT_RIGHT_OFFSET;
 
 /**
  * Одноразовые опции createChart: всё, что LWC применяет через invalidation

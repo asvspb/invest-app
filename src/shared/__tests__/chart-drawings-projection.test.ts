@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   bucketEnd,
   projectTimeToX,
+  projectFutureDate,
   snapDateToBars,
   type TimeScalePort,
 } from "@shared/chart-drawings-projection";
@@ -102,5 +103,20 @@ describe("snapDateToBars", () => {
   it("нет даты или пустой ряд ⇒ null / последний бар", () => {
     expect(snapDateToBars(null, DAILY, "D")).toBe("2026-01-08");
     expect(snapDateToBars("2026-01-07", [], "D")).toBeNull();
+  });
+});
+
+describe("projectFutureDate: проекция вправо", () => {
+  const now = new Date("2026-12-14T00:00:00Z");
+  it("шаг берётся из последних двух баров", () => {
+    expect(projectFutureDate("2026-12-11", "2026-12-10", 5, now)).toBe("2026-12-16");
+    expect(projectFutureDate("2026-12-11", "2026-12-04", 2, now)).toBe("2026-12-25");
+  });
+  it("клип по горизонту 10 лет", () => {
+    const far = projectFutureDate("2026-12-11", "2026-12-10", 100_000, now);
+    expect(far).toBe("2036-12-11");
+  });
+  it("единственный бар в ряду — шаг 1 день", () => {
+    expect(projectFutureDate("2026-12-11", null, 3, now)).toBe("2026-12-14");
   });
 });

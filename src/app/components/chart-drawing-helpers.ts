@@ -4,7 +4,7 @@
  */
 
 import { type ChartDrawing, type ChartDrawingTool, type DrawingPoint } from "@shared/chart-geometry";
-import { snapDateToBars } from "@shared/chart-drawings-projection";
+import { projectFutureDate, snapDateToBars } from "@shared/chart-drawings-projection";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
 import { apiFetchRaw, type ApiResponse } from "../api-client";
 import { readToken } from "./chart-theme";
@@ -64,8 +64,8 @@ export function inMainPlot(api: ChartRenderApi | null, el: HTMLElement | null, x
 
 /**
  * (x, y) in the main plot → { time, price }; null when the scale cannot resolve it.
- * The time comes from the scale itself, so an anchor beyond the right edge snaps
- * to the last bar instead of running into the future.
+ * Клик правее последнего бара даёт проекцию в будущее (до `MAX_PROJECTION_DAYS`),
+ * внутри данных дата прилипает к бару.
  */
 export function pointFromEvent(
   api: ChartRenderApi | null,
@@ -77,8 +77,19 @@ export function pointFromEvent(
   const price = api.series.coordinateToPrice(point.y);
   if (price === null || price <= 0) return null;
   const scale = api.chart.timeScale();
-  const time = extractIsoTime(scale.coordinateToTime(point.x) ?? undefined)
-    ?? edgeBarDate(scale, point.x, barDates);
+  const lastDate = barDates[barDates.length - 1] as string;
+  const prevDate = barDates.length > 1 ? barDates[barDates.length - 2] as string : null;
+  const resolved = extractIsoTime(scale.coordinateToTime(point.x) ?? undefined);
+  // Правее последнего бара — проекция по шагу баров (дата из whitespace-шкалы
+  // слишком грубая: LWC отдаёт один и тот же момент на всём «пустом» хвосте).
+  const xLast = scale.timeToCoordinate(lastDate);
+  if (xLast !== null && point.x > xLast) {
+    const xPrev = prevDate === null ? null : scale.timeToCoordinate(prevDate);
+    const perBar = xPrev === null ? 1 : xLast - xPrev;
+    if (perBar > 1e-6) return { time: projectFutureDate(lastDate, prevDate, (point.x - xLast) / perBar), price };
+  }
+  if (resolved !== null && resolved > lastDate) return { time: resolved, price };
+  const time = resolved ?? edgeBarDate(scale, point.x, barDates);
   const snapped = snapDateToBars(time, barDates, tf);
   return snapped ? { time: snapped, price } : null;
 }

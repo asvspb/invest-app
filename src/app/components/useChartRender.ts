@@ -18,7 +18,7 @@ import { createStage2Overlays, type Stage2Handle } from "./chart-render-overlays
 import type { ObvICalcResult } from "@shared/obv-icalc";
 import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
 import type { LiveQuote } from "@shared/quote-merge";
-import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, type CandleStyle, type ChartSeries, type LowerPaneKind, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
+import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, RIGHT_OFFSET_BARS, type CandleStyle, type ChartSeries, type LowerPaneKind, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
 import { extractIsoTime, applyLowerPaneData, createVolumeHandle, lowerPaneLevels, lowerPaneStyle, lowerSeriesCount, rsPaneLevels, syncOverlays, syncPriceLines, type LowerPaneState, type VolumeHandle } from "./chart-render-panes";
 
 const MAIN_STRETCH = 4, LOWER_STRETCH = 1;
@@ -179,7 +179,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     lastRsi = paneState.lastRsi;
     volume?.apply(input.volume, dataChanged);
     stage2?.apply({ supertrend: input.supertrend, donchian: input.donchian, bb: input.bb }, dataChanged);
-    if (!prevRange && dataChanged) chart.timeScale().fitContent();
+    if (!prevRange && dataChanged) fitWithMargin();
   }
 
   /** Точечное обновление последнего бара живой котировкой — без setData и сброса масштаба. */
@@ -219,7 +219,21 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     scale.setVisibleLogicalRange({ from: Math.max(0, fallback - 30), to: fallback + 30 });
   }
 
-  function fit(): void { chart?.timeScale().fitContent(); }
+  /** fitContent ставит последний бар к правому краю и теряет rightOffset:
+   *  добавляем поля справа, чтобы канал/линию можно было продлить в будущее. */
+  function fitWithMargin(): void {
+    const scale = chart?.timeScale();
+    if (!scale) return;
+    scale.fitContent();
+    // fitContent применяется на следующем кадре — диапазон читаем после него,
+    // иначе в setVisibleLogicalRange уедут устаревшие индексы (ломает зум).
+    requestAnimationFrame(() => {
+      const range = scale.getVisibleLogicalRange();
+      if (range) scale.setVisibleLogicalRange({ from: range.from, to: range.to + RIGHT_OFFSET_BARS });
+    });
+  }
+
+  function fit(): void { fitWithMargin(); }
   function resetPriceScale(): void { mainSeries()?.priceScale().applyOptions({ autoScale: true }); }
   function resetView(): void { resetPriceScale(); fit(); }
 

@@ -12,6 +12,7 @@ import crypto from "node:crypto";
 import type Database from "better-sqlite3";
 import type { Express, Request, Response } from "express";
 import { getDb } from "./db";
+import { MAX_PROJECTION_DAYS } from "../src/shared/chart-drawings-projection";
 import { isSupportedTicker } from "./chart-feed";
 import { requireWriteAccess } from "./write-access";
 import {
@@ -25,8 +26,12 @@ import {
 
 const MAX_DRAWINGS_PER_TICKER = 100;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-/** Anchor dates further in the future than that are rejected (clock skew tolerance). */
-export const MAX_FUTURE_DAYS = 7;
+/**
+ * Горизонт проекции вправо — тот же, что у клиента (`MAX_PROJECTION_DAYS`):
+ * канал/линию можно продлить в будущее до 10 лет, дальше — отказ (защита от
+ * битых координат, которые раньше давали якоря 2042/2115).
+ */
+export const MAX_FUTURE_DAYS = MAX_PROJECTION_DAYS;
 const MS_PER_DAY = 86_400_000;
 
 interface DrawingRow {
@@ -60,8 +65,8 @@ function parsePoints(raw: unknown): DrawingPoint[] | null {
 
 /**
  * True when the anchor date lies further in the future than today + MAX_FUTURE_DAYS.
- * The client snaps an anchor dragged past the right edge to the last bar, so a date
- * far in the future means a broken client — the drawing is rejected with 400.
+ * Клиент разрешает проекции вправо до того же горизонта, поэтому дата за ним —
+ * признак битого клиента/данных: фигура отклоняется с 400.
  */
 export function isBeyondDateLimit(time: string, now: Date = new Date()): boolean {
   const ms = Date.parse(`${time}T00:00:00Z`);

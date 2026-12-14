@@ -115,20 +115,27 @@ describe("chart-drawings: CRUD", () => {
     expect((await call("PATCH", `/api/chart/drawings/${id}`, { style_json: '{"color":"#2962ff","x":1}' })).status).toBe(400);
   });
 
-  it("дата якоря дальше сегодня + 7 дней — 400 (POST и PATCH)", async () => {
+  it("проекция вправо разрешена до 10 лет, дальше — 400 (POST и PATCH)", async () => {
     const today = new Date();
     const iso = (offsetDays: number): string => new Date(Date.UTC(
       today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + offsetDays,
     )).toISOString().slice(0, 10);
     const post = async (body: unknown): Promise<number> => (await call("POST", "/api/chart/drawings", body)).status;
-    expect(await post({ ...DRAWING, points: [{ time: iso(8), price: 2500 }, { time: iso(1), price: 2200 }] })).toBe(400);
-    expect(await post({ ...DRAWING, points: [{ time: iso(3), price: 2500 }, { time: iso(1), price: 2200 }] })).toBe(201);
+    // 8 дней и 3 года вперёд — валидные проекции канала.
+    expect(await post({ ...DRAWING, points: [{ time: iso(8), price: 2500 }, { time: iso(1), price: 2200 }] })).toBe(201);
+    expect(await post({ ...DRAWING, points: [{ time: iso(1100), price: 2500 }, { time: iso(1), price: 2200 }] })).toBe(201);
+    // 3651 день — за горизонтом проекции.
+    expect(await post({ ...DRAWING, points: [{ time: iso(3651), price: 2500 }, { time: iso(1), price: 2200 }] })).toBe(400);
 
     const id = await create();
-    const patched = await call("PATCH", `/api/chart/drawings/${id}`, {
-      points: [{ time: iso(8), price: 2500 }, { time: iso(1), price: 2200 }],
+    const ok = await call("PATCH", `/api/chart/drawings/${id}`, {
+      points: [{ time: iso(400), price: 2500 }, { time: iso(1), price: 2200 }],
     });
-    expect(patched.status).toBe(400);
+    expect(ok.status).toBe(200);
+    const far = await call("PATCH", `/api/chart/drawings/${id}`, {
+      points: [{ time: iso(3651), price: 2500 }, { time: iso(1), price: 2200 }],
+    });
+    expect(far.status).toBe(400);
   });
 
   it("битый points_json в БД не роняет GET", async () => {

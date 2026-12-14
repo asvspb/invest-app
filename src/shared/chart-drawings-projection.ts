@@ -128,3 +128,31 @@ export function snapDateToBars(
   if (ms > toMs(bucketEnd(last, tf))) return last;
   return time;
 }
+
+/**
+ * Горизонт проекции вправо: клик правее последнего бара даёт дату в будущем.
+ * Совпадает с серверным `MAX_FUTURE_DAYS` (`server/chart-drawings.ts`) — что
+ * клиент нарисует, то сервер и примет.
+ */
+export const MAX_PROJECTION_DAYS = 3650;
+
+/**
+ * Дата точки, поставленной правее последнего бара: шаг баров (последние два)
+ * × число баров вправо, с клипом по горизонту `MAX_PROJECTION_DAYS`.
+ * Шаг = 1 день, если предыдущего бара нет (единственный бар в ряду).
+ */
+export function projectFutureDate(
+  lastDate: string,
+  prevDate: string | null,
+  barsAhead: number,
+  now: Date = new Date(),
+): string {
+  const lastMs = toMs(lastDate);
+  const stepDays = prevDate === null
+    ? 1
+    : Math.max(1, Math.round((lastMs - toMs(prevDate)) / DAY_MS));
+  const bars = Math.max(1, Math.round(barsAhead));
+  const todayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const limitMs = todayMs + MAX_PROJECTION_DAYS * DAY_MS;
+  return toIso(Math.min(lastMs + bars * stepDays * DAY_MS, limitMs));
+}
