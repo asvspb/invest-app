@@ -22,8 +22,14 @@ const DATA_DIR = process.env.DATA_DIR ?? "data";
 const BACKUP_DIR = process.env.BACKUP_DIR ?? "backups";
 const CHART_API = process.env.CHART_API ?? "http://127.0.0.1:7777";
 const SOURCE = path.join(DATA_DIR, "invest.db");
-/** Any anchor after that date is treated as obviously broken. */
-const CORRUPT_DATE_THRESHOLD = "2027-06-01";
+/**
+ * Порог совпадает с серверным правилом `MAX_FUTURE_DAYS = 7`
+ * (`server/chart-drawings.ts`): якорь дальше «сегодня + 7 дней» сервер отклоняет
+ * на PATCH (400) ⇒ такая фигура нередактируема, то есть битая.
+ */
+const MAX_FUTURE_DAYS = 7;
+const MS_PER_DAY = 86_400_000;
+const CORRUPT_DATE_THRESHOLD = new Date(Date.now() + MAX_FUTURE_DAYS * MS_PER_DAY).toISOString().slice(0, 10);
 const FETCH_TIMEOUT_MS = 15_000;
 
 const args = process.argv.slice(2);
