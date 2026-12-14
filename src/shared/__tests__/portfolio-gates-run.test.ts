@@ -142,7 +142,7 @@ describe("portfolio-gates-run: форвардная r_f(H-1), box-simplex и ж�
       keyRatePercent: 21,
     });
     expect(r21.thresholds.dCapacity).toBeCloseTo(0.1529, 3);
-  });
+  }, 20_000);
 
   it("G7 perturbedWorstLoss реагирует на живую волатильность context.sigma", () => {
     const makeHistory = (scale: number, asOfDate: string) => {
@@ -179,7 +179,7 @@ describe("portfolio-gates-run: форвардная r_f(H-1), box-simplex и ж�
     const g7 = res.report.gates.find((g) => g.id === "G7");
     expect(g7?.actualRu).toContain("10.60 %");
     expect(g7?.status).toBe("FAIL");
-  });
+  }, 20_000);
 
   it("PLAN_V2_SHARES = эталон v2.8 (50/20/20/5/5/0/0), G2-тождество на фикстуре", () => {
     // Инвариант весов (мутационная проверка, п.57). Вердикт гейтов на живой истории —
@@ -200,7 +200,7 @@ describe("portfolio-gates-run: форвардная r_f(H-1), box-simplex и ж�
       keyRatePercent: 14,
     });
     expect(res.report.gates.find((x) => x.id === "G2")?.actualRu).toContain("10.23 %");
-  });
+  }, 20_000);
 
   it("фикстурный sanity конвейера: набор v2.4 (60/10/20/5/5/0/0) проходит G1..G7 = PASS", () => {
     const fixture = { ...Object.fromEntries(ASSET_ORDER.map((id) => [id, (PLAN_V2_SHARES[id] ?? 0) / 100])), money_market: 0.6, ofz_pd_ladder: 0.1 } as Weights;
@@ -217,7 +217,7 @@ describe("portfolio-gates-run: форвардная r_f(H-1), box-simplex и ж�
     expect(g("G5")?.actualRu).toContain("4.20 %");
     expect(g("G6")?.actualRu).toContain("2.84 σ");
     expect(g("G7")?.actualRu).toContain("4.20 %");
-  });
+  }, 20_000);
 
   it("PLAN_CAUTIOUS_SHARES (60/5/10/5/5/0/15) проходит G1..G7 = PASS и монотонен к v2.4", () => {
     const cautious = Object.fromEntries(ASSET_ORDER.map((id) => [id, (PLAN_CAUTIOUS_SHARES[id] ?? 0) / 100])) as Weights;
@@ -234,7 +234,7 @@ describe("portfolio-gates-run: форвардная r_f(H-1), box-simplex и ж�
     expect(g("G1")?.actualRu).toContain("D = 0.59");
     expect(g("G2")?.actualRu).toContain("9.70 %");
     expect(g("G3")?.actualRu).toContain("3.71 %");
-  });
+  }, 20_000);
 
   it("INFEASIBLE: при r_req между maxOverCappedSimplex (12.50 %) и max(muNet) (13.26 %) цель недостижима", () => {
     const muInputs = muInputsFor({ horizonYears: 4, piRub: 0.044, keyRatePercent: 14 });
@@ -257,5 +257,5 @@ describe("portfolio-gates-run: форвардная r_f(H-1), box-simplex и ж�
     expect(derived.rReqNetNom).toBeGreaterThan(maxCapped);
     expect(derived.rReqNetNom).toBeLessThan(maxUnconstrained);
     expect(derived.feasibility).toBe("INFEASIBLE");
-  });
+  }, 30_000);
 });

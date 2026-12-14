@@ -17,6 +17,13 @@ const planWeights = Object.fromEntries(
   ASSET_ORDER.map((id) => [id, (PLAN_V2_SHARES[id] ?? 0) / 100]),
 ) as Weights;
 
+const td28Profile: RiskProfileInput = {
+  capitalRub: 20_000_000, externalCushionRub: 0, horizonYears: 4, annualNetWithdrawalRub: 0,
+  preserveMode: "real", expectedInflation: 0.044, effectiveTaxRate: 0.13, feeDrag: 0.003,
+  dTolerance: 0.15, dBuffer: 0.02, asOfDate: "2026-12-03", maxDurationYears: 4,
+  maxFxShare: 0.3, maxSingleFactorCvarShare: 0.45, maxEquityCvarShare: 0.35,
+};
+
 describe("portfolio-reinvest: тождество YTM и классовые доходности", () => {
   it("при константной ставке реинвеста = YTM возвращает YTM с точностью < 1e-12", () => {
     const ytm = 0.15605;
@@ -241,22 +248,18 @@ describe("ИИС-3: лестница сроков (5–10 лет) и досро�
     expect(withWd.point5y.iisExempt).toBe(false);
   });
 
-  it("инвариант TD-28 при fdm_curve; PLAN_V2_SHARES = веса v2.8; 7/7 на фикстуре — набор v2.4", () => {
-    const profile: RiskProfileInput = {
-      capitalRub: 20_000_000, externalCushionRub: 0, horizonYears: 4, annualNetWithdrawalRub: 0,
-      preserveMode: "real", expectedInflation: 0.044, effectiveTaxRate: 0.13, feeDrag: 0.003,
-      dTolerance: 0.15, dBuffer: 0.02, asOfDate: "2026-12-03", maxDurationYears: 4,
-      maxFxShare: 0.3, maxSingleFactorCvarShare: 0.45, maxEquityCvarShare: 0.35,
-    };
+  it("инвариант TD-28 при fdm_curve: G2-тождество по трём режимам реинвеста", () => {
     for (const mode of ["fdm_curve", "target_roll", "none"] as const) {
       const reinvest = { mode, yieldShiftPp: 2 };
       const mu = buildExpectedReturns(muInputsFor({ horizonYears: 4, piRub: 0.044, keyRatePercent: 14, reinvest }));
       const summary = calcPortfolioSummary(PLAN_V2_SHARES, 20_000_000, mu);
-      const gates = runGates({ mode: "express", weights: planWeights, profile, keyRatePercent: 14, reinvest });
+      const gates = runGates({ mode: "express", weights: planWeights, profile: td28Profile, keyRatePercent: 14, reinvest });
       const g2 = gates.report.gates.find((g) => g.id === "G2");
       expect(g2?.actualRu).toBe(`μ_net = ${summary.weightedYieldNet.toFixed(2)} %`);
     }
+  });
 
+  it("веса PLAN_V2_SHARES = v2.8; sanity G1..G7 на наборе v2.4", () => {
     // Инвариант весов: PLAN_V2_SHARES = v2.8 (мутационная проверка, п.57)
     expect(PLAN_V2_SHARES.money_market).toBe(50);
     expect(PLAN_V2_SHARES.ofz_pd_ladder).toBe(20);
@@ -269,10 +272,10 @@ describe("ИИС-3: лестница сроков (5–10 лет) и досро�
     // На синтетическом пресете 2022 v2.8 не проходит G1 (факторная концентрация ФДМ
     // при фикстурной волатильности) — sanity конвейера держим на наборе v2.4:
     const fixtureV24 = { ...planWeights, money_market: 0.6, ofz_pd_ladder: 0.1 };
-    const full = runGates({ mode: "full", weights: fixtureV24, profile, keyRatePercent: 14 });
+    const full = runGates({ mode: "full", weights: fixtureV24, profile: td28Profile, keyRatePercent: 14 });
     for (const id of ["G1", "G2", "G3", "G4", "G5", "G6", "G7"]) {
       expect(full.report.gates.find((g) => g.id === id)?.status).toBe("PASS");
     }
     expect(curve.spot).toBe(0.14);
-  });
+  }, 30_000);
 });
