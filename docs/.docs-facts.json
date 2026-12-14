@@ -1,0 +1,10 @@
+{
+  "generatedAt": "2026-12-14",
+  "tests": {
+    "total": 866,
+    "recordedAt": "2026-12-14"
+  },
+  "counts": {
+    "staticTestDecls": 863
+  }
+}
