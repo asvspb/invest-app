@@ -79,3 +79,36 @@ describe("compareFxChannels — равенство каналов", () => {
     expect(r.bank.costPercent).toBeCloseTo(r.exchange.costPercent, 6);
   });
 });
+
+describe("TD-39: санитизация compareFxChannels", () => {
+  const allFinite = (res: ReturnType<typeof compareFxChannels>): void => {
+    for (const ch of [res.bank, res.exchange]) {
+      for (const v of Object.values(ch)) if (typeof v === "number") expect(Number.isFinite(v)).toBe(true);
+    }
+    expect(Number.isFinite(res.savingsRub)).toBe(true);
+  };
+  it("amount = 0, marketPrice = 90 → все поля конечны, costPercent 0, equal", () => {
+    const r = compareFxChannels({ amount: 0, marketPrice: 90, bankSpreadPercent: 2, brokerFeePercent: 0.05 });
+    allFinite(r);
+    expect(r.bank.costPercent).toBe(0);
+    expect(r.exchange.costPercent).toBe(0);
+    expect(r.better).toBe("equal");
+    expect(r.savingsRub).toBe(0);
+  });
+  it("marketPrice = 0 → все поля нулевые/конечные, better equal", () => {
+    const r = compareFxChannels({ amount: 100_000, marketPrice: 0, bankSpreadPercent: 2, brokerFeePercent: 0.05 });
+    allFinite(r);
+    expect(r.bank.units).toBe(0);
+    expect(r.bank.breakEvenPrice).toBe(0);
+    expect(r.better).toBe("equal");
+  });
+  it("bankSpreadPercent = 200 → sellPrice 0, безубыток недостижим (0), costPercent 100, exchange", () => {
+    const r = compareFxChannels({ amount: 100_000, marketPrice: 90, bankSpreadPercent: 200, brokerFeePercent: 0.3 });
+    allFinite(r);
+    expect(r.bank.sellPrice).toBe(0);
+    expect(r.bank.breakEvenPrice).toBe(0);
+    expect(r.bank.breakEvenGrowthPercent).toBe(0);
+    expect(r.bank.costPercent).toBe(100);
+    expect(r.better).toBe("exchange");
+  });
+});

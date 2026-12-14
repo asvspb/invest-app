@@ -135,3 +135,24 @@ describe("portfolio-profile: feasibility and ALM", () => {
     expect(huge.contourBRub).toBe(0);
   });
 });
+
+describe("TD-36: индексация изъятий в preserveMode === real", () => {
+  const analytic = {
+    ...baseProfile,
+    capitalRub: 1_000_000,
+    annualNetWithdrawalRub: 100_000,
+    preserveMode: "real" as const,
+    expectedInflation: 0.10,
+    horizonYears: 2,
+  };
+  it("real: D_cap = 0.002667 (изъятия W·(1+π)^year)", () => {
+    expect(calcRiskCapacity(analytic, 0.50)).toBeCloseTo(0.002667, 5);
+  });
+  it("nominal: индексация не применяется, D_cap = 1/6", () => {
+    expect(calcRiskCapacity({ ...analytic, preserveMode: "nominal" }, 0.50)).toBeCloseTo(1 / 6, 5);
+  });
+  it("W = 0: индексация изъятий не влияет на D_cap", () => {
+    const cap = calcRiskCapacity({ ...analytic, annualNetWithdrawalRub: 0 }, 0.50);
+    expect(cap).toBeCloseTo(1 - 1_210_000 / (1_000_000 * 1.5), 6);
+  });
+});

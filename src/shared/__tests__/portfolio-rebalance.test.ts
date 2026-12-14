@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildRebalancePlan, driftTriggered, type RebalanceLot } from "@shared/portfolio-rebalance";
+import { addCalendarYears } from "@shared/portfolio-rebalance-tax";
 
 const AS_OF = "2026-12-04";
 
@@ -111,9 +112,84 @@ describe("portfolio-rebalance: LDV and cash flow", () => {
     }));
     const cashBuy = plan.orders.find((order) => order.reason === "cash_flow");
     const sell = plan.orders.find((order) => order.side === "sell");
-    expect(cashBuy?.amountRub).toBeCloseTo(200_000, 6);
+    expect(cashBuy?.amountRub).toBeCloseTo(199_900.05, 6);
+    expect(cashBuy?.feeRub).toBeCloseTo(99.95, 6);
+    expect((cashBuy?.amountRub ?? 0) + (cashBuy?.feeRub ?? 0)).toBeCloseTo(200_000, 6);
     // targets grow with the cash: OFZ must shrink by 120k, financed partly by cash
     expect(sell?.amountRub).toBeCloseTo(120_000, 6);
     expect(plan.feasible).toBe(true);
+  });
+});
+
+describe("TD-38: календарное ЛДВ, сальдирование БС и комиссия в пулах", () => {
+  it("високосный рубеж 2023-03-01 → 2026-03-01: 28.02.2026 налог есть + LDV_AT_RISK", () => {
+    const plan = buildRebalancePlan(input({
+      asOfDate: "2026-02-28",
+      lots: [lot({ id: 1, accountType: "BROKER", quantity: 200, avgBuyPrice: 900, priceRub: 1_000, buyDate: "2023-03-01" })],
+    }));
+    const sell = plan.orders.find((o) => o.side === "sell")!;
+    expect(sell.estimatedTaxRub).toBe(2_600);
+    expect(sell.warnings).toContain("LDV_AT_RISK");
+  });
+
+  it("01.03.2026 — ровно 3 календарных года: налог 0 и нет LDV_AT_RISK", () => {
+    const plan = buildRebalancePlan(input({
+      asOfDate: "2026-03-01",
+      lots: [lot({ id: 1, accountType: "BROKER", quantity: 200, avgBuyPrice: 900, priceRub: 1_000, buyDate: "2023-03-01" })],
+    }));
+    const sell = plan.orders.find((o) => o.side === "sell")!;
+    expect(sell.estimatedTaxRub).toBe(0);
+    expect(sell.warnings).not.toContain("LDV_AT_RISK");
+  });
+
+  it("високосная покупка 2024-02-29 → ЛДВ 2027-02-28 (клампинг дня)", () => {
+    expect(addCalendarYears("2024-02-29", 3)).toBe("2027-02-28");
+    const taxedPlan = buildRebalancePlan(input({
+      asOfDate: "2027-02-27",
+      lots: [lot({ id: 1, accountType: "BROKER", quantity: 200, avgBuyPrice: 900, priceRub: 1_000, buyDate: "2024-02-29" })],
+    }));
+    expect(taxedPlan.orders.find((o) => o.side === "sell")!.estimatedTaxRub).toBe(2_600);
+    const exemptPlan = buildRebalancePlan(input({
+      asOfDate: "2027-02-28",
+      lots: [lot({ id: 1, accountType: "BROKER", quantity: 200, avgBuyPrice: 900, priceRub: 1_000, buyDate: "2024-02-29" })],
+    }));
+    expect(exemptPlan.orders.find((o) => o.side === "sell")!.estimatedTaxRub).toBe(0);
+  });
+
+  it("сальдирование БС: убыток −10 000 + прибыль +20 000 → налог 1 300, покупка 198 500.75", () => {
+    const plan = buildRebalancePlan(input({
+      lots: [
+        lot({ id: 1, accountType: "BROKER", quantity: 100, avgBuyPrice: 1_100, priceRub: 1_000, buyDate: "2025-06-01" }),
+        lot({ id: 2, accountType: "BROKER", quantity: 100, avgBuyPrice: 800, priceRub: 1_000, buyDate: "2025-06-01" }),
+      ],
+    }));
+    const sells = plan.orders.filter((o) => o.side === "sell");
+    const buy = plan.orders.find((o) => o.side === "buy")!;
+    expect(sells.find((o) => o.lotId === 1)!.estimatedTaxRub).toBe(0);
+    expect(sells.find((o) => o.lotId === 2)!.estimatedTaxRub).toBe(1_300);
+    expect(buy.amountRub).toBe(198_500.75);
+    expect((buy.amountRub + buy.feeRub).toFixed(2)).toBe("198600.00");
+  });
+
+  it("убыток БС −25 000 перекрывает прибыль +20 000 → суммарный налог плана 0", () => {
+    const plan = buildRebalancePlan(input({
+      lots: [
+        lot({ id: 1, accountType: "BROKER", quantity: 100, avgBuyPrice: 1_250, priceRub: 1_000, buyDate: "2025-06-01" }),
+        lot({ id: 2, accountType: "BROKER", quantity: 100, avgBuyPrice: 800, priceRub: 1_000, buyDate: "2025-06-01" }),
+      ],
+    }));
+    expect(plan.orders.filter((o) => o.side === "sell").reduce((s, o) => s + o.estimatedTaxRub, 0)).toBe(0);
+  });
+
+  it("убыток IIS3 не сальдируется с прибылью БС: налог БС остаётся 2 600", () => {
+    const plan = buildRebalancePlan(input({
+      lots: [
+        lot({ id: 1, accountType: "IIS3", quantity: 100, avgBuyPrice: 1_100, priceRub: 1_000, buyDate: "2025-06-01" }),
+        lot({ id: 2, accountType: "BROKER", quantity: 100, avgBuyPrice: 800, priceRub: 1_000, buyDate: "2025-06-01" }),
+      ],
+    }));
+    const sells = plan.orders.filter((o) => o.side === "sell");
+    expect(sells.find((o) => o.lotId === 1)!.estimatedTaxRub).toBe(0);
+    expect(sells.find((o) => o.lotId === 2)!.estimatedTaxRub).toBe(2_600);
   });
 });

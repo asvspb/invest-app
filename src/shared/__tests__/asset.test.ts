@@ -83,3 +83,38 @@ describe("calculateAssetRoundTrip — спреды к эталонной цен�
     expect(r.marginTotal).toBeCloseTo(2, 4);
   });
 });
+
+describe("TD-39: санитизация calculateAssetRoundTrip", () => {
+  const finiteNumbers = (obj: Record<string, unknown>): void => {
+    for (const value of Object.values(obj)) {
+      if (typeof value === "number") expect(Number.isFinite(value)).toBe(true);
+    }
+  };
+  it("amount = 0 → все нули без NaN", () => {
+    const r = calculateAssetRoundTrip({ ...baseParams, amount: 0, buyPrice: 100, sellPrice: 110, holdPeriod: 365 });
+    expect(r.units).toBe(0);
+    expect(r.profit).toBe(0);
+    expect(r.periodYield).toBe(0);
+    expect(r.yearlyYield).toBe(0);
+    expect(r.finalAmount).toBe(0);
+    finiteNumbers(r as unknown as Record<string, unknown>);
+  });
+  it("buyPrice = 0 и holdPeriod = 0 → все нули без Infinity/NaN", () => {
+    const r = calculateAssetRoundTrip({ ...baseParams, amount: 100_000, buyPrice: 0, sellPrice: 110, holdPeriod: 0 });
+    expect(r.units).toBe(0);
+    expect(r.rubAfterSell).toBe(0);
+    expect(r.profit).toBe(0);
+    expect(r.periodYield).toBe(0);
+    expect(r.yearlyYield).toBe(0);
+    expect(r.finalAmount).toBe(0);
+    finiteNumbers(r as unknown as Record<string, unknown>);
+  });
+  it("sellPrice = 0 → честный убыток −100 %", () => {
+    const r = calculateAssetRoundTrip({ ...baseParams, amount: 100_000, buyPrice: 100, sellPrice: 0, holdPeriod: 365 });
+    expect(r.rubAfterSell).toBe(0);
+    expect(r.profit).toBe(-100_000);
+    expect(r.periodYield).toBe(-100);
+    expect(r.yearlyYield).toBe(-100);
+    finiteNumbers(r as unknown as Record<string, unknown>);
+  });
+});

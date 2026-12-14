@@ -43,21 +43,18 @@ export interface DepositResult {
 
 const MONTHS_PER_YEAR = 12;
 const PERCENT_DIVISOR = 100;
+const nonNeg = (v: number): number => (Number.isFinite(v) && v > 0 ? v : 0);
 
 /** Zero tax result for эскроу / ставка ≤1%. */
 const NO_TAX: TaxResult = { yearlyLimit: 0, taxableIncome: 0, taxAmount: 0, taxFreeUsed: 0 };
 
 export function calculateDeposit(params: DepositParams): DepositResult {
-  const {
-    initialAmount,
-    months,
-    annualPercent,
-    monthlyDeposit,
-    reinvest,
-    cbrRate,
-    noTax,
-    showDetails,
-  } = params;
+  const { reinvest, noTax, showDetails } = params;
+  const initialAmount = nonNeg(params.initialAmount);
+  const months = Math.floor(nonNeg(params.months));
+  const annualPercent = nonNeg(params.annualPercent);
+  const monthlyDeposit = nonNeg(params.monthlyDeposit);
+  const cbrRate = nonNeg(params.cbrRate);
 
   let totalAmount = initialAmount;
   let totalProfit = 0;
@@ -104,10 +101,11 @@ export function calculateDeposit(params: DepositParams): DepositResult {
   const tax = noTax ? NO_TAX : calculateTax(profitByYear, maxBalance, cbrRate);
   const totalDeposit = initialAmount + totalDeposits + totalProfit;
 
+  const monthlyProfit = months > 0 ? totalProfit / months : 0;
   return {
     totalProfit,
-    monthlyProfit: totalProfit / months,
-    yearlyProfit: (totalProfit / months) * MONTHS_PER_YEAR,
+    monthlyProfit,
+    yearlyProfit: monthlyProfit * MONTHS_PER_YEAR,
     initialAmount,
     totalDeposits,
     totalDeposit,

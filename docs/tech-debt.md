@@ -65,30 +65,11 @@
 - **Почему допустимо сейчас:** консервативная оценка сверху на горизонте 3–5 лет; для ИИС-3 при соблюдении минимального срока владения (5–10 лет) налог внутри горизонта = 0 %.
 - **Когда чинить:** при добавлении налоговой оптимизации вывода/ребалансировки БС vs ИИС-3.
 
-### TD-36. `portfolio-profile.ts`: номинальные изъятия в режиме `preserveMode === "real"`
-
-- **Где:** `src/shared/portfolio-profile.ts:125,139–146`.
-- **Что:** в режиме сохранения реального капитала целевой терминальный капитал индексируется на `(1 + π)^H`, а ежегодные изъятия `withdrawal` в годах `1..H` остаются номинальными.
-- **Риск:** завышает `D_cap` на горизонтах `≥ 5` лет при `withdrawal > 0` (при `withdrawal = 0` эффект нулевой).
-- **Решение:** индексировать `withdrawal × (1 + π)^year` в режиме `"real"` согласованно с `calcRequiredReturn`.
-
 ### TD-37. `deposit.ts`: налог вкладов по 12-месячным блокам вместо календарных лет выплаты
 
 - **Где:** `src/shared/deposit.ts:66–84`, UI вкладки «Банковский вклад».
 - **Что:** `profitByYear` режет проценты блоками по 12 месяцев от даты открытия и использует `1/12` года вместо фактических дней `ACT/365(366)`, а не календарные годы выплаты по ст. 214.2 НК РФ.
 - **Решение:** добавить опциональные `startDate` и периодичность выплаты в `DepositParams` + 1-строчную подсказку в UI до реализации.
-
-### TD-38. `portfolio-rebalance.ts` и `asset.ts`: високосный рубеж ЛДВ (1 096 дн.), комиссия `feeRub` в пулах и сальдирование убытков
-
-- **Где:** `src/shared/portfolio-rebalance.ts:104,127,199,214–232`, `src/shared/asset.ts:11,34`.
-- **Что:** `3 × 365 = 1 095` дней не учитывает високосный 29 февраля (`1 096` дн. по ст. 6.1/219.1 НК РФ); `feeRub` (0,05 %) не вычитается из кэш-пула покупок; убыточные лоты не сальдируют налоговую базу прибыльных продаж внутри одного плана; `Math.ceil` при крупном лоте оставляет кэш-остаток (`Σ after < 1`).
-- **Решение:** календарное `+3 года` от `buyDate` в `portfolio-rebalance.ts`, учёт `feeRub` в `cash`/`pools`, сальдирование базы БС-лотов внутри плана; документировать `1 095` в `asset.ts` (где нет дат).
-
-### TD-39. Отсутствие санитизации деления на ноль в чистых калькуляторах
-
-- **Где:** `src/shared/asset.ts:70–82`, `src/shared/fx-channels.ts:27–43`, `src/shared/metals-channels.ts:61–74`, `src/shared/deposit.ts:109–110`.
-- **Что:** при нулевых входах (`amount = 0`, `buyPrice = 0`, `months = 0`, `holdPeriod = 0`) или `halfSpreadFraction >= 1` возвращаются `NaN`/`Infinity`.
-- **Решение:** санитизировать входы по образцу `bonds-v2.ts` / `realestate.ts`.
 
 ### TD-40. Контур 2 стресс-теста: нет параметрического t-MC и проверки `L_block = 63`
 
@@ -251,6 +232,16 @@
 - **Связано:** `docs/ai/spec-fx-bank-vs-exchange.md` §3, Блокеры п. 2–3.
 
 ## Закрыто
+
+### TD-39. Санитизация деления на ноль в чистых калькуляторах — ЗАКРЫТО 14.12.2026 (0668eda)
+- **Где (было):** `src/shared/asset.ts`, `fx-channels.ts`, `metals-channels.ts`, `deposit.ts`.
+- **Закрыто:** `nonNeg`-санитизация всех входов; `units/net/periodYield/yearlyYield/costPercent/breakEven*` без NaN/±Infinity (цена продажи `Math.max(0, …)`, безубыток 0 при `halfFraction >= 1`); для положительных входов результаты не изменены. Тесты TD-39 в `asset/fx-channels/metals-channels/deposit.test.ts` (+11).
+
+### TD-36. `portfolio-profile.ts`: индекс изъятий в `preserveMode === "real"` — ЗАКРЫТО 14.12.2026 (0668eda)
+- **Закрыто:** `calcRiskCapacity` индексирует изъятия года `year` как `withdrawal·(1+π)^year` при `preserveMode === "real"` (согласовано с `calcRequiredReturn`); nominal/target не изменены; JSDoc обновлён. Тесты TD-36 в `portfolio-profile.test.ts` (+3: D_cap 0.002667 vs 1/6, W=0).
+
+### TD-38. `portfolio-rebalance.ts`: календарное ЛДВ, `feeRub` в пулах, сальдирование БС — ЗАКРЫТО 14.12.2026 (0668eda)
+- **Закрыто:** новый `src/shared/portfolio-rebalance-tax.ts` (113 стр.: `addCalendarYears` с клампингом 29.02→28.02, `rankCandidates` по календарному ЛДВ, `applyBrokerTaxNetting` — сальдирование taxed БС-продаж, IIS3/ЛДВ не участвуют); `portfolio-rebalance.ts` (219 стр.) разбит на `applyCashFlowBuys`/`planSells`/`planProceedsBuys`; `feeRub` списывается в `cash`/`pools` (`use = cash/(1+FEE_RATE)`), violation «недостаточно средств» учитывает `totalFriction`; в `asset.ts` добавлен комментарий про 1 095 дней. Тесты TD-38 в `portfolio-rebalance.test.ts` (+6 + обновлён кейс cash-flow).
 
 ### TD-52. График: поле ручного тикера синхронизировано с селектом — ЗАКРЫТО 14.12.2026 (a8faafb)
 - **Где (было):** `src/app/components/ChartToolbar.vue` (`.tv-custom-input` не обновлялся при смене тикера через селект).

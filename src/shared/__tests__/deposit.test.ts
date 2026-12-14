@@ -98,3 +98,27 @@ describe("calculateDeposit — льгота и детализация", () => {
     expect(last?.month).toBe(12);
   });
 });
+
+describe("TD-39: санитизация calculateDeposit", () => {
+  it("months = 0 → прибыль 0, месячная/годовая 0, months пуст", () => {
+    const r = calculateDeposit({ ...base, months: 0, initialAmount: 100_000, annualPercent: 15 });
+    expect(r.totalProfit).toBe(0);
+    expect(r.monthlyProfit).toBe(0);
+    expect(r.yearlyProfit).toBe(0);
+    expect(r.finalAmount).toBe(100_000);
+    expect(r.months).toEqual([]);
+    expect(Number.isFinite(r.tax.taxAmount)).toBe(true);
+  });
+  it("months = -3, initialAmount = NaN → все поля конечны (нули)", () => {
+    const r = calculateDeposit({ ...base, months: -3, initialAmount: Number.NaN });
+    expect(r.initialAmount).toBe(0);
+    expect(r.totalProfit).toBe(0);
+    expect(r.monthlyProfit).toBe(0);
+    expect(r.yearlyProfit).toBe(0);
+    expect(r.finalAmount).toBe(0);
+    for (const key of ["totalProfit", "monthlyProfit", "yearlyProfit", "initialAmount", "totalDeposits", "totalDeposit", "finalAmount"] as const) {
+      expect(Number.isFinite(r[key])).toBe(true);
+    }
+    expect(Number.isFinite(r.tax.taxAmount)).toBe(true);
+  });
+});

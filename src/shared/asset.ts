@@ -8,9 +8,12 @@ import type { AssetRoundTripParams, AssetRoundTripResult, PropertyTaxResult } fr
 import { applyProgressiveTax } from "./tax";
 
 // Property tax constants — ст. 217 п.17.1 (3-year exemption) + ст. 220 (deduction/expenses).
+// Вход без дат (число дней), календарный високосный год не определён; для лотов с датами
+// используется календарный +3 года в portfolio-rebalance-tax.ts (TD-38).
 const HOLD_EXEMPT_DAYS = 365 * 3;
 const DAYS_PER_YEAR = 365;
 const PROPERTY_DEDUCTION = 250_000;
+const nonNeg = (v: number): number => (Number.isFinite(v) && v > 0 ? v : 0);
 
 /**
  * Compute property NDFL for selling OMS / currency (ст. 217 п.17.1 + ст. 220 НК РФ).
@@ -25,11 +28,14 @@ const PROPERTY_DEDUCTION = 250_000;
  * Pure: object in → typed object out, no DOM.
  */
 export function calculatePropertyTax(
-  rubAfterSell: number,
-  purchaseCost: number,
+  rubAfterSellArg: number,
+  purchaseCostArg: number,
   hasPurchaseDocs: boolean,
-  holdPeriod: number,
+  holdPeriodArg: number,
 ): PropertyTaxResult {
+  const rubAfterSell = nonNeg(rubAfterSellArg);
+  const purchaseCost = nonNeg(purchaseCostArg);
+  const holdPeriod = nonNeg(holdPeriodArg);
   const holdingYears = holdPeriod / DAYS_PER_YEAR;
   const isExempt = holdPeriod >= HOLD_EXEMPT_DAYS;
   if (isExempt) {
@@ -65,11 +71,16 @@ export function calculatePropertyTax(
 export function calculateAssetRoundTrip(
   params: AssetRoundTripParams,
 ): AssetRoundTripResult {
-  const { amount, buyPrice, sellPrice, refPrice, holdPeriod, hasPurchaseDocs } = params;
+  const { hasPurchaseDocs } = params;
+  const amount = nonNeg(params.amount);
+  const buyPrice = nonNeg(params.buyPrice);
+  const sellPrice = nonNeg(params.sellPrice);
+  const refPrice = nonNeg(params.refPrice);
+  const holdPeriod = nonNeg(params.holdPeriod);
 
-  const units = amount / buyPrice;
+  const units = buyPrice > 0 ? amount / buyPrice : 0;
   const rubAfterSell = units * sellPrice;
-  const profit = rubAfterSell - amount;
+  const profit = buyPrice > 0 && amount > 0 ? rubAfterSell - amount : 0;
 
   const spreadBuy = refPrice > 0 ? buyPrice - refPrice : 0;
   const spreadSell = refPrice > 0 ? refPrice - sellPrice : 0;
@@ -78,8 +89,8 @@ export function calculateAssetRoundTrip(
   const marginSell = refPrice > 0 ? (spreadSell / refPrice) * 100 : 0;
   const marginTotal = refPrice > 0 ? (totalSpread / refPrice) * 100 : 0;
 
-  const periodYield = (profit / amount) * 100;
-  const yearlyYield = periodYield * (365 / holdPeriod);
+  const periodYield = buyPrice > 0 && amount > 0 ? (profit / amount) * 100 : 0;
+  const yearlyYield = holdPeriod > 0 ? periodYield * (DAYS_PER_YEAR / holdPeriod) : 0;
 
   const tax = calculatePropertyTax(rubAfterSell, amount, hasPurchaseDocs, holdPeriod);
   const finalAmount = rubAfterSell - tax.taxAmount;

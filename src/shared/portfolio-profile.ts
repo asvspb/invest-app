@@ -122,7 +122,8 @@ export function evaluateFeasibility(
  * Timing convention: the shock hits at the start of year 1; the first
  * withdrawal is taken immediately after the shock without growth, then the
  * remaining `H - 1` years grow at `riskFreeNetReturn` and pay withdrawals.
- * Withdrawals are nominal (not indexed to inflation) in all modes.
+ * In preserveMode === "real" withdrawals are indexed by (1 + π)^year (TD-36);
+ * in nominal/target modes they stay nominal.
  */
 export function calcRiskCapacity(
   profile: RiskProfileInput,
@@ -135,12 +136,15 @@ export function calcRiskCapacity(
   const withdrawal = nonNegative(profile.annualNetWithdrawalRub);
   const recovery = finite(riskFreeNetReturn);
   const target = resolveTerminalTarget(profile, horizon);
+  const inflation = profile.preserveMode === "real" ? finite(profile.expectedInflation) : 0;
+  const withdrawalAt = (year: number): number =>
+    (inflation === 0 ? withdrawal : withdrawal * Math.pow(1 + inflation, year));
 
   const survives = (drawdown: number): boolean => {
-    let wealth = capital * (1 - drawdown) - withdrawal;
+    let wealth = capital * (1 - drawdown) - withdrawalAt(1);
     if (wealth < 0) return false;
     for (let year = 2; year <= horizon; year += 1) {
-      wealth = wealth * (1 + recovery) - withdrawal;
+      wealth = wealth * (1 + recovery) - withdrawalAt(year);
       if (wealth < 0) return false;
     }
     return wealth + 1e-9 >= target;
