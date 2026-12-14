@@ -361,6 +361,12 @@ input.tv-custom-input { flex: none; }
   pointer-events: auto;
 }
 
+.tv-style-hint {
+  font-size: 0.7rem;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
 .tv-swatch {
   width: 18px;
   height: 18px;

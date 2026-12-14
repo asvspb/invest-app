@@ -6,6 +6,7 @@
 import { logicalToDate, type ChartDrawing, type ChartDrawingTool, type DrawingPoint } from "@shared/chart-geometry";
 import { apiFetchRaw, type ApiResponse } from "../api-client";
 import { readToken } from "./chart-theme";
+import { refreshTrendPalette } from "./chart-trend-colors";
 import type { DrawingsPrimitive } from "./chart-primitives";
 import type { ChartRenderApi } from "./useChartRender";
 
@@ -35,6 +36,7 @@ export function applyDrawingColors(primitive: DrawingsPrimitive): void {
     text: token(TOKENS.text),
     fill: `rgba(${token("--color-fetch-rgb")}, ${FILL_ALPHA})`,
   };
+  refreshTrendPalette();
   primitive.requestRedraw();
 }
 

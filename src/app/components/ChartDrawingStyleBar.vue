@@ -5,6 +5,10 @@ defineProps<{
   color: string | null;
   opacity?: number | null;
   showOpacity?: boolean;
+  /** Label of the "auto" button (the channel paints itself by the trend). */
+  autoLabel?: string;
+  /** Hint shown when the colour is set manually (the trend indicator is off). */
+  manualHint?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -60,7 +64,8 @@ function onColorChange(event: Event): void {
       :class="{ active: color === null }"
       @click="emit('select', null)"
     >
-      Авто
+      {{ autoLabel ?? "Авто" }}
     </button>
+    <span v-if="manualHint" class="tv-style-hint" role="status">{{ manualHint }}</span>
   </div>
 </template>

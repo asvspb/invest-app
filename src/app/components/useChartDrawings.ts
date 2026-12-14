@@ -6,10 +6,12 @@
 
 import { computed, onMounted, onUnmounted, ref, watch, type ComputedRef, type Ref } from "vue";
 import {
-  DRAWING_TOOL_POINTS, parseDrawingColor, parseDrawingOpacity,
+  DRAWING_TOOL_POINTS,
   type ChartDrawing, type ChartDrawingTool, type DrawingPoint,
 } from "@shared/chart-geometry";
 import { DrawingsPrimitive } from "./chart-primitives";
+import { drawingColor, drawingOpacity } from "./chart-drawing-style";
+import { useDrawingStyleActions } from "./chart-drawing-style-actions";
 import {
   ERROR_TEXT, applyDrawingColors, createDrawing, deleteDrawing,
   fetchDrawings, inMainPlot, localPoint, patchDrawing, pointFromEvent,
@@ -35,8 +37,6 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
   const error = ref("");
   let dragging: { id: string; index: number } | null = null;
   let savedPoints: DrawingPoint[] = [];
-  let colorSeq = 0;
-  let committedStyleJson: { id: string; style_json: string | null } | null = null;
 
   const readDrawingColors = (): void => applyDrawingColors(primitive);
 
@@ -48,7 +48,7 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
   /** Saved drawings + the live preview of the shape being created (id ""). */
   const shapes = computed(() => {
     const list = drawings.value.map((d) => ({
-      id: d.id, tool: d.tool_type, points: d.points, color: parseDrawingColor(d.style_json), fillOpacity: parseDrawingOpacity(d.style_json),
+      id: d.id, tool: d.tool_type, points: d.points, color: drawingColor(d.style_json), fillOpacity: drawingOpacity(d.style_json),
     }));
     if (!tool.value || draft.value.length === 0) return list;
     const arity = DRAWING_TOOL_POINTS[tool.value];
@@ -57,43 +57,11 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
   });
 
   const selectedDrawing = computed(() => drawings.value.find((item) => item.id === selectedId.value) ?? null);
-  const selectedColor = computed(() => selectedDrawing.value ? parseDrawingColor(selectedDrawing.value.style_json) : null);
-  const selectedOpacity = computed(() => selectedDrawing.value ? parseDrawingOpacity(selectedDrawing.value.style_json) : null);
+  const selectedColor = computed(() => selectedDrawing.value ? drawingColor(selectedDrawing.value.style_json) : null);
+  const selectedOpacity = computed(() => selectedDrawing.value ? drawingOpacity(selectedDrawing.value.style_json) : null);
   const selectedTool = computed(() => selectedDrawing.value?.tool_type ?? null);
 
-  function applyLocalStyle(id: string, styleJson: string | null): void {
-    drawings.value = drawings.value.map((d) => (d.id === id ? { ...d, style_json: styleJson } : d));
-  }
-
-  function previewSelectedColor(color: string | null): void {
-    const id = selectedId.value;
-    if (!id) return;
-    if (committedStyleJson?.id !== id) {
-      committedStyleJson = { id, style_json: drawings.value.find((d) => d.id === id)?.style_json ?? null };
-    }
-    applyLocalStyle(id, color ? JSON.stringify({ color }) : null);
-  }
-
-  async function setSelectedColor(color: string | null): Promise<void> {
-    const id = selectedId.value;
-    const current = id ? drawings.value.find((d) => d.id === id) : undefined;
-    if (!id || !current) return;
-    const prevStyle = committedStyleJson?.id === id ? committedStyleJson.style_json : current.style_json;
-    const nextStyle = color ? JSON.stringify({ color }) : null;
-    committedStyleJson = null;
-    const seq = ++colorSeq;
-    error.value = "";
-    applyLocalStyle(id, nextStyle);
-    const res = await patchDrawing(id, { style_json: nextStyle });
-    if (seq !== colorSeq) return;
-    if (res.ok && res.body) {
-      drawings.value = drawings.value.map((d) => (d.id === id ? res.body! : d));
-      return;
-    }
-    console.error("Chart drawing color patch failed:", res.status);
-    error.value = ERROR_TEXT.save;
-    applyLocalStyle(id, prevStyle);
-  }
+  const styleActions = useDrawingStyleActions(drawings, selectedId, error);
 
   async function load(): Promise<void> {
     error.value = "";
@@ -290,29 +258,11 @@ export function useChartDrawings({ api, el, ticker, barDates }: DrawingComposabl
     api.value?.series.detachPrimitive(primitive);
   });
 
-  function previewSelectedOpacity(opacity: number): void {
-    const d = selectedDrawing.value;
-    if (!d) return;
-    if (!committedStyleJson) committedStyleJson = { id: d.id, style_json: d.style_json };
-    const c = parseDrawingColor(d.style_json);
-    applyLocalStyle(d.id, JSON.stringify({ ...(c ? { color: c } : {}), fillOpacity: Number(opacity.toFixed(2)) }));
-  }
-
-  async function setSelectedOpacity(opacity: number): Promise<void> {
-    const d = selectedDrawing.value;
-    if (!d) return;
-    const c = parseDrawingColor(d.style_json);
-    const nextStyle = JSON.stringify({ ...(c ? { color: c } : {}), fillOpacity: Number(opacity.toFixed(2)) });
-    const prevStyle = committedStyleJson?.id === d.id ? committedStyleJson.style_json : d.style_json;
-    committedStyleJson = null;
-    applyLocalStyle(d.id, nextStyle);
-    const res = await patchDrawing(d.id, { style_json: nextStyle });
-    if (!res.ok) { applyLocalStyle(d.id, prevStyle); error.value = ERROR_TEXT.save; }
-  }
-
   return {
     tool, selectedId, selectedColor, selectedOpacity, selectedTool, error, draft, load, removeSelected,
-    previewSelectedColor, setSelectedColor, previewSelectedOpacity, setSelectedOpacity, hasActiveInteraction,
+    previewSelectedColor: styleActions.previewSelectedColor, setSelectedColor: styleActions.setSelectedColor,
+    previewSelectedOpacity: styleActions.previewSelectedOpacity, setSelectedOpacity: styleActions.setSelectedOpacity,
+    hasActiveInteraction,
     requestRedraw: () => primitive.requestRedraw(),
     applyDrawingTheme: readDrawingColors,
   };

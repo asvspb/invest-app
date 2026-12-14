@@ -9,6 +9,7 @@ import { formatDecimal } from "@shared/format";
 import { readToken } from "./chart-theme";
 import { channelLines, fibLevels, type ChartDrawingTool, type DrawingPoint, type XY } from "@shared/chart-geometry";
 import { FILL_ALPHA, hexToRgba } from "./chart-drawing-helpers";
+import { channelShapeColor } from "./chart-trend-colors";
 
 export interface DrawingColors {
   line: string;
@@ -228,14 +229,18 @@ export function drawShape(
   priceY: (price: number) => number | null,
 ): void {
   const selected = visual.id !== "" && visual.id === selectedId;
-  const defaultColor = shape.tool === "channel" ? readToken("--color-text-muted") : colors.line;
-  const color = shape.color ?? (shape.preview ? colors.selected : defaultColor);
+  const isChannel = shape.tool === "channel";
+  const manualColor = shape.color ?? null;
+  // Auto trend colour of the channel (manual colour wins); null → neutral grey.
+  const autoColor = isChannel && !manualColor ? channelShapeColor(shape.points, null) : null;
+  const defaultColor = isChannel ? readToken("--color-text-muted") : colors.line;
+  const color = manualColor ?? autoColor ?? (shape.preview ? colors.selected : defaultColor);
   const alpha = shape.fillOpacity ?? FILL_ALPHA;
   const style: ShapeStyle = {
     color,
-    fill: shape.color
-      ? hexToRgba(shape.color, alpha)
-      : shape.tool === "channel" ? hexToRgba(defaultColor, alpha) : colors.fill,
+    fill: manualColor || autoColor
+      ? hexToRgba(color, alpha)
+      : isChannel ? hexToRgba(defaultColor, alpha) : colors.fill,
     lineWidth: selected ? SELECTED_LINE_WIDTH : LINE_WIDTH,
     withHandles: selected || shape.preview === true,
   };
