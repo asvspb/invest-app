@@ -11,6 +11,8 @@ export type ChartTf = "D" | "W" | "M" | "Y";
 
 export interface BacktestConfig {
   entrySystem: EntrySystem;
+  /** WFO-сетка C4: "supertrend" — вход только по флипу Supertrend; иначе штатный Donchian 55 + ST-flip. */
+  entryMode?: "donchian55" | "supertrend";
   exitSystem: ExitSystem;
   allowShort: boolean;
   /** Volatility Position Sizing (риск % капитала до стопа Supertrend, без плеча). */

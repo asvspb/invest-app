@@ -114,7 +114,7 @@ export function deflatedSharpeRatio(
   return normalCdf(((sr - sr0) * Math.sqrt(nObs - 1)) / denom);
 }
 
-function sampleMoments(values: number[]): { skew: number; kurt: number } {
+export function sampleMoments(values: number[]): { skew: number; kurt: number } {
   if (values.length < 4) return { skew: 0, kurt: 3 };
   const mu = mean(values);
   const sd = stdev(values, mu);

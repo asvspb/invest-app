@@ -127,7 +127,10 @@ export function signalAt(i: number, candles: Candle[], ctx: SignalCtx, config: B
 
   const useSystem = (system: "breakout" | "pullback"): boolean =>
     config.entrySystem === "combined" || config.entrySystem === system;
-  const breakoutLong = (dc.bullBreak || (st.flipped && st.dir === 1)) && st.dir === 1 && rvolOk && flatBreakOk && useSystem("breakout");
+  const breakoutSignal = config.entryMode === "supertrend"
+    ? st.flipped && st.dir === 1
+    : dc.bullBreak || (st.flipped && st.dir === 1);
+  const breakoutLong = breakoutSignal && st.dir === 1 && rvolOk && flatBreakOk && useSystem("breakout");
   const pullbackLong = sma200Long && st.dir === 1 && ema !== null
     && (candles[i]!.low <= ema * 1.005 || (distAtr !== null && Math.abs(distAtr) <= 0.8)) && close > ema
     && rsiValue !== null && rsiValue >= 40 && rsiValue <= 58 && rsiSlope > 0
@@ -140,7 +143,10 @@ export function signalAt(i: number, candles: Candle[], ctx: SignalCtx, config: B
     const obvShort = !config.useObvFilter || !hasVol || !isObvBullishInflow(obvPoint);
     const antiChShort = !config.useAntiChase || ((distAtr ?? 0) >= -ANTI_CHASE_ATR && (rsiValue ?? 50) > 25);
     const rsShort = !config.useRsFilter || mansfieldPct === null || mansfieldPct < 0;
-    const breakoutShort = (dc.bearBreak || (st.flipped && st.dir === -1)) && st.dir === -1 && rvolOk && flatBreakOk && useSystem("breakout");
+    const breakoutShortSignal = config.entryMode === "supertrend"
+      ? st.flipped && st.dir === -1
+      : dc.bearBreak || (st.flipped && st.dir === -1);
+    const breakoutShort = breakoutShortSignal && st.dir === -1 && rvolOk && flatBreakOk && useSystem("breakout");
     const pullbackShort = sma200Short && st.dir === -1 && ema !== null
       && (candles[i]!.high >= ema * 0.995 || (distAtr !== null && Math.abs(distAtr) <= 0.8)) && close < ema
       && rsiValue !== null && rsiValue <= 60 && rsiValue >= 42 && rsiSlope < 0
