@@ -4,7 +4,7 @@
  */
 
 import { type ChartDrawing, type ChartDrawingTool, type DrawingPoint } from "@shared/chart-geometry";
-import { projectFutureDate, snapDateToBars } from "@shared/chart-drawings-projection";
+import { barWidthPx, projectFutureDate, snapDateToBars } from "@shared/chart-drawings-projection";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
 import { apiFetchRaw, type ApiResponse } from "../api-client";
 import { readToken } from "./chart-theme";
@@ -54,12 +54,18 @@ export function localPoint(event: PointerEvent, el: HTMLElement | null): LocalPo
   return box ? { x: event.clientX - box.left, y: event.clientY - box.top } : null;
 }
 
+/** Границы главного плейта (без шкалы цен); null, если размеры ещё не посчитаны. */
+export function plotBounds(api: ChartRenderApi | null, el: HTMLElement | null): { width: number; height: number } | null {
+  if (!api || !el) return null;
+  const paneHeight = api.chart.panes()[0]?.getHTMLElement()?.getBoundingClientRect().height ?? 0;
+  const width = el.clientWidth - api.chart.priceScale("right").width();
+  return width > 0 && paneHeight > 0 ? { width, height: paneHeight } : null;
+}
+
 /** The main plot only: pane 0 vertically and left of the right price scale. */
 export function inMainPlot(api: ChartRenderApi | null, el: HTMLElement | null, x: number, y: number): boolean {
-  const pane = api?.chart.panes()[0]?.getHTMLElement();
-  const paneHeight = pane?.getBoundingClientRect().height ?? 0;
-  const plotWidth = (el?.clientWidth ?? 0) - (api?.chart.priceScale("right").width() ?? 0);
-  return y >= 0 && y <= paneHeight && x >= 0 && x <= plotWidth;
+  const bounds = plotBounds(api, el);
+  return bounds !== null && y >= 0 && y <= bounds.height && x >= 0 && x <= bounds.width;
 }
 
 /**
@@ -78,15 +84,12 @@ export function pointFromEvent(
   if (price === null || price <= 0) return null;
   const scale = api.chart.timeScale();
   const lastDate = barDates[barDates.length - 1] as string;
-  const prevDate = barDates.length > 1 ? barDates[barDates.length - 2] as string : null;
   const resolved = extractIsoTime(scale.coordinateToTime(point.x) ?? undefined);
-  // Правее последнего бара — проекция по шагу баров (дата из whitespace-шкалы
-  // слишком грубая: LWC отдаёт один и тот же момент на всём «пустом» хвосте).
+  // Правее последнего бара — проекция: ширина бара × расстояние (биекция к projectTimeToX).
   const xLast = scale.timeToCoordinate(lastDate);
   if (xLast !== null && point.x > xLast) {
-    const xPrev = prevDate === null ? null : scale.timeToCoordinate(prevDate);
-    const perBar = xPrev === null ? 1 : xLast - xPrev;
-    if (perBar > 1e-6) return { time: projectFutureDate(lastDate, prevDate, (point.x - xLast) / perBar), price };
+    const px = barWidthPx(barDates, scale);
+    if (px !== null) return { time: projectFutureDate(barDates, tf, (point.x - xLast) / px), price };
   }
   if (resolved !== null && resolved > lastDate) return { time: resolved, price };
   const time = resolved ?? edgeBarDate(scale, point.x, barDates);

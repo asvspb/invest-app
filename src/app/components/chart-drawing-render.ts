@@ -10,6 +10,7 @@ import { readToken } from "./chart-theme";
 import { fibLevels, type ChartDrawingTool, type DrawingPoint, type XY } from "@shared/chart-geometry";
 import { FILL_ALPHA, hexToRgba } from "./chart-drawing-helpers";
 import { channelShapeColor } from "./chart-trend-colors";
+import { PROJECTION_FILL_SCALE, withProjectionSplit, type ProjectionBounds } from "./chart-projection-clip";
 
 export interface DrawingColors {
   line: string;
@@ -222,6 +223,24 @@ function drawFib(
   if (style.withHandles) drawHandles(context, visual.xy, colors);
 }
 
+function drawBody(
+  context: Context2D,
+  visual: ShapeVisual,
+  shape: ShapeInput,
+  style: ShapeStyle,
+  colors: DrawingColors,
+  priceY: (price: number) => number | null,
+): void {
+  if (visual.tool === "trendline") {
+    const [a, b] = visual.xy;
+    if (a && b) line(context, a, b, style.color, style.lineWidth);
+  } else if (visual.tool === "channel") {
+    drawChannel(context, visual, style, colors);
+  } else {
+    drawFib(context, visual, shape, style, colors, priceY);
+  }
+}
+
 export function drawShape(
   context: Context2D,
   visual: ShapeVisual,
@@ -229,6 +248,7 @@ export function drawShape(
   colors: DrawingColors,
   selectedId: string | null,
   priceY: (price: number) => number | null,
+  projection?: ProjectionBounds,
 ): void {
   const selected = visual.id !== "" && visual.id === selectedId;
   const isChannel = shape.tool === "channel";
@@ -250,13 +270,20 @@ export function drawShape(
     drawCollapsed(context, visual.xy[0] ?? { x: 0, y: 0 }, style.color, colors.text);
     return;
   }
-  if (visual.tool === "trendline") {
-    const [a, b] = visual.xy;
-    if (a && b) line(context, a, b, style.color, style.lineWidth);
+  const bodyStyle: ShapeStyle = { ...style, withHandles: false };
+  const pokingRight = projection !== undefined
+    && (visual.tool === "trendline" || visual.tool === "channel")
+    && visual.xy.some((pt) => pt.x > projection.lastBarX + 1);
+  if (projection && pokingRight) {
+    // Факт (x <= lastBarX): обычный стиль; проекция (x > lastBarX): пунктир + приглушённая заливка.
+    withProjectionSplit(context, projection, () => drawBody(context, visual, shape, bodyStyle, colors, priceY),
+      () => {
+        const projStyle: ShapeStyle = { ...bodyStyle, fill: hexToRgba(color, alpha * PROJECTION_FILL_SCALE) };
+        drawBody(context, visual, shape, projStyle, colors, priceY);
+      });
     if (style.withHandles) drawHandles(context, visual.xy, colors);
-  } else if (visual.tool === "channel") {
-    drawChannel(context, visual, style, colors);
-  } else {
-    drawFib(context, visual, shape, style, colors, priceY);
+    return;
   }
+  drawBody(context, visual, shape, bodyStyle, colors, priceY);
+  if (style.withHandles) drawHandles(context, visual.xy, colors);
 }

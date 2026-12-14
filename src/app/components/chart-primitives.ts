@@ -45,12 +45,17 @@ class DrawingsRenderer implements IPrimitivePaneRenderer {
     const param = this.owner.param;
     if (!param) return;
     this.owner.refresh();
-    target.useMediaCoordinateSpace(({ context }) => {
+    target.useMediaCoordinateSpace(({ context, mediaSize }) => {
       const { series } = param;
       const priceY = (price: number): number | null => series.priceToCoordinate(price);
+      const lastDate = this.owner.lastBarDate;
+      const lastBarX = lastDate ? param.chart.timeScale().timeToCoordinate(lastDate as Time) : null;
+      const projection = lastBarX === null
+        ? undefined
+        : { lastBarX, width: mediaSize.width, height: mediaSize.height };
       this.owner.visuals.forEach((visual, i) => {
         const shape = this.owner.shapes[i];
-        if (shape) drawShape(context, visual, shape, this.owner.colors, this.owner.selectedId, priceY);
+        if (shape) drawShape(context, visual, shape, this.owner.colors, this.owner.selectedId, priceY, projection);
       });
     });
   }
@@ -102,6 +107,11 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   }
 
   /** Current bar step — the bucket of a bar depends on it (D/W/M/Y). */
+  /** Дата последнего бара ряда: граница «факт / проекция» для пунктира. */
+  get lastBarDate(): string | null {
+    return this.barDates.length > 0 ? (this.barDates[this.barDates.length - 1] as string) : null;
+  }
+
   setTimeframe(timeframe: ChartTimeframe): void {
     this.timeframe = timeframe;
     this.requestRedraw();

@@ -58,8 +58,8 @@ function readChartTheme(): ChartTheme {
 
 /** Правый отступ графика, бары (задаётся один раз при создании). */
 const DEFAULT_RIGHT_OFFSET = 54;
-/** Поля справа в барах после fitContent: место под проекции канала в будущее. */
-export const RIGHT_OFFSET_BARS = DEFAULT_RIGHT_OFFSET;
+/** Минимальный шаг бара: разблокирует 10-летнюю проекцию даже на 900 px. */
+const MIN_BAR_SPACING = 0.25;
 
 /**
  * Одноразовые опции createChart: всё, что LWC применяет через invalidation
@@ -69,7 +69,7 @@ export const RIGHT_OFFSET_BARS = DEFAULT_RIGHT_OFFSET;
  */
 export const INITIAL_CHART_OPTIONS = {
   autoSize: true,
-  timeScale: { rightOffset: DEFAULT_RIGHT_OFFSET, lockVisibleTimeRangeOnResize: true },
+  timeScale: { rightOffset: DEFAULT_RIGHT_OFFSET, lockVisibleTimeRangeOnResize: true, minBarSpacing: MIN_BAR_SPACING },
   handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
   handleScale: {
     mouseWheel: true,

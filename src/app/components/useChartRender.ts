@@ -18,7 +18,8 @@ import { createStage2Overlays, type Stage2Handle } from "./chart-render-overlays
 import type { ObvICalcResult } from "@shared/obv-icalc";
 import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
 import type { LiveQuote } from "@shared/quote-merge";
-import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, RIGHT_OFFSET_BARS, type CandleStyle, type ChartSeries, type LowerPaneKind, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
+import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, type CandleStyle, type ChartSeries, type LowerPaneKind, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
+import { calendarStepDays, computeFitLogicalRange } from "@shared/chart-drawings-projection";
 import { extractIsoTime, applyLowerPaneData, createVolumeHandle, lowerPaneLevels, lowerPaneStyle, lowerSeriesCount, rsPaneLevels, syncOverlays, syncPriceLines, type LowerPaneState, type VolumeHandle } from "./chart-render-panes";
 
 const MAIN_STRETCH = 4, LOWER_STRETCH = 1;
@@ -47,6 +48,15 @@ export interface ChartRenderInput {
   unit: ChartUnit;
 }
 
+type RenderCandle = { date: string; open: number; high: number; low: number; close: number };
+
+/** Смена тикера/TF (новый ряд) против живого тика (тот же ряд ± пара баров). */
+function seriesSignatureChanged(prev: RenderCandle[] | null, next: RenderCandle[]): boolean {
+  if (!prev || prev.length === 0 || next.length === 0) return true;
+  if (prev[0]?.date !== next[0]?.date || prev[0]?.open !== next[0]?.open) return true;
+  return Math.abs(next.length - prev.length) > 2;
+}
+
 interface LowerSlot {
   kind: LowerPaneKind;
   series: AnySeries[];
@@ -71,6 +81,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   let lineSeries: ISeriesApi<"Line"> | null = null;
   let mainKind: ChartSeriesKind = "ohlc";
   let lastCandleStyle: CandleStyle | undefined, lastCandles: ChartRenderInput["candles"] | null = null;
+  let fitRaf: number | null = null;
   let lastICalc: ObvICalcResult | null = null, lastRsi: RsiProPoint[] | null = null;
   const overlaySlots = new Map<OverlayKey, OverlaySlot>();
   const lower: LowerSlot[] = [];
@@ -139,6 +150,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     if (!series) return;
     const prevRange = chart.timeScale().getVisibleLogicalRange();
     const dataChanged = input.candles !== lastCandles;
+    const seriesChanged = seriesSignatureChanged(lastCandles, input.candles);
     lastCandles = input.candles;
     lastCandleStyle = input.candleStyle;
     const kinds: LowerPaneKind[] = [];
@@ -179,7 +191,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     lastRsi = paneState.lastRsi;
     volume?.apply(input.volume, dataChanged);
     stage2?.apply({ supertrend: input.supertrend, donchian: input.donchian, bb: input.bb }, dataChanged);
-    if (!prevRange && dataChanged) fitWithMargin();
+    if (dataChanged && (!prevRange || seriesChanged)) fitWithMargin();
   }
 
   /** Точечное обновление последнего бара живой котировкой — без setData и сброса масштаба. */
@@ -219,18 +231,23 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     scale.setVisibleLogicalRange({ from: Math.max(0, fallback - 30), to: fallback + 30 });
   }
 
-  /** fitContent ставит последний бар к правому краю и теряет rightOffset:
-   *  добавляем поля справа, чтобы канал/линию можно было продлить в будущее. */
+  /** Идемпотентная подгонка: история + 25 % ширины под проекции (TD-54/TD-55).
+   *  Без fitContent и applyOptions({ rightOffset }): диапазон считается сам. */
   function fitWithMargin(): void {
-    const scale = chart?.timeScale();
-    if (!scale) return;
-    scale.fitContent();
-    // fitContent применяется на следующем кадре — диапазон читаем после него,
-    // иначе в setVisibleLogicalRange уедут устаревшие индексы (ломает зум).
-    requestAnimationFrame(() => {
-      const range = scale.getVisibleLogicalRange();
-      if (range) scale.setVisibleLogicalRange({ from: range.from, to: range.to + RIGHT_OFFSET_BARS });
-    });
+    if (fitRaf !== null) { cancelAnimationFrame(fitRaf); fitRaf = null; }
+    const applyFit = (): void => {
+      fitRaf = null;
+      const sc = chart?.timeScale();
+      if (!sc || !lastCandles || lastCandles.length === 0) return;
+      const width = sc.width();
+      if (width <= 0) { fitRaf = requestAnimationFrame(applyFit); return; }
+      const dates = lastCandles.map((c) => c.date);
+      const firstIdx = sc.timeToIndex(dates[0] as Time, true) ?? 0;
+      const lastIdx = sc.timeToIndex(dates[dates.length - 1] as Time, true) ?? lastCandles.length - 1;
+      const range = computeFitLogicalRange(firstIdx, lastIdx, width, calendarStepDays(dates));
+      if (range) sc.setVisibleLogicalRange(range);
+    };
+    applyFit();
   }
 
   function fit(): void { fitWithMargin(); }
@@ -257,6 +274,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     volume = null;
     tradeMarkers = null;
     if (chart && stage2) { stage2.dispose(chart); stage2 = null; }
+    if (fitRaf !== null) { cancelAnimationFrame(fitRaf); fitRaf = null; }
     lastCandles = null;
     lastICalc = null;
     lastRsi = null;

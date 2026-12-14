@@ -13,6 +13,22 @@ import type { ChartTimeframe } from "./candles-aggregate";
 
 const DAY_MS = 86_400_000;
 
+/** Шаг календаря на бар для W/M/Y (дни). */
+const CALENDAR_STEP_W = 7;
+const CALENDAR_STEP_M = 365.25 / 12;
+const CALENDAR_STEP_Y = 365.25;
+/** D: среднее по окну (MOEX ~252 торг. дн/год ⇒ 1.45), кламп 1..5. */
+const DEFAULT_DAILY_STEP = 1.45;
+const DAILY_WINDOW = 250;
+const MIN_DAILY_STEP = 1;
+const MAX_DAILY_STEP = 5;
+/** Окно для оценки ширины бара в пикселях. */
+const BAR_WIDTH_WINDOW = 20;
+/** Доля ширины графика под поля справа (проекции) и минимальные поля в барах. */
+export const RIGHT_MARGIN_RATIO = 0.25;
+export const DEFAULT_FIT_BAR_SPACING = 0.5;
+export const MIN_RIGHT_MARGIN_BARS = 20;
+
 /** The narrow slice of the LWC time scale this module needs. */
 export interface TimeScalePort {
   /** Pixel of a time present on the scale; null when it is absent. */
@@ -67,11 +83,45 @@ function barIndexBefore(barDates: readonly string[], timeMs: number): number {
 }
 
 /**
+ * Шаг календаря на бар: W/M/Y — фиксированный, D — среднее по окну (торговые
+ * дни дают ~1.45, 24/7 BTC — 1.00), чтобы шаг не скакал от пн/вт и каникул.
+ */
+export function calendarStepDays(barDates: readonly string[], tf?: ChartTimeframe): number {
+  if (tf === "W") return CALENDAR_STEP_W;
+  if (tf === "M") return CALENDAR_STEP_M;
+  if (tf === "Y") return CALENDAR_STEP_Y;
+  const n = barDates.length;
+  if (n < 2) return DEFAULT_DAILY_STEP;
+  if (tf === "D") {
+    const k = Math.min(n - 1, DAILY_WINDOW);
+    const spanDays = (toMs(barDates[n - 1] as string) - toMs(barDates[n - 1 - k] as string)) / DAY_MS;
+    if (!(spanDays > 0)) return DEFAULT_DAILY_STEP;
+    return Math.min(MAX_DAILY_STEP, Math.max(MIN_DAILY_STEP, spanDays / k));
+  }
+  // Без tf (вызов из рендера): среднее по последним 60 барам без клампа.
+  const k = Math.min(n - 1, 60);
+  const avg = (toMs(barDates[n - 1] as string) - toMs(barDates[n - 1 - k] as string)) / (k * DAY_MS);
+  return avg > 0 && Number.isFinite(avg) ? avg : DEFAULT_DAILY_STEP;
+}
+
+/** Ширина бара в пикселях по окну последних баров; null, если ряд короче двух. */
+export function barWidthPx(barDates: readonly string[], scale: TimeScalePort): number | null {
+  const span = Math.min(barDates.length - 1, BAR_WIDTH_WINDOW);
+  if (span <= 0) return null;
+  const xLast = scale.timeToCoordinate(barDates[barDates.length - 1] as string);
+  const xRef = scale.timeToCoordinate(barDates[barDates.length - 1 - span] as string);
+  if (xLast === null || xRef === null) return null;
+  const width = (xLast - xRef) / span;
+  return width > 1e-6 ? width : null;
+}
+
+/**
  * Pixel of `time` on the chart:
  * 1. an exact hit on the scale — the pixel of that bar;
  * 2. between two bars — pixel interpolation between their real bar times;
  * 3. inside the last bar (a fresh quote on a coarse timeframe) — the last bar's pixel;
- * 4. outside the range — clamped to the first / last bar (rule A2).
+ * 4. правее последнего бакета — экстраполяция: последний бар + шаг календаря;
+ * 5. левее первого бара — прилипание к первому бару (rule A2).
  */
 export function projectTimeToX(
   time: string,
@@ -104,9 +154,16 @@ export function projectTimeToX(
   if (timeMs > lastMs && timeMs <= toMs(bucketEnd(lastDate, tf))) {
     return scale.timeToCoordinate(lastDate);
   }
-  // Outside the range: clamp to the edge of the series.
+  // Left of the series — clamp to the first bar.
   if (timeMs < firstMs) return scale.timeToCoordinate(barDates[0] as string);
-  return scale.timeToCoordinate(lastDate);
+  // Правее последнего бакета — проекция в будущее (биекция к projectFutureDate).
+  const xLast = scale.timeToCoordinate(lastDate);
+  if (xLast === null) return null;
+  const px = barWidthPx(barDates, scale);
+  if (px === null) return xLast;
+  const stepDays = calendarStepDays(barDates, tf);
+  const barsAhead = (timeMs - lastMs) / DAY_MS / stepDays;
+  return xLast + barsAhead * px;
 }
 
 /**
@@ -137,22 +194,39 @@ export function snapDateToBars(
 export const MAX_PROJECTION_DAYS = 3650;
 
 /**
- * Дата точки, поставленной правее последнего бара: шаг баров (последние два)
- * × число баров вправо, с клипом по горизонту `MAX_PROJECTION_DAYS`.
- * Шаг = 1 день, если предыдущего бара нет (единственный бар в ряду).
+ * Дата точки правее последнего бара: шаг календаря × число баров вправо,
+ * с клипом по горизонту `MAX_PROJECTION_DAYS`. Обратна `projectTimeToX`.
  */
 export function projectFutureDate(
-  lastDate: string,
-  prevDate: string | null,
+  barDates: readonly string[],
+  tf: ChartTimeframe,
   barsAhead: number,
   now: Date = new Date(),
 ): string {
+  const lastDate = barDates[barDates.length - 1] as string;
   const lastMs = toMs(lastDate);
-  const stepDays = prevDate === null
-    ? 1
-    : Math.max(1, Math.round((lastMs - toMs(prevDate)) / DAY_MS));
-  const bars = Math.max(1, Math.round(barsAhead));
+  const stepDays = calendarStepDays(barDates, tf);
+  const deltaDays = Math.max(1, Math.round(Math.max(0, barsAhead) * stepDays));
   const todayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const limitMs = todayMs + MAX_PROJECTION_DAYS * DAY_MS;
-  return toIso(Math.min(lastMs + bars * stepDays * DAY_MS, limitMs));
+  return toIso(Math.min(lastMs + deltaDays * DAY_MS, limitMs));
+}
+
+/** Логический диапазон после fitContent: история + поля справа (25 % ширины). */
+export function computeFitLogicalRange(
+  firstIdx: number,
+  lastIdx: number,
+  plotWidth: number,
+  stepDays: number,
+): { from: number; to: number } | null {
+  if (lastIdx < firstIdx) return null;
+  const dataSpan = lastIdx - firstIdx + 1;
+  const safeWidth = plotWidth > 0 ? plotWidth : 800;
+  const maxDefaultBars = Math.max(10, Math.floor(safeWidth / DEFAULT_FIT_BAR_SPACING));
+  const visibleDataBars = Math.min(dataSpan, Math.max(1, Math.floor(maxDefaultBars * (1 - RIGHT_MARGIN_RATIO))));
+  const ratioFactor = RIGHT_MARGIN_RATIO / (1 - RIGHT_MARGIN_RATIO);
+  const rawMargin = Math.max(MIN_RIGHT_MARGIN_BARS, Math.round(visibleDataBars * ratioFactor));
+  const maxHorizonBars = Math.max(1, Math.ceil(MAX_PROJECTION_DAYS / Math.max(1, stepDays)));
+  const marginBars = Math.min(rawMargin, maxHorizonBars);
+  return { from: lastIdx - visibleDataBars + 1, to: lastIdx + marginBars };
 }

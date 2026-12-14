@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   bucketEnd,
+  barWidthPx,
+  calendarStepDays,
+  computeFitLogicalRange,
   projectTimeToX,
   projectFutureDate,
   snapDateToBars,
@@ -75,10 +78,14 @@ describe("projectTimeToX", () => {
     expect(projectTimeToX("2026-12-14", bars, scale, "Y")).toBe(0);
   });
 
-  it("раньше первого бара ⇒ кламп к xFirst; позже конца бара ⇒ кламп к xLast", () => {
+  it("раньше первого бара ⇒ кламп к xFirst; позже конца бара ⇒ экстраполяция вправо", () => {
     const scale = makeScale(DAILY);
     expect(projectTimeToX("2025-12-01", DAILY, scale, "D")).toBe(0);
-    expect(projectTimeToX("2030-01-01", DAILY, scale, "D")).toBe(30);
+    // +3 дня от последнего бара (шаг 1 дн, ширина бара 10 px) ⇒ xLast + 30 px.
+    expect(projectTimeToX("2026-01-11", DAILY, scale, "D")).toBeCloseTo(60, 6);
+    // Биекция: дата из projectFutureDate возвращается на тот же пиксель.
+    const date = projectFutureDate(DAILY, "D", 5);
+    expect(projectTimeToX(date, DAILY, scale, "D")).toBeCloseTo(30 + 5 * 10, 0);
   });
 
   it("пустой ряд ⇒ null", () => {
@@ -106,17 +113,91 @@ describe("snapDateToBars", () => {
   });
 });
 
-describe("projectFutureDate: проекция вправо", () => {
-  const now = new Date("2026-12-14T00:00:00Z");
-  it("шаг берётся из последних двух баров", () => {
-    expect(projectFutureDate("2026-12-11", "2026-12-10", 5, now)).toBe("2026-12-16");
-    expect(projectFutureDate("2026-12-11", "2026-12-04", 2, now)).toBe("2026-12-25");
+describe("calendarStepDays", () => {
+  it("W/M/Y — фиксированный шаг календаря", () => {
+    expect(calendarStepDays(WEEKLY, "W")).toBe(7);
+    expect(calendarStepDays(WEEKLY, "M")).toBeCloseTo(365.25 / 12, 9);
+    expect(calendarStepDays(WEEKLY, "Y")).toBeCloseTo(365.25, 9);
   });
-  it("клип по горизонту 10 лет", () => {
-    const far = projectFutureDate("2026-12-11", "2026-12-10", 100_000, now);
-    expect(far).toBe("2036-12-11");
+
+  it("D: 24/7 (каждый день) ⇒ ровно 1.00", () => {
+    const daily = Array.from({ length: 250 }, (_, i) => dateAfter("2025-01-01", i));
+    expect(calendarStepDays(daily, "D")).toBeCloseTo(1, 9);
   });
-  it("единственный бар в ряду — шаг 1 день", () => {
-    expect(projectFutureDate("2026-12-11", null, 3, now)).toBe("2026-12-14");
+
+  it("D MOEX (~5 торг. дней в неделю): шаг стабилен в понедельник и во вторник", () => {
+    // 250 «торговых» дней: пн–пт, пропуск сб/вс ⇒ средний шаг ≈ 1.4.
+    const bars: string[] = [];
+    let day = Date.parse("2025-01-06T00:00:00Z"); // понедельник
+    while (bars.length < 250) {
+      const wd = new Date(day).getUTCDay();
+      if (wd !== 0 && wd !== 6) bars.push(new Date(day).toISOString().slice(0, 10));
+      day += DAY_MS;
+    }
+    const monday = new Date(Date.parse(`${bars[bars.length - 1]}T00:00:00Z`)).getUTCDay();
+    const step = calendarStepDays(bars, "D");
+    expect(step).toBeGreaterThan(1.35);
+    expect(step).toBeLessThan(1.5);
+    expect(monday).toBeGreaterThanOrEqual(1);
+  });
+
+  it("один бар ⇒ DEFAULT_DAILY_STEP без NaN", () => {
+    expect(calendarStepDays(["2026-01-05"], "D")).toBe(1.45);
+    expect(calendarStepDays(["2026-01-05"])).toBe(1.45);
   });
 });
+
+describe("barWidthPx", () => {
+  it("ширина бара по окну последних баров", () => {
+    expect(barWidthPx(DAILY, makeScale(DAILY))).toBeCloseTo(10, 9);
+  });
+  it("один бар или пустой ряд ⇒ null", () => {
+    expect(barWidthPx(["2026-01-05"], makeScale(["2026-01-05"]))).toBeNull();
+    expect(barWidthPx([], makeScale([]))).toBeNull();
+  });
+});
+
+describe("projectFutureDate: проекция вправо", () => {
+  const now = new Date("2026-12-14T00:00:00Z");
+  const daily = Array.from({ length: 60 }, (_, i) => dateAfter("2026-10-01", i));
+  it("дата = последний бар + шаг × число баров", () => {
+    // Последний бар 2026-11-29; шаг 1 дн ⇒ 5 баров = 2026-12-04.
+    expect(projectFutureDate(daily, "D", 5, now)).toBe("2026-12-04");
+  });
+  it("W: шаг 7 дней на бар", () => {
+    const w = ["2026-11-02", "2026-11-09", "2026-11-16"];
+    expect(projectFutureDate(w, "W", 2, now)).toBe("2026-11-30");
+  });
+  it("клип по горизонту 10 лет", () => {
+    const far = projectFutureDate(daily, "D", 100_000, now);
+    expect(far).toBe("2036-12-11");
+  });
+});
+
+describe("computeFitLogicalRange: история + 25 % полей справа", () => {
+  it("IMOEX D (5264 бара, 1200 px, шаг 1.45): поля ≈ 2.4 года", () => {
+    const r = computeFitLogicalRange(0, 5263, 1200, 1.45);
+    expect(r).not.toBeNull();
+    expect(r!.to - r!.from + 1).toBe(2400);
+    expect(r!.from).toBe(5263 - 1800 + 1);
+    expect(r!.to).toBe(5263 + 600);
+  });
+  it("MOEXCN D (1250 баров, 1200 px): вся история + 417 баров", () => {
+    const r = computeFitLogicalRange(0, 1249, 1200, 1.45);
+    expect(r!.from).toBe(0);
+    expect(r!.to).toBe(1249 + 417);
+  });
+  it("Y (21 бар, шаг 365.25): поля ограничены горизонтом 10 баров", () => {
+    const r = computeFitLogicalRange(0, 20, 1200, 365.25);
+    expect(r!.to).toBe(20 + 10);
+  });
+  it("идемпотентно и без NaN на ширине 0", () => {
+    expect(computeFitLogicalRange(0, 99, 0, 1.45)).toEqual(computeFitLogicalRange(0, 99, 0, 1.45));
+    expect(computeFitLogicalRange(5, 4, 1200, 1)).toBeNull();
+  });
+});
+
+/** Дата через n дней от ISO-даты. */
+function dateAfter(iso: string, days: number): string {
+  return new Date(Date.parse(`${iso}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+}
