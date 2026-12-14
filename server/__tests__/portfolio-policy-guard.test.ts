@@ -176,4 +176,30 @@ describe("portfolio-policy-guard: PATCH /api/portfolio/policies/:id/activate", (
     const active = db.prepare("SELECT id FROM policy_versions WHERE is_active = 1").all();
     expect(active).toEqual([{ id: 1 }]);
   }, 40_000);
+
+  it("refreshes gates_json on activation and returns 422 for corrupt policy JSON", async () => {
+    seedPolicy(1, true, validWeights);
+    seedPolicy(2, false, validWeights);
+    db.prepare("UPDATE policy_versions SET gates_json = '{}' WHERE id = 2").run();
+
+    const ok = await callRoute(app, "PATCH", "/api/portfolio/policies/2/activate");
+    expect(ok.status).toBe(200);
+    const row = db.prepare("SELECT gates_json, is_active FROM policy_versions WHERE id = 2").get() as {
+      gates_json: string; is_active: number;
+    };
+    expect(row.is_active).toBe(1);
+    const report = JSON.parse(row.gates_json) as { overallStatus: string };
+    expect(report.overallStatus).toBe("UNVERIFIED");
+
+    db.prepare(
+      "INSERT INTO policy_versions (id, version_label, approved_at, as_of_date, anchor_key_rate,"
+      + " d_stop, d_buffer, profile_json, weights_json, gates_json, is_active)"
+      + " VALUES (3, 'v3', '2026-12-01T00:00:00.000Z', '2026-12-01', 14, ?, 0.02, ?, 'not-json', '{}', 0)",
+    ).run(D_STOP, JSON.stringify(profile));
+    const corrupt = await callRoute(app, "PATCH", "/api/portfolio/policies/3/activate");
+    expect(corrupt.status).toBe(422);
+    expect(String(corrupt.body.error)).toContain("corrupt_policy_json");
+    const active = db.prepare("SELECT id FROM policy_versions WHERE is_active = 1").all();
+    expect(active).toEqual([{ id: 2 }]);
+  }, 30_000);
 });

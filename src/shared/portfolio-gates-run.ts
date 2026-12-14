@@ -50,8 +50,8 @@ import type {
   Weights,
 } from "./portfolio-types";
 
-const RATE_SHOCK_STEP = 0.03;
-const DURATION_SAFETY = 0.6;
+export const RATE_SHOCK_STEP = 0.03;
+export const DURATION_SAFETY = 0.6;
 const BAND_SAMPLES_EXPRESS = 24;
 /** §7.4: 200 ресэмплов только в полном прогоне — ERC/HRP дёшевы, CVaR с ними не гоняем. */
 const BAND_SAMPLES_FULL = 200;
@@ -61,7 +61,7 @@ const STRESS_COVARIANCE_CONFIG = { parametricLift: 0.3, parametricVolMultiplier:
 
 const VOLS = ASSET_ORDER.map((id) => ASSET_PARAMS[id].annualVol);
 const CALM_SIGMA = covarianceFromCorrelation(CLASS_CORRELATIONS, VOLS);
-const DURATIONS = ASSET_ORDER.map((id) => ASSET_PARAMS[id].durationYears);
+export const DURATIONS = ASSET_ORDER.map((id) => ASSET_PARAMS[id].durationYears);
 const DURATION_RECORD = Object.fromEntries(
   ASSET_ORDER.map((id) => [id, ASSET_PARAMS[id].durationYears]),
 ) as Record<AssetClassId, number>;

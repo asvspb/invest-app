@@ -148,14 +148,23 @@ export function registerPortfolioRoutes(app: Express): void {
       const policyId = parsePositiveId(req, "policy");
       const target = listPolicies(db).find((row) => row.id === policyId);
       if (!target) throw new StoreError(404, "policy not found");
-      validatePolicyForActivation({
-        weights: JSON.parse(target.weights_json),
-        profile: JSON.parse(target.profile_json),
+      const parsePolicyJson = (raw: string, field: string): unknown => {
+        try {
+          return JSON.parse(raw);
+        } catch {
+          throw new StoreError(422, `corrupt_policy_json: ${field}`);
+        }
+      };
+      const report = validatePolicyForActivation({
+        weights: parsePolicyJson(target.weights_json, "weights_json"),
+        profile: parsePolicyJson(target.profile_json, "profile_json"),
         anchorKeyRate: target.anchor_key_rate,
         dStop: target.d_stop,
         dBuffer: target.d_buffer,
         history: loadPolicyHistory(),
       });
+      db.prepare("UPDATE policy_versions SET gates_json = ? WHERE id = ?")
+        .run(JSON.stringify(report), policyId);
       res.json(activatePolicy(db, policyId));
     } catch (error) {
       sendError(res, error);

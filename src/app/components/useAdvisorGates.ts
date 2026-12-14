@@ -22,7 +22,7 @@ import {
 } from "@shared/portfolio-gates-run";
 import { apiRequestJson } from "../api-client";
 import { useAdvisorHistory } from "./useAdvisorHistory";
-import { buildProfile, weightsOf } from "./advisor-gate-profile";
+import { buildCvarConstraints, buildProfile, weightsOf } from "./advisor-gate-profile";
 import type {
   CanonicalStressReport,
   OptimizerResult,
@@ -201,8 +201,21 @@ export function useAdvisorGates(
 
   function applyOptimizerWeights(method: "ERC" | "HRP" | "CVAR"): void {
     const option = optimizerOptions.value.find((item) => item.method === method);
-    const next = optimizerAllocation(option, { bounds: boundsVectors() });
-    if (next) allocation.value = next;
+    if (!option) {
+      policyMessage.value = `Оптимизатор ${method}: нет данных расчёта`;
+      return;
+    }
+    const input = inputs.value;
+    const constraints = method === "CVAR" && input
+      ? buildCvarConstraints(buildProfile(input), input.keyRatePercent, reinvest?.value)
+      : { bounds: boundsVectors() };
+    const next = optimizerAllocation(option, constraints);
+    if (!next) {
+      policyMessage.value = `Оптимизатор ${method}: округление до целых процентов не проходит ограничения`;
+      return;
+    }
+    allocation.value = next;
+    policyMessage.value = "";
   }
 
   function runFullGates(): void {

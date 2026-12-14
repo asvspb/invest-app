@@ -4,8 +4,23 @@
  */
 
 import { ASSET_ORDER } from "@shared/advisor-portfolio";
-import type { AdvisorInputs, Allocation } from "@shared/advisor-types";
-import { DEFAULT_MU_INPUTS } from "@shared/portfolio-mu";
+import type { AdvisorInputs, AdvisorReinvestConfig, Allocation } from "@shared/advisor-types";
+import {
+  DEFAULT_MU_INPUTS,
+  buildExpectedReturns,
+  muInputsFor,
+  muNetVector,
+  riskFreeForwardNet,
+} from "@shared/portfolio-mu";
+import { maxOverCappedSimplex } from "@shared/portfolio-optimizer";
+import { boundsVectors } from "@shared/portfolio-presets";
+import { deriveRiskProfile } from "@shared/portfolio-profile";
+import {
+  DURATIONS,
+  DURATION_SAFETY,
+  RATE_SHOCK_STEP,
+} from "@shared/portfolio-gates-run";
+import type { AllocationConstraints } from "@shared/portfolio-allocation";
 import type { RiskProfileInput, Weights } from "@shared/portfolio-types";
 
 const ADVISOR_TAX = 0.13;
@@ -39,5 +54,34 @@ export function buildProfile(input: AdvisorInputs): RiskProfileInput {
     maxFxShare: 0.3,
     maxSingleFactorCvarShare: 0.45,
     maxEquityCvarShare: 0.35,
+  };
+}
+
+/** Same duration/return constraints the CVaR optimizer was solved under. */
+export function buildCvarConstraints(
+  profile: RiskProfileInput,
+  keyRatePercent: number,
+  reinvest?: AdvisorReinvestConfig,
+): AllocationConstraints {
+  const muInputs = muInputsFor({
+    horizonYears: profile.horizonYears,
+    piRub: profile.expectedInflation,
+    keyRatePercent,
+    reinvest,
+  });
+  const muNet = muNetVector(buildExpectedReturns(muInputs));
+  const riskFreeNet = riskFreeForwardNet(muInputs);
+  const derived = deriveRiskProfile(
+    profile,
+    riskFreeNet,
+    maxOverCappedSimplex(muNet, boundsVectors()),
+  );
+  const dMax = (DURATION_SAFETY * derived.dTest) / RATE_SHOCK_STEP;
+  return {
+    bounds: boundsVectors(),
+    durations: DURATIONS,
+    dMax,
+    muNet,
+    rReqNetNom: derived.rReqNetNom,
   };
 }

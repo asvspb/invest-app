@@ -71,11 +71,18 @@ export function driftTriggered(
 function applyCashFlowBuys(
   deltas: Record<AssetClassId, number>,
   cashRub: number,
-): { cash: number; orders: RebalanceOrder[] } {
+  purchasableClasses?: AssetClassId[],
+): { cash: number; orders: RebalanceOrder[]; violations: string[] } {
   const orders: RebalanceOrder[] = [];
+  const violations: string[] = [];
   let cash = cashRub;
   for (const id of ASSET_ORDER) {
     if (deltas[id]! <= 0 || cash <= 1) continue;
+    if (purchasableClasses && !purchasableClasses.includes(id)) {
+      violations.push(`${id}: нет инструмента для покупки — добавьте лот`);
+      deltas[id] = 0;
+      continue;
+    }
     const maxBuy = cash / (1 + FEE_RATE);
     const use = Math.min(deltas[id]!, maxBuy);
     if (use <= 1) continue;
@@ -88,7 +95,7 @@ function applyCashFlowBuys(
     deltas[id] = deltas[id]! - use;
     cash = Math.max(0, cash - amountRub - fee);
   }
-  return { cash, orders };
+  return { cash, orders, violations };
 }
 
 /** Levels B/C — sells, IIS-3 first, then broker sorted by tax/LDV, with broker netting. */
@@ -180,7 +187,7 @@ export function buildRebalancePlan(input: RebalanceInput): RebalancePlanCore {
     ? "calendar"
     : driftTriggered(before, target, input.minCorridorPp, input.relativeCorridor) ? "drift" : "none";
   const violations: string[] = [];
-  if (trigger === "none" || total <= 0) {
+  if (total <= 0 || (trigger === "none" && initialCash <= 1)) {
     return {
       asOfDate: input.asOfDate, trigger, before, after: { ...before },
       orders: [], feasible: true, violations,
@@ -192,24 +199,28 @@ export function buildRebalancePlan(input: RebalanceInput): RebalancePlanCore {
   const totalWithCash = total + initialCash;
   for (const id of ASSET_ORDER) deltas[id] = target[id] * totalWithCash - before[id] * total;
 
-  const cashState = applyCashFlowBuys(deltas, initialCash);
+  const cashState = applyCashFlowBuys(deltas, initialCash, input.purchasableClasses);
   orders.push(...cashState.orders);
-  const sells = planSells(input, deltas, taxRate);
-  orders.push(...sells.orders);
-  violations.push(...sells.violations);
+  violations.push(...cashState.violations);
 
   // Pools (IIS-3, BROKER): sale proceeds net of netted tax and sale fee.
   const pools = new Map<"IIS3" | "BROKER", number>([["IIS3", 0], ["BROKER", cashState.cash]]);
-  for (const order of sells.orders) {
-    const account = order.accountType === "IIS3" ? "IIS3" : "BROKER";
-    pools.set(account, (pools.get(account) ?? 0) + order.amountRub - order.estimatedTaxRub - order.feeRub);
-  }
-  const buys = planProceedsBuys(input, deltas, pools);
-  orders.push(...buys.orders);
-  violations.push(...buys.violations);
-  const totalFriction = orders.reduce((sum, order) => sum + order.estimatedTaxRub + order.feeRub, 0);
-  if (buys.needed - buys.budget - totalFriction > 1) {
-    violations.push(`недостаточно средств: нужно ${round2(buys.needed)} ₽, доступно ${round2(buys.budget)} ₽`);
+  // trigger === "none" + cash > 0: только Level A (пополнение без продаж, §2.3).
+  if (trigger !== "none") {
+    const sells = planSells(input, deltas, taxRate);
+    orders.push(...sells.orders);
+    violations.push(...sells.violations);
+    for (const order of sells.orders) {
+      const account = order.accountType === "IIS3" ? "IIS3" : "BROKER";
+      pools.set(account, (pools.get(account) ?? 0) + order.amountRub - order.estimatedTaxRub - order.feeRub);
+    }
+    const buys = planProceedsBuys(input, deltas, pools);
+    orders.push(...buys.orders);
+    violations.push(...buys.violations);
+    const totalFriction = orders.reduce((sum, order) => sum + order.estimatedTaxRub + order.feeRub, 0);
+    if (buys.needed - buys.budget - totalFriction > 1) {
+      violations.push(`недостаточно средств: нужно ${round2(buys.needed)} ₽, доступно ${round2(buys.budget)} ₽`);
+    }
   }
 
   const totalTaxRub = round2(orders.reduce((sum, order) => sum + order.estimatedTaxRub, 0));
