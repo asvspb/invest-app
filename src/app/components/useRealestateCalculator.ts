@@ -1,42 +1,56 @@
 /**
  * @fileoverview State and handlers for the real-estate calculator (spec-realestate-calculator).
- * Extracted from the SFC to keep both files under the 300-line rule.
+ * State and watchers live inside useRealestateCalculator() (effectScope компонента, TD-32).
  */
 
-import { ref, watch } from "vue";
+import { ref } from "vue";
 import {
-  formatDecimal,
-  formatInputNumber,
-  formatNumber,
-  formatRate,
-  parseFormattedNumber,
+  formatDecimal, formatInputNumber, formatNumber, formatRate, parseFormattedNumber,
 } from "@shared/format";
 import { REALTY_DEFAULTS, calculateRealestateInvestment } from "@shared/realestate";
 import type { HoldingCategory, RealestateResult, RentTaxRegime } from "@shared/realestate";
+import { useDebouncedTrigger } from "./useDebouncedTrigger";
 
 const KEY_RATE_TIMEOUT_MS = 8_000;
 const VACANCY_MAX_MONTHS = 12;
 /** Вклады обычно ниже ключевой ставки; типичный спред крупных банков к ключевому диапазону. */
 const DEPOSIT_SPREAD_PP = 1.5;
+const DEBOUNCE_MS = 150;
 
-const purchasePrice = ref("0");
-const buyCosts = ref("0");
-const monthlyRent = ref("0");
-const annualCosts = ref(String(REALTY_DEFAULTS.annualCosts));
-const vacancy = ref(String(REALTY_DEFAULTS.vacancyMonthsPerYear));
-const rentGrowth = ref(String(REALTY_DEFAULTS.rentGrowthPercent));
-const appreciation = ref(String(REALTY_DEFAULTS.appreciationPercent));
-const sellCosts = ref(String(REALTY_DEFAULTS.sellCostsPercent));
-const altRate = ref(String(REALTY_DEFAULTS.altRatePercent));
-const horizon = ref(String(REALTY_DEFAULTS.horizonYears));
-const rentRegime = ref<RentTaxRegime>(REALTY_DEFAULTS.rentRegime);
-const holdingCategory = ref<HoldingCategory>(REALTY_DEFAULTS.holdingCategory);
-const hasDocs = ref(REALTY_DEFAULTS.hasPurchaseDocs);
+function createRealestateState() {
+  const purchasePrice = ref("0");
+  const buyCosts = ref("0");
+  const monthlyRent = ref("0");
+  const annualCosts = ref(String(REALTY_DEFAULTS.annualCosts));
+  const vacancy = ref(String(REALTY_DEFAULTS.vacancyMonthsPerYear));
+  const rentGrowth = ref(String(REALTY_DEFAULTS.rentGrowthPercent));
+  const appreciation = ref(String(REALTY_DEFAULTS.appreciationPercent));
+  const sellCosts = ref(String(REALTY_DEFAULTS.sellCostsPercent));
+  const altRate = ref(String(REALTY_DEFAULTS.altRatePercent));
+  const horizon = ref(String(REALTY_DEFAULTS.horizonYears));
+  const rentRegime = ref<RentTaxRegime>(REALTY_DEFAULTS.rentRegime);
+  const holdingCategory = ref<HoldingCategory>(REALTY_DEFAULTS.holdingCategory);
+  const hasDocs = ref(REALTY_DEFAULTS.hasPurchaseDocs);
+  const error = ref("");
+  const result = ref<RealestateResult | null>(null);
+  const keyRateHint = ref("");
+  const keyRateLoading = ref(false);
+  return {
+    purchasePrice, buyCosts, monthlyRent, annualCosts, vacancy, rentGrowth, appreciation,
+    sellCosts, altRate, horizon, rentRegime, holdingCategory, hasDocs,
+    error, result, keyRateHint, keyRateLoading,
+  };
+}
 
-const error = ref("");
-const result = ref<RealestateResult | null>(null);
-const keyRateHint = ref("");
-const keyRateLoading = ref(false);
+type RealestateState = ReturnType<typeof createRealestateState>;
+
+function bindRealestateWatchers(s: RealestateState): void {
+  useDebouncedTrigger(
+    [s.purchasePrice, s.buyCosts, s.monthlyRent, s.annualCosts, s.vacancy, s.rentGrowth,
+      s.appreciation, s.sellCosts, s.altRate, s.horizon, s.rentRegime, s.holdingCategory, s.hasDocs],
+    () => recalculateSilent(s), DEBOUNCE_MS,
+  );
+}
 
 function onDigits(event: Event): string {
   const input = event.target as HTMLInputElement;
@@ -54,9 +68,9 @@ function onDecimal(event: Event): string {
 }
 
 /** Кнопка «↻ ключ.» — единственный сетевой вызов: таймаут 8 с + in-flight guard. */
-async function refreshKeyRate(): Promise<void> {
-  if (keyRateLoading.value) return; // защита от гонки повторных кликов
-  keyRateLoading.value = true;
+async function refreshKeyRate(s: RealestateState): Promise<void> {
+  if (s.keyRateLoading.value) return; // защита от гонки повторных кликов
+  s.keyRateLoading.value = true;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), KEY_RATE_TIMEOUT_MS);
   try {
@@ -65,105 +79,96 @@ async function refreshKeyRate(): Promise<void> {
     const data = (await resp.json()) as { rate: number };
     const rate = parseFloat(String(data.rate));
     if (isNaN(rate)) throw new Error("Invalid rate value");
-    altRate.value = formatRate(rate - DEPOSIT_SPREAD_PP);
-    keyRateHint.value =
+    s.altRate.value = formatRate(rate - DEPOSIT_SPREAD_PP);
+    s.keyRateHint.value =
       `ключевая ставка ЦБ: ${formatRate(rate)} %; вклад ≈ ключ − ${formatRate(DEPOSIT_SPREAD_PP)} п.п.`;
   } catch (err) {
     console.error("Failed to fetch CBR key rate:", err);
-    keyRateHint.value = "нет данных";
+    s.keyRateHint.value = "нет данных";
   } finally {
     clearTimeout(timer);
-    keyRateLoading.value = false;
+    s.keyRateLoading.value = false;
   }
 }
 
-function computeRealestate(): RealestateResult | null {
-  const priceValue = parseFormattedNumber(purchasePrice.value);
-  const rentValue = parseFormattedNumber(monthlyRent.value);
-  const vacancyValue = parseFloat(vacancy.value);
-  const horizonValue = parseInt(horizon.value, 10);
+function computeRealestate(s: RealestateState): RealestateResult | null {
+  const priceValue = parseFormattedNumber(s.purchasePrice.value);
+  const rentValue = parseFormattedNumber(s.monthlyRent.value);
+  const vacancyValue = parseFloat(s.vacancy.value);
+  const horizonValue = parseInt(s.horizon.value, 10);
   const invalid = !(priceValue > 0) || isNaN(rentValue) || rentValue < 0
     || isNaN(horizonValue) || horizonValue < 1
     || isNaN(vacancyValue) || vacancyValue < 0 || vacancyValue > VACANCY_MAX_MONTHS;
   if (invalid) return null;
   return calculateRealestateInvestment({
     purchasePrice: priceValue,
-    buyCosts: parseFormattedNumber(buyCosts.value),
+    buyCosts: parseFormattedNumber(s.buyCosts.value),
     monthlyRent: rentValue,
     vacancyMonthsPerYear: vacancyValue,
-    annualCosts: parseFormattedNumber(annualCosts.value),
-    appreciationPercent: parseFloat(appreciation.value),
-    rentGrowthPercent: parseFloat(rentGrowth.value),
-    sellCostsPercent: parseFloat(sellCosts.value),
+    annualCosts: parseFormattedNumber(s.annualCosts.value),
+    appreciationPercent: parseFloat(s.appreciation.value),
+    rentGrowthPercent: parseFloat(s.rentGrowth.value),
+    sellCostsPercent: parseFloat(s.sellCosts.value),
     horizonYears: horizonValue,
-    rentRegime: rentRegime.value,
-    holdingCategory: holdingCategory.value,
-    hasPurchaseDocs: hasDocs.value,
-    altRatePercent: parseFloat(altRate.value),
+    rentRegime: s.rentRegime.value,
+    holdingCategory: s.holdingCategory.value,
+    hasPurchaseDocs: s.hasDocs.value,
+    altRatePercent: parseFloat(s.altRate.value),
   });
 }
 
-function calculate(): void {
-  error.value = "";
-  result.value = null;
-  const priceValue = parseFormattedNumber(purchasePrice.value);
-  const rentValue = parseFormattedNumber(monthlyRent.value);
-  const vacancyValue = parseFloat(vacancy.value);
-  const horizonValue = parseInt(horizon.value, 10);
+function calculate(s: RealestateState): void {
+  s.error.value = "";
+  s.result.value = null;
+  const priceValue = parseFormattedNumber(s.purchasePrice.value);
+  const rentValue = parseFormattedNumber(s.monthlyRent.value);
+  const vacancyValue = parseFloat(s.vacancy.value);
+  const horizonValue = parseInt(s.horizon.value, 10);
 
   if (!(priceValue > 0)) {
-    error.value = "Введите корректную цену покупки";
+    s.error.value = "Введите корректную цену покупки";
     return;
   }
   if (isNaN(rentValue) || rentValue < 0) {
-    error.value = "Введите корректную аренду";
+    s.error.value = "Введите корректную аренду";
     return;
   }
   if (isNaN(horizonValue) || horizonValue < 1) {
-    error.value = "Введите корректный горизонт";
+    s.error.value = "Введите корректный горизонт";
     return;
   }
   if (isNaN(vacancyValue) || vacancyValue < 0 || vacancyValue > VACANCY_MAX_MONTHS) {
-    error.value = "Простой: от 0 до 12 месяцев";
+    s.error.value = "Простой: от 0 до 12 месяцев";
     return;
   }
-  result.value = computeRealestate();
+  s.result.value = computeRealestate(s);
 }
-
-const DEBOUNCE_MS = 150;
-let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** Тихий автопересчёт при вводе: невалидные поля не мигают красной ошибкой. */
-function recalculateSilent(): void {
-  const next = computeRealestate();
+function recalculateSilent(s: RealestateState): void {
+  const next = computeRealestate(s);
   if (next === null) return;
-  result.value = next;
-  error.value = "";
+  s.result.value = next;
+  s.error.value = "";
 }
 
-watch([purchasePrice, buyCosts, monthlyRent, annualCosts, vacancy, rentGrowth,
-  appreciation, sellCosts, altRate, horizon, rentRegime, holdingCategory, hasDocs], () => {
-  if (debounceTimer !== null) clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(recalculateSilent, DEBOUNCE_MS);
-});
-
-function clear(): void {
-  purchasePrice.value = "0";
-  buyCosts.value = "0";
-  monthlyRent.value = "0";
-  annualCosts.value = String(REALTY_DEFAULTS.annualCosts);
-  vacancy.value = String(REALTY_DEFAULTS.vacancyMonthsPerYear);
-  rentGrowth.value = String(REALTY_DEFAULTS.rentGrowthPercent);
-  appreciation.value = String(REALTY_DEFAULTS.appreciationPercent);
-  sellCosts.value = String(REALTY_DEFAULTS.sellCostsPercent);
-  altRate.value = String(REALTY_DEFAULTS.altRatePercent);
-  horizon.value = String(REALTY_DEFAULTS.horizonYears);
-  rentRegime.value = REALTY_DEFAULTS.rentRegime;
-  holdingCategory.value = REALTY_DEFAULTS.holdingCategory;
-  hasDocs.value = REALTY_DEFAULTS.hasPurchaseDocs;
-  error.value = "";
-  result.value = null;
-  keyRateHint.value = "";
+function clear(s: RealestateState): void {
+  s.purchasePrice.value = "0";
+  s.buyCosts.value = "0";
+  s.monthlyRent.value = "0";
+  s.annualCosts.value = String(REALTY_DEFAULTS.annualCosts);
+  s.vacancy.value = String(REALTY_DEFAULTS.vacancyMonthsPerYear);
+  s.rentGrowth.value = String(REALTY_DEFAULTS.rentGrowthPercent);
+  s.appreciation.value = String(REALTY_DEFAULTS.appreciationPercent);
+  s.sellCosts.value = String(REALTY_DEFAULTS.sellCostsPercent);
+  s.altRate.value = String(REALTY_DEFAULTS.altRatePercent);
+  s.horizon.value = String(REALTY_DEFAULTS.horizonYears);
+  s.rentRegime.value = REALTY_DEFAULTS.rentRegime;
+  s.holdingCategory.value = REALTY_DEFAULTS.holdingCategory;
+  s.hasDocs.value = REALTY_DEFAULTS.hasPurchaseDocs;
+  s.error.value = "";
+  s.result.value = null;
+  s.keyRateHint.value = "";
 }
 
 const money = (value: number | undefined): string => formatNumber(value ?? 0) + " ₽";
@@ -189,12 +194,12 @@ function irrDeltaSign(resultValue: RealestateResult | null, altRateValue: string
 }
 
 export function useRealestateCalculator() {
+  const s = createRealestateState();
+  bindRealestateWatchers(s);
   return {
-    purchasePrice, buyCosts, monthlyRent, annualCosts, vacancy,
-    rentGrowth, appreciation, sellCosts, altRate, horizon,
-    rentRegime, holdingCategory, hasDocs,
-    error, result, keyRateHint, keyRateLoading,
-    onDigits, onDecimal, refreshKeyRate, calculate, recalculateSilent, clear,
+    ...s, onDigits, onDecimal,
+    refreshKeyRate: () => refreshKeyRate(s),
+    calculate: () => calculate(s), recalculateSilent: () => recalculateSilent(s), clear: () => clear(s),
     money, pct, signed, irrOrDash, irrDeltaText, irrDeltaSign,
   };
 }

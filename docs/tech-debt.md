@@ -166,40 +166,6 @@
   в подсказке итога.
 - **Связано:** `docs/ai/spec-bond-reinvest-stage2.md` §Алгоритм `simulateLadderReinvest`.
 
-### TD-32. `onUnmounted` вне `setup()` в трёх модульных композаблах — cleanup не регистрируется
-
-- **Где:** `src/app/components/useCurrencyCalculator.ts:246`,
-  `src/app/components/useMetalsCalculator.ts:217`,
-  `src/app/components/useRealestateCalculator.ts:150`.
-- **Что:** состояние композаблов вынесено на уровень модуля, а `onUnmounted()` остался
-  на верхнем уровне файла. Модуль импортируется при загрузке страницы → хук выполняется
-  вне `setup()` → Vue предупреждает (3×) и **cleanup не привязывается ни к одному
-  инстансу**: `clearTimeout(debounceTimer)` при размонтировании не выполняется никогда.
-  Модульные `watch(...)` также не disposed.
-- **Почему так:** регрессия при выносе состояния из SFC в композаблы (этапы 4–5
-  Vue-миграции). Корректный образец в проекте — `src/app/components/BankCalculator.vue:176–183`.
-- **Риск:** отложенный автосчёт срабатывает после ухода с экрана; предупреждения в консоли
-  маскируют реальные проблемы.
-- **Решение:** (A) убрать `onUnmounted` из модуля, экспортировать `dispose()` и вызвать
-  из `onUnmounted` SFC; либо (B) перенести состояние + `watch` + cleanup внутрь `useX()`.
-- **Расследование:** `docs/incident-log.md` → INC-001 (09.12.2026), следствие INC-001-A.
-
-### TD-33. `apiFetchRaw` не перехватывает сетевые ошибки → необработанный rejection
-
-- **Где:** `src/app/api-client.ts:61` (`apiFetchRaw`), `src/app/components/usePortfolioNav.ts:49–55`
-  (`load()` — `try/finally` без `catch`).
-- **Что:** `fetch` бросает исключение при отказе соединения, но `apiFetchRaw` его не ловит;
-  у `usePortfolioNav.load()` нет `catch` → исключение выходит наружу как
-  `Uncaught (in promise) TypeError: Failed to fetch`.
-- **Почему так:** нарушение §7 AGENTS.md («тихие `.catch(() => {})` — всегда контекст или
-  пользовательское сообщение»). `usePortfolio` и `usePortfolioPlan` сделаны правильно.
-- **Риск:** любой обрыв связи даёт шум из необработанных промисов вместо сообщения
-  пользователю; остальные 24 места вызовов `apiFetchRaw`/`apiRequestJson` не проверены.
-- **Решение:** обернуть `fetch` в `try/catch` → типизированная сетевая ошибка
-  (`status 0` + текст); добавить `catch` с пользовательским сообщением в `usePortfolioNav`;
-  проаудировать остальные места вызовов.
-- **Расследование:** `docs/incident-log.md` → INC-001 (09.12.2026), следствие INC-001-B.
-
 ### TD-30. Калькулятор недвижимости: налоговые и потоковые упрощения (этап 1)
 
 - **Где:** `src/shared/realestate.ts` (маркеры `shortcut:`), ТЗ
@@ -306,6 +272,14 @@
 - **Связано:** `docs/ai/spec-fx-bank-vs-exchange.md` §3, Блокеры п. 2–3.
 
 ## Закрыто
+
+### TD-32. Композаблы калькуляторов: cleanup вне `setup()` — ЗАКРЫТО 14.12.2026 (db11028)
+- **Где (было):** `useCurrencyCalculator.ts`, `useMetalsCalculator.ts`, `useRealestateCalculator.ts` — состояние/watch/debounce жили на уровне модуля, `onUnmounted` вне `setup()`.
+- **Решение (вариант B):** состояние и watcher'ы перенесены внутрь `use*Calculator()` (создаётся `create*State()` на инстанс, фабрики < 80 стр., публичный контракт SFC сохранён); debounce-таймер — через `src/app/components/useDebouncedTrigger.ts` (`watch` + `onScopeDispose`, отменяет таймер при `scope.stop()`/размонтировании). Тесты `src/app/__tests__/use-debounced-trigger.test.ts` (+2, `effectScope` + fake timers).
+
+### TD-33. `apiFetchRaw` не перехватывает сетевые ошибки — ЗАКРЫТО 14.12.2026 (db11028)
+- **Где (было):** `src/app/api-client.ts` (fetch без catch), `usePortfolioNav.ts`, `useSessionAuth.ts`.
+- **Закрыто:** `apiFetchRaw` при сетевом сбое/таймауте возвращает `{ status: 0, ok: false, body: null, networkError }` (`NETWORK_OFFLINE_ERROR` / `NETWORK_TIMEOUT_ERROR`, NEVER реджектит); `apiRequestJson` подставляет `networkError` в message; `usePortfolioNav`/`usePortfolio`/`usePortfolioPlan` пробрасывают `networkError` вместо «HTTP 0»; `useSessionAuth.login` гарантированно чистит token и `busy` при status 0. Аудит 13 вызывающих модулей: бросающие `apiRequestJson` получают сообщение автоматически; `useAdvisorProfile`/`chart-drawing-helpers`/`useChartBacktest`/`usePolicyHistory` правок не требуют. Тесты `src/app/__tests__/api-client.test.ts` (+5).
 
 ### TD-31. Rate-limit на `POST /api/auth/session` — ЗАКРЫТО 14.12.2026 (bd7ceb4)
 - **Где (было):** `server/write-session.ts` (маркер `shortcut: TD-31`).

@@ -9,11 +9,15 @@ export const AUTH_CHANGED_EVENT = "auth:changed";
 const DEFAULT_TIMEOUT_MS = 20_000;
 const MUTATING_METHODS = new Set(["POST", "PATCH", "PUT", "DELETE"]);
 const WRITE_FORBIDDEN_ERROR = "write_forbidden";
+export const NETWORK_TIMEOUT_ERROR = "Превышено время ожидания ответа сервера";
+export const NETWORK_OFFLINE_ERROR = "Нет связи с сервером";
 
 export interface ApiResponse<T> {
   status: number;
   ok: boolean;
   body: T | null;
+  /** Заполняется только при сетевом сбое / таймауте (`status === 0`). */
+  networkError?: string;
 }
 
 interface ErrorBody {
@@ -68,6 +72,13 @@ export async function apiFetchRaw<T>(
     const body = await parseBody<T>(response);
     if (!response.ok && response.status === 401) notifyAuthRequired(body);
     return { status: response.status, ok: response.ok, body };
+  } catch (err) {
+    // Сетевые сбои и таймаут не должны превращаться в unhandled rejection (TD-33).
+    const aborted = (err as { name?: string } | null)?.name === "AbortError";
+    return {
+      status: 0, ok: false, body: null,
+      networkError: aborted ? NETWORK_TIMEOUT_ERROR : NETWORK_OFFLINE_ERROR,
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -75,9 +86,9 @@ export async function apiFetchRaw<T>(
 
 /** Throwing variant: resolves with parsed JSON body or rejects with server error message. */
 export async function apiRequestJson<T>(url: string, options: ApiRequestOptions = {}): Promise<T> {
-  const { status, ok, body } = await apiFetchRaw<T>(url, options);
+  const { status, ok, body, networkError } = await apiFetchRaw<T>(url, options);
   if (!ok) {
-    const message = (body as ErrorBody | null)?.error ?? `HTTP ${status}`;
+    const message = (body as ErrorBody | null)?.error ?? networkError ?? `HTTP ${status}`;
     throw Object.assign(new Error(message), { status });
   }
   return body as T;

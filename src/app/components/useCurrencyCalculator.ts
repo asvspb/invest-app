@@ -1,6 +1,6 @@
 /**
  * @fileoverview State and handlers for the currency calculator (stage 4).
- * Extracted from the SFC to keep both files under the 300-line rule.
+ * State and watchers live inside useCurrencyCalculator() (effectScope компонента, TD-32).
  */
 
 import { computed, ref, watch } from "vue";
@@ -15,6 +15,7 @@ import { calculateAssetRoundTrip } from "@shared/asset";
 import { compareFxChannels } from "@shared/fx-channels";
 import { fetchCbrRatesValue } from "../../cbr";
 import type { AssetRoundTripResult, FxChannelsResult } from "@shared/types";
+import { useDebouncedTrigger } from "./useDebouncedTrigger";
 
 const FX_TRADED_CODES = ["USD", "EUR", "CNY"];
 const FX_FETCH_TIMEOUT_MS = 8_000;
@@ -23,51 +24,60 @@ const SWAP_WARNING_TEXT =
   "Курс продажи выше курса покупки при периоде 1–2 дня — проверьте, не перепутаны ли поля";
 const DAYS_PER_MONTH = 30.4375; // avg, so holdYears = months / 12 exactly
 const MARKET_HINT_DEFAULT = "нажмите ↻, чтобы взять котировку с биржи";
+const DEBOUNCE_MS = 150;
 
-const code = ref("USD");
-const mode = ref<"trade" | "compare">("trade");
-const amount = ref("0");
-const holdPeriod = ref("12"); // месяцы владения
-const hasDocs = ref(true);
-const sellRate = ref("0");
-const buyRate = ref("0");
+function createCurrencyState() {
+  const code = ref("USD");
+  const mode = ref<"trade" | "compare">("trade");
+  const amount = ref("0");
+  const holdPeriod = ref("12"); // месяцы владения
+  const hasDocs = ref(true);
+  const sellRate = ref("0");
+  const buyRate = ref("0");
+  const cbrRate = ref<number | null>(null);
+  const cbrHint = ref("");
+  const cbrLoading = ref(false);
+  const marketPrice = ref("0");
+  const marketHint = ref(MARKET_HINT_DEFAULT);
+  const marketLoading = ref(false);
+  const bankSpread = ref("2");
+  const brokerFee = ref("0.05");
+  const warning = ref("");
+  const error = ref("");
+  const fxStatus = ref("");
+  const result = ref<AssetRoundTripResult | null>(null);
+  const compare = ref<FxChannelsResult | null>(null);
+  const hasExchangePair = computed(() => FX_TRADED_CODES.includes(code.value));
+  return {
+    code, mode, amount, holdPeriod, hasDocs, sellRate, buyRate, cbrRate, cbrHint, cbrLoading,
+    marketPrice, marketHint, marketLoading, bankSpread, brokerFee, warning, error, fxStatus,
+    result, compare, hasExchangePair,
+  };
+}
 
-const cbrRate = ref<number | null>(null);
-const cbrHint = ref("");
-const cbrLoading = ref(false);
+type CurrencyState = ReturnType<typeof createCurrencyState>;
 
-const marketPrice = ref("0");
-const marketHint = ref(MARKET_HINT_DEFAULT);
-const marketLoading = ref(false);
-const bankSpread = ref("2");
-const brokerFee = ref("0.05");
+function clearOutputs(s: CurrencyState): void {
+  s.warning.value = "";
+  s.error.value = "";
+  s.fxStatus.value = "";
+  s.result.value = null;
+  s.compare.value = null;
+}
 
-const warning = ref("");
-const error = ref("");
-const fxStatus = ref("");
-const result = ref<AssetRoundTripResult | null>(null);
-const compare = ref<FxChannelsResult | null>(null);
-
-const hasExchangePair = computed(() => FX_TRADED_CODES.includes(code.value));
-
-watch(code, () => {
-  // Quote belongs to the previous currency: never price CNY with a USD rate.
-  marketPrice.value = "";
-  marketHint.value = "";
-  warning.value = "";
-  error.value = "";
-  fxStatus.value = "";
-  result.value = null;
-  compare.value = null;
-});
-
-watch(mode, () => {
-  warning.value = "";
-  error.value = "";
-  fxStatus.value = "";
-  result.value = null;
-  compare.value = null;
-});
+function bindCurrencyWatchers(s: CurrencyState): void {
+  watch(s.code, () => {
+    // Quote belongs to the previous currency: never price CNY with a USD rate.
+    s.marketPrice.value = "";
+    s.marketHint.value = "";
+    clearOutputs(s);
+  });
+  watch(s.mode, () => clearOutputs(s));
+  useDebouncedTrigger(
+    [s.amount, s.sellRate, s.buyRate, s.holdPeriod, s.hasDocs, s.bankSpread, s.brokerFee, s.marketPrice],
+    () => recalculateSilent(s), DEBOUNCE_MS,
+  );
+}
 
 function onDigits(event: Event): string {
   const input = event.target as HTMLInputElement;
@@ -84,66 +94,61 @@ function onDecimal(event: Event): string {
   return value;
 }
 
-async function refreshCbrRates(): Promise<void> {
-  cbrLoading.value = true;
+async function refreshCbrRates(s: CurrencyState): Promise<void> {
+  s.cbrLoading.value = true;
   try {
     const data = await fetchCbrRatesValue();
-    const rate = data.rates[code.value];
-    if (!rate) throw new Error(`Валюта ${code.value} не найдена`);
-    cbrRate.value = rate;
-    sellRate.value = formatRate(rate);
-    buyRate.value = formatRate(rate);
+    const rate = data.rates[s.code.value];
+    if (!rate) throw new Error(`Валюта ${s.code.value} не найдена`);
+    s.cbrRate.value = rate;
+    s.sellRate.value = formatRate(rate);
+    s.buyRate.value = formatRate(rate);
     const stale = data.stale === true ? " · устаревший кэш" : "";
-    cbrHint.value = `${formatRate(rate)} · на ${data.date}${stale}`;
+    s.cbrHint.value = `${formatRate(rate)} · на ${data.date}${stale}`;
   } catch (err) {
     console.error("Failed to fetch CBR rates:", err);
-    cbrHint.value = "нет данных";
+    s.cbrHint.value = "нет данных";
   } finally {
-    cbrLoading.value = false;
+    s.cbrLoading.value = false;
   }
 }
 
-async function refreshMoex(): Promise<void> {
-  if (!hasExchangePair.value) {
-    marketHint.value = "нет биржевой пары";
+async function refreshMoex(s: CurrencyState): Promise<void> {
+  if (!s.hasExchangePair.value) {
+    s.marketHint.value = "нет биржевой пары";
     return;
   }
-  marketLoading.value = true;
-  const requestedCode = code.value; // ответ относится только к этой валюте
+  s.marketLoading.value = true;
+  const requestedCode = s.code.value; // ответ относится только к этой валюте
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FX_FETCH_TIMEOUT_MS);
   try {
-    const resp = await fetch(`/api/moex-rate?code=${encodeURIComponent(code.value)}`, {
+    const resp = await fetch(`/api/moex-rate?code=${encodeURIComponent(s.code.value)}`, {
       signal: controller.signal,
     });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const data = (await resp.json()) as {
-      price: number;
-      date: string;
-      time: string;
-      stale?: boolean;
-    };
-    if (code.value !== requestedCode) return; // валюту сменили во время запроса
-    marketPrice.value = formatRate(data.price);
+    const data = (await resp.json()) as { price: number; date: string; time: string; stale?: boolean };
+    if (s.code.value !== requestedCode) return; // валюту сменили во время запроса
+    s.marketPrice.value = formatRate(data.price);
     const stale = data.stale === true ? " · устаревший кэш" : "";
     const time = data.time ? ` ${data.time}` : "";
-    marketHint.value = `${formatRate(data.price)} ₽/ед. · на ${data.date}${time}${stale}`;
+    s.marketHint.value = `${formatRate(data.price)} ₽/ед. · на ${data.date}${time}${stale}`;
   } catch (err) {
-    if (code.value !== requestedCode) return;
+    if (s.code.value !== requestedCode) return;
     console.error("Failed to fetch MOEX rate:", err);
-    marketHint.value = "биржа недоступна, введите цену вручную";
+    s.marketHint.value = "биржа недоступна, введите цену вручную";
   } finally {
     clearTimeout(timer);
-    marketLoading.value = false;
+    s.marketLoading.value = false;
   }
 }
 
 /** Общая математика сделки; silent = без записи красных ошибок при вводе. */
-function computeTrade(): AssetRoundTripResult | null {
-  const amountValue = parseFormattedNumber(amount.value);
-  const sellValue = parseFloat(sellRate.value);
-  const buyValue = parseFloat(buyRate.value);
-  const holdMonths = parseInt(holdPeriod.value, 10) || 12;
+function computeTrade(s: CurrencyState): AssetRoundTripResult | null {
+  const amountValue = parseFormattedNumber(s.amount.value);
+  const sellValue = parseFloat(s.sellRate.value);
+  const buyValue = parseFloat(s.buyRate.value);
+  const holdMonths = parseInt(s.holdPeriod.value, 10) || 12;
   const holdValue = Math.max(1, Math.round(holdMonths * DAYS_PER_MONTH));
   const invalid = isNaN(amountValue) || amountValue <= 0
     || isNaN(sellValue) || sellValue <= 0
@@ -153,46 +158,46 @@ function computeTrade(): AssetRoundTripResult | null {
     amount: amountValue,
     buyPrice: sellValue,
     sellPrice: buyValue,
-    refPrice: cbrRate.value ?? 0,
+    refPrice: s.cbrRate.value ?? 0,
     holdPeriod: holdValue,
-    hasPurchaseDocs: hasDocs.value,
+    hasPurchaseDocs: s.hasDocs.value,
   });
 }
 
-function calculateTrade(): void {
-  const next = computeTrade();
+function calculateTrade(s: CurrencyState): void {
+  const next = computeTrade(s);
   if (next === null) {
-    error.value = !(parseFormattedNumber(amount.value) > 0)
+    s.error.value = !(parseFormattedNumber(s.amount.value) > 0)
       ? "Введите корректную сумму"
-      : !(parseFloat(sellRate.value) > 0)
+      : !(parseFloat(s.sellRate.value) > 0)
         ? "Введите корректный курс покупки"
         : "Введите корректный курс продажи";
     return;
   }
-  const holdMonths = parseInt(holdPeriod.value, 10) || 12;
+  const holdMonths = parseInt(s.holdPeriod.value, 10) || 12;
   const holdValue = Math.max(1, Math.round(holdMonths * DAYS_PER_MONTH));
-  warning.value = holdValue <= SWAP_WARN_DAYS && parseFloat(buyRate.value) > parseFloat(sellRate.value)
+  s.warning.value = holdValue <= SWAP_WARN_DAYS && parseFloat(s.buyRate.value) > parseFloat(s.sellRate.value)
     ? SWAP_WARNING_TEXT : "";
-  result.value = next;
+  s.result.value = next;
 }
 
-function calculateCompare(): void {
-  if (!hasExchangePair.value) {
-    fxStatus.value = "Для этой валюты нет биржевой пары — сравнение недоступно.";
+function calculateCompare(s: CurrencyState): void {
+  if (!s.hasExchangePair.value) {
+    s.fxStatus.value = "Для этой валюты нет биржевой пары — сравнение недоступно.";
     return;
   }
-  const amountValue = parseFormattedNumber(amount.value);
-  const priceValue = parseFloat(marketPrice.value);
-  const spreadValue = parseFloat(bankSpread.value);
-  const feeValue = parseFloat(brokerFee.value);
+  const amountValue = parseFormattedNumber(s.amount.value);
+  const priceValue = parseFloat(s.marketPrice.value);
+  const spreadValue = parseFloat(s.bankSpread.value);
+  const feeValue = parseFloat(s.brokerFee.value);
   const valid = amountValue > 0 && priceValue > 0 && spreadValue >= 0 && feeValue >= 0;
   if (!valid) {
-    fxStatus.value = !(amountValue > 0) ? "Введите корректную сумму"
+    s.fxStatus.value = !(amountValue > 0) ? "Введите корректную сумму"
       : !(priceValue > 0) ? "Введите биржевую цену или нажмите ↻"
         : "Проверьте проценты: они не могут быть отрицательными";
     return;
   }
-  compare.value = compareFxChannels({
+  s.compare.value = compareFxChannels({
     amount: amountValue,
     marketPrice: priceValue,
     bankSpreadPercent: spreadValue,
@@ -200,62 +205,43 @@ function calculateCompare(): void {
   });
 }
 
-function calculate(): void {
-  error.value = "";
-  fxStatus.value = "";
-  result.value = null;
-  compare.value = null;
-  warning.value = "";
-  if (mode.value === "compare") calculateCompare();
-  else calculateTrade();
+function calculate(s: CurrencyState): void {
+  clearOutputs(s);
+  if (s.mode.value === "compare") calculateCompare(s);
+  else calculateTrade(s);
 }
 
-const DEBOUNCE_MS = 150;
-let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-
 /** Тихий автопересчёт при вводе: невалидные поля не мигают красными ошибками. */
-function recalculateSilent(): void {
-  if (mode.value === "compare") {
-    const amountValue = parseFormattedNumber(amount.value);
-    const priceValue = parseFloat(marketPrice.value);
+function recalculateSilent(s: CurrencyState): void {
+  if (s.mode.value === "compare") {
+    const amountValue = parseFormattedNumber(s.amount.value);
+    const priceValue = parseFloat(s.marketPrice.value);
     if (!(amountValue > 0) || !(priceValue > 0)) return;
-    if (!(parseFloat(bankSpread.value) >= 0) || !(parseFloat(brokerFee.value) >= 0)) return;
-    compare.value = compareFxChannels({
+    if (!(parseFloat(s.bankSpread.value) >= 0) || !(parseFloat(s.brokerFee.value) >= 0)) return;
+    s.compare.value = compareFxChannels({
       amount: amountValue,
       marketPrice: priceValue,
-      bankSpreadPercent: parseFloat(bankSpread.value),
-      brokerFeePercent: parseFloat(brokerFee.value),
+      bankSpreadPercent: parseFloat(s.bankSpread.value),
+      brokerFeePercent: parseFloat(s.brokerFee.value),
     });
     return;
   }
-  const next = computeTrade();
+  const next = computeTrade(s);
   if (next === null) return;
-  result.value = next;
-  warning.value = "";
-  error.value = "";
+  s.result.value = next;
+  s.warning.value = "";
+  s.error.value = "";
 }
 
-watch(
-  [amount, sellRate, buyRate, holdPeriod, hasDocs, bankSpread, brokerFee, marketPrice],
-  () => {
-    if (debounceTimer !== null) clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(recalculateSilent, DEBOUNCE_MS);
-  },
-);
-
-function clear(): void {
-  amount.value = "0";
-  holdPeriod.value = "12";
-  hasDocs.value = true;
-  sellRate.value = "0";
-  buyRate.value = "0";
-  bankSpread.value = "2";
-  brokerFee.value = "0.05";
-  warning.value = "";
-  error.value = "";
-  fxStatus.value = "";
-  result.value = null;
-  compare.value = null;
+function clear(s: CurrencyState): void {
+  s.amount.value = "0";
+  s.holdPeriod.value = "12";
+  s.hasDocs.value = true;
+  s.sellRate.value = "0";
+  s.buyRate.value = "0";
+  s.bankSpread.value = "2";
+  s.brokerFee.value = "0.05";
+  clearOutputs(s);
 }
 
 const money = (value: number | undefined): string => formatNumber(value ?? 0) + " ₽";
@@ -264,11 +250,12 @@ const signedMoney = (value: number): string => (value >= 0 ? "+" : "") + formatN
 const units = (value: number | undefined): string => formatDecimal(value ?? 0);
 
 export function useCurrencyCalculator() {
+  const s = createCurrencyState();
+  bindCurrencyWatchers(s);
   return {
-    code, mode, amount, holdPeriod, hasDocs, sellRate, buyRate,
-    cbrHint, cbrLoading, marketPrice, marketHint, marketLoading, bankSpread, brokerFee,
-    warning, error, fxStatus, result, compare, hasExchangePair,
-    onDigits, onDecimal, refreshCbrRates, refreshMoex, calculate, recalculateSilent, clear,
+    ...s, onDigits, onDecimal,
+    refreshCbrRates: () => refreshCbrRates(s), refreshMoex: () => refreshMoex(s),
+    calculate: () => calculate(s), recalculateSilent: () => recalculateSilent(s), clear: () => clear(s),
     money, pct, signedMoney, units,
   };
 }

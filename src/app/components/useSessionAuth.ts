@@ -48,7 +48,7 @@ export function useSessionAuth() {
     }
     busy.value = true;
     message.value = "";
-    const { ok, status, body } = await apiFetchRaw<SessionStatus>("/api/auth/session", {
+    const { ok, status, body, networkError } = await apiFetchRaw<SessionStatus>("/api/auth/session", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ token: token.value }),
@@ -68,6 +68,8 @@ export function useSessionAuth() {
       message.value = "Неверный токен";
     } else if (status === 403) {
       message.value = "Запрос заблокирован проверкой origin";
+    } else if (status === 0) {
+      message.value = networkError ?? "Нет связи с сервером";
     } else {
       message.value = "Не удалось войти";
     }

@@ -95,9 +95,9 @@ export interface ValuationResponse {
 const API_TIMEOUT_MS = 8_000;
 
 async function apiFetch(path: string, init: RequestInit = {}): Promise<unknown> {
-  const { status, ok, body } = await apiFetchRaw<unknown>(path, { ...init, timeoutMs: API_TIMEOUT_MS });
+  const { status, ok, body, networkError } = await apiFetchRaw<unknown>(path, { ...init, timeoutMs: API_TIMEOUT_MS });
   if (!ok) {
-    const message = (body as { error?: string } | null)?.error ?? `HTTP ${status}`;
+    const message = (body as { error?: string } | null)?.error ?? networkError ?? `HTTP ${status}`;
     throw Object.assign(new Error(message), { status });
   }
   return body;

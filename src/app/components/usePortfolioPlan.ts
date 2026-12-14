@@ -5,7 +5,7 @@
 
 import { onUnmounted, ref } from "vue";
 import type { AssetClassId } from "@shared/advisor-types";
-import { apiFetchRaw } from "../api-client";
+import { apiFetchRaw, type ApiResponse } from "../api-client";
 
 export interface PlanOrder {
   lotId: number | null;
@@ -46,7 +46,7 @@ export interface PortfolioEvent {
 
 const API_TIMEOUT_MS = 15_000;
 
-async function fetchJson(path: string, init: RequestInit = {}): Promise<{ status: number; body: unknown }> {
+async function fetchJson(path: string, init: RequestInit = {}): Promise<ApiResponse<unknown>> {
   return apiFetchRaw<unknown>(path, { ...init, timeoutMs: API_TIMEOUT_MS });
 }
 
@@ -59,12 +59,12 @@ export function usePortfolioPlan(reload: () => Promise<void>) {
 
   async function loadPlan(): Promise<void> {
     try {
-      const { status, body } = await fetchJson("/api/portfolio/rebalance-plan");
+      const { status, body, networkError } = await fetchJson("/api/portfolio/rebalance-plan");
       if (status === 409) {
         plan.value = null;
         return;
       }
-      if (status !== 200) throw new Error((body as { error?: string } | null)?.error ?? `HTTP ${status}`);
+      if (status !== 200) throw new Error((body as { error?: string } | null)?.error ?? networkError ?? `HTTP ${status}`);
       plan.value = body as RebalancePlan;
     } catch (error) {
       planError.value = (error as Error).message;
@@ -93,7 +93,7 @@ export function usePortfolioPlan(reload: () => Promise<void>) {
     planBusy.value = true;
     planMessage.value = "";
     try {
-      const { status, body } = await fetchJson("/api/portfolio/rebalance/confirm", {
+      const { status, body, networkError } = await fetchJson("/api/portfolio/rebalance/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -103,7 +103,7 @@ export function usePortfolioPlan(reload: () => Promise<void>) {
         }),
       });
       if (status !== 200) {
-        throw new Error((body as { error?: string } | null)?.error ?? `HTTP ${status}`);
+        throw new Error((body as { error?: string } | null)?.error ?? networkError ?? `HTTP ${status}`);
       }
       planMessage.value = "План подтверждён: сделки записаны";
       await reload();

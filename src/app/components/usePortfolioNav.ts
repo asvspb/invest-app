@@ -3,7 +3,7 @@
  */
 
 import { onUnmounted, ref } from "vue";
-import { apiFetchRaw } from "../api-client";
+import { apiFetchRaw, type ApiResponse } from "../api-client";
 
 export interface NavPoint {
   asOfDate: string;
@@ -35,7 +35,7 @@ export interface NavResponse {
 
 const API_TIMEOUT_MS = 15_000;
 
-async function fetchJson(path: string, init: RequestInit = {}): Promise<{ status: number; body: unknown }> {
+async function fetchJson(path: string, init: RequestInit = {}): Promise<ApiResponse<unknown>> {
   return apiFetchRaw<unknown>(path, { ...init, timeoutMs: API_TIMEOUT_MS });
 }
 
@@ -47,11 +47,15 @@ export function usePortfolioNav() {
   const recomputing = ref(false);
   const message = ref("");
 
-  async function load(): Promise<void> {
+  async function load(keepMessage = false): Promise<void> {
     loading.value = true;
+    if (!keepMessage) message.value = "";
     try {
-      const { status, body } = await fetchJson("/api/portfolio/nav?days=365");
-      if (status !== 200) return;
+      const { status, body, networkError } = await fetchJson("/api/portfolio/nav?days=365");
+      if (status !== 200) {
+        message.value = (body as { error?: string } | null)?.error ?? networkError ?? `HTTP ${status}`;
+        return;
+      }
       const response = body as NavResponse;
       points.value = response.points ?? [];
       current.value = response.current ?? null;
@@ -65,20 +69,20 @@ export function usePortfolioNav() {
     recomputing.value = true;
     message.value = "";
     try {
-      const { status, body } = await fetchJson("/api/portfolio/nav/recompute", {
+      const { status, body, networkError } = await fetchJson("/api/portfolio/nav/recompute", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
       });
       if (status !== 200) {
-        message.value = (body as { error?: string } | null)?.error ?? `HTTP ${status}`;
+        message.value = (body as { error?: string } | null)?.error ?? networkError ?? `HTTP ${status}`;
         return;
       }
       const result = body as { point?: NavPoint | null; skipped?: string | null };
       message.value = result.point
         ? "Точка за сегодня пересчитана"
         : "Портфель пуст — день не записан";
-      await load();
+      await load(true);
     } finally {
       recomputing.value = false;
     }
