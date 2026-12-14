@@ -214,3 +214,49 @@ describe("C1: Total Return в runProBacktest", () => {
     expect(Math.abs(product - (1 + (tr.metrics.netProfitPct ?? 0) / 100))).toBeLessThan(1e-4);
   });
 });
+
+describe("C1: фильтр RS и стоп-гэп в TR-режиме", () => {
+  const days = (n: number): string[] => Array.from({ length: n }, (_, i) =>
+    new Date(Date.UTC(2024, 0, 1) + i * 86_400_000).toISOString().slice(0, 10));
+  const N = 220, GAP = 160;
+  const ds = days(N);
+  // Плавный рост → плато → пробой вверх (134.5) → рост до GAP → гэп -10% → снова рост.
+  const closes: number[] = [];
+  for (let i = 0; i < N; i += 1) {
+    if (i < 100) closes.push(100 + i * 0.2);
+    else if (i < 110) closes.push(120);
+    else if (i === 110) closes.push(134.5);
+    else if (i < GAP) closes.push(closes[i - 1]! + 0.3);
+    else if (i === GAP) closes.push(closes[i - 1]! * 0.9);
+    else closes.push(closes[i - 1]! + 0.3);
+  }
+  const candles = ds.map((date, i) => ({
+    date, open: i === GAP ? closes[i]! : closes[i]! - 0.1, high: closes[i]! + 0.5,
+    low: closes[i]! - 0.5, close: closes[i]!, volume: 1000,
+  }));
+  const dividends = [{ registryCloseDate: ds[GAP]!, value: closes[GAP - 1]! * 0.1, currency: "RUB" }];
+  const baseCfg = integrationConfig({ entrySystem: "breakout" });
+
+  it("гэп -10% в день отсечки (D = 10%, tax 0%): Price выбивает стоп, TR удерживает позицию", () => {
+    const price = runProBacktest(candles, "D", { ...baseCfg, useTotalReturn: false }, {}, []);
+    const tr = runProBacktest(candles, "D", { ...baseCfg, useTotalReturn: true, divTaxPct: 0 }, {}, dividends);
+    expect(price.trades.length).toBeGreaterThan(0);
+    expect(price.trades[0]!.exitReason).toBe("exit");
+    expect(price.trades[0]!.exitDate).toBe(ds[GAP + 1]!);
+    expect(tr.totalReturnMeta?.appliedCount).toBe(1);
+    expect(tr.trades.length).toBe(0);
+    expect(tr.openPosition?.entryDate).toBe(price.trades[0]!.entryDate);
+  });
+
+  it("useRsFilter с отрицательным Mansfield блокирует вход и в TR-режиме с дивидендами", () => {
+    const cfg = { ...baseCfg, useRsFilter: true, useTotalReturn: true, divTaxPct: 0 };
+    const neg = new Map(candles.map((c) => [c.date, -3]));
+    const blocked = runProBacktest(candles, "D", cfg, { mansfieldByDate: neg } as never, dividends);
+    expect(blocked.totalReturnMeta?.appliedCount).toBe(1);
+    expect(blocked.trades.length).toBe(0);
+    expect(blocked.openPosition).toBeNull();
+    const pos = new Map(candles.map((c) => [c.date, 3]));
+    const allowed = runProBacktest(candles, "D", cfg, { mansfieldByDate: pos } as never, dividends);
+    expect(allowed.openPosition ?? allowed.trades[0]).toBeTruthy();
+  });
+});

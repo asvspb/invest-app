@@ -85,6 +85,22 @@ describe("applyTotalReturn: сплиты и автодетектор", () => {
     expect(res.candles[1]!.close).toBeCloseTo(100, 6);
   });
 
+  it("сплиты склеиваются и в Price-режиме (enabled: false): GMKN ÷100, дивиденды не применяются", () => {
+    const candles = [bar("2024-04-01", 15054), bar("2024-04-08", 152.5)];
+    const res = applyTotalReturn(candles, [div("2024-04-05", 100)], { enabled: false, divTaxPct: 0, secid: "GMKN" });
+    expect(res.candles[0]!.close).toBeCloseTo(150.54, 6);
+    expect(res.meta.splitAdjustCount).toBe(1);
+    expect(res.meta.appliedCount).toBe(0);
+    expect(res.meta.enabled).toBe(false);
+  });
+
+  it("сплит не считается применённым на окне после сплита (нет баров < exDate)", () => {
+    const candles = [bar("2025-01-10", 150), bar("2025-01-11", 152)];
+    const res = applyTotalReturn(candles, [], { enabled: true, divTaxPct: 13, secid: "GMKN" });
+    expect(res.meta.splitAdjustCount).toBe(0);
+    expect(res.candles[0]!.close).toBe(150);
+  });
+
   it("PLZL ÷10 в таблице и неизвестный разрыв 5× вне таблицы → warning", () => {
     expect(MOEX_KNOWN_SPLITS.PLZL?.[0]).toMatchObject({ exDate: "2025-03-27", factor: 10 });
     const unknown = [bar("2024-01-01", 100), bar("2024-01-02", 20, 20)];

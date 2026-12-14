@@ -53,7 +53,11 @@ export function runProBacktest(
   const candles = tr.candles as Candle[];
   const periods = getBacktestPeriods(tf);
   // После корректировки TR внешние индикаторы (считались по сырым свечам) невалидны.
-  const ctx = resolveSeries(candles, isTotalReturnAdjusted(tr.meta) ? {} : indicators, periods);
+  // После TR-корректировки свечи пересчитываются, но Mansfield RS привязан к датам
+  // (сырьё IMOEX), поэтому сохраняем его — иначе useRsFilter молча отключится.
+  const ctx = resolveSeries(candles, isTotalReturnAdjusted(tr.meta)
+    ? (indicators.mansfieldByDate ? { mansfieldByDate: indicators.mansfieldByDate } : {})
+    : indicators, periods);
   const shortHistoryFallback = config.useSma200Filter && candles.length < periods.sma200 + WARMUP_HEADROOM;
   const sma200Series = shortHistoryFallback ? calculateSMA(candles, periods.sma50) : ctx.sma200;
   const simCtx: SignalCtx = { ...ctx, sma200: sma200Series };

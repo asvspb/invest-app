@@ -110,16 +110,18 @@ export function useChartBacktest(
   const active = computed(() => isOpen.value || showMarkers.value);
   /** Дивиденды TQBR: ленивая загрузка при активном Тестере, сброс при смене тикера. */
   const dividends = ref<DividendRecord[]>([]);
-  watch([active, ticker], ([isActive, current]) => {
+  watch([active, ticker], ([isActive, current], _prev, onCleanup) => {
     if (!isActive || !isTqbrTicker(current)) {
       dividends.value = [];
-      return undefined;
+      return;
     }
+    // Синхронно: чужие дивиденды прежнего тикера не должны попасть в расчёт нового.
+    dividends.value = dividendsCache.get(current) ?? [];
     let alive = true;
+    onCleanup(() => { alive = false; });
     void fetchDividends(current).then((list) => {
       if (alive && ticker.value === current) dividends.value = list;
     });
-    return () => { alive = false; };
   }, { immediate: true });
   const result = computed<BacktestResult | null>(() => {
     if (!active.value || candles.value.length === 0) return null;

@@ -76,7 +76,7 @@ function applySplits(candles: Candle[], splits: readonly KnownSplit[]): number {
   let applied = 0;
   for (const split of splits) {
     if (!split.adjustCandles || !(split.factor > 0) || split.factor === 1) continue;
-    applied += 1;
+    let touched = false;
     for (const candle of candles) {
       if (candle.date >= split.exDate) break;
       candle.open /= split.factor;
@@ -84,7 +84,9 @@ function applySplits(candles: Candle[], splits: readonly KnownSplit[]): number {
       candle.low /= split.factor;
       candle.close /= split.factor;
       if (typeof candle.volume === "number") candle.volume *= split.factor;
+      touched = true;
     }
+    if (touched) applied += 1;
   }
   return applied;
 }
@@ -155,10 +157,11 @@ export function applyTotalReturn(
   opts: TotalReturnOptions,
 ): TotalReturnResult {
   const meta = emptyMeta(opts.enabled === true);
-  if (!opts.enabled || rawCandles.length < 2) {
+  if (rawCandles.length < 2) {
     return { candles: rawCandles.map(cloneCandle), meta };
   }
   const candles = rawCandles.map(cloneCandle);
+  // Сплит — пересчёт номинала (не дивиденд): склеиваем всегда, даже при TR off.
   const secid = (opts.secid ?? "").toUpperCase();
   const known = MOEX_KNOWN_SPLITS[secid] ?? [];
   meta.splitAdjustCount = applySplits(candles, known);
@@ -166,6 +169,8 @@ export function applyTotalReturn(
   const unadjusted = detectUnadjustedSplits(candles, known);
   meta.unadjustedSplitDates = unadjusted;
   meta.unadjustedSplitWarning = unadjusted.length > 0;
+  // Дивидендная корректировка — только в TR-режиме.
+  if (!opts.enabled) return { candles, meta };
 
   const barFactor = new Array<number>(candles.length).fill(1);
   const tax = Math.min(MAX_TAX_PCT, Math.max(0, Number(opts.divTaxPct) || 0));
