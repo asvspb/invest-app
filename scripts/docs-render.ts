@@ -19,11 +19,15 @@ function tabLabels(facts: DocsFacts): string {
   return facts.tabs.map((t) => t.label).join(", ");
 }
 
-function testFilesLine(facts: DocsFacts): string {
-  const t = facts.counts.testFiles;
+function testBreakdown(t: DocsFacts["counts"]["testFiles"]): string {
   const parts = [`shared ${t.shared}`, `server ${t.server}`, `app ${t.app}`];
   if (t.other > 0) parts.push(`other ${t.other}`);
-  return `**${t.total}** (${parts.join(" / ")})`;
+  return parts.join(", ");
+}
+
+function testFilesLine(facts: DocsFacts): string {
+  const t = facts.counts.testFiles;
+  return `**${t.total}** (${testBreakdown(t).replace(/, /g, " / ")})`;
 }
 
 /** Полный блок для AGENTS.md. */
@@ -83,7 +87,7 @@ export function renderProjectState(facts: DocsFacts): string {
     `| CSS-файлы | ${c.styles} |`,
     `| Таблицы SQLite | ${c.sqliteTables} |`,
     `| API-маршруты | ${facts.apiRoutes.length} |`,
-    `| Тест-файлы | ${c.testFiles.total} (shared ${c.testFiles.shared}, server ${c.testFiles.server}, app ${c.testFiles.app}) |`,
+    `| Тест-файлы | ${c.testFiles.total} (${testBreakdown(c.testFiles)}) |`,
     "",
     "## Вкладки",
     "",

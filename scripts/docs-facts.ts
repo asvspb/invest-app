@@ -104,11 +104,14 @@ function parseServerFacts(root: string): { tables: string[]; apiRoutes: string[]
   // Только регистрации маршрутов: app/router.get|post|put|patch|delete("/api/...").
   // app.use(...) — middleware (защита записи), не эндпоинт.
   const routeRe = /\b(?:app|router)\.(get|post|put|patch|delete)\(\s*["'`](\/api\/[^"'`$]+)["'`]/g;
-  const tableRe = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["'`]?(\w+)["'`]?/gi;
+  // Требуем `(` после имени: иначе комментарий «CREATE TABLE IF NOT EXISTS — …»
+  // захватывает `IF` как имя таблицы (фикс ревью P0).
+  const tableRe = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["'`]?([a-z_][a-z0-9_]*)["'`]?\s*\(/gi;
+  const sqlKeywords = new Set(["IF", "NOT", "EXISTS", "TABLE", "CREATE"]);
   for (const file of listFiles(root, "server", ".ts")) {
     const text = readText(root, `server/${file}`);
     for (const m of text.matchAll(tableRe)) {
-      if (m[1]) tables.add(m[1]);
+      if (m[1] && !sqlKeywords.has(m[1].toUpperCase())) tables.add(m[1]);
     }
     for (const m of text.matchAll(routeRe)) {
       if (m[1] && m[2]) routes.add(`${m[1].toUpperCase()} ${m[2].replace(/\/$/, "")}`);

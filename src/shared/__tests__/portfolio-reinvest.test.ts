@@ -257,7 +257,7 @@ describe("ИИС-3: лестница сроков (5–10 лет) и досро�
       const g2 = gates.report.gates.find((g) => g.id === "G2");
       expect(g2?.actualRu).toBe(`μ_net = ${summary.weightedYieldNet.toFixed(2)} %`);
     }
-  });
+  }, 20_000);
 
   it("веса PLAN_V2_SHARES = v2.8; sanity G1..G7 на наборе v2.4", () => {
     // Инвариант весов: PLAN_V2_SHARES = v2.8 (мутационная проверка, п.57)

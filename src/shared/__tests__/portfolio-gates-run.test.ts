@@ -257,5 +257,5 @@ describe("portfolio-gates-run: форвардная r_f(H-1), box-simplex и ж�
     expect(derived.rReqNetNom).toBeGreaterThan(maxCapped);
     expect(derived.rReqNetNom).toBeLessThan(maxUnconstrained);
     expect(derived.feasibility).toBe("INFEASIBLE");
-  }, 30_000);
+  });
 });

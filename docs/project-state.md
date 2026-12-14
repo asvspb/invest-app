@@ -14,7 +14,7 @@
 | Vue SFC | 68 |
 | Композаблы | 30 |
 | CSS-файлы | 21 |
-| Таблицы SQLite | 14 |
+| Таблицы SQLite | 13 |
 | API-маршруты | 50 |
 | Тест-файлы | 85 (shared 55, server 28, app 2) |
 
@@ -38,7 +38,6 @@
 
 ## Таблицы SQLite
 
-- `IF`
 - `chart_candles_daily`
 - `chart_drawings`
 - `chart_feed_meta`
