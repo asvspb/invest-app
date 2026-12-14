@@ -23,8 +23,10 @@ export interface BacktestConfig {
   useAntiChase: boolean;
   useFlatFilter: boolean;
   useRsFilter: boolean;
-  /** Детектор выдыхания: подтяжка выхода до Donchian 20 при затухании объёма в прибыли. */
-  useExhaustionGuard: boolean;
+  /** Годовая доходность свободного кэша, % (0..30): начисляется на незадействованный капитал. */
+  cashYieldPct: number;
+  /** Крипто-тификер (365 торговых дней/год для аннуализации Sharpe/Sortino). Не сохраняется в localStorage. */
+  isCrypto?: boolean;
   startDate: string | null;
   endDate: string | null;
 }
@@ -42,9 +44,9 @@ export const DEFAULT_BACKTEST_CONFIG: BacktestConfig = {
   useObvFilter: true,
   useRvolFilter: true,
   useAntiChase: true,
-  useFlatFilter: true,
+  useFlatFilter: false,
   useRsFilter: false,
-  useExhaustionGuard: true,
+  cashYieldPct: 0,
   startDate: null,
   endDate: null,
 };
@@ -96,9 +98,19 @@ export interface BacktestMetrics {
   payoffRatio: number | null;
   sharpe: number | null;
   sortino: number | null;
+  /** Calmar (MAR): CAGR / |MaxDD|; null при некорректном CAGR или отсутствии просадки. */
+  calmarRatio: number | null;
+  /** Пассивный аналог с той же долей времени в рынке и доходностью кэша. */
+  exposureMatchedPct: number | null;
   exposurePct: number | null;
   totalTrades: number;
   totalFeesRub: number;
+  /** Входов отменено gap-guard'ом (гэп > 1.5 × riskAtr или fill за Supertrend-линией). */
+  skippedByGapCount: number;
+  /** sma200 недоступен (< period + 20 баров) — фильтр заменён на ema20 > sma50. */
+  shortHistoryFallback: boolean;
+  /** ТФ M/Y: календарная нормировка не валидна — баннер в UI. */
+  isUnsupportedTf: boolean;
 }
 
 export interface BacktestSplitMetrics {
@@ -107,6 +119,8 @@ export interface BacktestSplitMetrics {
   maxDrawdownPct: number | null;
   profitFactor: number | null;
   tradesCount: number;
+  /** Сделки, открытые в IS и закрытые в OOS (не приписаны ни одному участку). */
+  straddlingTradesCount: number;
 }
 
 export interface BacktestResult {

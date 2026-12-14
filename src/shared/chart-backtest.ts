@@ -1,7 +1,9 @@
 /**
- * @fileoverview Чистый симулятор «Тестера стратегий» Pro 5-Axis (Этап 3).
+ * @fileoverview Чистый симулятор «Тестера стратегий» Pro 5-Axis (Этап 3 + Этап B).
  * Железный инвариант: сигнал на закрытии бара i, исполнение строго на open[i + 1]
- * с проскальзыванием и комиссией. Long/Short, Volatility Position Sizing без плеча.
+ * с проскальзыванием и комиссией. Этап B: календарная нормировка ТФ, фиксированный
+ * warmup, риск-модель Volatility Sizing с кризисным полом ATR и gap-guard,
+ * начисление доходности кэша на свободный капитал.
  */
 
 import { calculateEMA, calculateSMA, type Candle, type IndicatorPoint } from "./indicators";
@@ -9,7 +11,7 @@ import { atrPro, rsiPro, volumePro, type AtrProPoint, type RsiProPoint, type Vol
 import { calculateObvICalc, type ObvICalcResult } from "./obv-icalc";
 import { donchianPro, supertrendPro, type DonchianPoint, type SupertrendPoint } from "./chart-trend-indicators";
 import { computeBacktestMetrics } from "./chart-backtest-metrics";
-import { isObvBearishOutflow, isObvBullishInflow, signalAt, type SignalCtx } from "./chart-backtest-signals";
+import { causalHasVol, getBacktestPeriods, signalAt, type SignalCtx } from "./chart-backtest-signals";
 import type { BacktestConfig, BacktestEquityPoint, BacktestOpenPosition, BacktestResult, BacktestTrade, ChartTf } from "./chart-backtest-types";
 
 export interface BacktestIndicators {
@@ -29,71 +31,68 @@ interface OpenPosition {
 }
 
 const MIN_WARMUP = 55;
-const EXHAUSTION_MIN_PROFIT = 0.05;
-const EXHAUSTION_DIST_ATR = 1.8;
-const EXHAUSTION_RSI_HIGH = 70;
-const EXHAUSTION_RSI_LOW = 30;
-const EXHAUSTION_RVOL_LOW = 0.65;
-const EXHAUSTION_RESET_RVOL = 1.5;
+const WARMUP_HEADROOM = 20;
 const CALENDAR_DAY_MS = 86_400_000;
+const MAX_CASH_GAP_DAYS = 30;
+const CASH_YEAR_DAYS = 365.25;
+/** Кризисный пол риска: rawAtr × коэффициент (F8). */
+const RISK_RAW_ATR_FLOOR = 0.6;
+/** Gap-guard: отмена входа при гэпе больше этой доли riskAtr (F7). */
+const GAP_CANCEL_MULT = 1.5;
 
 export function runProBacktest(candles: Candle[], tf: ChartTf, config: BacktestConfig, indicators: BacktestIndicators = {}): BacktestResult {
-  const ctx = resolveSeries(candles, indicators);
+  const periods = getBacktestPeriods(tf);
+  const ctx = resolveSeries(candles, indicators, periods);
+  const shortHistoryFallback = config.useSma200Filter && candles.length < periods.sma200 + WARMUP_HEADROOM;
+  const sma200Series = shortHistoryFallback ? calculateSMA(candles, periods.sma50) : ctx.sma200;
+  const simCtx: SignalCtx = { ...ctx, sma200: sma200Series };
+  const warmStart = warmStartIndex(candles, simCtx, config.useSma200Filter);
+  const activeFrom = config.startDate ?? candles[warmStart]?.date ?? "";
   const equityCurve: BacktestEquityPoint[] = [];
   const trades: BacktestTrade[] = [];
   let tradeId = 0;
+  let skippedByGapCount = 0;
   let cash = config.initialCapital;
   let position: OpenPosition | null = null;
   let pendingEntry: "long" | "short" | null = null;
-  let pendingExit = false;
   let pendingReason = "";
-  let pendingExitReason = "exit";
-  let exhaustionArmed = false;
+  let pendingExit = false;
   let firstActiveClose = 0;
-  const activeFrom = config.startDate ?? candles[Math.min(MIN_WARMUP, Math.max(0, candles.length - 1))]?.date ?? "";
 
   for (let i = 0; i < candles.length; i += 1) {
     const candle = candles[i]!;
+    // 0. Доходность кэша на свободный капитал (или залог шорта; notional без процента).
+    const accrued = accrueCash(candles, i, config.cashYieldPct, position, cash);
+    cash = accrued.cash;
+    position = accrued.position;
     // 1. Исполнение отложенных ордеров по open[i]: сначала выход, потом вход.
     if (pendingExit && position) {
-      const closed = closeAt(candle, i, config, position, ++tradeId, pendingExitReason);
+      const closed = closeAt(candle, i, config, position, ++tradeId);
       trades.push(closed.trade);
       cash = closed.cash;
       position = null;
-      exhaustionArmed = false;
     }
     pendingExit = false;
-    pendingExitReason = "exit";
     if (pendingEntry && !position) {
-      position = openAt(candle, i, pendingEntry, pendingReason, config, cash, ctx.st[i]);
-      cash = position.cashReserve;
+      const opened = openAt(candle, i, pendingEntry, pendingReason, config, cash, simCtx, candles[i - 1]);
+      if (opened === null) skippedByGapCount += 1;
+      else { position = opened; cash = position.cashReserve; }
     }
     pendingEntry = null;
 
     // 2. Mark-to-Market по close[i], кривая с первого активного бара.
-    const warm = ctx.st[i]?.value != null && i >= MIN_WARMUP && candle.date >= activeFrom;
+    const warm = i >= warmStart && candle.date >= activeFrom;
     if (warm && firstActiveClose === 0) firstActiveClose = candle.close;
     if (warm) equityCurve.push(equityPoint(candle.date, candle.close, firstActiveClose, position, cash, config.initialCapital));
 
     // 3. Сигналы на закрытии i → ордера на i + 1.
     if (warm && i + 1 < candles.length) {
-      const signal = signalAt(i, candles, ctx, config);
-      let exit = signal.exit;
-      let exitReason = "exit";
-      // Детектор выдыхания: в прибыли на перегретом движении подтягиваем выход к DC 20.
-      if (position !== null && config.useExhaustionGuard && ctx.hasVol) {
-        const armed = exhaustionCheck(i, candles, ctx, position, exhaustionArmed);
-        if (armed !== exhaustionArmed) exhaustionArmed = armed;
-        if (exhaustionArmed && ctx.dc[i]!.exitLow !== null && ctx.dc[i]!.exitHigh !== null) {
-          const breach = position.side === "long"
-            ? candle.close < (ctx.dc[i]!.exitLow ?? Infinity)
-            : candle.close > (ctx.dc[i]!.exitHigh ?? -Infinity);
-          if (breach) { exit = true; exitReason = "Выдыхание (DC 20)"; }
-        }
-      }
-      if (position && exit) { pendingExit = true; pendingExitReason = exitReason; }
-      else if (signal.entry && position?.side !== signal.entry) {
-        if (position) { pendingExit = true; pendingExitReason = signal.reason; }
+      const signal = signalAt(i, candles, simCtx, config);
+      if (signal.exit && position) {
+        pendingExit = true;
+      } else if (signal.entry && position?.side !== signal.entry) {
+        // Смена направления: позиция закрывается на open[i + 1], вход — на open[i + 1] того же бара.
+        if (position) pendingExit = true;
         pendingEntry = signal.entry;
         pendingReason = signal.reason;
       }
@@ -104,26 +103,51 @@ export function runProBacktest(candles: Candle[], tf: ChartTf, config: BacktestC
   const calendarDays = equityCurve.length > 1
     ? Math.max(1, Math.round((Date.parse(equityCurve.at(-1)!.date) - Date.parse(equityCurve[0]!.date)) / CALENDAR_DAY_MS))
     : 0;
-  const metrics = computeBacktestMetrics({ equityCurve, trades, initialCapital: config.initialCapital, tf, calendarDays });
+  const metrics = computeBacktestMetrics({
+    equityCurve, trades, initialCapital: config.initialCapital, tf,
+    isCrypto: config.isCrypto === true, cashYieldPct: config.cashYieldPct, calendarDays,
+    skippedByGapCount, shortHistoryFallback, isUnsupportedTf: periods.isUnsupportedTf,
+  });
   return { equityCurve, trades, openPosition: open, metrics, splitDate: metrics.splitDate,
     inSample: metrics.inSample, outOfSample: metrics.outOfSample, oosLowSample: metrics.oosLowSample,
     finalEquity: equityCurve.length > 0 ? cash : config.initialCapital };
 }
 
-function resolveSeries(candles: Candle[], ind: BacktestIndicators) {
+/** Первый бар, где все активные индикаторы прогреты (фиксированный warmup, F-05). */
+function warmStartIndex(candles: Candle[], ctx: SignalCtx, useSma200Filter: boolean): number {
+  const start = Math.min(MIN_WARMUP, Math.max(0, candles.length - 1));
+  for (let i = start; i < candles.length; i += 1) {
+    const stOk = ctx.st[i]?.value != null;
+    const dcOk = ctx.dc[i]?.entryHigh != null;
+    const smaOk = !useSma200Filter || ctx.sma200[i]?.value != null;
+    if (stOk && dcOk && smaOk) return i;
+  }
+  return start;
+}
+
+/** Начисление доходности кэша: вне позиции на cash, в позиции — на cashReserve (залог шорта), не на notional. */
+function accrueCash(candles: Candle[], i: number, cashYieldPct: number, position: OpenPosition | null, cash: number): { cash: number; position: OpenPosition | null } {
+  if (i < 1 || cashYieldPct <= 0 || cashYieldPct > 30) return { cash, position };
+  const rawDays = (Date.parse(candles[i]!.date) - Date.parse(candles[i - 1]!.date)) / CALENDAR_DAY_MS;
+  if (!Number.isFinite(rawDays)) return { cash, position }; // синтетические даты без календаря
+  const days = Math.min(MAX_CASH_GAP_DAYS, Math.max(0, Math.round(rawDays)));
+  const factor = Math.pow(1 + cashYieldPct / 100, days / CASH_YEAR_DAYS);
+  if (position) return { cash, position: { ...position, cashReserve: position.cashReserve * factor } };
+  return { cash: cash * factor, position };
+}
+
+function resolveSeries(candles: Candle[], ind: BacktestIndicators, periods: ReturnType<typeof getBacktestPeriods>) {
   return {
     st: ind.supertrend ?? supertrendPro(candles),
-    dc: ind.donchian ?? donchianPro(candles),
-    ema20: ind.ema20 ?? calculateEMA(candles, 20),
-    sma200: ind.sma200 ?? calculateSMA(candles, 200),
+    dc: ind.donchian ?? donchianPro(candles, periods.dcEntry, periods.dcExit),
+    ema20: ind.ema20 ?? calculateEMA(candles, periods.ema),
+    sma200: ind.sma200 ?? calculateSMA(candles, periods.sma200),
     rsi: ind.rsi ?? rsiPro(candles),
-    atr: ind.atr ?? atrPro(candles),
+    atr: ind.atr ?? atrPro(candles, 14, periods.rankWin),
     volume: ind.volume ?? volumePro(candles),
     obv: ind.obv !== undefined ? ind.obv : calculateObvICalc(candles),
     mansfield: ind.mansfieldByDate,
-    // Реальный биржевой объём: покрытие >= 50 % истории (1–2 прокси-бара не считаются).
-    hasVol: candles.length > 0
-      && candles.filter((c) => (c.volume ?? 0) > 0).length / candles.length >= 0.5,
+    hasVolBars: causalHasVol(candles),
   };
 }
 
@@ -148,16 +172,34 @@ function fillPrice(open: number, side: "buy" | "sell", slippageBps: number): num
   return side === "buy" ? open * (1 + k) : open * (1 - k);
 }
 
-function openAt(candle: Candle, i: number, side: "long" | "short", reason: string, config: BacktestConfig, cash: number, st: SupertrendPoint | undefined): OpenPosition {
+/** Кризисный пол риска: max(effAtr, 0.6 × rawAtr); null-ы → 0. */
+function riskAtrOf(ctx: SignalCtx, i: number): number {
+  const eff = ctx.st[i]?.effAtr ?? null;
+  const raw = ctx.atr[i]?.robustAtr ?? null;
+  return Math.max(eff ?? 0, RISK_RAW_ATR_FLOOR * (raw ?? 0));
+}
+
+/**
+ * Вход на баре i по open[i]: gap-guard и Volatility Sizing строго от fillPrice, без плеча.
+ * Возвращает null при отмене гэпом (вызывающий инкрементирует skippedByGapCount).
+ */
+function openAt(
+  candle: Candle, i: number, side: "long" | "short", reason: string,
+  config: BacktestConfig, cash: number, ctx: SignalCtx, signalCandle: Candle | undefined,
+): OpenPosition | null {
   const fill = fillPrice(candle.open, side === "long" ? "buy" : "sell", config.slippageBps);
-  const maxQty = (cash / (1 + config.commissionPct / 100)) / fill;
-  let qty = maxQty;
+  const signalClose = signalCandle?.close ?? candle.open;
+  const stLine = ctx.st[i - 1]?.value ?? null;
+  const riskAtr = riskAtrOf(ctx, i - 1);
+  if (gapCancelled(side, candle.open, fill, signalClose, stLine, riskAtr)) return null;
+  let qty = (cash / (1 + config.commissionPct / 100)) / fill;
   if (config.useVolSizing) {
-    const effAtr = st?.effAtr ?? fill * 0.02;
-    const stopLine = st?.value ?? candle.close - Math.sign(1) * effAtr;
-    const stopDist = Math.max(Math.abs(candle.close - stopLine), effAtr, fill * 0.005);
+    // Спека B.2.3.3: actualStopDist = max(|fill − stLine|, riskAtr); плечо отсекается maxQty.
+    const stopDist = Math.max(
+      Math.abs(fill - (stLine ?? (side === "long" ? fill - riskAtr : fill + riskAtr))), riskAtr,
+    );
     const riskQty = (cash * (config.riskPct / 100)) / stopDist;
-    qty = Math.min(riskQty, maxQty);
+    qty = Math.min(riskQty, qty);
   }
   const notional = qty * fill;
   const entryFee = notional * (config.commissionPct / 100);
@@ -169,7 +211,16 @@ function openAt(candle: Candle, i: number, side: "long" | "short", reason: strin
   };
 }
 
-function closeAt(candle: Candle, i: number, config: BacktestConfig, position: OpenPosition, id: number, exitReason = "exit"): { trade: BacktestTrade; cash: number } {
+/** Gap-guard (работает всегда): fill за Supertrend-линией или гэп > 1.5 × riskAtr. */
+function gapCancelled(side: "long" | "short", open: number, fill: number, signalClose: number, stLine: number | null, riskAtr: number): boolean {
+  const stSideOk = stLine !== null && (side === "long" ? fill <= stLine : fill >= stLine);
+  const gapAbs = Math.abs(open - signalClose);
+  const gapOk = riskAtr > 0 && gapAbs > GAP_CANCEL_MULT * riskAtr;
+  return stSideOk || gapOk;
+}
+
+/** Закрытие позиции на open бара i; возвращает Trade и кэш после расчёта. */
+function closeAt(candle: Candle, i: number, config: BacktestConfig, position: OpenPosition, id: number): { trade: BacktestTrade; cash: number } {
   const fill = fillPrice(candle.open, position.side === "long" ? "sell" : "buy", config.slippageBps);
   const exitFee = position.qty * fill * (config.commissionPct / 100);
   const grossPnl = position.side === "long"
@@ -179,57 +230,17 @@ function closeAt(candle: Candle, i: number, config: BacktestConfig, position: Op
   const cash = position.side === "long"
     ? position.qty * fill - exitFee
     : Math.max(0, position.cashReserve + position.notional + grossPnl - exitFee);
-  return {
-    trade: {
-      id, side: position.side,
-      entryDate: position.entryDate, exitDate: candle.date,
-      entryPrice: position.entryPrice, exitPrice: fill, qty: position.qty,
-      entryReason: position.entryReason, exitReason,
-      pnlRub: netPnl,
-      pnlPct: position.qty * position.entryPrice > 0 ? (netPnl / (position.qty * position.entryPrice)) * 100 : 0,
-      feesRub: position.entryFee + exitFee,
-      barsHeld: i - position.entryIndex,
-    },
-    cash,
+  const trade: BacktestTrade = {
+    id, side: position.side,
+    entryDate: position.entryDate, exitDate: candle.date,
+    entryPrice: position.entryPrice, exitPrice: fill, qty: position.qty,
+    entryReason: position.entryReason, exitReason: "exit",
+    pnlRub: netPnl,
+    pnlPct: position.qty * position.entryPrice > 0 ? (netPnl / (position.qty * position.entryPrice)) * 100 : 0,
+    feesRub: position.entryFee + exitFee,
+    barsHeld: i - position.entryIndex,
   };
-}
-
-/* Сигналы — в chart-backtest-signals.ts (бюджет строк). */
-
-
-/** Взвод/сброс детектора выдыхания по закрытию бара i (данные строго <= i). */
-function exhaustionCheck(
-  i: number, candles: Candle[], ctx: SignalCtx, position: OpenPosition, armed: boolean,
-): boolean {
-  const close = candles[i]!.close;
-  const prevClose = i > 0 ? candles[i - 1]!.close : close;
-  const rvol = ctx.volume[i]?.rvol ?? null;
-  const obvPoint = ctx.obv?.points[i] ?? null;
-  const rsi = ctx.rsi[i]?.value ?? null;
-  const rsiSlope = ctx.rsi[i]?.slope ?? 0;
-  const ema = ctx.ema20[i]?.value ?? null;
-  const robustAtr = ctx.atr[i]?.robustAtr ?? null;
-  // Знаковая дистанция: у прибыльного шорта цена ниже EMA 20 → distAtr отрицательный.
-  const distAtr = ema !== null && robustAtr !== null && robustAtr > 0 ? (close - ema) / robustAtr : 0;
-  const long = position.side === "long";
-  const profit = long
-    ? (close - position.entryPrice) / position.entryPrice
-    : (position.entryPrice - close) / position.entryPrice;
-  const outflow = isObvBearishOutflow(obvPoint);
-  const inflow = isObvBullishInflow(obvPoint);
-  // Выдыхание = разворот RSI против позиции: у лонга затухание (slope<0), у шорта — вверх (slope>0).
-  const weakVolume = rvol !== null && rvol < EXHAUSTION_RVOL_LOW && (long ? rsiSlope < 0 : rsiSlope > 0);
-  const overheat = long
-    ? distAtr >= EXHAUSTION_DIST_ATR || (rsi !== null && rsi >= EXHAUSTION_RSI_HIGH)
-    : distAtr <= -EXHAUSTION_DIST_ATR || (rsi !== null && rsi <= EXHAUSTION_RSI_LOW);
-  if (long) {
-    if (armed && rvol !== null && rvol >= EXHAUSTION_RESET_RVOL && !outflow && close > prevClose) return false;
-    if (profit >= EXHAUSTION_MIN_PROFIT && overheat && (outflow || weakVolume)) return true;
-  } else {
-    if (armed && rvol !== null && rvol >= EXHAUSTION_RESET_RVOL && !inflow && close < prevClose) return false;
-    if (profit >= EXHAUSTION_MIN_PROFIT && overheat && (inflow || weakVolume)) return true;
-  }
-  return armed;
+  return { trade, cash };
 }
 
 function describeOpen(position: OpenPosition | null, candles: Candle[]): BacktestOpenPosition | null {

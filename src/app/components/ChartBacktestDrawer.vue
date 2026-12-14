@@ -36,11 +36,15 @@ const FILTERS: Array<[keyof BacktestConfig, string]> = [
   ["useAntiChase", "Анти-перегрев"],
   ["useFlatFilter", "Анти-боковик"],
   ["useRsFilter", "Mansfield RS > 0"],
-  ["useExhaustionGuard", "Выдыхание → стоп DC 20"],
 ];
+
+const CASH_PRESETS: Array<[number, string]> = [[0, "0%"], [8, "8%"], [14, "14%"]];
 
 function fmtPct(value: number | null): string {
   return value === null ? "—" : `${value >= 0 ? "+" : "−"}${formatDecimal(Math.abs(value))} %`;
+}
+function patchCashYield(value: number): void {
+  emit("patch", { cashYieldPct: Math.min(30, Math.max(0, value)) });
 }
 function pnlText(trade: BacktestTrade): string {
   return `${trade.pnlPct >= 0 ? "+" : "−"}${formatDecimal(Math.abs(trade.pnlPct))} %`;
@@ -73,21 +77,27 @@ function emitFilter(key: keyof BacktestConfig, event: Event): void {
         <div class="tv-bt-kpi"><span>Profit Factor</span><b>{{ result.metrics.profitFactor === null ? "—" : formatDecimal(result.metrics.profitFactor) }}</b><small>{{ result.metrics.totalTrades }} сделок</small></div>
         <div class="tv-bt-kpi"><span>Win Rate / Payoff</span><b>{{ result.metrics.winRatePct === null ? "—" : `${formatDecimal(result.metrics.winRatePct)} %` }}</b><small>{{ result.metrics.payoffRatio === null ? "—" : formatDecimal(result.metrics.payoffRatio) }}</small></div>
         <div class="tv-bt-kpi"><span>Sharpe / Sortino</span><b>{{ result.metrics.sharpe === null ? "—" : formatDecimal(result.metrics.sharpe) }}</b><small>{{ result.metrics.sortino === null ? "—" : formatDecimal(result.metrics.sortino) }}</small></div>
+        <div class="tv-bt-kpi"><span>MAR (Calmar)</span><b>{{ result.metrics.calmarRatio === null ? "—" : formatDecimal(result.metrics.calmarRatio) }}</b><small>CAGR / просадка</small></div>
         <div class="tv-bt-kpi"><span>Время в рынке</span><b>{{ result.metrics.exposurePct === null ? "—" : `${formatDecimal(result.metrics.exposurePct)} %` }}</b><small>комиссии {{ formatDecimal(result.metrics.totalFeesRub) }} ₽</small></div>
+        <div class="tv-bt-kpi"><span>B&amp;H (по exposure)</span><b>{{ fmtPct(result.metrics.exposureMatchedPct) }}</b><small>пассив с той же долей в рынке</small></div>
       </div>
       <ChartBacktestEquitySvg :curve="result.equityCurve" :split-date="result.splitDate" />
       <table class="tv-bt-split">
         <tr><th>In-Sample (70 %)</th><td>{{ fmtPct(result.inSample.netProfitPct) }}</td><td>DD {{ fmtPct(result.inSample.maxDrawdownPct) }}</td><td>{{ result.inSample.tradesCount }} сделок</td></tr>
         <tr><th>Out-of-Sample (30 %)</th><td>{{ fmtPct(result.outOfSample.netProfitPct) }}</td><td>DD {{ fmtPct(result.outOfSample.maxDrawdownPct) }}</td><td>{{ result.outOfSample.tradesCount }} сделок</td></tr>
       </table>
-      <div v-if="result.oosLowSample" class="tv-bt-note">Мало сделок на OOS-участке — переключитесь на Дневной ТФ.</div>
+      <div v-if="result.metrics.skippedByGapCount > 0" class="tv-bt-note">Пропущено входов по гэп-филтру: {{ result.metrics.skippedByGapCount }} (гэп &gt; 1.5×ATR или open за Supertrend-линией).</div>
+      <div v-if="result.metrics.shortHistoryFallback" class="tv-bt-note">Мало истории для SMA 200 — фильтр заменён на EMA 20 &gt; SMA 50, результаты менее надёжны.</div>
+      <div v-if="result.metrics.isUnsupportedTf" class="tv-bt-note">ТФ M/Y не поддержан: периоды индикаторов не нормированы по календарю — интерпретируйте метрики с осторожностью.</div>
+      <div v-if="result.oosLowSample" class="tv-bt-note">Мало сделок на OOS-участке (&lt; 10) — статистика вне выборки ненадёжна.</div>
       <div v-if="result.openPosition" class="tv-bt-note">
         Открыто: {{ result.openPosition.side === "long" ? "Long" : "Short" }} с {{ result.openPosition.entryDate }}
         · плавающий PnL {{ fmtPct(result.openPosition.unrealizedPct) }}
       </div>
       <div class="tv-bt-note" role="note">
-        Историческая симуляция по ценам открытия следующего бара (open+1) с учётом комиссий;
-        не является гарантией доходности и ИИР.
+        Историческая симуляция по ценам открытия следующего бара (open+1) с учётом комиссий,
+        гэп-филтра входов и доходности кэша на свободный капитал; Straddle-сделки на границе
+        IS/OOS не приписаны ни одному участку. Не является гарантией доходности и ИИР.
       </div>
     </div>
 
@@ -104,6 +114,10 @@ function emitFilter(key: keyof BacktestConfig, event: Event): void {
         <input type="number" step="0.01" :value="config.commissionPct" @change="emit('patch', { commissionPct: Number(($event.target as HTMLInputElement).value) })" /></label>
       <label class="tv-bt-row"><span>Проскальзывание, bps</span>
         <input type="number" step="1" :value="config.slippageBps" @change="emit('patch', { slippageBps: Number(($event.target as HTMLInputElement).value) })" /></label>
+      <label class="tv-bt-row"><span>Доходность кэша, %/год</span>
+        <input type="number" step="0.5" min="0" max="30" :value="config.cashYieldPct" @change="patchCashYield(Number(($event.target as HTMLInputElement).value))" /></label>
+      <div class="tv-bt-row"><span>Пресеты кэша</span>
+        <button v-for="[value, label] in CASH_PRESETS" :key="value" type="button" class="btn btn-secondary btn-sm" @click="patchCashYield(value)">{{ label }}</button></div>
       <label class="tv-bt-row"><input type="checkbox" :checked="config.allowShort" @change="emit('patch', { allowShort: ($event.target as HTMLInputElement).checked })" /><span>Шорты</span></label>
       <label class="tv-bt-row"><input type="checkbox" :checked="config.useVolSizing" @change="emit('patch', { useVolSizing: ($event.target as HTMLInputElement).checked })" /><span>Размер по волатильности ({{ config.riskPct }} % риска)</span></label>
       <div class="tv-bt-filters">

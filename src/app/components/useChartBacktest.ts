@@ -11,21 +11,36 @@ import { DEFAULT_BACKTEST_CONFIG, type BacktestConfig, type BacktestResult, type
 import type { Candle } from "@shared/indicators";
 
 const STORAGE_KEY = "invest.chart.backtest.v1";
+const CASH_YIELD_MAX_PCT = 30;
+
+/**
+ * Миграция сейва: неизвестные/устаревшие поля (useExhaustionGuard, isCrypto) игнорируются,
+ * cashYieldPct clamp [0..30]. Чистая функция — тестируется без localStorage.
+ */
+export function mergeBacktestConfig(parsed: Partial<BacktestConfig>): BacktestConfig {
+  const merged = { ...DEFAULT_BACKTEST_CONFIG };
+  for (const key of Object.keys(DEFAULT_BACKTEST_CONFIG) as Array<keyof BacktestConfig>) {
+    const value = parsed[key];
+    if (typeof value === typeof DEFAULT_BACKTEST_CONFIG[key]) merged[key] = value as never;
+  }
+  merged.cashYieldPct = Math.min(CASH_YIELD_MAX_PCT, Math.max(0, Number(merged.cashYieldPct) || 0));
+  return merged;
+}
 
 function loadConfig(): BacktestConfig {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { ...DEFAULT_BACKTEST_CONFIG };
-    const parsed = JSON.parse(raw) as Partial<BacktestConfig>;
-    const merged = { ...DEFAULT_BACKTEST_CONFIG };
-    for (const key of Object.keys(DEFAULT_BACKTEST_CONFIG) as Array<keyof BacktestConfig>) {
-      const value = parsed[key];
-      if (typeof value === typeof DEFAULT_BACKTEST_CONFIG[key]) merged[key] = value as never;
-    }
-    return merged;
+    return mergeBacktestConfig(JSON.parse(raw) as Partial<BacktestConfig>);
   } catch {
     return { ...DEFAULT_BACKTEST_CONFIG };
   }
+}
+
+/** Крипто-тикеры (365 торговых дней/год для аннуализации Sharpe/Sortino). */
+export function isCryptoTicker(ticker: string): boolean {
+  const t = ticker.toLowerCase();
+  return t === "btc.v" || t === "btcusd" || t === "eth.v" || t === "ethusd";
 }
 
 export interface ChartBacktestApi {
@@ -43,6 +58,7 @@ export function useChartBacktest(
   candles: Ref<Candle[]>,
   tf: Ref<ChartTf>,
   indicators: ComputedRef<BacktestIndicators>,
+  ticker: Ref<string>,
 ): ChartBacktestApi {
   const config = ref<BacktestConfig>(loadConfig());
   const isOpen = ref(false);
@@ -55,7 +71,8 @@ export function useChartBacktest(
   const active = computed(() => isOpen.value || showMarkers.value);
   const result = computed<BacktestResult | null>(() => {
     if (!active.value || candles.value.length === 0) return null;
-    return runProBacktest(candles.value, tf.value, config.value, indicators.value);
+    // isCrypto не сериализуется в localStorage — выводится из тикера сессии.
+    return runProBacktest(candles.value, tf.value, { ...config.value, isCrypto: isCryptoTicker(ticker.value) }, indicators.value);
   });
 
   return {
