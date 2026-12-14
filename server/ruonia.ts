@@ -145,6 +145,11 @@ export async function loadRuonia(
   }
 }
 
+/** Прочитать закешированную кривую (без сети) — для CLI кросс-секции. */
+export function readStoredRuonia(db: Database.Database): RuoniaPoint[] {
+  return readPoints(db);
+}
+
 /** Фоновый прогрев кривой при старте сервера (не блокирует listen). */
 export function scheduleRuoniaWarmup(db: Database.Database): void {
   const timer = setTimeout(() => {

@@ -124,6 +124,13 @@ async function fetchDohodHtml(secid: string): Promise<{ status: number; html: st
   return { status: 200, html: await resp.text() };
 }
 
+/** Прочитать закешированные дивиденды бумаги (без сети) — для CLI кросс-секции. */
+export function readStoredDividends(db: Database.Database, secid: string): DividendRecord[] {
+  return readRows(db, secid.toUpperCase()).rows.map((r) => ({
+    registryCloseDate: r.registry_close_date, value: r.value, currency: r.currency,
+  }));
+}
+
 /** Публичная загрузка дивидендов по тикеру (TQBR); не-TQBR → supported: false. */
 export async function loadDividends(
   db: Database.Database,
