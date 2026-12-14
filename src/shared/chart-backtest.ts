@@ -58,11 +58,17 @@ export function runProBacktest(candles: Candle[], tf: ChartTf, config: BacktestC
   let pendingReason = "";
   let pendingExit = false;
   let firstActiveClose = 0;
+  // Кэш начинает работать только с первого активного бара: иначе прогрев (warmup)
+  // «начисляет» доходность до старта кривой и ломает (1+IS)(1+OOS) = 1+Net.
+  let firstActiveIdx = warmStart;
+  while (firstActiveIdx < candles.length && candles[firstActiveIdx]!.date < activeFrom) firstActiveIdx += 1;
 
   for (let i = 0; i < candles.length; i += 1) {
     const candle = candles[i]!;
     // 0. Доходность кэша на свободный капитал (или залог шорта; notional без процента).
-    const accrued = accrueCash(candles, i, config.cashYieldPct, position, cash);
+    const accrued: { cash: number; position: OpenPosition | null } = i > firstActiveIdx
+      ? accrueCash(candles, i, config.cashYieldPct, position, cash)
+      : { cash, position };
     cash = accrued.cash;
     position = accrued.position;
     // 1. Исполнение отложенных ордеров по open[i]: сначала выход, потом вход.

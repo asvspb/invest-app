@@ -174,11 +174,16 @@ describe("Этап B: байпас !hasVol в flatBreakOk", () => {
 });
 
 describe("Этап B: доходность кэша на свободный капитал", () => {
-  it("cashYieldPct 8 % растит финальный капитал вне позиции (365 дней)", () => {
+  it("cashYieldPct 8 % начисляется только с первого активного бара (прогрев не копит кэш)", () => {
     const candles = mkCloses(rising(370, 0.01, 100));
     const base = runProBacktest(candles, tf, integrationConfig(), inject(null, candles));
     const withCash = runProBacktest(candles, tf, integrationConfig({ cashYieldPct: 8 }), inject(null, candles));
     expect(withCash.finalEquity).toBeGreaterThan(base.finalEquity);
-    expect(withCash.finalEquity / base.finalEquity).toBeGreaterThan(1.07);
+    // Ровно доходность кэша за календарные дни кривой: прогрев (min warmup 55 баров) её не получает.
+    const first = withCash.equityCurve[0]!.date;
+    const last = withCash.equityCurve.at(-1)!.date;
+    const days = (Date.parse(last) - Date.parse(first)) / 86_400_000;
+    const expected = Math.pow(1.08, days / 365.25);
+    expect(withCash.finalEquity / base.finalEquity).toBeCloseTo(expected, 3);
   });
 });

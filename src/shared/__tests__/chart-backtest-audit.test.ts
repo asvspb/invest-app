@@ -186,3 +186,17 @@ describe("B.3.8 миграция localStorage + isCrypto", () => {
     expect(isCryptoTicker("SBER.TQBR")).toBe(false);
   });
 });
+
+describe("B.2.2 доходность кэша не начисляется на прогреве", () => {
+  // 300 баров, warmup 200 (SMA 200) → кривая начинается с 200-го бара.
+  const candles = mkCloses(rising(300, 0.1, 100));
+  const ind = inject(null, candles);
+  ind.sma200 = candles.map((c, i) => ({ date: c.date, value: i >= 200 ? 0 : null }));
+  it("equityCurve[0] = 0 % и (1+IS)(1+OOS) = 1+Net при cashYieldPct = 8", () => {
+    const r = runProBacktest(candles, "D", integrationConfig({ useSma200Filter: true, cashYieldPct: 8 }), ind);
+    expect(r.equityCurve[0]?.strategyPct).toBe(0);
+    expect(r.metrics.shortHistoryFallback).toBe(false);
+    const product = (1 + (r.inSample.netProfitPct ?? 0) / 100) * (1 + (r.outOfSample.netProfitPct ?? 0) / 100);
+    expect(Math.abs(product - (1 + (r.metrics.netProfitPct ?? 0) / 100))).toBeLessThan(1e-4);
+  });
+});
