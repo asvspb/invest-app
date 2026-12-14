@@ -7,12 +7,6 @@
 
 ## Открытые
 
-### TD-57 · Дивиденды в «Песочнице» и «Рейтинге»: ISS-эндпоинт больше не отдаёт таблицу dividends
-- **Где:** `server/sandbox-iss.ts:44`, `server/screener-equities-iss.ts:69` — читают `dividends.json` → `readIssTable(raw, "dividends")`.
-- **Суть:** ISS `/iss/securities/{secid}/dividends.json` отдаёт только `description` + `boards`, блока `dividends` нет (проверено 14.12.2026 на 7 тикерах) ⇒ обе фичи молча получают пустой список (песочница падает на фолбэк 6 %, `dividendYearsHit` в рейтинге — 0).
-- **Почему не в C1:** чужой домен/кеш `loadCached`; вместе с C1 раздувает дифф (§6.7).
-- **Как закрыть:** переиспользовать `loadDividends` из `server/chart-dividends.ts` (dohod.ru + `chart_dividends`) — ~15 строк в каждом модуле, отдельный короткий P1-коммит.
-
 ### TD-54 · График: прямой вход по `/#chart` оставляет вкладку пустой (0 запросов `/api/chart`)
 - **Где:** `src/main.ts`, `src/app/components/tabs.ts`, отложенный маунт «Графика» в `src/app/mount.ts`.
 - **Суть:** при открытии приложения сразу по адресу `/#chart` график пуст и в сеть не уходит ни одного `GET /api/chart` — стартовый хеш не запускает путь активации вкладки (отложенный маунт не дёргает `afterActivate`/загрузку данных). Через клик по табу всё работает.
@@ -333,6 +327,10 @@
 - **Связано:** `docs/ai/spec-fx-bank-vs-exchange.md` §3, Блокеры п. 2–3.
 
 ## Закрыто
+
+### TD-57. Дивиденды в «Песочнице» и «Рейтинге» на dohod.ru — ЗАКРЫТО 14.12.2026 (ba17d45)
+- **Где (было):** `server/sandbox-iss.ts` (`loadEquityDivYield`), `server/screener-equities-iss.ts` (`fetchDividends`) читали мёртвый ISS `/securities/{secid}/dividends.json`.
+- **Закрыто:** оба модуля переведены на `loadDividends(getDb(), "${secid}.TQBR", …)` из `server/chart-dividends.ts` (dohod.ru + SQLite-кеш `chart_dividends`, TTL 24 ч); в песочнице сохранён фолбэк 6 % при пустых/битых данных (вынесено в чистый `dividendYieldFromDividends`), в скринере дивиденды грузятся последовательно после истории с перехватом ошибки на бумагу (`toEquityDividendItems`, `currency → currencyId`). Смок: `GET /api/sandbox/resolve?secids=SBER` → `dividendYieldPercent 13.61` (не 6 %); `GET /api/screener?group=equities` → `dividendYearsHit` SBER 4 / LKOH 5 / TATN 5, 23 бумаги > 0. Тесты: `server/__tests__/td57-dividends-wiring.test.ts`.
 
 ### TD-55. График: «Сбросить масштаб» неидемпотентен — ЗАКРЫТО 14.12.2026 (2d13ffd)
 

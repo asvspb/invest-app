@@ -4,11 +4,14 @@
  */
 
 import { fetchWithTimeout } from "./http";
+import { getDb } from "./db";
+import { loadDividends } from "./chart-dividends";
 import { getCachedKeyRate } from "./key-rate-state";
 import { loadCached, loadOfzBoard, type LoadedBoard } from "./screener-iss";
 import { cell, num, pickVolumeRub, readIssTable, txt } from "./screener-parse";
 import { SECTOR_WATCHLIST } from "../src/shared/sector-rules";
 import { EQUITY_PASSPORTS } from "../src/shared/screener-equity-registry";
+import type { DividendRecord } from "../src/shared/chart-total-return";
 import type {
   EquityDividendItem,
   EquitySeriesPoint,
@@ -65,19 +68,17 @@ async function fetchSeries(engineMarketPath: string, secid: string): Promise<Equ
   return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/** Дивиденды dohod.ru (loadDividends) → контракт скринера EquityDividendItem[]. */
+export function toEquityDividendItems(rows: readonly DividendRecord[]): EquityDividendItem[] {
+  return rows
+    .filter((d) => d.registryCloseDate && d.value > 0)
+    .map((d) => ({ registryCloseDate: d.registryCloseDate, value: d.value, currencyId: d.currency }));
+}
+
 async function fetchDividends(secid: string): Promise<EquityDividendItem[]> {
-  const raw = await fetchJson(`/securities/${encodeURIComponent(secid)}/dividends.json?iss.meta=off`);
-  const tbl = readIssTable(raw, "dividends");
-  if (!tbl) return [];
-  const out: EquityDividendItem[] = [];
-  for (const row of tbl.rows) {
-    const date = txt(cell(row, tbl.columns, "registryclosedate"));
-    const value = num(cell(row, tbl.columns, "value"));
-    if (date && value !== null && value > 0) {
-      out.push({ registryCloseDate: date, value, currencyId: txt(cell(row, tbl.columns, "currencyid")) ?? undefined });
-    }
-  }
-  return out;
+  const ticker = secid.endsWith(".TQBR") ? secid : `${secid}.TQBR`;
+  const res = await loadDividends(getDb(), ticker);
+  return res.supported ? toEquityDividendItems(res.dividends) : [];
 }
 
 interface TqbrQuote {
@@ -144,12 +145,13 @@ export async function loadEquitiesBoard(
     const rejected = quotes.filter((q) => !shouldLoadEquityDetails(q))
       .map((q): RawEquityCandidate => ({ ...q, history: [], dividends: [] }));
     const loaded = await mapPool(eligible, CONCURRENCY_LIMIT, async (q): Promise<RawEquityCandidate> => {
-      const [history, dividends] = await Promise.all([
-        fetchSeries("engines/stock/markets/shares/boards/TQBR", q.secid).catch(() => []),
-        fetchDividends(q.secid).catch(() => []),
-      ]);
-      return { ...q, history, dividends };
+      const history = await fetchSeries("engines/stock/markets/shares/boards/TQBR", q.secid).catch(() => []);
+      return { ...q, history, dividends: [] };
     });
+    // Дивиденды — последовательно (кеш chart_dividends; промахи к dohod.ru без шторма), сбой бумаги не валит скринер.
+    for (const row of loaded) {
+      row.dividends = await fetchDividends(row.secid).catch(() => []);
+    }
     return { rows: [...loaded, ...rejected], imoexSeries };
   }, refresh, EQUITY_TTL_MS);
 }

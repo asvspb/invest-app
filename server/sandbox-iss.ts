@@ -4,11 +4,13 @@
  */
 
 import { fetchWithTimeout } from "./http";
+import { getDb } from "./db";
+import { loadDividends } from "./chart-dividends";
 import { getCachedKeyRate } from "./key-rate-state";
 import { fetchCbrGoldRate, fetchFxRates } from "./portfolio-prices";
 import { pickBoardRow, pickIssPrice, resolveSandboxBond } from "./sandbox-bond-iss";
 import { loadCached, type LoadedBoard } from "./screener-iss";
-import { cell, iso, num, readIssTable, txt } from "./screener-parse";
+import { cell, num, readIssTable, txt } from "./screener-parse";
 import { buildExpectedReturns, muInputsFor } from "../src/shared/portfolio-mu";
 import { FUND_PASSPORTS } from "../src/shared/screener-registry";
 import type {
@@ -21,8 +23,8 @@ import type { AssetClassId } from "../src/shared/advisor-types";
 
 const ISS_ROOT = "http://iss.moex.com/iss";
 const QUOTE_TTL_MS = 15 * 60_000;
-const DIVS_TTL_MS = 60 * 60_000;
 const SEARCH_TTL_MS = 10 * 60_000;
+const DEFAULT_DIV_YIELD_PCT = 6.0;
 const PREFERRED_SHARE_BOARDS = ["TQTF", "TQBR"];
 const ALLOWED_SEARCH_GROUPS = new Set(["stock_bonds", "stock_shares", "stock_etf_ppif"]);
 const BOND_SECID_RE = /^(?:SU2|RU000)/i;
@@ -37,28 +39,31 @@ async function fetchIssJson(path: string): Promise<unknown> {
   return resp.json();
 }
 
-async function loadEquityDivYield(secid: string, priceRub: number, asOfDate: string, refresh: boolean): Promise<number> {
-  if (priceRub <= 0) return 6.0;
-  try {
-    const loaded = await loadCached(`sbx:divs:${secid}`, async () => {
-      const raw = await fetchIssJson(`/securities/${encodeURIComponent(secid)}/dividends.json?iss.meta=off`);
-      const tbl = readIssTable(raw, "dividends");
-      if (!tbl) return [];
-      return tbl.rows.map((r) => ({
-        date: iso(cell(r, tbl.columns, "registryclosedate")),
-        value: num(cell(r, tbl.columns, "value")),
-      }));
-    }, refresh, DIVS_TTL_MS);
+/** Дивдоходность за 12 мес. по дивидендам dohod.ru (пост-сплитовая шкала); пусто → фолбэк 6 %. */
+export function dividendYieldFromDividends(
+  dividends: ReadonlyArray<{ registryCloseDate: string; value: number; currency: string }>,
+  priceRub: number,
+  asOfDate: string,
+): number {
+  if (priceRub <= 0) return DEFAULT_DIV_YIELD_PCT;
+  const yearAgoMs = Date.parse(asOfDate) - 365 * 86_400_000;
+  const sum = dividends.reduce((acc, d) => {
+    const cur = d.currency.toUpperCase();
+    if ((cur !== "RUB" && cur !== "SUR") || !d.registryCloseDate || !(d.value > 0)) return acc;
+    return Date.parse(d.registryCloseDate) >= yearAgoMs ? acc + d.value : acc;
+  }, 0);
+  if (sum <= 0) return DEFAULT_DIV_YIELD_PCT;
+  return Number(Math.min(18, Math.max(0, (sum / priceRub) * 100)).toFixed(2));
+}
 
-    const yearAgoMs = Date.parse(asOfDate) - 365 * 86_400_000;
-    const sum = loaded.data.reduce((acc, d) => {
-      if (!d.date || d.value === null || d.value <= 0) return acc;
-      return Date.parse(d.date) >= yearAgoMs ? acc + d.value : acc;
-    }, 0);
-    if (sum <= 0) return 6.0;
-    return Number(Math.min(18, Math.max(0, (sum / priceRub) * 100)).toFixed(2));
+async function loadEquityDivYield(secid: string, priceRub: number, asOfDate: string, refresh: boolean): Promise<number> {
+  if (priceRub <= 0) return DEFAULT_DIV_YIELD_PCT;
+  try {
+    const res = await loadDividends(getDb(), `${secid}.TQBR`, { refresh });
+    if (!res.supported) return DEFAULT_DIV_YIELD_PCT;
+    return dividendYieldFromDividends(res.dividends, priceRub, asOfDate);
   } catch {
-    return 6.0;
+    return DEFAULT_DIV_YIELD_PCT;
   }
 }
 
