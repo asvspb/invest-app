@@ -12,12 +12,12 @@ export interface ChartSeriesMeta {
 }
 
 /**
- * Доходности КБД — линия в % годовых; курс ЦБ — линия в рублях; MCFTR — линия
- * (индекс считается раз в сутки, свеча из одной точки бессмысленна).
+ * Доходности КБД — линия в % годовых; курс ЦБ — линия в рублях; MCFTR и MREFTR —
+ * линии (TR-индексы с плоскими барами O=H=L=C, свеча из одной точки бессмысленна).
  * Остальные ряды — свечи.
  */
 export function seriesMetaFor(ticker: string): ChartSeriesMeta {
   if (isCbrZcycTicker(ticker)) return { seriesKind: "line", unit: "%" };
-  if (isCbrFxTicker(ticker) || ticker === "MCFTR") return { seriesKind: "line", unit: "" };
+  if (isCbrFxTicker(ticker) || ticker === "MCFTR" || ticker === "MREFTR") return { seriesKind: "line", unit: "" };
   return { seriesKind: "ohlc", unit: "" };
 }

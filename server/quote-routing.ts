@@ -28,10 +28,14 @@ export interface QuoteRoute {
   cetsSecid?: string;
 }
 
-/** Индексы MOEX: один батч marketdata покрывает все 11. */
+/**
+ * Индексы MOEX: основной батч (борд SNDX) + RTSI-батч покрывают все 12.
+ * MREFTR (индекс недвижимости, TR) живёт на борде RTSI.
+ */
 export const FAST_MOEX_INDICES = [
   "IMOEX", "RTSI", "MCFTR", "RGBI",
   "MOEXEU", "MOEXOG", "MOEXMM", "MOEXFN", "MOEXCN", "MOEXCH", "MOEXINN",
+  "MREFTR",
 ] as const;
 
 /** Валюты на борд CETS (второй батч). */

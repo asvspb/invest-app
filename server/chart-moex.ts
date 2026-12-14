@@ -12,6 +12,8 @@ export const MOEX_INDEX_TICKERS = [
   // Секторные индексы (ICS): только живые — MOEXTL не публикуется с 2026-03,
   // тикера MOEXIN в ISS нет (промышленность индексом не считается).
   "MOEXEU", "MOEXOG", "MOEXMM", "MOEXFN", "MOEXCN", "MOEXCH", "MOEXINN",
+  // Индекс недвижимости (TR): плоские бары O=H=L=C, борд RTSI.
+  "MREFTR",
 ] as const;
 export type MoexIndexTicker = (typeof MOEX_INDEX_TICKERS)[number];
 
