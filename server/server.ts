@@ -17,6 +17,7 @@ import { registerForecastRoutes } from "./forecastRoutes";
 import { startSnapshots } from "./snapshots";
 import { initSectorMonitor, registerSectorRoutes } from "./sectorRoutes";
 import { registerChartRoutes } from "./chartRoutes";
+import { scheduleRuoniaWarmup } from "./ruonia";
 import { registerQuoteRoutes } from "./quoteRoutes";
 import { registerChartDrawingRoutes } from "./chart-drawings";
 import { registerMoexGoldRoute } from "./moex-gold";
@@ -255,6 +256,7 @@ app.listen(port, () => {
   startPortfolioNav();
   // Фоновое обновление внешних котировок: квота провайдеров не выжигается.
   startChartExternalRefresh(getDb());
+  scheduleRuoniaWarmup(getDb());
   // Минутный контур котировок: fast lane 60 с, slow lane 600 с (бесплатные источники).
   startQuoteScheduler();
   void initSectorMonitor().catch((e) => console.error("Sector monitor init failed:", e));

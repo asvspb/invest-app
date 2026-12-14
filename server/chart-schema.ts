@@ -48,6 +48,11 @@ CREATE TABLE IF NOT EXISTS chart_dividends (
   PRIMARY KEY (secid, registry_close_date, currency)
 );
 CREATE INDEX IF NOT EXISTS idx_chart_dividends_secid ON chart_dividends(secid);
+CREATE TABLE IF NOT EXISTS ruonia_daily (
+  rate_date TEXT PRIMARY KEY,
+  rate_pct REAL NOT NULL,
+  fetched_at TEXT NOT NULL
+);
 `;
 
 /** Idempotent chart schema — called from initDb() and from tests. */

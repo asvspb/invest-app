@@ -1,9 +1,8 @@
 /**
  * @fileoverview Чистый симулятор «Тестера стратегий» Pro 5-Axis (Этап 3 + Этап B).
  * Железный инвариант: сигнал на закрытии бара i, исполнение строго на open[i + 1]
- * с проскальзыванием и комиссией. Этап B: календарная нормировка ТФ, фиксированный
- * warmup, риск-модель Volatility Sizing с кризисным полом ATR и gap-guard,
- * начисление доходности кэша на свободный капитал.
+ * с проскальзыванием и комиссией. Этап B: календарная нормировка ТФ, фиксированный warmup,
+ * риск-модель Volatility Sizing с кризисным полом ATR и gap-guard, доходность кэша.
  */
 
 import { calculateEMA, calculateSMA, type Candle, type IndicatorPoint } from "./indicators";
@@ -12,6 +11,8 @@ import { calculateObvICalc, type ObvICalcResult } from "./obv-icalc";
 import { donchianPro, supertrendPro, type DonchianPoint, type SupertrendPoint } from "./chart-trend-indicators";
 import { computeBacktestMetrics } from "./chart-backtest-metrics";
 import { applyTotalReturn, isTotalReturnAdjusted, type DividendRecord } from "./chart-total-return";
+import { CALENDAR_DAY_MS, accrueCash } from "./chart-backtest-cash";
+import { buildRuoniaLookup, ruoniaCoveragePct, stepRiskFreeReturn, type RuoniaPoint } from "./ruonia-curve";
 import { causalHasVol, getBacktestPeriods, signalAt, type SignalCtx } from "./chart-backtest-signals";
 import type { BacktestConfig, BacktestEquityPoint, BacktestOpenPosition, BacktestResult, BacktestTrade, ChartTf } from "./chart-backtest-types";
 
@@ -33,9 +34,6 @@ interface OpenPosition {
 
 const MIN_WARMUP = 55;
 const WARMUP_HEADROOM = 20;
-const CALENDAR_DAY_MS = 86_400_000;
-const MAX_CASH_GAP_DAYS = 30;
-const CASH_YEAR_DAYS = 365.25;
 /** Кризисный пол риска: rawAtr × коэффициент (F8). */
 const RISK_RAW_ATR_FLOOR = 0.6;
 /** Gap-guard: отмена входа при гэпе больше этой доли riskAtr (F7). */
@@ -43,7 +41,7 @@ const GAP_CANCEL_MULT = 1.5;
 
 export function runProBacktest(
   rawCandles: Candle[], tf: ChartTf, config: BacktestConfig,
-  indicators: BacktestIndicators = {}, dividends: readonly DividendRecord[] = [],
+  indicators: BacktestIndicators = {}, dividends: readonly DividendRecord[] = [], ruonia: readonly RuoniaPoint[] = [],
 ): BacktestResult {
   const tr = applyTotalReturn(rawCandles, dividends, {
     enabled: config.useTotalReturn !== false,
@@ -51,10 +49,10 @@ export function runProBacktest(
     secid: config.secid ?? null,
   });
   const candles = tr.candles as Candle[];
+  // RUONIA: каузальный лукап (ставка берётся по prevDate — zero look-ahead).
+  const ruoniaLookup = config.cashYieldMode === "ruonia" && ruonia.length > 0 ? buildRuoniaLookup(ruonia) : null;
   const periods = getBacktestPeriods(tf);
-  // После корректировки TR внешние индикаторы (считались по сырым свечам) невалидны.
-  // После TR-корректировки свечи пересчитываются, но Mansfield RS привязан к датам
-  // (сырьё IMOEX), поэтому сохраняем его — иначе useRsFilter молча отключится.
+  // После TR внешние индикаторы невалидны; Mansfield RS привязан к датам — его сохраняем.
   const ctx = resolveSeries(candles, isTotalReturnAdjusted(tr.meta)
     ? (indicators.mansfieldByDate ? { mansfieldByDate: indicators.mansfieldByDate } : {})
     : indicators, periods);
@@ -65,16 +63,11 @@ export function runProBacktest(
   const activeFrom = config.startDate ?? candles[warmStart]?.date ?? "";
   const equityCurve: BacktestEquityPoint[] = [];
   const trades: BacktestTrade[] = [];
-  let tradeId = 0;
-  let skippedByGapCount = 0;
-  let cash = config.initialCapital;
+  let tradeId = 0, skippedByGapCount = 0, cash = config.initialCapital;
   let position: OpenPosition | null = null;
   let pendingEntry: "long" | "short" | null = null;
-  let pendingReason = "";
-  let pendingExit = false;
-  let firstActiveClose = 0;
-  // Кэш начинает работать только с первого активного бара: иначе прогрев (warmup)
-  // «начисляет» доходность до старта кривой и ломает (1+IS)(1+OOS) = 1+Net.
+  let pendingReason = "", pendingExit = false, firstActiveClose = 0;
+  // Кэш начисляется только с первого активного бара (иначе warmup ломает (1+IS)(1+OOS)=1+Net).
   let firstActiveIdx = warmStart;
   while (firstActiveIdx < candles.length && candles[firstActiveIdx]!.date < activeFrom) firstActiveIdx += 1;
 
@@ -82,7 +75,7 @@ export function runProBacktest(
     const candle = candles[i]!;
     // 0. Доходность кэша на свободный капитал (или залог шорта; notional без процента).
     const accrued: { cash: number; position: OpenPosition | null } = i > firstActiveIdx
-      ? accrueCash(candles, i, config.cashYieldPct, position, cash)
+      ? accrueCash(candles[i - 1]!.date, candle.date, config, ruoniaLookup, position, cash)
       : { cash, position };
     cash = accrued.cash;
     position = accrued.position;
@@ -124,10 +117,16 @@ export function runProBacktest(
   const calendarDays = equityCurve.length > 1
     ? Math.max(1, Math.round((Date.parse(equityCurve.at(-1)!.date) - Date.parse(equityCurve[0]!.date)) / CALENDAR_DAY_MS))
     : 0;
+  // Доходность безрисковой ставки по шагам кривой (для Sharpe/Sortino и Exposure-Matched).
+  const rfSteps = ruoniaLookup
+    ? equityCurve.map((p, k) => (k === 0 ? 0 : stepRiskFreeReturn(equityCurve[k - 1]!.date, p.date, ruoniaLookup)))
+    : null;
+  const coverage = ruoniaLookup ? ruoniaCoveragePct(equityCurve.map((p) => p.date), ruonia) : null;
   const metrics = computeBacktestMetrics({
     equityCurve, trades, initialCapital: config.initialCapital, tf,
     isCrypto: config.isCrypto === true, cashYieldPct: config.cashYieldPct, calendarDays,
     skippedByGapCount, shortHistoryFallback, isUnsupportedTf: periods.isUnsupportedTf,
+    rfSteps, ruoniaCoveragePct: coverage,
   });
   return { equityCurve, trades, openPosition: open, metrics, splitDate: metrics.splitDate,
     inSample: metrics.inSample, outOfSample: metrics.outOfSample, oosLowSample: metrics.oosLowSample,
@@ -144,17 +143,6 @@ function warmStartIndex(candles: Candle[], ctx: SignalCtx, useSma200Filter: bool
     if (stOk && dcOk && smaOk) return i;
   }
   return start;
-}
-
-/** Начисление доходности кэша: вне позиции на cash, в позиции — на cashReserve (залог шорта), не на notional. */
-function accrueCash(candles: Candle[], i: number, cashYieldPct: number, position: OpenPosition | null, cash: number): { cash: number; position: OpenPosition | null } {
-  if (i < 1 || cashYieldPct <= 0 || cashYieldPct > 30) return { cash, position };
-  const rawDays = (Date.parse(candles[i]!.date) - Date.parse(candles[i - 1]!.date)) / CALENDAR_DAY_MS;
-  if (!Number.isFinite(rawDays)) return { cash, position }; // синтетические даты без календаря
-  const days = Math.min(MAX_CASH_GAP_DAYS, Math.max(0, Math.round(rawDays)));
-  const factor = Math.pow(1 + cashYieldPct / 100, days / CASH_YEAR_DAYS);
-  if (position) return { cash, position: { ...position, cashReserve: position.cashReserve * factor } };
-  return { cash: cash * factor, position };
 }
 
 function resolveSeries(candles: Candle[], ind: BacktestIndicators, periods: ReturnType<typeof getBacktestPeriods>) {

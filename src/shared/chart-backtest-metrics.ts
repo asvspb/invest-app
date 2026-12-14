@@ -44,12 +44,13 @@ function barsPerYear(tf: ChartTf, isCrypto: boolean): number {
 
 /** Sharpe/Sortino по excess-доходностям r[i] − rfBar; null при < 5 баров или нулевой дисперсии. */
 function sharpeSortino(
-  curve: BacktestEquityPoint[], capital: number, perYear: number, rfBar: number,
+  curve: BacktestEquityPoint[], capital: number, perYear: number, rfBar: number, rfSteps?: readonly number[] | null,
 ): { sharpe: number | null; sortino: number | null } {
   const eq = equityAbs(curve, capital);
   const rets: number[] = [];
   for (let i = 1; i < eq.length; i += 1) {
-    if (eq[i - 1]! > 0) rets.push(eq[i]! / eq[i - 1]! - 1 - rfBar);
+    const rf = rfSteps ? (rfSteps[i] ?? 0) : rfBar;
+    if (eq[i - 1]! > 0) rets.push(eq[i]! / eq[i - 1]! - 1 - rf);
   }
   if (rets.length < MIN_SHARPE_BARS) return { sharpe: null, sortino: null };
   const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
@@ -63,8 +64,13 @@ function sharpeSortino(
   };
 }
 
-/** Exposure-Matched B&H: доля e в активе, остальное в кэше под cashYieldPct (календарно по барам). */
-function exposureMatchedPct(curve: BacktestEquityPoint[], exposurePct: number | null, cashYieldPct: number): number | null {
+/**
+ * Exposure-Matched B&H: доля e в активе, остальное в кэше. При rfSteps (RUONIA) ставка
+ * кэша берётся по шагу кривой, иначе — фиксированный cashYieldPct (календарно по барам).
+ */
+function exposureMatchedPct(
+  curve: BacktestEquityPoint[], exposurePct: number | null, cashYieldPct: number, rfSteps?: readonly number[] | null,
+): number | null {
   if (curve.length === 0 || exposurePct === null) return null;
   const e = exposurePct / 100;
   let emEq = 1;
@@ -73,7 +79,9 @@ function exposureMatchedPct(curve: BacktestEquityPoint[], exposurePct: number | 
     const bhRet = prevBh === -100 ? 0 : (100 + curve[i]!.buyHoldPct) / (100 + prevBh) - 1;
     const days = Math.min(MAX_CASH_GAP_DAYS, Math.max(0,
       Math.round((Date.parse(curve[i]!.date) - Date.parse(curve[i - 1]!.date)) / CALENDAR_DAY_MS)));
-    const cashStepRet = cashYieldPct > 0 ? Math.pow(1 + cashYieldPct / 100, days / CASH_YEAR_DAYS) - 1 : 0;
+    const cashStepRet = rfSteps
+      ? (rfSteps[i] ?? 0)
+      : cashYieldPct > 0 ? Math.pow(1 + cashYieldPct / 100, days / CASH_YEAR_DAYS) - 1 : 0;
     emEq *= 1 + e * bhRet + (1 - e) * cashStepRet;
   }
   return (emEq - 1) * 100;
@@ -110,6 +118,10 @@ export interface MetricsInput {
   shortHistoryFallback: boolean;
   /** ТФ M/Y не поддержан календарной нормировкой. */
   isUnsupportedTf: boolean;
+  /** Доходность безрисковой ставки по шагам кривой (длина = equityCurve; [0] = 0); null — фикс. ставка. */
+  rfSteps?: readonly number[] | null;
+  /** Доля шагов, покрытая кривой RUONIA, %; null — режим fixed / нет кривой. */
+  ruoniaCoveragePct?: number | null;
 }
 
 /** Полный расчёт метрик + мультипликативный 70/30 IS/OOS сплит с атрибуцией сделок. */
@@ -117,7 +129,7 @@ export function computeBacktestMetrics(input: MetricsInput): BacktestMetrics & {
   splitDate: string | null; inSample: BacktestSplitMetrics; outOfSample: BacktestSplitMetrics; oosLowSample: boolean;
 } {
   const { equityCurve, trades, initialCapital, tf, isCrypto, cashYieldPct, calendarDays,
-    skippedByGapCount, shortHistoryFallback, isUnsupportedTf } = input;
+    skippedByGapCount, shortHistoryFallback, isUnsupportedTf, rfSteps = null, ruoniaCoveragePct = null } = input;
   const capital = initialCapital;
   const finalEquity = equityCurve.length > 0 ? capital * (1 + equityCurve.at(-1)!.strategyPct / 100) : capital;
   const netProfitPct = equityCurve.at(-1)?.strategyPct ?? null;
@@ -130,7 +142,7 @@ export function computeBacktestMetrics(input: MetricsInput): BacktestMetrics & {
   const avgLossPct = losses.length > 0 ? losses.reduce((a, t) => a + t.pnlPct, 0) / losses.length : null;
   const perYear = barsPerYear(tf, isCrypto);
   const rfBar = cashYieldPct > 0 ? Math.pow(1 + cashYieldPct / 100, 1 / perYear) - 1 : 0;
-  const { sharpe, sortino } = sharpeSortino(equityCurve, capital, perYear, rfBar);
+  const { sharpe, sortino } = sharpeSortino(equityCurve, capital, perYear, rfBar, rfSteps);
   const exposurePct = equityCurve.length > 0
     ? (100 * equityCurve.filter((p) => p.inPosition).length) / equityCurve.length : null;
   const maxDrawdownPct = maxDrawdown(equityCurve, "strategyPct", capital);
@@ -155,12 +167,12 @@ export function computeBacktestMetrics(input: MetricsInput): BacktestMetrics & {
     avgWinPct, avgLossPct,
     payoffRatio: avgLossPct !== null && avgLossPct < 0 && avgWinPct !== null ? avgWinPct / Math.abs(avgLossPct) : null,
     sharpe, sortino,
-    exposureMatchedPct: exposureMatchedPct(equityCurve, exposurePct, cashYieldPct),
+    exposureMatchedPct: exposureMatchedPct(equityCurve, exposurePct, cashYieldPct, rfSteps),
     exposurePct,
     totalTrades: trades.length,
     totalFeesRub: trades.reduce((a, t) => a + t.feesRub, 0),
     splitDate, inSample, outOfSample,
     oosLowSample: oosTrades.length < OOS_MIN_TRADES,
-    skippedByGapCount, shortHistoryFallback, isUnsupportedTf,
+    skippedByGapCount, shortHistoryFallback, isUnsupportedTf, ruoniaCoveragePct,
   };
 }

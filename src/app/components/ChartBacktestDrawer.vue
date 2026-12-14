@@ -41,13 +41,18 @@ const FILTERS: Array<[keyof BacktestConfig, string]> = [
 const CASH_PRESETS: Array<[number, string]> = [[0, "0%"], [8, "8%"], [14, "14%"]];
 const DIV_TAX_PRESETS: Array<[number, string]> = [[0, "0% (Gross)"], [13, "13%"], [15, "15%"]];
 const isTqbr = computed(() => /\.TQBR$/.test(props.ticker));
+/** Рублёвые инструменты (MOEX-индексы/акции/ОФЗ/валюты) — для подсказки про RUONIA. */
+const isRubTicker = computed(() => /^[A-Z0-9.]+$/.test(props.ticker));
 const trMeta = computed(() => props.result?.totalReturnMeta ?? null);
 
 function fmtPct(value: number | null): string {
   return value === null ? "—" : `${value >= 0 ? "+" : "−"}${formatDecimal(Math.abs(value))} %`;
 }
 function patchCashYield(value: number): void {
-  emit("patch", { cashYieldPct: Math.min(30, Math.max(0, value)) });
+  emit("patch", { cashYieldPct: Math.min(30, Math.max(0, value)), cashYieldMode: "fixed" });
+}
+function toggleRuonia(): void {
+  emit("patch", { cashYieldMode: props.config.cashYieldMode === "ruonia" ? "fixed" : "ruonia" });
 }
 function pnlText(trade: BacktestTrade): string {
   return `${trade.pnlPct >= 0 ? "+" : "−"}${formatDecimal(Math.abs(trade.pnlPct))} %`;
@@ -93,6 +98,7 @@ function emitFilter(key: keyof BacktestConfig, event: Event): void {
       <div v-if="result.metrics.shortHistoryFallback" class="tv-bt-note">Мало истории для SMA 200 — фильтр заменён на EMA 20 &gt; SMA 50, результаты менее надёжны.</div>
       <div v-if="result.metrics.isUnsupportedTf" class="tv-bt-note">ТФ M/Y не поддержан: периоды индикаторов не нормированы по календарю — интерпретируйте метрики с осторожностью.</div>
       <div v-if="result.oosLowSample" class="tv-bt-note">Мало сделок на OOS-участке (&lt; 10) — статистика вне выборки ненадёжна.</div>
+      <div v-if="config.cashYieldMode === 'ruonia'" class="tv-bt-note">Кэш: RUONIA (ЦБ){{ result.metrics.ruoniaCoveragePct !== null ? `, покрытие кривой ${formatDecimal(result.metrics.ruoniaCoveragePct)} %` : ", кривая недоступна — 0 %" }}.</div>
       <div v-if="trMeta?.enabled && trMeta.appliedCount > 0" class="tv-bt-note">Total Return: учтено дивидендов — {{ trMeta.appliedCount }} (НДФЛ {{ config.divTaxPct }} %).</div>
       <div v-if="trMeta?.unadjustedSplitWarning" class="tv-bt-note">⚠ Похоже на несклеенный сплит в ряду: {{ trMeta.unadjustedSplitDates.join(", ") }} — метрики могут быть искажены.</div>
       <div v-if="result.openPosition" class="tv-bt-note">
@@ -123,6 +129,9 @@ function emitFilter(key: keyof BacktestConfig, event: Event): void {
         <input type="number" step="0.5" min="0" max="30" :value="config.cashYieldPct" @change="patchCashYield(Number(($event.target as HTMLInputElement).value))" /></label>
       <div class="tv-bt-row"><span>Пресеты кэша</span>
         <button v-for="[value, label] in CASH_PRESETS" :key="value" type="button" class="btn btn-secondary btn-sm" @click="patchCashYield(value)">{{ label }}</button></div>
+      <div class="tv-bt-row"><span>Переменная ставка</span>
+        <button type="button" class="btn btn-secondary btn-sm" :aria-pressed="config.cashYieldMode === 'ruonia'" @click="toggleRuonia()">RUONIA (ЦБ)</button></div>
+      <div v-if="config.cashYieldMode === 'ruonia' && !isRubTicker" class="tv-bt-note">RUONIA — рублёвая ставка; для не-RUB инструмента это аппроксимация безрисковой ставки.</div>
       <label v-if="isTqbr" class="tv-bt-row"><input type="checkbox" :checked="config.useTotalReturn" @change="emit('patch', { useTotalReturn: ($event.target as HTMLInputElement).checked })" /><span>Total Return (дивиденды в цене)</span></label>
       <div v-if="isTqbr && config.useTotalReturn" class="tv-bt-row"><span>НДФЛ с дивидендов</span>
         <button v-for="[value, label] in DIV_TAX_PRESETS" :key="value" type="button" class="btn btn-secondary btn-sm"

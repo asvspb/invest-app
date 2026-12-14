@@ -27,6 +27,8 @@ export interface BacktestConfig {
   useRsFilter: boolean;
   /** Годовая доходность свободного кэша, % (0..30): начисляется на незадействованный капитал. */
   cashYieldPct: number;
+  /** Режим доходности кэша: "fixed" — cashYieldPct, "ruonia" — кривая RUONIA ЦБ РФ. */
+  cashYieldMode?: "fixed" | "ruonia";
   /** Total Return: обратная корректировка свечей под дивиденды/сплиты (TQBR). */
   useTotalReturn: boolean;
   /** НДФЛ с дивидендов, % (0..50) — только при useTotalReturn. */
@@ -55,6 +57,7 @@ export const DEFAULT_BACKTEST_CONFIG: BacktestConfig = {
   useFlatFilter: false,
   useRsFilter: false,
   cashYieldPct: 0,
+  cashYieldMode: "fixed",
   useTotalReturn: true,
   divTaxPct: 13,
   startDate: null,
@@ -121,6 +124,8 @@ export interface BacktestMetrics {
   shortHistoryFallback: boolean;
   /** ТФ M/Y: календарная нормировка не валидна — баннер в UI. */
   isUnsupportedTf: boolean;
+  /** Доля шагов окна, покрытая кривой RUONIA (0..100); null — режим fixed / нет кривой. */
+  ruoniaCoveragePct: number | null;
 }
 
 export interface BacktestSplitMetrics {

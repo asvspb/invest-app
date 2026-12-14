@@ -11,6 +11,7 @@ import type { Express, Request, Response } from "express";
 import { getDb } from "./db";
 import { aggregateForTimeframe, isSupportedTicker, loadChartSeries } from "./chart-feed";
 import { loadDividends } from "./chart-dividends";
+import { loadRuonia } from "./ruonia";
 import { bucketKey, CHART_TIMEFRAMES, type ChartTimeframe, type DailyCandle } from "../src/shared/candles-aggregate";
 
 const DEFAULT_DAYS = 550;
@@ -118,6 +119,22 @@ export function registerChartRoutes(app: Express, db?: Database.Database): void 
     } catch (err) {
       console.error(`Dividends ${ticker} failed:`, (err as Error).message);
       res.status(503).json({ error: "dividends unavailable" });
+    }
+  });
+
+  /** Кривая RUONIA (ЦБ + SQLite-кеш): 200 со stale-флагом, 503 — если кеша нет и апстрим упал. */
+  app.get("/api/ruonia", async (req: Request, res: Response) => {
+    const rawFrom = req.query.from;
+    if (rawFrom !== undefined && (typeof rawFrom !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(rawFrom))) {
+      res.status(400).json({ error: "from must be YYYY-MM-DD" });
+      return;
+    }
+    try {
+      const data = await loadRuonia(db ?? getDb(), { from: rawFrom, refresh: req.query.refresh === "true" });
+      res.json(data);
+    } catch (err) {
+      console.error("RUONIA failed:", (err as Error).message);
+      res.status(503).json({ error: "ruonia unavailable" });
     }
   });
 }

@@ -9,6 +9,7 @@ import type { SeriesMarker, Time } from "lightweight-charts";
 import { runProBacktest, type BacktestIndicators } from "@shared/chart-backtest";
 import { DEFAULT_BACKTEST_CONFIG, type BacktestConfig, type BacktestResult, type ChartTf } from "@shared/chart-backtest-types";
 import type { DividendRecord } from "@shared/chart-total-return";
+import type { RuoniaPoint } from "@shared/ruonia-curve";
 import { apiFetchRaw } from "../api-client";
 import type { Candle } from "@shared/indicators";
 
@@ -27,6 +28,7 @@ export function mergeBacktestConfig(parsed: Partial<BacktestConfig>): BacktestCo
   }
   merged.cashYieldPct = Math.min(CASH_YIELD_MAX_PCT, Math.max(0, Number(merged.cashYieldPct) || 0));
   merged.divTaxPct = Math.min(50, Math.max(0, Number(merged.divTaxPct) || 0));
+  if (merged.cashYieldMode !== "ruonia") merged.cashYieldMode = "fixed";
   return merged;
 }
 
@@ -41,6 +43,29 @@ export function secidOf(ticker: string): string {
 }
 
 interface DividendsApiResponse { dividends: DividendRecord[]; supported: boolean; }
+interface RuoniaApiResponse { points: RuoniaPoint[]; stale: boolean; fetchedAt: string | null; }
+
+/** RAM-кеш кривой RUONIA + дедуп параллельных запросов (сброс — только перезагрузка). */
+let ruoniaCache: RuoniaPoint[] | null = null;
+let ruoniaInFlight: Promise<RuoniaPoint[]> | null = null;
+
+export function fetchRuoniaCurve(): Promise<RuoniaPoint[]> {
+  if (ruoniaCache) return Promise.resolve(ruoniaCache);
+  if (ruoniaInFlight) return ruoniaInFlight;
+  const request = apiFetchRaw<RuoniaApiResponse>("/api/ruonia")
+    .then(({ ok, body }) => {
+      const list = ok && body?.points ? body.points : [];
+      if (ok && list.length > 0) ruoniaCache = list;
+      return list;
+    })
+    .catch((error: unknown) => {
+      console.warn("RUONIA failed:", String(error));
+      return [] as RuoniaPoint[];
+    })
+    .finally(() => { ruoniaInFlight = null; });
+  ruoniaInFlight = request;
+  return request;
+}
 
 /** RAM-кеш дивидендов по тикеру + дедуп параллельных запросов (сброс — только перезагрузка). */
 const dividendsCache = new Map<string, DividendRecord[]>();
@@ -123,13 +148,21 @@ export function useChartBacktest(
       if (alive && ticker.value === current) dividends.value = list;
     });
   }, { immediate: true });
+  /** Кривая RUONIA: ленивая однократная загрузка при первом открытии Тестера. */
+  const ruonia = ref<RuoniaPoint[]>(ruoniaCache ?? []);
+  watch(active, (isActive) => {
+    if (!isActive || ruonia.value.length > 0) return;
+    void fetchRuoniaCurve().then((points) => {
+      if (points.length > 0) ruonia.value = points;
+    });
+  }, { immediate: true });
   const result = computed<BacktestResult | null>(() => {
     if (!active.value || candles.value.length === 0) return null;
     // isCrypto и secid не сериализуются в localStorage — выводятся из тикера сессии.
     return runProBacktest(
       candles.value, tf.value,
       { ...config.value, isCrypto: isCryptoTicker(ticker.value), secid: secidOf(ticker.value) },
-      indicators.value, dividends.value,
+      indicators.value, dividends.value, ruonia.value,
     );
   });
 
