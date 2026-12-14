@@ -3,6 +3,8 @@
  * кривая капитала, метрики. Чистые типы без логики.
  */
 
+import type { TotalReturnMeta } from "./chart-total-return";
+
 export type EntrySystem = "combined" | "breakout" | "pullback";
 export type ExitSystem = "supertrend" | "donchian20" | "both";
 export type ChartTf = "D" | "W" | "M" | "Y";
@@ -25,8 +27,14 @@ export interface BacktestConfig {
   useRsFilter: boolean;
   /** Годовая доходность свободного кэша, % (0..30): начисляется на незадействованный капитал. */
   cashYieldPct: number;
+  /** Total Return: обратная корректировка свечей под дивиденды/сплиты (TQBR). */
+  useTotalReturn: boolean;
+  /** НДФЛ с дивидендов, % (0..50) — только при useTotalReturn. */
+  divTaxPct: number;
   /** Крипто-тификер (365 торговых дней/год для аннуализации Sharpe/Sortino). Не сохраняется в localStorage. */
   isCrypto?: boolean;
+  /** SECID без борда (GMKN…) — для таблицы известных сплитов. Не сохраняется в localStorage. */
+  secid?: string;
   startDate: string | null;
   endDate: string | null;
 }
@@ -47,6 +55,8 @@ export const DEFAULT_BACKTEST_CONFIG: BacktestConfig = {
   useFlatFilter: false,
   useRsFilter: false,
   cashYieldPct: 0,
+  useTotalReturn: true,
+  divTaxPct: 13,
   startDate: null,
   endDate: null,
 };
@@ -133,4 +143,6 @@ export interface BacktestResult {
   outOfSample: BacktestSplitMetrics;
   oosLowSample: boolean;
   finalEquity: number;
+  /** Метаданные Total Return (учтённые дивиденды, сплиты, предупреждения). */
+  totalReturnMeta?: TotalReturnMeta;
 }

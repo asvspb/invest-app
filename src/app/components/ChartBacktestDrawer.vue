@@ -39,6 +39,9 @@ const FILTERS: Array<[keyof BacktestConfig, string]> = [
 ];
 
 const CASH_PRESETS: Array<[number, string]> = [[0, "0%"], [8, "8%"], [14, "14%"]];
+const DIV_TAX_PRESETS: Array<[number, string]> = [[0, "0% (Gross)"], [13, "13%"], [15, "15%"]];
+const isTqbr = computed(() => /\.TQBR$/.test(props.ticker));
+const trMeta = computed(() => props.result?.totalReturnMeta ?? null);
 
 function fmtPct(value: number | null): string {
   return value === null ? "—" : `${value >= 0 ? "+" : "−"}${formatDecimal(Math.abs(value))} %`;
@@ -90,6 +93,8 @@ function emitFilter(key: keyof BacktestConfig, event: Event): void {
       <div v-if="result.metrics.shortHistoryFallback" class="tv-bt-note">Мало истории для SMA 200 — фильтр заменён на EMA 20 &gt; SMA 50, результаты менее надёжны.</div>
       <div v-if="result.metrics.isUnsupportedTf" class="tv-bt-note">ТФ M/Y не поддержан: периоды индикаторов не нормированы по календарю — интерпретируйте метрики с осторожностью.</div>
       <div v-if="result.oosLowSample" class="tv-bt-note">Мало сделок на OOS-участке (&lt; 10) — статистика вне выборки ненадёжна.</div>
+      <div v-if="trMeta?.enabled && trMeta.appliedCount > 0" class="tv-bt-note">Total Return: учтено дивидендов — {{ trMeta.appliedCount }} (НДФЛ {{ config.divTaxPct }} %).</div>
+      <div v-if="trMeta?.unadjustedSplitWarning" class="tv-bt-note">⚠ Похоже на несклеенный сплит в ряду: {{ trMeta.unadjustedSplitDates.join(", ") }} — метрики могут быть искажены.</div>
       <div v-if="result.openPosition" class="tv-bt-note">
         Открыто: {{ result.openPosition.side === "long" ? "Long" : "Short" }} с {{ result.openPosition.entryDate }}
         · плавающий PnL {{ fmtPct(result.openPosition.unrealizedPct) }}
@@ -118,6 +123,10 @@ function emitFilter(key: keyof BacktestConfig, event: Event): void {
         <input type="number" step="0.5" min="0" max="30" :value="config.cashYieldPct" @change="patchCashYield(Number(($event.target as HTMLInputElement).value))" /></label>
       <div class="tv-bt-row"><span>Пресеты кэша</span>
         <button v-for="[value, label] in CASH_PRESETS" :key="value" type="button" class="btn btn-secondary btn-sm" @click="patchCashYield(value)">{{ label }}</button></div>
+      <label v-if="isTqbr" class="tv-bt-row"><input type="checkbox" :checked="config.useTotalReturn" @change="emit('patch', { useTotalReturn: ($event.target as HTMLInputElement).checked })" /><span>Total Return (дивиденды в цене)</span></label>
+      <div v-if="isTqbr && config.useTotalReturn" class="tv-bt-row"><span>НДФЛ с дивидендов</span>
+        <button v-for="[value, label] in DIV_TAX_PRESETS" :key="value" type="button" class="btn btn-secondary btn-sm"
+          @click="emit('patch', { divTaxPct: value })">{{ label }}</button></div>
       <label class="tv-bt-row"><input type="checkbox" :checked="config.allowShort" @change="emit('patch', { allowShort: ($event.target as HTMLInputElement).checked })" /><span>Шорты</span></label>
       <label class="tv-bt-row"><input type="checkbox" :checked="config.useVolSizing" @change="emit('patch', { useVolSizing: ($event.target as HTMLInputElement).checked })" /><span>Размер по волатильности ({{ config.riskPct }} % риска)</span></label>
       <div class="tv-bt-filters">

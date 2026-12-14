@@ -10,6 +10,7 @@ import type Database from "better-sqlite3";
 import type { Express, Request, Response } from "express";
 import { getDb } from "./db";
 import { aggregateForTimeframe, isSupportedTicker, loadChartSeries } from "./chart-feed";
+import { loadDividends } from "./chart-dividends";
 import { bucketKey, CHART_TIMEFRAMES, type ChartTimeframe, type DailyCandle } from "../src/shared/candles-aggregate";
 
 const DEFAULT_DAYS = 550;
@@ -101,6 +102,22 @@ export function registerChartRoutes(app: Express, db?: Database.Database): void 
     } catch (err) {
       console.error(`Chart ${ticker} failed:`, (err as Error).message);
       res.status(502).json({ error: "chart data unavailable" });
+    }
+  });
+
+  /** Дивиденды TQBR (dohod.ru + SQLite-кеш): 200 всегда, 503 — если апстрим упал и кеша нет. */
+  app.get("/api/chart/dividends", async (req: Request, res: Response) => {
+    const ticker = String(req.query.ticker ?? "");
+    if (!isSupportedTicker(ticker)) {
+      res.status(400).json({ error: "unsupported ticker", ticker });
+      return;
+    }
+    try {
+      const data = await loadDividends(db ?? getDb(), ticker, { refresh: req.query.refresh === "true" });
+      res.json(data);
+    } catch (err) {
+      console.error(`Dividends ${ticker} failed:`, (err as Error).message);
+      res.status(503).json({ error: "dividends unavailable" });
     }
   });
 }

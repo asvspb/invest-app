@@ -265,3 +265,15 @@ Smoke API: curl -s "localhost:7777/api/ruonia" (число точек > 4000, м
 Запуск: npx tsx scripts/backtest-walkforward.ts --db data/invest.db --out docs/reports/pro-5axis-walkforward-2026-12-14.md.
 Обязательные тикеры: SBER, LKOH, GAZP, ROSN, NVTK, TATN, IMOEX (плюс агрегат по всей валидной корзине C3).
 Для каждого тикера в режиме TR Net 13% + RUONIA: Windows (cnt) · Fixed OOS Net % · Fixed OOS Sharpe · Fixed DSR (N=1) · WFO OOS Net % · WFO OOS Sharpe · WFO DSR (N=6) · WFO Max DD % · Profitable Windows % · Δ WFO − Fixed (п.п.), а для SBER и LKOH — дополнительно развёрнутая пооконная таблица (год, выбранный профиль, OOS Net %, B&H TR %).
+
+
+---
+
+## Аддендум C1 (решения архитектора 14.12.2026: dohod.ru)
+
+- **Источник дивидендов — dohod.ru HTML** (`https://www.dohod.ru/ik/analytics/dividend/<ticker_lower>`): ISS `/iss/securities/{secid}/dividends.json` больше не отдаёт таблицу `dividends`, CCI-эндпоинт платный.
+- **dohod.ru уже нормализует исторические дивиденды под текущий номинал** ⇒ в `MOEX_KNOWN_SPLITS` `adjustCandles: true, adjustDividends: false` (подтверждены живьём: GMKN ÷100, TRNFP ÷100, VTBR ×5000, PLZL ÷10).
+- **Фильтр прогнозов 4-слойный**: `/прогноз/i`, `n/a` в объявлении или годе, дата > today, нечисловое/≤0 значение.
+- **Дубли даты реестра суммируются** до записи в `chart_dividends` (VTBR 15.07.2021: 0.087 + 6.91 = 6.997).
+- **404 → пустой список**; `200` без таблицы «Все выплаты» но с маркером страницы → пустой список; сеть/капча/HTML без маркера → ошибка (stale или 503).
+- **sandbox-iss.ts / screener-equities-iss.ts** (тот же битый ISS-эндпоинт) — отдельная P1-задача, не в C1; `loadDividends` экспортируется для переиспользования.

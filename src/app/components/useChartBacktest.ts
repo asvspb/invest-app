@@ -8,6 +8,8 @@ import { computed, ref, watch, type ComputedRef, type Ref } from "vue";
 import type { SeriesMarker, Time } from "lightweight-charts";
 import { runProBacktest, type BacktestIndicators } from "@shared/chart-backtest";
 import { DEFAULT_BACKTEST_CONFIG, type BacktestConfig, type BacktestResult, type ChartTf } from "@shared/chart-backtest-types";
+import type { DividendRecord } from "@shared/chart-total-return";
+import { apiFetchRaw } from "../api-client";
 import type { Candle } from "@shared/indicators";
 
 const STORAGE_KEY = "invest.chart.backtest.v1";
@@ -24,7 +26,44 @@ export function mergeBacktestConfig(parsed: Partial<BacktestConfig>): BacktestCo
     if (typeof value === typeof DEFAULT_BACKTEST_CONFIG[key]) merged[key] = value as never;
   }
   merged.cashYieldPct = Math.min(CASH_YIELD_MAX_PCT, Math.max(0, Number(merged.cashYieldPct) || 0));
+  merged.divTaxPct = Math.min(50, Math.max(0, Number(merged.divTaxPct) || 0));
   return merged;
+}
+
+/** Акции TQBR: для них доступен Total Return (дивиденды + сплиты). */
+export function isTqbrTicker(ticker: string): boolean {
+  return /\.TQBR$/.test(ticker);
+}
+
+/** SECID без борда (GMKN… — ключи MOEX_KNOWN_SPLITS). */
+export function secidOf(ticker: string): string {
+  return ticker.split(".")[0] ?? ticker;
+}
+
+interface DividendsApiResponse { dividends: DividendRecord[]; supported: boolean; }
+
+/** RAM-кеш дивидендов по тикеру + дедуп параллельных запросов (сброс — только перезагрузка). */
+const dividendsCache = new Map<string, DividendRecord[]>();
+const dividendsInFlight = new Map<string, Promise<DividendRecord[]>>();
+
+function fetchDividends(ticker: string): Promise<DividendRecord[]> {
+  const cached = dividendsCache.get(ticker);
+  if (cached) return Promise.resolve(cached);
+  const running = dividendsInFlight.get(ticker);
+  if (running) return running;
+  const request = apiFetchRaw<DividendsApiResponse>(`/api/chart/dividends?ticker=${encodeURIComponent(ticker)}`)
+    .then(({ ok, body }) => {
+      const list = ok && body?.supported ? body.dividends : [];
+      if (ok) dividendsCache.set(ticker, list);
+      return list;
+    })
+    .catch((error: unknown) => {
+      console.warn(`Dividends ${ticker} failed:`, String(error));
+      return [] as DividendRecord[];
+    })
+    .finally(() => { dividendsInFlight.delete(ticker); });
+  dividendsInFlight.set(ticker, request);
+  return request;
 }
 
 function loadConfig(): BacktestConfig {
@@ -69,10 +108,27 @@ export function useChartBacktest(
 
   /** Открыта шторка или включены маркеры → считаем; иначе null (0 нагрузки). */
   const active = computed(() => isOpen.value || showMarkers.value);
+  /** Дивиденды TQBR: ленивая загрузка при активном Тестере, сброс при смене тикера. */
+  const dividends = ref<DividendRecord[]>([]);
+  watch([active, ticker], ([isActive, current]) => {
+    if (!isActive || !isTqbrTicker(current)) {
+      dividends.value = [];
+      return undefined;
+    }
+    let alive = true;
+    void fetchDividends(current).then((list) => {
+      if (alive && ticker.value === current) dividends.value = list;
+    });
+    return () => { alive = false; };
+  }, { immediate: true });
   const result = computed<BacktestResult | null>(() => {
     if (!active.value || candles.value.length === 0) return null;
-    // isCrypto не сериализуется в localStorage — выводится из тикера сессии.
-    return runProBacktest(candles.value, tf.value, { ...config.value, isCrypto: isCryptoTicker(ticker.value) }, indicators.value);
+    // isCrypto и secid не сериализуются в localStorage — выводятся из тикера сессии.
+    return runProBacktest(
+      candles.value, tf.value,
+      { ...config.value, isCrypto: isCryptoTicker(ticker.value), secid: secidOf(ticker.value) },
+      indicators.value, dividends.value,
+    );
   });
 
   return {

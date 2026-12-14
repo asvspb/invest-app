@@ -11,6 +11,7 @@ import { atrPro, rsiPro, volumePro, type AtrProPoint, type RsiProPoint, type Vol
 import { calculateObvICalc, type ObvICalcResult } from "./obv-icalc";
 import { donchianPro, supertrendPro, type DonchianPoint, type SupertrendPoint } from "./chart-trend-indicators";
 import { computeBacktestMetrics } from "./chart-backtest-metrics";
+import { applyTotalReturn, isTotalReturnAdjusted, type DividendRecord } from "./chart-total-return";
 import { causalHasVol, getBacktestPeriods, signalAt, type SignalCtx } from "./chart-backtest-signals";
 import type { BacktestConfig, BacktestEquityPoint, BacktestOpenPosition, BacktestResult, BacktestTrade, ChartTf } from "./chart-backtest-types";
 
@@ -40,9 +41,19 @@ const RISK_RAW_ATR_FLOOR = 0.6;
 /** Gap-guard: отмена входа при гэпе больше этой доли riskAtr (F7). */
 const GAP_CANCEL_MULT = 1.5;
 
-export function runProBacktest(candles: Candle[], tf: ChartTf, config: BacktestConfig, indicators: BacktestIndicators = {}): BacktestResult {
+export function runProBacktest(
+  rawCandles: Candle[], tf: ChartTf, config: BacktestConfig,
+  indicators: BacktestIndicators = {}, dividends: readonly DividendRecord[] = [],
+): BacktestResult {
+  const tr = applyTotalReturn(rawCandles, dividends, {
+    enabled: config.useTotalReturn !== false,
+    divTaxPct: config.divTaxPct ?? 13,
+    secid: config.secid ?? null,
+  });
+  const candles = tr.candles as Candle[];
   const periods = getBacktestPeriods(tf);
-  const ctx = resolveSeries(candles, indicators, periods);
+  // После корректировки TR внешние индикаторы (считались по сырым свечам) невалидны.
+  const ctx = resolveSeries(candles, isTotalReturnAdjusted(tr.meta) ? {} : indicators, periods);
   const shortHistoryFallback = config.useSma200Filter && candles.length < periods.sma200 + WARMUP_HEADROOM;
   const sma200Series = shortHistoryFallback ? calculateSMA(candles, periods.sma50) : ctx.sma200;
   const simCtx: SignalCtx = { ...ctx, sma200: sma200Series };
@@ -116,7 +127,7 @@ export function runProBacktest(candles: Candle[], tf: ChartTf, config: BacktestC
   });
   return { equityCurve, trades, openPosition: open, metrics, splitDate: metrics.splitDate,
     inSample: metrics.inSample, outOfSample: metrics.outOfSample, oosLowSample: metrics.oosLowSample,
-    finalEquity: equityCurve.length > 0 ? cash : config.initialCapital };
+    finalEquity: equityCurve.length > 0 ? cash : config.initialCapital, totalReturnMeta: tr.meta };
 }
 
 /** Первый бар, где все активные индикаторы прогреты (фиксированный warmup, F-05). */

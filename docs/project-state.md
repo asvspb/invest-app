@@ -9,14 +9,14 @@
 |---|---|
 | Вкладки | 13 |
 | Корни `*-root` | 14 |
-| Модули `src/shared` | 87 |
-| Модули `server` | 63 |
+| Модули `src/shared` | 88 |
+| Модули `server` | 64 |
 | Vue SFC | 68 |
 | Композаблы | 30 |
 | CSS-файлы | 21 |
-| Таблицы SQLite | 13 |
-| API-маршруты | 50 |
-| Тест-файлы | 87 (shared 57, server 28, app 2) |
+| Таблицы SQLite | 14 |
+| API-маршруты | 51 |
+| Тест-файлы | 89 (shared 58, server 29, app 2) |
 
 ## Вкладки
 
@@ -39,6 +39,7 @@
 ## Таблицы SQLite
 
 - `chart_candles_daily`
+- `chart_dividends`
 - `chart_drawings`
 - `chart_feed_meta`
 - `forecasts`
@@ -67,6 +68,7 @@
 - `GET /api/cbr-metals`
 - `GET /api/cbr-rates`
 - `GET /api/chart`
+- `GET /api/chart/dividends`
 - `GET /api/chart/drawings`
 - `GET /api/fc/forecasts`
 - `GET /api/fc/observations`

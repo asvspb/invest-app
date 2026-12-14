@@ -39,6 +39,15 @@ CREATE TABLE IF NOT EXISTS chart_drawings (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_chart_drawings_ticker ON chart_drawings(ticker);
+CREATE TABLE IF NOT EXISTS chart_dividends (
+  secid TEXT NOT NULL,
+  registry_close_date TEXT NOT NULL,
+  value REAL NOT NULL,
+  currency TEXT NOT NULL,
+  fetched_at TEXT NOT NULL,
+  PRIMARY KEY (secid, registry_close_date, currency)
+);
+CREATE INDEX IF NOT EXISTS idx_chart_dividends_secid ON chart_dividends(secid);
 `;
 
 /** Idempotent chart schema — called from initDb() and from tests. */

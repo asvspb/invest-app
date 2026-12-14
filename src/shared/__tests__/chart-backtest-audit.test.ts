@@ -200,3 +200,17 @@ describe("B.2.2 доходность кэша не начисляется на �
     expect(Math.abs(product - (1 + (r.metrics.netProfitPct ?? 0) / 100))).toBeLessThan(1e-4);
   });
 });
+
+describe("C1: Total Return в runProBacktest", () => {
+  const candles = mkCloses(rising(260, 0.1, 100));
+  const dividends = [{ registryCloseDate: candles[220]!.date, value: 5, currency: "RUB" }];
+  it("TR включает дивиденд в B&H и стратегию, метаданные попадают в результат", () => {
+    const price = runProBacktest(candles, "D", integrationConfig({ useTotalReturn: false }), inject(null, candles), dividends);
+    const tr = runProBacktest(candles, "D", integrationConfig({ useTotalReturn: true, divTaxPct: 0 }), inject(null, candles), dividends);
+    expect(price.totalReturnMeta?.appliedCount).toBe(0);
+    expect(tr.totalReturnMeta?.appliedCount).toBe(1);
+    expect(tr.metrics.buyHoldPct).toBeGreaterThan(price.metrics.buyHoldPct ?? 0);
+    const product = (1 + (tr.inSample.netProfitPct ?? 0) / 100) * (1 + (tr.outOfSample.netProfitPct ?? 0) / 100);
+    expect(Math.abs(product - (1 + (tr.metrics.netProfitPct ?? 0) / 100))).toBeLessThan(1e-4);
+  });
+});
