@@ -16,6 +16,7 @@ import {
   channelLines,
   channelShiftDomain,
   fibLevels,
+  hitFibBand,
   isCollapsedDrawing,
   pointInParallelogram,
   type DrawingPoint,
@@ -197,7 +198,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     const [a, b, c] = visual.xy;
     if (!a || !b) return false;
     if (visual.collapsed) return Math.hypot(a.x - x, a.y - y) <= COLLAPSED_MARKER_RADIUS + LINE_HIT_TOLERANCE;
-    if (distanceToSegment(x, y, a, b) <= LINE_HIT_TOLERANCE) return true;
+    if (visual.tool !== "fib" && distanceToSegment(x, y, a, b) <= LINE_HIT_TOLERANCE) return true;
     if (visual.tool === "channel" && c && visual.channelShifted) {
       const [s0, s1] = visual.channelShifted;
       if (distanceToSegment(x, y, s0, s1) <= LINE_HIT_TOLERANCE) return true;
@@ -206,9 +207,14 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     if (visual.tool === "fib" && shape && this.param) {
       const [p1, p2] = shape.points;
       if (!p1 || !p2) return false;
-      return fibLevels(p1, p2).some(
-        (level) => level.price > 0 && Math.abs((this.param?.series.priceToCoordinate(level.price) ?? NaN) - y) <= LINE_HIT_TOLERANCE,
-      );
+      const series = this.param.series;
+      const levelYs: number[] = [];
+      for (const level of fibLevels(p1, p2)) {
+        if (level.price <= 0) continue;
+        const ly = series.priceToCoordinate(level.price);
+        if (ly !== null) levelYs.push(ly);
+      }
+      return hitFibBand(x, y, a.x, levelYs, LINE_HIT_TOLERANCE);
     }
     return false;
   }

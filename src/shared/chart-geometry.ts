@@ -203,3 +203,21 @@ export function parseDrawingOpacity(styleJson: string | null): number | null {
     return null;
   }
 }
+
+/** Ширина вертикальной ленты Fib и зона подписей слева от неё (хит-тест без DOM). */
+export const FIB_BAND_WIDTH = 12;
+export const FIB_LABEL_HIT_LEFT = 96;
+
+/** Хит-тест сохранённого Fib: вертикальная лента ±tolerance или подпись слева на уровне. */
+export function hitFibBand(
+  x: number, y: number, anchorX: number, levelYs: readonly number[], tolerance: number,
+): boolean {
+  if (levelYs.length === 0) return false;
+  const half = FIB_BAND_WIDTH / 2;
+  const minY = Math.min(...levelYs);
+  const maxY = Math.max(...levelYs);
+  if (x >= anchorX - half - tolerance && x <= anchorX + half + tolerance
+    && y >= minY - tolerance && y <= maxY + tolerance) return true;
+  return x >= anchorX - half - FIB_LABEL_HIT_LEFT && x <= anchorX - half
+    && levelYs.some((ly) => Math.abs(ly - y) <= tolerance);
+}

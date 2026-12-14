@@ -1,5 +1,7 @@
 # ТЗ: Доработка инструментов рисования (Channel / Fib) и настройка цветов на вкладке «График»
 
+> **СТАТУС: ЗАКРЫТО 14.12.2026.** Ревизия на `75634b7`: 9 из 10 требований уже были в коде (LWC-проекция по времени `378598d`, проекция канала вправо `2d13ffd`/`48afca8`, трендовая индикация `370a413`, `ChartDrawingStyleBar.vue`, `validateDrawingStyleJson`, `pointInParallelogram`, `FIB_RATIOS` — вертикальная лента). Остаток из 4 дефектов закрыт отдельным коммитом: дубль ползунка прозрачности, хит-тест Fib (`hitFibBand` в `chart-geometry.ts`), скрытие панели цветов для Fib + общий `mutationSeq` для `setSelectedColor`/`setSelectedOpacity`, утолщение границ выделенного канала (2 px).
+
 - **Дата:** 2026-12-11
 - **Роль:** Architect & TechLead (`docs/ai/architect.md`, `AGENTS.md`)
 - **Базовый срез:** `origin/master` `e717273` (TradingView full-bleed UI принят и доведён коммитами `482c981..e717273`).

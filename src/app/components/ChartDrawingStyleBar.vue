@@ -31,20 +31,9 @@ function onColorChange(event: Event): void {
 
 <template>
   <div class="tv-style-bar" role="toolbar" aria-label="Цвет фигуры">
-    <input v-if="showOpacity" type="range" min="0" max="0.5" step="0.05" :value="opacity ?? 0.12"
-      title="Прозрачность заливки" aria-label="Прозрачность заливки" style="width: 56px; cursor: pointer;"
-      @input="emit('previewOpacity', Number(($event.target as HTMLInputElement).value))"
-      @change="emit('selectOpacity', Number(($event.target as HTMLInputElement).value))" />
-    <button
-      v-for="preset in DRAWING_COLOR_PRESETS"
-      :key="preset"
-      type="button"
-      class="tv-swatch"
-      :class="{ active: color === preset }"
-      :style="{ backgroundColor: preset }"
-      :aria-label="`Цвет ${preset}`"
-      @click="emit('select', preset)"
-    />
+    <button v-for="preset in DRAWING_COLOR_PRESETS" :key="preset" type="button" class="tv-swatch"
+      :class="{ active: color === preset }" :style="{ backgroundColor: preset }"
+      :aria-label="`Цвет ${preset}`" @click="emit('select', preset)" />
     <label class="tv-color-pick" title="Свой цвет">
       <input
         type="color"
@@ -55,7 +44,7 @@ function onColorChange(event: Event): void {
       />
     </label>
     <input v-if="showOpacity" type="range" min="0" max="0.5" step="0.05" :value="opacity ?? 0.12"
-      title="Прозрачность заливки" aria-label="Прозрачность заливки" style="width: 56px; cursor: pointer;"
+      class="tv-opacity-range" title="Прозрачность заливки" aria-label="Прозрачность заливки"
       @input="emit('previewOpacity', Number(($event.target as HTMLInputElement).value))"
       @change="emit('selectOpacity', Number(($event.target as HTMLInputElement).value))" />
     <button

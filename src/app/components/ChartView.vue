@@ -235,7 +235,7 @@ watch(chartInput, (input) => {
         <ChartCrosshairOverlay :crosshair="crosshair" :unit="unit" />
         <ChartCandleStyleModal v-if="candleModalOpen" :model-value="candleStyle"
           @update:model-value="updateCandleStyle" @reset="resetCandleStyle" @close="candleModalOpen = false" />
-        <ChartDrawingStyleBar v-if="selectedId !== null" :color="selectedColor" :opacity="selectedOpacity"
+        <ChartDrawingStyleBar v-if="selectedId !== null && selectedTool !== 'fib'" :color="selectedColor" :opacity="selectedOpacity"
           :show-opacity="selectedTool === 'channel'"
           :auto-label="selectedTool === 'channel' ? 'Авто (тренд)' : 'Авто'"
           :manual-hint="selectedTool === 'channel' && selectedColor ? 'Ручной цвет · авто-тренд выкл.' : null"

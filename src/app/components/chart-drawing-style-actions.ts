@@ -21,7 +21,7 @@ export function useDrawingStyleActions(
   selectedId: Ref<string | null>,
   error: Ref<string>,
 ): DrawingStyleActions {
-  let colorSeq = 0;
+  let mutationSeq = 0;
   let committedStyleJson: { id: string; style_json: string | null } | null = null;
 
   function applyLocalStyle(id: string, styleJson: string | null): void {
@@ -49,11 +49,11 @@ export function useDrawingStyleActions(
     // Clearing the colour (auto trend) keeps the opacity the user has set.
     const nextStyle = buildDrawingStyle(color, drawingOpacity(current.style_json));
     committedStyleJson = null;
-    const seq = ++colorSeq;
+    const seq = ++mutationSeq;
     error.value = "";
     applyLocalStyle(id, nextStyle);
     const res = await patchDrawing(id, { style_json: nextStyle });
-    if (seq !== colorSeq) return;
+    if (seq !== mutationSeq) return;
     if (res.ok && res.body) {
       drawings.value = drawings.value.map((d) => (d.id === id ? res.body! : d));
       return;
@@ -76,9 +76,18 @@ export function useDrawingStyleActions(
     const nextStyle = buildDrawingStyle(drawingColor(d.style_json), Number(opacity.toFixed(2)));
     const prevStyle = committedStyleJson?.id === d.id ? committedStyleJson.style_json : d.style_json;
     committedStyleJson = null;
+    const seq = ++mutationSeq;
+    error.value = "";
     applyLocalStyle(d.id, nextStyle);
     const res = await patchDrawing(d.id, { style_json: nextStyle });
-    if (!res.ok) { applyLocalStyle(d.id, prevStyle); error.value = ERROR_TEXT.save; }
+    if (seq !== mutationSeq) return;
+    if (res.ok && res.body) {
+      drawings.value = drawings.value.map((item) => (item.id === d.id ? res.body! : item));
+      return;
+    }
+    console.error("Chart drawing opacity patch failed:", res.status);
+    error.value = ERROR_TEXT.save;
+    applyLocalStyle(d.id, prevStyle);
   }
 
   return { previewSelectedColor, setSelectedColor, previewSelectedOpacity, setSelectedOpacity };

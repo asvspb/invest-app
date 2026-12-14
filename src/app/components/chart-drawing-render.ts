@@ -7,7 +7,7 @@ type Context2D = CanvasRenderingContext2D;
 
 import { formatDecimal } from "@shared/format";
 import { readToken } from "./chart-theme";
-import { fibLevels, type ChartDrawingTool, type DrawingPoint, type XY } from "@shared/chart-geometry";
+import { FIB_BAND_WIDTH, fibLevels, type ChartDrawingTool, type DrawingPoint, type XY } from "@shared/chart-geometry";
 import { FILL_ALPHA, hexToRgba } from "./chart-drawing-helpers";
 import { channelShapeColor } from "./chart-trend-colors";
 import { PROJECTION_FILL_SCALE, withProjectionSplit, type ProjectionBounds } from "./chart-projection-clip";
@@ -131,8 +131,9 @@ function drawChannel(
   context.lineTo(s0.x, s0.y);
   context.closePath();
   context.fill();
-  line(context, a, b, style.color, 1);
-  line(context, s0, s1, style.color, 1);
+  const borderW = style.lineWidth > LINE_WIDTH ? 2 : 1;
+  line(context, a, b, style.color, borderW);
+  line(context, s0, s1, style.color, borderW);
   const mid0 = { x: (a.x + s0.x) / 2, y: (a.y + s0.y) / 2 };
   const mid1 = { x: (b.x + s1.x) / 2, y: (b.y + s1.y) / 2 };
   context.setLineDash([4, 4]);
@@ -140,8 +141,6 @@ function drawChannel(
   context.setLineDash([]);
   if (style.withHandles) drawHandles(context, xy, colors);
 }
-
-const FIB_BAND_WIDTH = 12;
 
 function fibZoneColor(ratio: number, flipped: boolean): string {
   const r = flipped ? 1 - ratio : ratio;

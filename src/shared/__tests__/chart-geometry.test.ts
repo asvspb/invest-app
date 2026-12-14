@@ -4,6 +4,7 @@ import {
   channelShiftDomain,
   DRAWING_TOOL_POINTS,
   fibLevels,
+  hitFibBand,
   isCollapsedDrawing,
   parseDrawingColor,
   pointInParallelogram,
@@ -130,5 +131,27 @@ describe("validateDrawingStyleJson / parseDrawingColor", () => {
 describe("DRAWING_TOOL_POINTS", () => {
   it("trendline/fib — 2 точки, channel — 3", () => {
     expect(DRAWING_TOOL_POINTS).toEqual({ trendline: 2, channel: 3, fib: 2 });
+  });
+});
+
+describe("hitFibBand — хит-тест сохранённого Fib", () => {
+  const ys = [100, 200, 300];
+  it("внутри вертикальной ленты (±6 + tolerance) → true", () => {
+    expect(hitFibBand(250, 150, 250, ys, 5)).toBe(true);
+    expect(hitFibBand(258, 200, 250, ys, 5)).toBe(true);
+  });
+  it("по подписи слева на уровне → true", () => {
+    expect(hitFibBand(180, 200, 250, ys, 5)).toBe(true);
+    expect(hitFibBand(165, 202, 250, ys, 5)).toBe(true);
+  });
+  it("между уровнями слева → false", () => {
+    expect(hitFibBand(180, 250, 250, ys, 5)).toBe(false);
+  });
+  it("далеко справа/слева на высоте уровня → false", () => {
+    expect(hitFibBand(400, 200, 250, ys, 5)).toBe(false);
+    expect(hitFibBand(20, 200, 250, ys, 5)).toBe(false);
+  });
+  it("пустой levelYs → false", () => {
+    expect(hitFibBand(250, 150, 250, [], 5)).toBe(false);
   });
 });

@@ -60,3 +60,6 @@
 .tv-sig-disclaimer { margin-top: 0.45rem; padding: 0.35rem 0.45rem;
   border-radius: var(--radius-sm); background: var(--color-surface-subtle);
   color: var(--color-text-muted); font-size: 0.72rem; line-height: 1.4; }
+
+/* Ползунок прозрачности заливки фигуры (ChartDrawingStyleBar). */
+.tv-opacity-range { width: 56px; cursor: pointer; }
