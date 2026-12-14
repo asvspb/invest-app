@@ -17,7 +17,7 @@
 .traffic-pro-verdict.traffic-bullish { background: color-mix(in srgb, var(--color-success) 82%, var(--color-surface)); color: var(--color-surface); }
 .traffic-pro-verdict.traffic-bearish { background: color-mix(in srgb, var(--color-danger) 82%, var(--color-surface)); color: var(--color-surface); }
 .traffic-pro-verdict.traffic-caution { background: color-mix(in srgb, var(--color-warning) 82%, var(--color-surface)); color: var(--color-surface); }
-.traffic-pro-verdict.traffic-neutral { background: color-mix(in srgb, var(--color-text-muted) 30%, var(--color-surface)); color: var(--color-text-secondary); }
+.traffic-pro-verdict.traffic-neutral { background: color-mix(in srgb, var(--color-warning) 82%, var(--color-surface)); color: var(--color-surface); }
 
 .traffic-tag { display: inline-block; margin-left: 0.25rem; padding: 0.05rem 0.35rem;
   border-radius: var(--radius-sm); border: 1px solid var(--color-border);
