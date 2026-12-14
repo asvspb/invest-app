@@ -6,10 +6,10 @@ import { formatDecimal } from "@shared/format";
 import type { SectorProSignal, SectorSupertrendInfo } from "@shared/sector-signals";
 
 const VERDICT_LABELS: Record<SectorProSignal["verdict"], string> = {
-  bullish: "Рост",
-  bearish: "Снижение",
-  caution: "Осторожно",
-  neutral: "Нейтрально",
+  bullish: "Тренд",
+  bearish: "Коррекция",
+  caution: "Флет",
+  neutral: "Флет",
 };
 
 export function proVerdictLabel(pro: SectorProSignal): string {
