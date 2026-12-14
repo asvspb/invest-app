@@ -1,0 +1,211 @@
+/* Вкладка «График»: оверлеи поверх холста — плавающая легенда, тосты, crosshair,
+   модалка стиля свечей и панель цвета разметки (вынесено из chart-workspace.css, < 300 стр.). */
+
+/* ---------- Floating legend ---------- */
+
+.tv-legend {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  right: 76px; /* не налезать на правую ценовую шкалу */
+  z-index: 5;
+  pointer-events: none;
+}
+
+.tv-legend-plate {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.7rem;
+  align-items: baseline;
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-surface) 84%, transparent);
+  backdrop-filter: blur(4px);
+  font-size: 0.8rem;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-legend-ticker { font-weight: 600; }
+
+.tv-muted { color: var(--color-text-muted); font-size: 0.75rem; }
+
+.tv-legend-pair { white-space: nowrap; }
+
+/* ---------- Toast layer ---------- */
+
+.tv-toast-layer {
+  position: absolute;
+  bottom: 34px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 96px);
+  pointer-events: none;
+}
+
+.tv-toast {
+  padding: 0.2rem 0.6rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.78rem;
+  background: color-mix(in srgb, var(--color-surface) 90%, transparent);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.tv-toast-error { pointer-events: auto; white-space: normal; color: var(--color-danger); background: var(--color-danger-light); border-color: var(--color-danger-border); }
+
+@media (max-width: 1024px) {
+  .tv-topbar { flex-wrap: wrap; gap: 0.35rem 0.5rem; }
+}
+
+@media (max-width: 768px) {
+  .tv-source-text { display: none; }
+  .tv-legend { right: 64px; }
+}
+
+/* ---------- Crosshair overlay (TradingView style) ---------- */
+
+.tv-xhair-price {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+  z-index: 4;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 20px;
+  padding: 0 8px;
+  background: var(--color-text-primary);
+  color: var(--color-surface);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.tv-xhair-date {
+  position: absolute;
+  bottom: 0;
+  transform: translateX(-50%);
+  z-index: 4;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: 2px;
+  background: var(--color-text-primary);
+  color: var(--color-surface);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tv-candle-modal {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 20;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  font-size: 0.85rem;
+}
+.tv-candle-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+.tv-candle-close { background: none; border: none; color: var(--color-text-muted); cursor: pointer; font-size: 0.9rem; }
+.tv-candle-row { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.tv-candle-colors { display: flex; align-items: center; gap: 6px; }
+.tv-candle-foot { display: flex; justify-content: flex-end; padding-top: 4px; }
+
+@media (max-width: 639px) {
+  .tv-xhair-plus { display: none; }
+  .tv-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 44px; }
+  .tv-rail {
+    width: 100%;
+    height: 44px;
+    flex-direction: row;
+    justify-content: center;
+    border-left: none;
+    border-top: 1px solid var(--color-divider);
+    padding: 0 8px;
+  }
+  .tv-rail-sep { width: 1px; height: 20px; margin: 0 2px; }
+  .tv-rail-sep-end { margin-top: 0; margin-left: auto; }
+}
+
+.tv-style-bar {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  pointer-events: auto;
+}
+
+.tv-style-hint {
+  font-size: 0.7rem;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.tv-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.tv-swatch.active {
+  border-color: var(--color-text);
+  transform: scale(1.1);
+}
+
+.tv-color-pick {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.tv-color-pick input[type="color"] {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.tv-source-btn { background: none; border: none; padding: 2px 4px; border-radius: var(--radius-sm); cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.tv-source-btn:hover { background: var(--color-surface-hover); color: var(--color-text-primary); }
+.tv-popover-right { left: auto; right: 0; min-width: 150px; }
+.tv-prov-item { background: none; border: none; text-align: left; width: 100%; cursor: pointer; }
+.tv-prov-active { font-weight: 600; color: var(--color-primary); }

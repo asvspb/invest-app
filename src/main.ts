@@ -13,6 +13,7 @@ import "./styles/portfolio.css";
 import "./styles/sandbox.css";
 import "./styles/screener.css";
 import "./styles/chart-workspace.css";
+import "./styles/chart-drawings.css";
 import "./styles/chart-indicators.css";
 import "./styles/chart-backtest.css";
 import "./styles/ui-polish.css";

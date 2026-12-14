@@ -158,8 +158,9 @@ Vue-компоненты проверяются `typecheck` (осторожно:
 ## 6. Конвенции кода (Hard rules)
 
 1. **Размер:** новый/изменённый файл **< 300 строк**, функция **< 80 строк** — иначе реджект.
-   Известные превышения-легаси: `useBondCalculator.ts` (308), `BondCalculator.vue` (303),
-   `src/styles/chart-workspace.css` (404) — не расти дальше, дробить при касании.
+   Известные превышения-легаси: `useBondCalculator.ts` (308), `BondCalculator.vue` (303) —
+   не расти дальше, дробить при касании. `chart-workspace.css` разбит на `chart-workspace.css` +
+   `chart-drawings.css` (14.12.2026).
 2. **Чистая бизнес-логика.** Расчётчики (`calculateTax`, `calculateAssetRoundTrip`,
    `calculateRetailMetrics`, `portfolio-*`, индикаторы `chart-*`) принимают число/объект,
    возвращают типизированный объект и **не трогают** `document.*`/Vue. Образцы:

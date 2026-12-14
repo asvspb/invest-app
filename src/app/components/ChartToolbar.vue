@@ -69,7 +69,9 @@ const SOURCE_LABELS: Record<string, string> = {
   sqlite: "SQLite (локальный кеш)",
 };
 
-const custom = ref(""), indicatorsOpen = ref(false), providerOpen = ref(false);
+const custom = ref(props.ticker), indicatorsOpen = ref(false), providerOpen = ref(false);
+// Единый источник поля ручного ввода: при смене тикера (селект/переход) поле показывает актуальный тикер.
+watch(() => props.ticker, (value) => { custom.value = value; });
 
 const PROVIDERS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "auto", label: "Авто" }, { value: "tv", label: "TradingView" }, { value: "moex", label: "MOEX ISS" },
