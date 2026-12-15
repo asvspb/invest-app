@@ -54,5 +54,8 @@ describe("portfolio-cvar: LP parity on the 2022 snapshot (§2A.2)", () => {
     expect(solution.solverFeasible).toBe(false);
     expect(solution.violations.length).toBeGreaterThan(0);
     expect(Number.isNaN(solution.lpGap)).toBe(true);
+    // На стандартной коробке G5-строки ни при чём: минимум потерь в коробках ~0 < dTest.
+    expect(solution.violations.join(" ")).not.toContain("Стресс G5");
+    expect(solution.violations.join(" ")).toContain("r_req");
   });
 });

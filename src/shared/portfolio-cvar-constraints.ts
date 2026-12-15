@@ -6,7 +6,6 @@
 import {
   BOUND_TOL,
   extremeOverBox,
-  maxOverCappedSimplex,
   type Bounds,
 } from "./portfolio-projection";
 
@@ -96,9 +95,11 @@ export function diagnoseInfeasible(
   }
   if (options.stressLossRows && options.stressDTest !== undefined) {
     options.stressLossRows.forEach((lossRow, index) => {
-      const worst = maxOverCappedSimplex(lossRow.slice(0, ASSET_COUNT), bounds);
-      if (worst > options.stressDTest! + BOUND_TOL) {
-        violations.push(`Стресс G5 #${index + 1}: минимум потерь в коробках ${(worst * 100).toFixed(2)} % > D_test ${(options.stressDTest! * 100).toFixed(2)} %`);
+      // Минимум потерь в коробках (без Σw = 1): если и он пробивает D_test, ограничение
+      // недостижимо; иначе G5-строка не при чём и в диагностике не виновата.
+      const best = extremeOverBox(lossRow.slice(0, ASSET_COUNT), bounds, false);
+      if (best > options.stressDTest! + BOUND_TOL) {
+        violations.push(`Стресс G5 #${index + 1}: минимум потерь в коробках ${(best * 100).toFixed(2)} % > D_test ${(options.stressDTest! * 100).toFixed(2)} %`);
       }
     });
   }

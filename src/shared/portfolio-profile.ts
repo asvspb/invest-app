@@ -233,8 +233,9 @@ export function computeOptimizerReturnTarget(
   const riskFreeEff = riskFreeNetReturn - nonNegative(profile.feeDrag);
   const realFloor = (1 + finite(profile.expectedInflation)) * (1 + MIN_REAL_SPREAD) - 1;
   const profileFloor = riskFreeEff + PROFILE_RISK_SLOPE * derivedRisk.dTest;
-  return Math.min(
-    maxFeasibleNetEff - TARGET_CAP_EPS,
-    Math.max(derivedRisk.rReqNetNom, realFloor, profileFloor),
+  // rReq всегда сохраняется: cap применяется только к floors, не к обязательной планке.
+  return Math.max(
+    derivedRisk.rReqNetNom,
+    Math.min(maxFeasibleNetEff - TARGET_CAP_EPS, Math.max(realFloor, profileFloor)),
   );
 }

@@ -65,8 +65,11 @@ export function liveObservations(history?: GatesHistory | null): number {
 }
 
 function returnsFingerprint(history: GatesHistory): number {
+  // Вес по позиции: симметричные сдвиги значений не сокращаются.
   let sum = 0;
-  for (const id of ASSET_ORDER) for (const value of history.returns[id] ?? []) sum += value;
+  for (const id of ASSET_ORDER) {
+    (history.returns[id] ?? []).forEach((value, index) => { sum += (index + 1) * value; });
+  }
   return Math.round(sum * 1e9);
 }
 

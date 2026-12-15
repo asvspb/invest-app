@@ -160,7 +160,8 @@ export function buildOptimizers(args: OptimizerArgs): OptimizerResult[] {
       bandLow: low,
       bandHigh: high,
       expectedNetReturn: ASSET_ORDER.reduce(
-        (sum, id, i) => sum + (candidate[id] ?? 0) * (muNet[i] ?? 0), 0,
+        // μ_eff (net of feeDrag) — та же шкала, что G2 и Min-CVaR.
+        (sum, id, i) => sum + (candidate[id] ?? 0) * (muEff[i] ?? 0), 0,
       ),
       worstStressLoss: runCalibratedStress(candidate).worstLoss,
       feasible: solverFeasible && violations.length === 0,

@@ -131,13 +131,7 @@ export function solveMinCvarVector(
     low: bounds.low,
     high: bounds.high,
   });
-  if (feasibleLp.status !== "optimal") {
-    const violations = boundViolations(feasibleLp.x, bounds);
-    return violations.length > 0 ? fallback() : {
-      ...fallback(),
-      violations: diagnoseInfeasible(bounds, muEff, rReqNetNom, durations, dMax, options),
-    };
-  }
+  if (feasibleLp.status !== "optimal") return fallback();
 
   let bestW = feasibleLp.x;
   let bestCvar = exactCvarAndSubgradient(bestW, scenarioReturns, alpha);

@@ -264,7 +264,9 @@ export function computeReverseStress(
       passesDistanceGate: true,
     };
   }
-  const numerator = dStop + dot(wMarket, muMarket);
+  // Детерминированный доход вкладов входит в числитель: μ_dep·w_dep не снижается
+  // рыночным шоком (σ-строка вкладов нулевая), поэтому участвует в условии пробоя.
+  const numerator = dStop + dot(wFull, mu);
   MARKET_INDICES.forEach((assetIndex, i) => {
     shockVector[ASSET_ORDER[assetIndex]!] = (muMarket[i] ?? 0)
       - (numerator / varW) * (sigmaW[i] ?? 0);

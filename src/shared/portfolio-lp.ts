@@ -82,30 +82,17 @@ function simplex(
 function objectiveOf(costs: number[], basis: number[], rhs: number[]): number {
   return basis.reduce((sum, basic, i) => sum + (costs[basic] ?? 0) * (rhs[i] ?? 0), 0);
 }
-/** Solves the LP with a two-phase simplex; all bounds must be finite. */
-export function solveLp(problem: LpProblem): LpResult {
+
+interface StdForm { rows: number[][]; rhs: number[]; nv: number; totalCols: number; m: number; }
+
+/** Shifts by lower bounds, adds slacks for ≤-rows and boxes, keeps b ≥ 0. */
+function buildPhase1Tableau(problem: LpProblem): StdForm | null {
   const n = problem.c.length;
-  const low = problem.low;
-  const high = problem.high;
-  if (low.length !== n || high.length !== n) {
-    throw new Error("solveLp: bounds length mismatch");
-  }
-  for (let i = 0; i < n; i += 1) {
-    if ((high[i] ?? 0) < (low[i] ?? 0) - LP_TOL) {
-      return { status: "infeasible", x: new Array<number>(n).fill(0), objective: 0 };
-    }
-  }
   const eqRows = problem.A_eq ?? [];
-  const eqB = problem.b_eq ?? [];
   const ubRows = problem.A_ub ?? [];
-  const ubB = problem.b_ub ?? [];
-  const slackCount = ubRows.length + n;
-  const nv = n + slackCount;
+  const nv = n + ubRows.length + n;
   const m = eqRows.length + ubRows.length + n;
-  if (m === 0) {
-    const x = low.slice();
-    return { status: "optimal", x, objective: dotRow(problem.c, x) };
-  }
+  if (m === 0) return null;
   const totalCols = nv + m;
   const rows: number[][] = [];
   const rhs: number[] = [];
@@ -123,97 +110,102 @@ export function solveLp(problem: LpProblem): LpResult {
   };
   for (let i = 0; i < eqRows.length; i += 1) {
     const raw = eqRows[i]!;
-    const shifted = raw.map((value, j) => value * -(low[j] ?? 0));
-    const b = (eqB[i] ?? 0) + shifted.reduce((s, v) => s + v, 0);
+    const b = (problem.b_eq?.[i] ?? 0)
+      - raw.reduce((sum, value, j) => sum + value * (problem.low[j] ?? 0), 0);
     pushRow(raw, b, -1);
   }
   for (let i = 0; i < ubRows.length; i += 1) {
     const raw = ubRows[i]!;
-    const shifted = raw.reduce((sum, value, j) => sum - value * (low[j] ?? 0), 0);
-    pushRow(raw, (ubB[i] ?? 0) + shifted, n + i);
+    const b = (problem.b_ub?.[i] ?? 0)
+      - raw.reduce((sum, value, j) => sum + value * (problem.low[j] ?? 0), 0);
+    pushRow(raw, b, n + i);
   }
   for (let i = 0; i < n; i += 1) {
     const raw = new Array<number>(n).fill(0);
     raw[i] = 1;
-    pushRow(raw, Math.max(0, (high[i] ?? 0) - (low[i] ?? 0)), n + ubRows.length + i);
+    pushRow(raw, Math.max(0, (problem.high[i] ?? 0) - (problem.low[i] ?? 0)), n + ubRows.length + i);
   }
   // Artificial identity columns give a trivial Phase I feasible basis (b ≥ 0).
-  const tableau: Tableau = { rows, rhs, basis: [], cols: totalCols };
-  for (let i = 0; i < m; i += 1) {
-    rows[i]![nv + i] = 1;
-    tableau.basis.push(nv + i);
-  }
-  const phase1Costs = new Array<number>(totalCols).fill(0);
-  for (let i = 0; i < m; i += 1) phase1Costs[nv + i] = PHASE1_COST;
-  const budget = { left: MAX_PIVOTS };
-  const phase1 = simplex(tableau, phase1Costs, totalCols, budget);
-  if (phase1 === "limit") {
-    return { status: "limit", x: new Array<number>(n).fill(0), objective: 0 };
-  }
-  const phase1Objective = objectiveOf(phase1Costs, tableau.basis, tableau.rhs);
-  if (phase1Objective > FEAS_TOL) {
-    return { status: "infeasible", x: new Array<number>(n).fill(0), objective: 0 };
-  }
-  // Drop artificial columns and rows that stayed basic with an artificial.
-  const reducedRows = rows.map((row) => row.slice(0, nv));
-  const reducedRhs = rhs.slice();
-  const reducedBasis = tableau.basis.slice();
-  for (let i = reducedRows.length - 1; i >= 0; i -= 1) {
-    if ((reducedBasis[i] ?? 0) < nv) continue;
-    if ((reducedRhs[i] ?? 0) > FEAS_TOL) {
-      return { status: "infeasible", x: new Array<number>(n).fill(0), objective: 0 };
-    }
-    reducedRhs[i] = 0;
+  for (let i = 0; i < m; i += 1) rows[i]![nv + i] = 1;
+  return { rows, rhs, nv, totalCols, m };
+}
+
+/** Drives artificials out of the basis; null when the problem is infeasible. */
+function removeArtificials(
+  rows: number[][], rhs: number[], basis: number[], nv: number,
+): { rows: number[][]; rhs: number[]; basis: number[] } | null {
+  const reduced = { rows: rows.map((row) => row.slice(0, nv)), rhs: rhs.slice(), basis: basis.slice() };
+  for (let i = reduced.rows.length - 1; i >= 0; i -= 1) {
+    if ((reduced.basis[i] ?? 0) < nv) continue;
+    if ((reduced.rhs[i] ?? 0) > FEAS_TOL) return null;
+    reduced.rhs[i] = 0;
     let pivotCol = -1;
     for (let j = 0; j < nv; j += 1) {
-      if (reducedBasis.includes(j)) continue;
-      if (Math.abs(reducedRows[i]?.[j] ?? 0) > PIVOT_EPS) {
-        pivotCol = j;
-        break;
-      }
+      if (reduced.basis.includes(j)) continue;
+      if (Math.abs(reduced.rows[i]?.[j] ?? 0) > PIVOT_EPS) { pivotCol = j; break; }
     }
     if (pivotCol < 0) {
-      reducedRows.splice(i, 1);
-      reducedRhs.splice(i, 1);
-      reducedBasis.splice(i, 1);
+      reduced.rows.splice(i, 1);
+      reduced.rhs.splice(i, 1);
+      reduced.basis.splice(i, 1);
       continue;
     }
-    const p = reducedRows[i]![pivotCol]!;
-    for (let j = 0; j < nv; j += 1) {
-      reducedRows[i]![j] = (reducedRows[i]![j] ?? 0) / p;
-    }
-    reducedRhs[i] = (reducedRhs[i] ?? 0) / p;
-    for (let r = 0; r < reducedRows.length; r += 1) {
+    const p = reduced.rows[i]![pivotCol]!;
+    for (let j = 0; j < nv; j += 1) reduced.rows[i]![j] = (reduced.rows[i]![j] ?? 0) / p;
+    reduced.rhs[i] = (reduced.rhs[i] ?? 0) / p;
+    for (let r = 0; r < reduced.rows.length; r += 1) {
       if (r === i) continue;
-      const factor = reducedRows[r]?.[pivotCol] ?? 0;
+      const factor = reduced.rows[r]?.[pivotCol] ?? 0;
       if (Math.abs(factor) <= PIVOT_EPS) continue;
       for (let j = 0; j < nv; j += 1) {
-        reducedRows[r]![j] = (reducedRows[r]![j] ?? 0) - factor * (reducedRows[i]![j] ?? 0);
+        reduced.rows[r]![j] = (reduced.rows[r]![j] ?? 0) - factor * (reduced.rows[i]![j] ?? 0);
       }
-      reducedRhs[r] = (reducedRhs[r] ?? 0) - factor * (reducedRhs[i] ?? 0);
+      reduced.rhs[r] = (reduced.rhs[r] ?? 0) - factor * (reduced.rhs[i] ?? 0);
     }
-    reducedBasis[i] = pivotCol;
+    reduced.basis[i] = pivotCol;
   }
-  const phase2Tableau: Tableau = {
-    rows: reducedRows,
-    rhs: reducedRhs,
-    basis: reducedBasis,
-    cols: nv,
+  return reduced;
+}
+
+const fail = (n: number, status: "infeasible" | "limit" | "unbounded"): LpResult => (
+  { status, x: new Array<number>(n).fill(0), objective: 0 }
+);
+
+/** Solves the LP with a two-phase simplex; all bounds must be finite. */
+export function solveLp(problem: LpProblem): LpResult {
+  const n = problem.c.length;
+  if (problem.low.length !== n || problem.high.length !== n) {
+    throw new Error("solveLp: bounds length mismatch");
+  }
+  for (let i = 0; i < n; i += 1) {
+    if ((problem.high[i] ?? 0) < (problem.low[i] ?? 0) - LP_TOL) return fail(n, "infeasible");
+  }
+  const std = buildPhase1Tableau(problem);
+  if (!std) {
+    const x = problem.low.slice();
+    return { status: "optimal", x, objective: dotRow(problem.c, x) };
+  }
+  const tableau: Tableau = {
+    rows: std.rows, rhs: std.rhs, basis: [], cols: std.totalCols,
   };
-  const phase2Costs = new Array<number>(nv).fill(0);
+  for (let i = 0; i < std.m; i += 1) tableau.basis.push(std.nv + i);
+  const phase1Costs = new Array<number>(std.totalCols).fill(0);
+  for (let i = 0; i < std.m; i += 1) phase1Costs[std.nv + i] = PHASE1_COST;
+  const budget = { left: MAX_PIVOTS };
+  if (simplex(tableau, phase1Costs, std.totalCols, budget) === "limit") return fail(n, "limit");
+  if (objectiveOf(phase1Costs, tableau.basis, tableau.rhs) > FEAS_TOL) return fail(n, "infeasible");
+  const reduced = removeArtificials(std.rows, std.rhs, tableau.basis, std.nv);
+  if (!reduced) return fail(n, "infeasible");
+  const phase2Tableau: Tableau = { ...reduced, cols: std.nv };
+  const phase2Costs = new Array<number>(std.nv).fill(0);
   for (let j = 0; j < n; j += 1) phase2Costs[j] = problem.c[j] ?? 0;
-  const phase2 = simplex(phase2Tableau, phase2Costs, nv, budget);
-  if (phase2 === "unbounded") {
-    return { status: "unbounded", x: new Array<number>(n).fill(0), objective: 0 };
-  }
-  if (phase2 === "limit") {
-    return { status: "limit", x: new Array<number>(n).fill(0), objective: 0 };
-  }
-  const y = new Array<number>(nv).fill(0);
+  const phase2 = simplex(phase2Tableau, phase2Costs, std.nv, budget);
+  if (phase2 !== "optimal") return fail(n, phase2);
+  const y = new Array<number>(std.nv).fill(0);
   for (let i = 0; i < phase2Tableau.rows.length; i += 1) {
     const basic = phase2Tableau.basis[i] ?? -1;
-    if (basic >= 0 && basic < nv) y[basic] = Math.max(0, phase2Tableau.rhs[i] ?? 0);
+    if (basic >= 0 && basic < std.nv) y[basic] = Math.max(0, phase2Tableau.rhs[i] ?? 0);
   }
-  const x = low.map((value, j) => value + (y[j] ?? 0));
+  const x = problem.low.map((value, j) => value + (y[j] ?? 0));
   return { status: "optimal", x, objective: dotRow(problem.c, x) };
 }
