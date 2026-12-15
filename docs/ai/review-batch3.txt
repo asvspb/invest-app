@@ -1,0 +1,1831 @@
+# review-batch3: пакет для параноид-ревью (база 7cd209a)
+
+## git show --stat
+commit 53d8a87aeee6c67819e6ef7c963a7cd778b66106
+Author: AI Bot <bot@example.com>
+Date:   Tue Dec 15 13:56:57 2026 +0300
+
+    fix(core): Батч 3A — лаг ЦБ +1 день, прокси RUGBITR3Y/RUCBTRAA3YNS/RURPLTR с защитой от склейки, TD-41 налоговый bridge, восстановление 6 тестов G1–G8
+
+ AGENTS.md                                          |   4 +-
+ README.md                                          |   4 +-
+ docs/data-sources.md                               |  20 +++
+ docs/project-state.md                              |   4 +-
+ server/__tests__/history-matrix.test.ts            | 166 ++++++++++++++++++++-
+ server/__tests__/walkforward-routes.test.ts        |   4 +-
+ server/history-matrix.ts                           |  82 ++++++++--
+ server/market-history.ts                           |  72 +++++----
+ server/portfolio-validate.ts                       |  18 +++
+ src/app/components/advisor-gate-profile.ts         |  10 +-
+ src/shared/__tests__/advisor.test.ts               |  11 +-
+ src/shared/__tests__/portfolio-gates-run.test.ts   |   6 +-
+ src/shared/__tests__/portfolio-gates.test.ts       | 164 ++++++++++++++++++++
+ .../__tests__/portfolio-reverse-deposit.test.ts    |   8 +-
+ src/shared/__tests__/portfolio-stress.test.ts      |  53 +------
+ src/shared/__tests__/portfolio-tax-bridge.test.ts  | 141 +++++++++++++++++
+ src/shared/portfolio-gate-inputs.ts                |  14 +-
+ src/shared/portfolio-gates-optimizers.ts           |   5 +
+ src/shared/portfolio-gates-run.ts                  |   8 +-
+ src/shared/portfolio-tax-bridge.ts                 | 101 +++++++++++++
+ src/shared/portfolio-types.ts                      |   6 +
+ 21 files changed, 774 insertions(+), 127 deletions(-)
+
+commit 174e316ddb9c60df980c9001f4e9da5af065c3de
+Author: AI Bot <bot@example.com>
+Date:   Tue Dec 15 14:08:36 2026 +0300
+
+    fix(core): Батч 3B — исполнение ребаланса корзиной с целыми лотами, Min-CVaR и транзакционные издержки в OOS walk-forward
+
+ AGENTS.md                                          |   4 +-
+ README.md                                          |   4 +-
+ docs/project-state.md                              |   4 +-
+ server/__tests__/portfolio-rebalance-plan.test.ts  |   8 +-
+ server/__tests__/portfolio-valuation.test.ts       |   1 +
+ server/portfolio-prices.ts                         |   3 +
+ server/portfolio-rebalance-inputs.ts               |  61 ++++++--
+ server/portfolio-rebalance.ts                      |  68 +++++++--
+ server/portfolio-valuation.ts                      |   2 +-
+ .../__tests__/portfolio-rebalance-basket.test.ts   | 140 +++++++++++++++++
+ .../__tests__/portfolio-walkforward-costs.test.ts  |  97 ++++++++++++
+ src/shared/portfolio-dsr.ts                        |  99 +++++++++++++
+ src/shared/portfolio-rebalance-basket.ts           | 131 ++++++++++++++++
+ src/shared/portfolio-walkforward-candidates.ts     |  55 +++++++
+ src/shared/portfolio-walkforward.ts                | 165 ++++++++-------------
+ 15 files changed, 700 insertions(+), 142 deletions(-)
+
+commit 7cd209aade1953341e93eb339c75633669e145a1
+Author: AI Bot <bot@example.com>
+Date:   Tue Dec 15 15:05:08 2026 +0300
+
+    fix(core): ревью Батча 3 — after пересчитан с residual корзины до gatesAfter, confirm-модуль разбит (<300 стр.), валидация quantity/price, kind транзакции
+
+ AGENTS.md                                  |   2 +-
+ README.md                                  |   2 +-
+ docs/project-state.md                      |   2 +-
+ server/__tests__/portfolio-confirm.test.ts |   2 +-
+ server/portfolio-rebalance-confirm.ts      | 259 +++++++++++++++++++++++++++++
+ server/portfolio-rebalance.ts              | 195 ++++------------------
+ 6 files changed, 295 insertions(+), 167 deletions(-)
+
+## Точки аудита — ответы кодера (см. чат)
+
+## wc -l prod-файлов
+   247 server/history-matrix.ts
+   205 server/market-history.ts
+   282 server/portfolio-prices.ts
+   259 server/portfolio-rebalance-confirm.ts
+   135 server/portfolio-rebalance-inputs.ts
+   144 server/portfolio-rebalance.ts
+   159 server/portfolio-validate.ts
+   261 server/portfolio-valuation.ts
+   103 src/app/components/advisor-gate-profile.ts
+    99 src/shared/portfolio-dsr.ts
+   164 src/shared/portfolio-gate-inputs.ts
+   194 src/shared/portfolio-gates-optimizers.ts
+   149 src/shared/portfolio-gates-run.ts
+   131 src/shared/portfolio-rebalance-basket.ts
+   101 src/shared/portfolio-tax-bridge.ts
+   172 src/shared/portfolio-types.ts
+    55 src/shared/portfolio-walkforward-candidates.ts
+   238 src/shared/portfolio-walkforward.ts
+  3098 total
+
+## функции > 70 стр — нет (проверено скриптом, максимум assembleHistoryMatrix = 76)
+diff --git a/server/history-matrix.ts b/server/history-matrix.ts
+index 592d052..64f7542 100644
+--- a/server/history-matrix.ts
++++ b/server/history-matrix.ts
+@@ -1,7 +1,8 @@
+ /**
+- * @fileoverview `/api/portfolio/history-matrix` (TD-22, spec-portfolio-iter2 §2).
+- * Aligns six daily series by common dates, converts closes to returns and degrades to the
+- * embedded preset snapshot with stale: true instead of ever returning 500.
++ * @fileoverview `/api/portfolio/history-matrix` (TD-22, spec-portfolio-iter2 §2; Batch 3 §3.1).
++ * Aligns six daily series by common dates with the CBR +1-day publication lag folded in,
++ * converts closes to returns and degrades to the embedded preset snapshot with stale: true
++ * instead of ever returning 500.
+  */
+ 
+ import type { Express, Request, Response } from "express";
+@@ -42,6 +43,8 @@ const MIN_COMMON_DAYS = 60;
+ const STALE_TRADING_DAYS = 5;
+ const FALLBACK_EPISODE_ID = "2022";
+ const MS_PER_DAY = 86_400_000;
++/** CBR publication may lag a MOEX trading day by up to a week (holidays). */
++const CBR_LAG_MAX_DAYS = 7;
+ 
+ function emptyReturns(): Record<AssetClassId, number[]> {
+   return {
+@@ -81,10 +84,15 @@ function tradingDaysBetween(fromIso: string, toIso: string): number {
+   return days;
+ }
+ 
+-function commonDates(closes: Map<string, Map<string, number>>): string[] | null {
++/** CBR-sourced series: qualified source wins; legacy rows fall back per class (§3.1). */
++export function isCbrSeries(row: Pick<HistoryRow, "series_id" | "source">): boolean {
++  if (row.source) return row.source.startsWith("cbr");
++  return row.series_id === "replacement_bonds" || row.series_id === "gold";
++}
++
++function commonDatesOf(maps: Array<Map<string, number> | undefined>): string[] | null {
+   let common: string[] | null = null;
+-  for (const id of STORED_SERIES_IDS) {
+-    const series = closes.get(id);
++  for (const series of maps) {
+     if (!series) return null;
+     const dates = [...series.keys()];
+     common = common === null ? dates : common.filter((date) => series.has(date));
+@@ -94,31 +102,79 @@ function commonDates(closes: Map<string, Map<string, number>>): string[] | null
+ }
+ 
+ /**
+- * Pure response builder: rows → aligned daily returns, or the fallback snapshot when the
+- * table is empty/insufficient or the upstream failed.
++ * §3.1: CBR publishes "for tomorrow", so the value of a CBR series on MOEX trading day t
++ * is the first publication d with t < d ≤ t + 7 calendar days. Pure: SQLite dates are
++ * never mutated — the shift lives only in this builder.
+  */
++export function alignCbrToMarketDates(
++  marketDates: string[],
++  cbrDates: string[],
++  cbrCloses: Map<string, number>,
++): { dates: string[]; values: Map<string, number> } {
++  const sorted = [...cbrDates].sort();
++  const values = new Map<string, number>();
++  const dates: string[] = [];
++  let cursor = 0;
++  for (const marketDate of marketDates) {
++    const t = Date.parse(`${marketDate}T00:00:00Z`);
++    while (cursor < sorted.length
++      && Date.parse(`${sorted[cursor]}T00:00:00Z`) <= t) {
++      cursor += 1;
++    }
++    const candidate = sorted[cursor];
++    if (!candidate) break;
++    const lag = Date.parse(`${candidate}T00:00:00Z`) - t;
++    if (lag > CBR_LAG_MAX_DAYS * MS_PER_DAY) continue;
++    const close = cbrCloses.get(candidate);
++    if (close === undefined) continue;
++    dates.push(marketDate);
++    values.set(marketDate, close);
++  }
++  return { dates, values };
++}
++
++/** Pure response builder: rows → aligned daily returns, or the fallback snapshot. */
+ export function assembleHistoryMatrix(
+   rows: HistoryRow[],
+   fallback: HistoryMatrix | null,
+   options: HistoryOptions,
+ ): HistoryMatrix {
+   const minCommonDays = options.minCommonDays ?? MIN_COMMON_DAYS;
+-  const closes = new Map<string, Map<string, number>>();
++  const market = new Map<StoredSeriesId, Map<string, number>>();
++  const cbr = new Map<StoredSeriesId, Map<string, number>>();
+   for (const row of rows) {
+     if (!STORED_SERIES_IDS.includes(row.series_id as StoredSeriesId)) continue;
+     if (!Number.isFinite(row.close) || row.close <= 0) continue;
+-    let series = closes.get(row.series_id);
++    const target = isCbrSeries(row) ? cbr : market;
++    let series = target.get(row.series_id as StoredSeriesId);
+     if (!series) {
+       series = new Map();
+-      closes.set(row.series_id, series);
++      target.set(row.series_id as StoredSeriesId, series);
+     }
+     series.set(row.trade_date, row.close);
+   }
+-  const dates = commonDates(closes);
++  // §3.1: trading-day calendar is the intersection of the non-CBR series only.
++  const marketIds = STORED_SERIES_IDS.filter((id) => market.has(id));
++  const marketMaps = marketIds.map((id) => market.get(id)!);
++  let dates = commonDatesOf(marketMaps);
+   if (!dates || dates.length < minCommonDays + 1) {
+     const empty = fallback ?? { ...buildPresetFallback(), returns: emptyReturns(), asOfDate: options.today };
+     return { ...empty, stale: true, staleReason: empty.staleReason ?? "empty_table" };
+   }
++  for (const [id, series] of cbr) {
++    const aligned = alignCbrToMarketDates(dates, [...series.keys()], series);
++    dates = dates.filter((date) => aligned.dates.includes(date));
++    market.set(id, aligned.values);
++  }
++  // Any series entirely missing (e.g. gold rows absent) → the matrix is not buildable.
++  if (STORED_SERIES_IDS.some((id) => !market.has(id))) {
++    const empty = fallback ?? { ...buildPresetFallback(), returns: emptyReturns(), asOfDate: options.today };
++    return { ...empty, stale: true, staleReason: empty.staleReason ?? "empty_table" };
++  }
++  if (dates.length < minCommonDays + 1) {
++    const empty = fallback ?? { ...buildPresetFallback(), returns: emptyReturns(), asOfDate: options.today };
++    return { ...empty, stale: true, staleReason: empty.staleReason ?? "empty_table" };
++  }
+ 
+   const returns = emptyReturns();
+   const returnDates: string[] = [];
+@@ -127,7 +183,7 @@ export function assembleHistoryMatrix(
+     const current = dates[i]!;
+     returnDates.push(current);
+     for (const id of STORED_SERIES_IDS) {
+-      const series = closes.get(id)!;
++      const series = market.get(id)!;
+       const before = series.get(previous) ?? 0;
+       const after = series.get(current) ?? 0;
+       returns[id].push(before > 0 ? after / before - 1 : 0);
+diff --git a/server/market-history.ts b/server/market-history.ts
+index 03f6487..db78972 100644
+--- a/server/market-history.ts
++++ b/server/market-history.ts
+@@ -1,7 +1,7 @@
+ /**
+  * @fileoverview Daily market history loader for the portfolio engine (TD-22,
+- * spec-portfolio-iter2 §2). Fetches MOEX ISS total-return indices and CBR USD/gold
+- * prices into market_history_daily; failures are logged per series, never fatal.
++ * spec-portfolio-iter2 §2; Batch 3 §3.1/§3.2). Fetches MOEX ISS total-return indices
++ * and CBR gold into market_history_daily; failures are logged per series, never fatal.
+  */
+ 
+ import { getDb } from "./db";
+@@ -12,32 +12,37 @@ export interface HistoryRow {
+   series_id: string;
+   trade_date: string;
+   close: number;
++  /** Qualified provenance, e.g. "moex_iss:RUGBITR3Y" / "cbr:gold" (Batch 3 §3.2). */
++  source?: string;
+ }
+ 
+ interface SeriesPoint { trade_date: string; close: number }
+ 
+ const ISS_HISTORY = "http://iss.moex.com/iss/history/engines/stock/markets/index/securities";
+-const CBR_USD_URL = "https://www.cbr.ru/scripts/XML_dynamic.asp";
+ const CBR_METALS_URL = "https://www.cbr.ru/scripts/XML_metall.asp";
+-const USD_VAL_NM_RQ = "R01235";
+ const GOLD_CODE = "1";
+ const PAGE_SIZE = 100;
+ const MAX_PAGES = 50;
+ const HISTORY_YEARS = 5;
+ const REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
+ const MS_PER_DAY = 86_400_000;
++/** CBR publishes rates "for tomorrow": fetch 2 days ahead (§3.1). */
++const CBR_TILL_OFFSET_DAYS = 2;
+ 
+ export type StoredSeriesId = Exclude<AssetClassId, "bank_deposits">;
+ 
+-const SERIES: Array<{ id: StoredSeriesId; source: string; ticker?: string; kind: "iss" | "usd" | "gold" }> = [
+-  { id: "money_market", source: "moex_iss", ticker: "RUSFARIND", kind: "iss" },
+-  { id: "ofz_pd_ladder", source: "moex_iss", ticker: "RGBITR", kind: "iss" },
+-  // RUCBITR (broad CBI TR) stops publishing on 2023-05-31; RUCBITR1Y is the live
+-  // total-return proxy (all ratings, duration ≤ 1 year vs the plan's ≤ 3 years).
+-  { id: "corporate_bonds", source: "moex_iss", ticker: "RUCBITR1Y", kind: "iss" },
+-  { id: "index_equities", source: "moex_iss", ticker: "MCFTR", kind: "iss" },
+-  { id: "replacement_bonds", source: "cbr", kind: "usd" },
+-  { id: "gold", source: "cbr", kind: "gold" },
++const SERIES: Array<{ id: StoredSeriesId; source: string; ticker?: string; kind: "iss" | "gold" }> = [
++  { id: "money_market", source: "moex_iss:RUSFARIND", ticker: "RUSFARIND", kind: "iss" },
++  // Batch 3 §3.2 (Шаг 0: 4008 дн. с 2010-12-30): ОФЗ 1–3 г. TR ближе к лестнице D≈3.1,
++  // чем широкий RGBITR (D > 5 л.).
++  { id: "ofz_pd_ladder", source: "moex_iss:RUGBITR3Y", ticker: "RUGBITR3Y", kind: "iss" },
++  // Шаг 0: 1994 дн. с 2018-12-29 — корпораты AAA–AA 1–3 г. вместо RUCBITR1Y (≤ 1 г.).
++  { id: "corporate_bonds", source: "moex_iss:RUCBTRAA3YNS", ticker: "RUCBTRAA3YNS", kind: "iss" },
++  { id: "index_equities", source: "moex_iss:MCFTR", ticker: "MCFTR", kind: "iss" },
++  // Шаг 0: 1006 дн. с 2022-12-30 — TR-индекс замещающих: купонный carry и USD-дюрация
++  // внутри индекса; снимает и лаг ЦБ для этого класса.
++  { id: "replacement_bonds", source: "moex_iss:RURPLTR", ticker: "RURPLTR", kind: "iss" },
++  { id: "gold", source: "cbr:gold", kind: "gold" },
+ ];
+ 
+ function mskDate(offsetDays = 0): string {
+@@ -77,20 +82,6 @@ function parseIssHistory(raw: unknown): SeriesPoint[] {
+ 
+ const CBR_RECORD = /<Record Date="(\d{2}\.\d{2}\.\d{4})"[^>]*>([\s\S]*?)<\/Record>/g;
+ 
+-function parseCbrUsd(xml: string): SeriesPoint[] {
+-  const points: SeriesPoint[] = [];
+-  for (const match of xml.matchAll(CBR_RECORD)) {
+-    const date = fromCbrDate(match[1] ?? "");
+-    const body = match[2] ?? "";
+-    const value = /<Value>([\d.,]+)<\/Value>/.exec(body)?.[1];
+-    const nominal = /<Nominal>([\d.,]+)<\/Nominal>/.exec(body)?.[1] ?? "1";
+-    if (!date || !value) continue;
+-    const close = Number(value.replace(",", ".")) / Number(nominal.replace(",", "."));
+-    if (Number.isFinite(close) && close > 0) points.push({ trade_date: date, close });
+-  }
+-  return points;
+-}
+-
+ function parseCbrGold(xml: string): SeriesPoint[] {
+   const points: SeriesPoint[] = [];
+   for (const match of xml.matchAll(CBR_RECORD)) {
+@@ -118,14 +109,11 @@ async function fetchIssSeries(ticker: string, from: string, till: string): Promi
+   return points;
+ }
+ 
+-async function fetchCbrSeries(kind: "usd" | "gold", from: string, till: string): Promise<SeriesPoint[]> {
+-  const base = kind === "usd" ? CBR_USD_URL : CBR_METALS_URL;
+-  const code = kind === "usd" ? `&VAL_NM_RQ=${USD_VAL_NM_RQ}` : "";
+-  const url = `${base}?date_req1=${toCbrRequestDate(from)}&date_req2=${toCbrRequestDate(till)}${code}`;
++async function fetchCbrGoldSeries(from: string, till: string): Promise<SeriesPoint[]> {
++  const url = `${CBR_METALS_URL}?date_req1=${toCbrRequestDate(from)}&date_req2=${toCbrRequestDate(till)}`;
+   const response = await fetchWithTimeout(url);
+-  if (!response.ok) throw new Error(`${kind}: HTTP ${response.status}`);
+-  const xml = await response.text();
+-  return kind === "usd" ? parseCbrUsd(xml) : parseCbrGold(xml);
++  if (!response.ok) throw new Error(`gold: HTTP ${response.status}`);
++  return parseCbrGold(await response.text());
+ }
+ 
+ function nextFromDate(seriesId: StoredSeriesId): string | null {
+@@ -152,13 +140,23 @@ function storeSeries(seriesId: StoredSeriesId, source: string, points: SeriesPoi
+ }
+ 
+ async function refreshSeries(series: (typeof SERIES)[number], full: boolean): Promise<void> {
++  // §3.2: защита от склейки уровней — при смене прокси старые строки ряда удаляются,
++  // ряд грузится целиком под новым qualified source.
++  const storedSources = getDb()
++    .prepare("SELECT DISTINCT source FROM market_history_daily WHERE series_id = ?")
++    .all(series.id) as Array<{ source: string | null }>;
++  const stale = storedSources.some((row) => row.source !== series.source);
++  if (stale) {
++    getDb().prepare("DELETE FROM market_history_daily WHERE series_id = ?").run(series.id);
++    full = true;
++  }
+   const start = full ? null : nextFromDate(series.id);
+   const from = start ?? mskDate(-Math.round(HISTORY_YEARS * 365.25));
+-  const till = mskDate();
++  const till = series.kind === "iss" ? mskDate() : mskDate(CBR_TILL_OFFSET_DAYS);
+   if (from > till) return;
+   const points = series.kind === "iss"
+     ? await fetchIssSeries(series.ticker ?? "", from, till)
+-    : await fetchCbrSeries(series.kind, from, till);
++    : await fetchCbrGoldSeries(from, till);
+   storeSeries(series.id, series.source, points);
+ }
+ 
+@@ -190,7 +188,7 @@ export function refreshMarketHistory(options: { full?: boolean } = {}): Promise<
+ export function readHistoryRows(): HistoryRow[] {
+   return getDb()
+     .prepare(
+-      "SELECT series_id, trade_date, close FROM market_history_daily"
++      "SELECT series_id, trade_date, close, source FROM market_history_daily"
+       + " ORDER BY series_id, trade_date",
+     )
+     .all() as HistoryRow[];
+diff --git a/server/portfolio-prices.ts b/server/portfolio-prices.ts
+index af5b3a4..bff0991 100644
+--- a/server/portfolio-prices.ts
++++ b/server/portfolio-prices.ts
+@@ -19,6 +19,8 @@ export interface SecurityQuote {
+   live: boolean;
+   asOf: string;
+   faceValue: number | null;
++  /** ISS LOTSIZE (default 1): instruments trade in whole multiples of this. */
++  lotSize: number;
+   /** ISS FACEUNIT, e.g. "SUR", "USD", "EUR", "CNY". */
+   faceUnit: string;
+   /** ISS DURATION in days (bonds); null for non-bond instruments. */
+@@ -145,6 +147,7 @@ async function fetchQuoteForMarket(secid: string, market: MarketKind): Promise<S
+       live: live !== null,
+       asOf,
+       faceValue: num(item.row.FACEVALUE),
++      lotSize: Math.max(1, Math.round(num(item.row.LOTSIZE) ?? 1)),
+       faceUnit: resolveQuoteCurrency(market, item.row.FACEUNIT, item.row.CURRENCYID),
+       durationDays: num(item.md.DURATION) ?? num(item.row.DURATION),
+     };
+diff --git a/server/portfolio-rebalance-confirm.ts b/server/portfolio-rebalance-confirm.ts
+new file mode 100644
+index 0000000..48ce10d
+--- /dev/null
++++ b/server/portfolio-rebalance-confirm.ts
+@@ -0,0 +1,259 @@
++/**
++ * @fileoverview Transactional rebalance confirmation (Batch 3 §3.4): basket orders carry
++ * concrete secid and whole lots; legacy abstract buys fall back to representatives.
++ */
++
++import type Database from "better-sqlite3";
++import { StoreError } from "./portfolio-errors";
++import {
++  calendarDue,
++  defaultBasketClasses,
++  defaultBaskets,
++  mskToday,
++  parseWeights,
++  type Representative,
++} from "./portfolio-rebalance-inputs";
++import { resolveBuyOrdersToBasket, resolveBaskets, type Basket } from "../src/shared/portfolio-rebalance-basket";
++import { listLots } from "./portfolio-store";
++import { readHistoryRows } from "./market-history";
++import { assembleHistoryMatrix, buildPresetFallback } from "./history-matrix";
++import { newPlanId, computeLotsHash, savePlanSnapshot } from "./portfolio-plan-cache";
++import { runGates } from "../src/shared/portfolio-gates-run";
++import { buildRebalancePlan, type RebalancePlanCore } from "../src/shared/portfolio-rebalance";
++import { ASSET_ORDER } from "../src/shared/advisor-portfolio";
++import type { AssetClassId } from "../src/shared/advisor-types";
++import type { RiskProfileInput } from "../src/shared/portfolio-types";
++import type { RebalanceOrder } from "../src/shared/portfolio-rebalance";
++
++export interface PlanRouteContext {
++  policy: { id: number; anchor_key_rate: number; approved_at: string; weights_json: string };
++  profile: RiskProfileInput;
++  rawLots: ReturnType<typeof listLots>;
++  lots: Array<{
++    id: number; accountType: "IIS3" | "BROKER" | "DEPOSIT"; assetClass: AssetClassId;
++    secid: string; quantity: number; avgBuyPrice: number; priceRub: number; buyDate: string;
++  }>;
++  cashRub: number;
++  marketValueRub: number;
++  byClass: Record<string, { share: number }>;
++}
++
++const PLAN_DISCLAIMER_RU =
++  "План — предложение для человека, а не рекомендация и не исполнение. "
++  + "Налоги оценочные (TD-17); решение и подтверждение за владельцем.";
++
++/** §3.4: residual от целых лотов возвращается в money_market, after нормируется к 1. */
++function foldResidualIntoAfter(
++  plan: RebalancePlanCore,
++  extraResidualRub: number,
++  capitalRub: number,
++): Record<AssetClassId, number> {
++  const after = { ...plan.after };
++  if (capitalRub <= 0 || extraResidualRub === 0) return after;
++  const shift = extraResidualRub / capitalRub;
++  after.money_market = (after.money_market ?? 0) + shift;
++  const sum = ASSET_ORDER.reduce((acc, id) => acc + (after[id] ?? 0), 0);
++  if (sum > 0) for (const id of ASSET_ORDER) after[id] = (after[id] ?? 0) / sum;
++  return after;
++}
++
++/** Собирает план с корзинами и целыми лотами; violations включают skipped-ноги. */
++async function buildBasketPlan(
++  plan: RebalancePlanCore,
++  lots: Array<{ assetClass: AssetClassId; secid: string; priceRub: number }>,
++  capitalRub: number,
++): Promise<RebalancePlanCore> {
++  const baskets: Map<AssetClassId, Basket> = await defaultBaskets();
++  const resolved = resolveBuyOrdersToBasket(plan, resolveBaskets(lots, baskets));
++  const totalFeeRub = Math.round(
++    resolved.orders.reduce((sum: number, order: import("../src/shared/portfolio-rebalance").RebalanceOrder) => sum + order.feeRub, 0) * 100,
++  ) / 100;
++  const violations = resolved.skipped.length > 0
++    ? [...plan.violations, ...resolved.skipped]
++    : plan.violations;
++  return {
++    ...plan,
++    orders: resolved.orders,
++    after: foldResidualIntoAfter(plan, resolved.residualRub, capitalRub),
++    residualCashRub: Math.round((plan.residualCashRub + resolved.residualRub) * 100) / 100,
++    totalFeeRub,
++    violations,
++    feasible: violations.length === 0,
++  };
++}
++
++/** Собирает итоговый план с корзинами, gatesAfter и снимком (GET /rebalance-plan). */
++export async function buildRebalanceResponse(ctx: PlanRouteContext): Promise<Record<string, unknown>> {
++  const weights = parseWeights(ctx.policy.weights_json);
++  const currentWeights = Object.fromEntries(
++    Object.entries(ctx.byClass).map(([id, entry]) => [id, entry.share]),
++  ) as Record<AssetClassId, number>;
++  const draft = buildRebalancePlan({
++    asOfDate: mskToday(),
++    totalValueRub: ctx.marketValueRub,
++    currentWeights,
++    targetWeights: weights,
++    lots: ctx.lots,
++    cashRub: ctx.cashRub,
++    calendarDue: calendarDue(ctx.policy.approved_at),
++    purchasableClasses: [
++      ...new Set([...ctx.lots.map((lot) => lot.assetClass), ...defaultBasketClasses()]),
++    ],
++  });
++  const fullPlan = await buildBasketPlan(draft, ctx.lots, ctx.marketValueRub + ctx.cashRub);
++  const history = assembleHistoryMatrix(readHistoryRows(), buildPresetFallback(), {
++    today: mskToday(),
++    days: 1250,
++  });
++  const gatesAfter = runGates({
++    mode: "express",
++    weights: fullPlan.after,
++    profile: ctx.profile,
++    keyRatePercent: ctx.policy.anchor_key_rate,
++    history,
++  });
++  const planId = newPlanId();
++  savePlanSnapshot({
++    planId,
++    createdAt: Date.now(),
++    policyVersionId: ctx.policy.id,
++    lotsHash: computeLotsHash(ctx.rawLots, ctx.policy.id),
++    orders: fullPlan.orders,
++    gatesAfterStatus: gatesAfter.report.overallStatus,
++    feasible: fullPlan.feasible,
++  });
++  return {
++    planId,
++    policyVersionId: ctx.policy.id,
++    ...fullPlan,
++    gatesAfter: gatesAfter.report,
++    disclaimerRu: PLAN_DISCLAIMER_RU,
++  };
++}
++
++export type { Representative } from "./portfolio-rebalance-inputs";
++
++export interface ConfirmInput {
++  planId: string;
++  policyVersionId: number;
++  orders: RebalanceOrder[];
++  representatives: Map<string, Representative>;
++  today: string;
++}
++
++type OrderRow = { lot_id: number | null; ts: string; account_type: string; secid: string; quantity: number };
++
++function insertTransaction(
++  db: Database.Database,
++  kind: "buy" | "sell",
++  row: OrderRow,
++  amountRub: number,
++  taxRub: number,
++  feeRub: number,
++  policyVersionId: number,
++): void {
++  db.prepare(
++    "INSERT INTO portfolio_transactions (lot_id, ts, kind, account_type, secid, quantity,"
++    + " amount_rub, tax_rub, fee_rub, policy_version_id, reason)"
++    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'rebalance')",
++  ).run(
++    row.lot_id, row.ts, kind, row.account_type, row.secid, row.quantity,
++    amountRub, taxRub, feeRub, policyVersionId,
++  );
++}
++
++/** Sell: сокращает лот (или закрывает) и пишет транзакцию. */
++function applySellOrder(
++  db: Database.Database,
++  order: RebalanceOrder,
++  now: string,
++  policyVersionId: number,
++): void {
++  const lot = db.prepare("SELECT * FROM portfolio_lots WHERE id = ?")
++    .get(order.lotId) as { id: number; quantity: number; status: string; account_type: string; secid: string } | undefined;
++  if (!lot) throw new StoreError(404, `lot ${order.lotId} not found`);
++  if (lot.status !== "open") throw new StoreError(409, `lot ${order.lotId} is closed`);
++  if (!(order.quantity > 0) || order.quantity > lot.quantity + 1e-9) {
++    throw new StoreError(400, `sell quantity exceeds lot ${order.lotId}`);
++  }
++  const left = Math.max(0, lot.quantity - order.quantity);
++  db.prepare("UPDATE portfolio_lots SET quantity = ?, status = ? WHERE id = ?")
++    .run(left, left <= 1e-9 ? "closed" : "open", order.lotId);
++  insertTransaction(db, "sell", {
++    lot_id: lot.id, ts: now, account_type: lot.account_type, secid: lot.secid,
++    quantity: order.quantity,
++  }, order.amountRub, order.estimatedTaxRub, order.feeRub, policyVersionId);
++}
++
++/** Buy: создаёт лот по secid/price и пишет транзакцию (quantity > 0, price > 0). */
++function applyBuyOrder(
++  db: Database.Database,
++  order: RebalanceOrder,
++  execution: { secid: string; title: string; quantity: number; priceRub: number; amountRub: number; feeRub: number },
++  now: string,
++  policyVersionId: number,
++): void {
++  if (!(execution.quantity > 0)) throw new StoreError(400, "buy quantity must be positive");
++  if (!(execution.priceRub > 0)) throw new StoreError(400, "buy price must be positive");
++  const info = db.prepare(
++    "INSERT INTO portfolio_lots (account_type, asset_class, secid, title, quantity,"
++    + " avg_buy_price, buy_date, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'open')",
++  ).run(
++    order.accountType, order.assetClass, execution.secid,
++    execution.title, execution.quantity, execution.priceRub, mskToday(),
++  );
++  insertTransaction(db, "buy", {
++    lot_id: Number(info.lastInsertRowid), ts: now, account_type: order.accountType,
++    secid: execution.secid, quantity: execution.quantity,
++  }, execution.amountRub, 0, execution.feeRub, policyVersionId);
++}
++
++/** Transactional confirmation; testable on an in-memory database. */
++export function confirmRebalance(db: Database.Database, input: ConfirmInput): void {
++  const active = db.prepare("SELECT id FROM policy_versions WHERE is_active = 1")
++    .get() as { id: number } | undefined;
++  if (!active || active.id !== input.policyVersionId) {
++    throw new StoreError(409, "policy changed since the plan was built");
++  }
++  const write = db.transaction((): void => {
++    const duplicate = db.prepare("SELECT plan_id FROM rebalance_confirmations WHERE plan_id = ?")
++      .get(input.planId);
++    if (duplicate) throw new StoreError(409, "plan already confirmed");
++    const now = new Date().toISOString();
++    for (const order of input.orders) {
++      if (order.side === "sell") {
++        applySellOrder(db, order, now, input.policyVersionId);
++        continue;
++      }
++      // §3.4: ордера корзины приходят с конкретным secid и целым количеством лотов.
++      const isBasketOrder = order.quantity > 0 && order.secid;
++      let secid: string;
++      let title: string;
++      let quantity: number;
++      let priceRub: number;
++      let amountRub = order.amountRub;
++      let feeRub = order.feeRub;
++      if (isBasketOrder) {
++        secid = order.secid;
++        title = `Ребаланс: ${order.secid}`;
++        quantity = order.quantity;
++        priceRub = order.quantity > 0 ? Math.max(1e-9, order.amountRub / order.quantity) : 1;
++      } else {
++        // Legacy-фолбэк для тестов/старых клиентов: абстрактная покупка по representative.
++        const representative = input.representatives.get(order.assetClass);
++        if (!representative) {
++          throw new StoreError(400, `no instrument to buy for ${order.assetClass}; load a lot first`);
++        }
++        secid = representative.secid;
++        title = `Ребаланс: ${representative.title}`;
++        quantity = order.amountRub / Math.max(1e-9, representative.priceRub);
++        priceRub = representative.priceRub;
++      }
++      applyBuyOrder(db, order, { secid, title, quantity, priceRub, amountRub, feeRub }, now, input.policyVersionId);
++    }
++    db.prepare(
++      "INSERT INTO rebalance_confirmations (plan_id, policy_version_id, confirmed_at) VALUES (?, ?, ?)",
++    ).run(input.planId, input.policyVersionId, now);
++  });
++  write();
++}
+diff --git a/server/portfolio-rebalance-inputs.ts b/server/portfolio-rebalance-inputs.ts
+index a2b164b..e2b9e1a 100644
+--- a/server/portfolio-rebalance-inputs.ts
++++ b/server/portfolio-rebalance-inputs.ts
+@@ -1,6 +1,6 @@
+ /**
+  * @fileoverview Request parsing and buy-instrument lookup for rebalance routes
+- * (split from portfolio-rebalance.ts to keep both modules under the size limit).
++ * (Batch 3 §3.4: basket execution instead of a single representative ticker).
+  */
+ 
+ import { isRecord } from "./http";
+@@ -10,21 +10,57 @@ import { fetchSecurityQuote, type MarketKind } from "./portfolio-prices";
+ import type { listLots } from "./portfolio-store";
+ import { ASSET_ORDER } from "../src/shared/advisor-portfolio";
+ import type { RebalanceOrder } from "../src/shared/portfolio-rebalance";
++import type { Basket, BasketLeg } from "../src/shared/portfolio-rebalance-basket";
+ import type { AssetClassId } from "../src/shared/advisor-types";
+ 
+-export const DEFAULT_INSTRUMENTS: Partial<Record<AssetClassId, { secid: string; market: MarketKind }>> = {
+-  money_market: { secid: "LQDT", market: "shares" },
+-  index_equities: { secid: "TMOS", market: "shares" },
+-  gold: { secid: "GLDRUB_TOM", market: "currency" },
+-  ofz_pd_ladder: { secid: "SU26242RMFS6", market: "bonds" },
+-};
+-
+ export interface Representative {
+   secid: string;
+   title: string;
+   priceRub: number;
+ }
+ 
++/** §3.4: покупка корзиной ног вместо одного тикера; веса — доли суммы покупки. */
++const DEFAULT_BASKET_DEFS: Partial<Record<AssetClassId, Array<{ secid: string; market: MarketKind; weight: number }>>> = {
++  money_market: [{ secid: "LQDT", market: "shares", weight: 1 }],
++  ofz_pd_ladder: [
++    { secid: "SU26242RMFS6", market: "bonds", weight: 0.5 },
++    { secid: "SU26239RMFS2", market: "bonds", weight: 0.5 },
++  ],
++  index_equities: [
++    { secid: "TMOS", market: "shares", weight: 0.5 },
++    { secid: "EQMX", market: "shares", weight: 0.5 },
++  ],
++  gold: [{ secid: "GLDRUB_TOM", market: "currency", weight: 1 }],
++};
++
++export function defaultBasketClasses(): AssetClassId[] {
++  return Object.keys(DEFAULT_BASKET_DEFS) as AssetClassId[];
++}
++
++/** Resolves default baskets with live quotes and lot sizes; legs without quotes are dropped. */
++export async function defaultBaskets(): Promise<Map<AssetClassId, Basket>> {
++  const baskets = new Map<AssetClassId, Basket>();
++  for (const [classId, defs] of Object.entries(DEFAULT_BASKET_DEFS) as Array<[AssetClassId, NonNullable<typeof DEFAULT_BASKET_DEFS[AssetClassId]>]>) {
++    const legs: BasketLeg[] = [];
++    for (const def of defs) {
++      const quote = await fetchSecurityQuote(def.secid, def.market);
++      if (!quote) continue;
++      const face = quote.faceValue ?? 1_000;
++      const priceRub = def.market === "bonds" ? (face * quote.price) / 100 : quote.price;
++      legs.push({
++        secid: def.secid,
++        market: def.market,
++        weight: def.weight,
++        priceRub,
++        lotSize: quote.lotSize,
++        title: quote.shortName ?? def.secid,
++      });
++    }
++    if (legs.length > 0) baskets.set(classId, { assetClass: classId, legs });
++  }
++  return baskets;
++}
++
+ export function mskToday(): string {
+   return new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
+ }
+@@ -84,6 +120,7 @@ export function planOrder(value: unknown): RebalanceOrder {
+   };
+ }
+ 
++/** Legacy single-representative lookup — fallback for buy orders without secid/quantity. */
+ export async function representativesFor(
+   lots: ReturnType<typeof listLots>,
+   valuation: Awaited<ReturnType<typeof getValuation>>,
+@@ -94,13 +131,5 @@ export async function representativesFor(
+     const priced = valuation.lots.find((item) => item.lotId === lot.id);
+     map.set(lot.asset_class, { secid: lot.secid, title: lot.title, priceRub: priced?.priceRub ?? lot.avg_buy_price });
+   }
+-  for (const [id, instrument] of Object.entries(DEFAULT_INSTRUMENTS)) {
+-    if (map.has(id) || !instrument) continue;
+-    const quote = await fetchSecurityQuote(instrument.secid, instrument.market);
+-    if (!quote) continue;
+-    const face = quote.faceValue ?? 1_000;
+-    const priceRub = instrument.market === "bonds" ? (face * quote.price) / 100 : quote.price;
+-    map.set(id, { secid: instrument.secid, title: quote.shortName ?? instrument.secid, priceRub });
+-  }
+   return map;
+ }
+diff --git a/server/portfolio-rebalance.ts b/server/portfolio-rebalance.ts
+index 9d14735..933f907 100644
+--- a/server/portfolio-rebalance.ts
++++ b/server/portfolio-rebalance.ts
+@@ -17,8 +17,9 @@ import {
+   verifyPlanForConfirm,
+ } from "./portfolio-plan-cache";
+ import {
+-  DEFAULT_INSTRUMENTS,
+   calendarDue,
++  defaultBasketClasses,
++  defaultBaskets,
+   mskToday,
+   parseCashRub,
+   parseWeights,
+@@ -26,29 +27,38 @@ import {
+   representativesFor,
+   type Representative,
+ } from "./portfolio-rebalance-inputs";
++import {
++  resolveBuyOrdersToBasket,
++  resolveBaskets,
++  type Basket,
++} from "../src/shared/portfolio-rebalance-basket";
+ import { listLots, listPolicies } from "./portfolio-store";
+ import { getValuation } from "./portfolio-valuation";
+ import { readHistoryRows } from "./market-history";
+ import { assembleHistoryMatrix, buildPresetFallback } from "./history-matrix";
+-import { buildRebalancePlan, type RebalanceOrder } from "../src/shared/portfolio-rebalance";
++import {
++  buildRebalancePlan,
++  type RebalanceOrder,
++  type RebalancePlanCore,
++} from "../src/shared/portfolio-rebalance";
++import { ASSET_ORDER } from "../src/shared/advisor-portfolio";
+ import { runGates } from "../src/shared/portfolio-gates-run";
++import {
++  buildRebalanceResponse,
++  confirmRebalance,
++  type ConfirmInput,
++  type PlanRouteContext,
++} from "./portfolio-rebalance-confirm";
++
++export { confirmRebalance, type ConfirmInput } from "./portfolio-rebalance-confirm";
++export type { Representative } from "./portfolio-rebalance-confirm";
+ import type { AssetClassId } from "../src/shared/advisor-types";
+ import type { RiskProfileInput } from "../src/shared/portfolio-types";
+ 
+-export type { Representative } from "./portfolio-rebalance-inputs";
+-
+ const PLAN_DISCLAIMER_RU =
+   "План — предложение для человека, а не рекомендация и не исполнение. "
+   + "Налоги оценочные (TD-17); решение и подтверждение за владельцем.";
+ 
+-export interface ConfirmInput {
+-  planId: string;
+-  policyVersionId: number;
+-  orders: RebalanceOrder[];
+-  representatives: Map<string, Representative>;
+-  today: string;
+-}
+-
+ function sendError(res: Response, error: unknown): void {
+   if (error instanceof StoreError) {
+     res.status(error.status).json({ error: error.message });
+@@ -62,68 +72,6 @@ function activePolicy() {
+   return listPolicies(getDb()).find((row) => row.is_active === 1) ?? null;
+ }
+ 
+-/** Transactional confirmation; testable on an in-memory database. */
+-export function confirmRebalance(db: Database.Database, input: ConfirmInput): void {
+-  const active = db.prepare("SELECT id FROM policy_versions WHERE is_active = 1")
+-    .get() as { id: number } | undefined;
+-  if (!active || active.id !== input.policyVersionId) {
+-    throw new StoreError(409, "policy changed since the plan was built");
+-  }
+-  const write = db.transaction((): void => {
+-    const duplicate = db.prepare("SELECT plan_id FROM rebalance_confirmations WHERE plan_id = ?")
+-      .get(input.planId);
+-    if (duplicate) throw new StoreError(409, "plan already confirmed");
+-    const now = new Date().toISOString();
+-    for (const order of input.orders) {
+-      if (order.side === "sell") {
+-        const lot = db.prepare("SELECT * FROM portfolio_lots WHERE id = ?")
+-          .get(order.lotId) as { id: number; quantity: number; status: string; account_type: string; secid: string } | undefined;
+-        if (!lot) throw new StoreError(404, `lot ${order.lotId} not found`);
+-        if (lot.status !== "open") throw new StoreError(409, `lot ${order.lotId} is closed`);
+-        if (order.quantity > lot.quantity + 1e-9) {
+-          throw new StoreError(400, `sell quantity exceeds lot ${order.lotId}`);
+-        }
+-        const left = Math.max(0, lot.quantity - order.quantity);
+-        db.prepare("UPDATE portfolio_lots SET quantity = ?, status = ? WHERE id = ?")
+-          .run(left, left <= 1e-9 ? "closed" : "open", order.lotId);
+-        db.prepare(
+-          "INSERT INTO portfolio_transactions (lot_id, ts, kind, account_type, secid, quantity,"
+-          + " amount_rub, tax_rub, fee_rub, policy_version_id, reason)"
+-          + " VALUES (?, ?, 'sell', ?, ?, ?, ?, ?, ?, ?, 'rebalance')",
+-        ).run(
+-          lot.id, now, lot.account_type, lot.secid, order.quantity,
+-          order.amountRub, order.estimatedTaxRub, order.feeRub, input.policyVersionId,
+-        );
+-        continue;
+-      }
+-      const representative = input.representatives.get(order.assetClass);
+-      if (!representative) {
+-        throw new StoreError(400, `no instrument to buy for ${order.assetClass}; load a lot first`);
+-      }
+-      const quantity = order.amountRub / Math.max(1e-9, representative.priceRub);
+-      const info = db.prepare(
+-        "INSERT INTO portfolio_lots (account_type, asset_class, secid, title, quantity,"
+-        + " avg_buy_price, buy_date, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'open')",
+-      ).run(
+-        order.accountType, order.assetClass, representative.secid,
+-        `Ребаланс: ${representative.title}`, quantity, representative.priceRub, input.today,
+-      );
+-      db.prepare(
+-        "INSERT INTO portfolio_transactions (lot_id, ts, kind, account_type, secid, quantity,"
+-        + " amount_rub, tax_rub, fee_rub, policy_version_id, reason)"
+-        + " VALUES (?, ?, 'buy', ?, ?, ?, ?, 0, ?, ?, 'rebalance')",
+-      ).run(
+-        Number(info.lastInsertRowid), now, order.accountType, representative.secid, quantity,
+-        order.amountRub, order.feeRub, input.policyVersionId,
+-      );
+-    }
+-    db.prepare(
+-      "INSERT INTO rebalance_confirmations (plan_id, policy_version_id, confirmed_at) VALUES (?, ?, ?)",
+-    ).run(input.planId, input.policyVersionId, now);
+-  });
+-  write();
+-}
+-
+ export function registerPortfolioRebalanceRoutes(app: Express): void {
+   app.get("/api/portfolio/rebalance-plan", async (req: Request, res: Response) => {
+     try {
+@@ -134,65 +82,26 @@ export function registerPortfolioRebalanceRoutes(app: Express): void {
+         return;
+       }
+       const valuation = await getValuation(false);
+-      const weights = parseWeights(policy.weights_json);
+-      const profile = JSON.parse(policy.profile_json) as RiskProfileInput;
+       const rawLots = listLots(getDb(), "open");
+-      const lots = rawLots.map((lot) => ({
+-        id: lot.id,
+-        accountType: lot.account_type as "IIS3" | "BROKER" | "DEPOSIT",
+-        assetClass: lot.asset_class as AssetClassId,
+-        secid: lot.secid,
+-        quantity: lot.quantity,
+-        avgBuyPrice: lot.avg_buy_price,
+-        priceRub: valuation.lots.find((item) => item.lotId === lot.id)?.priceRub ?? lot.avg_buy_price,
+-        buyDate: lot.buy_date,
+-      }));
+-      const currentWeights = Object.fromEntries(
+-        Object.entries(valuation.byClass).map(([id, entry]) => [id, entry.share]),
+-      ) as Record<AssetClassId, number>;
+-      const plan = buildRebalancePlan({
+-        asOfDate: mskToday(),
+-        totalValueRub: valuation.totals.marketValueRub,
+-        currentWeights,
+-        targetWeights: weights,
+-        lots,
++      const ctx: PlanRouteContext = {
++        policy,
++        profile: JSON.parse(policy.profile_json) as RiskProfileInput,
++        rawLots,
+         cashRub,
+-        calendarDue: calendarDue(policy.approved_at),
+-        purchasableClasses: [
+-          ...new Set([
+-            ...lots.map((lot) => lot.assetClass),
+-            ...Object.keys(DEFAULT_INSTRUMENTS) as AssetClassId[],
+-          ]),
+-        ],
+-      });
+-      const history = assembleHistoryMatrix(readHistoryRows(), buildPresetFallback(), {
+-        today: mskToday(),
+-        days: 1250,
+-      });
+-      const gatesAfter = runGates({
+-        mode: "express",
+-        weights: plan.after,
+-        profile,
+-        keyRatePercent: policy.anchor_key_rate,
+-        history,
+-      });
+-      const planId = newPlanId();
+-      savePlanSnapshot({
+-        planId,
+-        createdAt: Date.now(),
+-        policyVersionId: policy.id,
+-        lotsHash: computeLotsHash(rawLots, policy.id),
+-        orders: plan.orders,
+-        gatesAfterStatus: gatesAfter.report.overallStatus,
+-        feasible: plan.feasible,
+-      });
+-      res.json({
+-        planId,
+-        policyVersionId: policy.id,
+-        ...plan,
+-        gatesAfter: gatesAfter.report,
+-        disclaimerRu: PLAN_DISCLAIMER_RU,
+-      });
++        marketValueRub: valuation.totals.marketValueRub,
++        byClass: valuation.byClass,
++        lots: rawLots.map((lot) => ({
++          id: lot.id,
++          accountType: lot.account_type as "IIS3" | "BROKER" | "DEPOSIT",
++          assetClass: lot.asset_class as AssetClassId,
++          secid: lot.secid,
++          quantity: lot.quantity,
++          avgBuyPrice: lot.avg_buy_price,
++          priceRub: valuation.lots.find((item) => item.lotId === lot.id)?.priceRub ?? lot.avg_buy_price,
++          buyDate: lot.buy_date,
++        })),
++      };
++      res.json(await buildRebalanceResponse(ctx));
+     } catch (error) {
+       sendError(res, error);
+     }
+diff --git a/server/portfolio-validate.ts b/server/portfolio-validate.ts
+index 5b6cf6a..2cd02ac 100644
+--- a/server/portfolio-validate.ts
++++ b/server/portfolio-validate.ts
+@@ -120,6 +120,24 @@ export function requirePolicyProfile(raw: unknown, today: string): RiskProfileIn
+   if (target !== undefined && (typeof target !== "number" || !Number.isFinite(target))) {
+     throw new StoreError(400, "invalid_profile: targetTerminalCapitalRub must be finite");
+   }
++  // TD-41: optional tax fields — presence is validated, absence keeps legacy policies.
++  const iisRub = source.iisRub;
++  if (iisRub !== undefined
++    && (typeof iisRub !== "number" || !Number.isFinite(iisRub) || iisRub < 0)) {
++    throw new StoreError(400, "invalid_profile: iisRub must be a non-negative number");
++  }
++  const iisOpenYear = source.iisOpenYear;
++  if (iisOpenYear !== undefined
++    && (typeof iisOpenYear !== "number" || !Number.isInteger(iisOpenYear)
++      || iisOpenYear < 2024 || iisOpenYear > 2100)) {
++    throw new StoreError(400, "invalid_profile: iisOpenYear must be an integer in [2024, 2100]");
++  }
++  const maxKeyRatePercent = source.maxKeyRatePercent;
++  if (maxKeyRatePercent !== undefined
++    && (typeof maxKeyRatePercent !== "number" || !Number.isFinite(maxKeyRatePercent)
++      || maxKeyRatePercent < 0 || maxKeyRatePercent > 100)) {
++    throw new StoreError(400, "invalid_profile: maxKeyRatePercent must be in [0, 100]");
++  }
+   return {
+     capitalRub: source.capitalRub as number,
+     externalCushionRub: source.externalCushionRub as number,
+diff --git a/server/portfolio-valuation.ts b/server/portfolio-valuation.ts
+index 8487bb8..deb0744 100644
+--- a/server/portfolio-valuation.ts
++++ b/server/portfolio-valuation.ts
+@@ -214,7 +214,7 @@ export async function getValuation(refresh = false): Promise<ValuationResponse>
+           quote = {
+             secid, market: "currency", boardId: "CBR", shortName: "Золото, учётная цена ЦБ",
+             price: gold.price, live: false, asOf: gold.asOf, faceValue: null,
+-            faceUnit: "SUR", priceSource: "cbr_metal",
++            lotSize: 1, faceUnit: "SUR", priceSource: "cbr_metal",
+           };
+         }
+       }
+diff --git a/src/app/components/advisor-gate-profile.ts b/src/app/components/advisor-gate-profile.ts
+index a7bc1d4..9989b9e 100644
+--- a/src/app/components/advisor-gate-profile.ts
++++ b/src/app/components/advisor-gate-profile.ts
+@@ -9,10 +9,10 @@ import {
+   DEFAULT_MU_INPUTS,
+   buildExpectedReturns,
+   muInputsFor,
+-  muNetVector,
+   riskFreeForwardNet,
+ } from "@shared/portfolio-mu";
+ import { maxOverCappedSimplex } from "@shared/portfolio-optimizer";
++import { effectiveMuVectorForProfile } from "@shared/portfolio-tax-bridge";
+ import { boundsVectors } from "@shared/portfolio-presets";
+ import { computeOptimizerReturnTarget, deriveRiskProfile } from "@shared/portfolio-profile";
+ import {
+@@ -56,6 +56,10 @@ export function buildProfile(input: AdvisorInputs): RiskProfileInput {
+     maxFxShare: 0.3,
+     maxSingleFactorCvarShare: 0.45,
+     maxEquityCvarShare: 0.35,
++    // TD-41: налоговый контур ИИС-3/льготы вкладов в гейтах и Min-CVaR.
++    iisRub: Math.max(0, input.iisRub ?? 0),
++    ...(input.iisOpenYear !== undefined ? { iisOpenYear: input.iisOpenYear } : {}),
++    maxKeyRatePercent: Math.max(0, input.maxKeyRateOfYearPercent),
+   };
+ }
+ 
+@@ -76,8 +80,8 @@ export function buildCvarConstraints(
+     keyRatePercent,
+     reinvest,
+   });
+-  const muNet = muNetVector(buildExpectedReturns(muInputs));
+-  const muEff = muNet.map((value) => value - profile.feeDrag);
++  const mu = buildExpectedReturns(muInputs);
++  const muEff = effectiveMuVectorForProfile(profile, mu, keyRatePercent);
+   const riskFreeNet = riskFreeForwardNet(muInputs);
+   const maxFeasibleEff = maxOverCappedSimplex(muEff, boundsVectors());
+   const derived = deriveRiskProfile(profile, riskFreeNet, maxFeasibleEff);
+diff --git a/src/shared/portfolio-dsr.ts b/src/shared/portfolio-dsr.ts
+new file mode 100644
+index 0000000..8a92784
+--- /dev/null
++++ b/src/shared/portfolio-dsr.ts
+@@ -0,0 +1,99 @@
++/**
++ * @fileoverview Deflated Sharpe Ratio (Bailey & López de Prado 2014) and sample higher
++ * moments (Batch 3 §3.5 split from portfolio-walkforward). Pure functions, deterministic.
++ */
++
++const EULER_MASCHERONI = 0.577_215_664_9;
++
++function normalCdf(x: number): number {
++  // Abramowitz–Stegun 7.1.26 erf approximation, |eps| < 1.5e-7.
++  const sign = x < 0 ? -1 : 1;
++  const z = Math.abs(x) / Math.SQRT2;
++  const t = 1 / (1 + 0.327_591_1 * z);
++  const erf = 1 - (((((1.061_405_429 * t - 1.453_152_027) * t) + 1.421_413_741) * t
++    - 0.284_496_736) * t + 0.254_829_592) * t * Math.exp(-z * z);
++  return 0.5 * (1 + sign * erf);
++}
++
++function normalInv(p: number): number {
++  const a = [-3.969_683_028_665_376e1, 2.209_460_984_205_1e2, -2.759_285_104_469_687e2,
++    1.383_577_518_672_69e2, -3.066_479_806_614_716e1, 2.506_628_277_459_239];
++  const b = [-5.447_609_879_822_406e1, 1.615_858_368_580_409e2, -1.556_989_798_598_876e2,
++    6.680_131_188_126_196e1, -1.328_068_155_288_572e1];
++  const c = [-7.784_894_002_430_293e-3, -3.223_964_580_411_365e-1, -2.400_758_277_161_838,
++    -2.549_732_539_343_734, 4.374_664_141_464_968, 2.938_163_982_982_83e1,
++    2.710_930_762_038_433e2, 5.833_724_385_815_731e2];
++  const d = [7.784_695_709_041_462e-3, 3.224_671_290_700_398e-1, 2.445_134_137_142_996,
++    3.754_408_661_907_416];
++  const pLow = 0.024_25;
++  if (p < pLow) {
++    const q = Math.sqrt(-2 * Math.log(p));
++    return (((((c[0]! * q + c[1]!) * q + c[2]!) * q + c[3]!) * q + c[4]!) * q + c[5]!)
++      / ((((d[0]! * q + d[1]!) * q + d[2]!) * q + d[3]!) * q + 1);
++  }
++  if (p <= 1 - pLow) {
++    const q = p - 0.5;
++    const r = q * q;
++    return (((((a[0]! * r + a[1]!) * r + a[2]!) * r + a[3]!) * r + a[4]!) * r + a[5]!) * q
++      / (((((b[0]! * r + b[1]!) * r + b[2]!) * r + b[3]!) * r + b[4]!) * r + 1);
++  }
++  const q = Math.sqrt(-2 * Math.log(1 - p));
++  return -(((((c[0]! * q + c[1]!) * q + c[2]!) * q + c[3]!) * q + c[4]!) * q + c[5]!)
++    / ((((d[0]! * q + d[1]!) * q + d[2]!) * q + d[3]!) * q + 1);
++}
++
++/**
++ * DSR: probability that the true Sharpe exceeds zero after accounting for
++ * `trials` tried configurations and the variance of their Sharpe estimates.
++ * `sr`/`nObs` are daily-frequency OOS values. For a single trial SR0 = 0.
++ * `kurt` is raw kurtosis (3 for a normal distribution), not excess — Bailey &
++ * López de Prado (2014), eq. 2: 1 − skew·SR + ((kurt − 1)/4)·SR².
++ */
++export function deflatedSharpeRatio(
++  sr: number,
++  nObs: number,
++  trials: number,
++  trialsSharpeVar = 0,
++  skew = 0,
++  kurt = 3,
++): number {
++  if (!Number.isFinite(sr) || nObs < 2) return 0;
++  let sr0 = 0;
++  if (trials >= 2 && trialsSharpeVar > 0) {
++    const m = trials;
++    const gamma = EULER_MASCHERONI;
++    sr0 = Math.sqrt(trialsSharpeVar)
++      * ((1 - gamma) * normalInv(1 - 1 / m) + gamma * normalInv(1 - 1 / (m * Math.E)));
++  }
++  const inside = 1 - skew * sr + ((kurt - 1) / 4) * sr * sr;
++  if (!(inside > 1e-12)) return 0;
++  const denom = Math.sqrt(inside);
++  return normalCdf(((sr - sr0) * Math.sqrt(nObs - 1)) / denom);
++}
++
++export function sampleMoments(values: number[]): { skew: number; kurt: number } {
++  if (values.length < 4) return { skew: 0, kurt: 3 };
++  const mu = mean(values);
++  const sd = stdev(values, mu);
++  if (sd <= 1e-12) return { skew: 0, kurt: 3 };
++  let m3 = 0;
++  let m4 = 0;
++  for (const x of values) {
++    const z = (x - mu) / sd;
++    const z2 = z * z;
++    m3 += z2 * z;
++    m4 += z2 * z2;
++  }
++  return { skew: m3 / values.length, kurt: m4 / values.length };
++}
++
++function mean(values: number[]): number {
++  return values.reduce((a, b) => a + b, 0) / values.length;
++}
++
++function stdev(values: number[], mu: number): number {
++  if (values.length < 2) return 0;
++  const variance = values.reduce((a, b) => a + (b - mu) ** 2, 0) / (values.length - 1);
++  return Math.sqrt(variance);
++}
++
+diff --git a/src/shared/portfolio-gate-inputs.ts b/src/shared/portfolio-gate-inputs.ts
+index 46426ae..bd27aa3 100644
+--- a/src/shared/portfolio-gate-inputs.ts
++++ b/src/shared/portfolio-gate-inputs.ts
+@@ -20,6 +20,8 @@ import {
+   extractMarketSigma,
+ } from "./portfolio-presets";
+ import type { GateInputs } from "./portfolio-gates";
++import { portfolioNetReturnAfterTaxAndFees } from "./portfolio-tax-bridge";
++import type { MuByClass } from "./portfolio-mu";
+ import type {
+   GateStatus,
+   ReverseStressResult,
+@@ -110,6 +112,8 @@ export interface GateAssembly {
+   optimizationWindowLabelRu?: string;
+   validationWindowLabelRu?: string;
+   dataAxisStatus?: GateStatus;
++  /** TD-41: when present, G2 uses the accurate 363-ФЗ net return instead of the linear μ_eff dot. */
++  taxContext?: { mu: MuByClass; keyRatePercent: number };
+ }
+ 
+ export function buildGateInputs(assembly: GateAssembly): GateInputs {
+@@ -117,10 +121,12 @@ export function buildGateInputs(assembly: GateAssembly): GateInputs {
+   const muNet = assembly.muNet ?? ASSET_ORDER.map((id) => ASSET_PARAMS[id].muNet);
+   // G2, G7 and Min-CVaR share the same net-after-costs scale: μ_eff = μ_net − feeDrag.
+   const muEff = muNet.map((value) => value - profile.feeDrag);
+-  const expectedNetReturn = ASSET_ORDER.reduce(
+-    (sum, id, i) => sum + (weights[id] ?? 0) * (muEff[i] ?? 0),
+-    0,
+-  );
++  const expectedNetReturn = assembly.taxContext
++    ? portfolioNetReturnAfterTaxAndFees(weights, profile, assembly.taxContext.mu, assembly.taxContext.keyRatePercent)
++    : ASSET_ORDER.reduce(
++      (sum, id, i) => sum + (weights[id] ?? 0) * (muEff[i] ?? 0),
++      0,
++    );
+   return {
+     weights,
+     bounds: WEIGHT_BOUNDS,
+diff --git a/src/shared/portfolio-gates-optimizers.ts b/src/shared/portfolio-gates-optimizers.ts
+index c1f40a1..42de68c 100644
+--- a/src/shared/portfolio-gates-optimizers.ts
++++ b/src/shared/portfolio-gates-optimizers.ts
+@@ -47,6 +47,8 @@ const DURATION_RECORD = Object.fromEntries(
+   ASSET_ORDER.map((id, i) => [id, DURATIONS[i] ?? 0]),
+ ) as Record<AssetClassId, number>;
+ 
++import type { MuByClass } from "./portfolio-mu";
++
+ export interface GateEvalInputs {
+   profile: RiskProfileInput;
+   context: GatesContext;
+@@ -58,6 +60,8 @@ export interface GateEvalInputs {
+   optimizationWindowLabelRu?: string;
+   validationWindowLabelRu?: string;
+   dataAxisStatus?: GateStatus;
++  /** TD-41: μ model + key rate for the accurate 363-ФЗ G2. */
++  taxContext?: { mu: MuByClass; keyRatePercent: number };
+ }
+ 
+ /** Full G1–G8 report for one candidate weight vector. */
+@@ -94,6 +98,7 @@ export function evaluatePortfolioGates(
+     annualVols: volsFromSigma(context.calmSigma),
+     muNet,
+     riskBudget,
++    ...(deps.taxContext ? { taxContext: deps.taxContext } : {}),
+     ...(deps.validationWindowMode ? { validationWindowMode: deps.validationWindowMode } : {}),
+     ...(deps.optimizationWindowLabelRu ? { optimizationWindowLabelRu: deps.optimizationWindowLabelRu } : {}),
+     ...(deps.validationWindowLabelRu ? { validationWindowLabelRu: deps.validationWindowLabelRu } : {}),
+diff --git a/src/shared/portfolio-gates-run.ts b/src/shared/portfolio-gates-run.ts
+index 214fd91..5d539e8 100644
+--- a/src/shared/portfolio-gates-run.ts
++++ b/src/shared/portfolio-gates-run.ts
+@@ -14,6 +14,7 @@ import {
+   riskFreeForwardNet,
+ } from "./portfolio-mu";
+ import { computeOptimizerReturnTarget, deriveRiskProfile } from "./portfolio-profile";
++import { effectiveMuVectorForProfile } from "./portfolio-tax-bridge";
+ import {
+   contextFor,
+   liveObservations,
+@@ -108,8 +109,10 @@ export function runGates(request: GatesRunRequest): GatesRunResult {
+     keyRatePercent,
+     reinvest: request.reinvest,
+   });
+-  const muNet = muNetVector(buildExpectedReturns(muInputs));
+-  const muEff = muNet.map((value) => value - profile.feeDrag);
++  const mu = buildExpectedReturns(muInputs);
++  const muNet = muNetVector(mu);
++  // TD-41: эффективная μ после 363-ФЗ (прогрессия/ИИС-3/льгота вкладов) + feeDrag.
++  const muEff = effectiveMuVectorForProfile(profile, mu, keyRatePercent);
+   const riskFreeNet = riskFreeForwardNet(muInputs);
+   const maxFeasibleNetEff = maxOverCappedSimplex(muEff, boundsVectors());
+   const derivedRisk = deriveRiskProfile(profile, riskFreeNet, maxFeasibleNetEff);
+@@ -124,6 +127,7 @@ export function runGates(request: GatesRunRequest): GatesRunResult {
+     derivedRisk,
+     dMax,
+     mode,
++    taxContext: { mu, keyRatePercent },
+     ...contextLabels(context, dataAxisFor(request.history)),
+   };
+   return {
+diff --git a/src/shared/portfolio-rebalance-basket.ts b/src/shared/portfolio-rebalance-basket.ts
+new file mode 100644
+index 0000000..25cd9cb
+--- /dev/null
++++ b/src/shared/portfolio-rebalance-basket.ts
+@@ -0,0 +1,131 @@
++/**
++ * @fileoverview Basket execution for rebalance buy-orders (Batch 3 §3.4): split abstract
++ * buy-orders into basket legs, round to whole lots, park the remainder in residual cash.
++ */
++
++import { ASSET_ORDER } from "./advisor-order";
++import type { AssetClassId } from "./advisor-types";
++import type { RebalanceOrder, RebalancePlanCore } from "./portfolio-rebalance";
++
++const FEE_RATE = 0.0005;
++
++export interface BasketLeg {
++  secid: string;
++  market: string;
++  weight: number;
++  priceRub: number;
++  lotSize: number;
++  title: string;
++}
++
++export interface Basket {
++  assetClass: AssetClassId;
++  legs: BasketLeg[];
++}
++
++const round2 = (value: number): number => Math.round(value * 100) / 100;
++
++/**
++ * Splits each abstract buy-order into whole-lot basket legs; the undeployable remainder
++ * (rounding + sub-lot dust) is returned separately and must be folded into residualCashRub.
++ * Sell orders pass through untouched.
++ */
++export function resolveBuyOrdersToBasket(
++  plan: RebalancePlanCore,
++  baskets: Map<AssetClassId, Basket>,
++): { orders: RebalanceOrder[]; residualRub: number; skipped: string[] } {
++  const orders: RebalanceOrder[] = [];
++  let residualRub = 0;
++  const skipped: string[] = [];
++  for (const order of plan.orders) {
++    if (order.side === "sell") {
++      orders.push(order);
++      continue;
++    }
++    const basket = baskets.get(order.assetClass);
++    if (!basket || basket.legs.length === 0) {
++      skipped.push(`${order.assetClass}: нет корзины исполнения`);
++      residualRub += order.amountRub + order.feeRub;
++      continue;
++    }
++    const totalWeight = basket.legs.reduce((sum, leg) => sum + leg.weight, 0) || 1;
++    let deployed = 0;
++    let feeTotal = 0;
++    basket.legs.forEach((leg, legIndex) => {
++      const isLast = legIndex === basket.legs.length - 1;
++      const targetLegRub = isLast
++        ? order.amountRub - deployed
++        : order.amountRub * (leg.weight / totalWeight);
++      const lotCost = Math.max(1e-9, leg.priceRub * Math.max(1, leg.lotSize));
++      const lotsCount = Math.floor(targetLegRub / lotCost);
++      if (lotsCount <= 0) return;
++      const quantity = lotsCount * Math.max(1, leg.lotSize);
++      const actualAmount = round2(quantity * leg.priceRub);
++      const feeRub = round2(actualAmount * FEE_RATE);
++      deployed += actualAmount + feeRub;
++      feeTotal += feeRub;
++      orders.push({
++        lotId: null,
++        accountType: order.accountType,
++        assetClass: order.assetClass,
++        secid: leg.secid,
++        side: "buy",
++        quantity,
++        amountRub: actualAmount,
++        estimatedTaxRub: 0,
++        feeRub,
++        reason: order.reason,
++        warnings: order.warnings,
++      });
++    });
++    residualRub += Math.max(0, order.amountRub + order.feeRub - deployed);
++    if (deployed <= 0) {
++      skipped.push(`${order.assetClass}: сумма покупки меньше 1 лота`);
++    }
++    void feeTotal;
++  }
++  return { orders, residualRub, skipped };
++}
++
++/** Basket per class from open lots (grouped by secid) or the default basket with quotes. */
++export function resolveBaskets(
++  lots: Array<{ assetClass: AssetClassId; secid: string; priceRub: number }>,
++  defaults: Map<AssetClassId, Basket>,
++): Map<AssetClassId, Basket> {
++  const baskets = new Map<AssetClassId, Basket>();
++  const grouped = new Map<AssetClassId, Map<string, { secid: string; priceRub: number }>>();
++  for (const lot of lots) {
++    if (!(lot.priceRub > 0) || !lot.secid) continue;
++    let bySecid = grouped.get(lot.assetClass);
++    if (!bySecid) {
++      bySecid = new Map();
++      grouped.set(lot.assetClass, bySecid);
++    }
++    const existing = bySecid.get(lot.secid);
++    if (existing) {
++      // Средняя цена по классу: докупка выравнивает позиции, а не усредняет случайно.
++      const count = bySecid.size;
++      existing.priceRub = round2((existing.priceRub * count + lot.priceRub) / (count + 1));
++    } else {
++      bySecid.set(lot.secid, { secid: lot.secid, priceRub: lot.priceRub });
++    }
++  }
++  for (const id of ASSET_ORDER) {
++    const bySecid = grouped.get(id);
++    if (!bySecid || bySecid.size === 0) {
++      const fallback = defaults.get(id);
++      if (fallback) baskets.set(id, fallback);
++      continue;
++    }
++    const legs: BasketLeg[] = [...bySecid.values()].map((entry) => ({
++      secid: entry.secid,
++      market: "lot",
++      weight: 1 / bySecid.size,
++      priceRub: entry.priceRub,
++      lotSize: 1,
++      title: entry.secid,
++    }));
++    baskets.set(id, { assetClass: id, legs });
++  }
++  return baskets;
++}
+diff --git a/src/shared/portfolio-tax-bridge.ts b/src/shared/portfolio-tax-bridge.ts
+new file mode 100644
+index 0000000..c927a80
+--- /dev/null
++++ b/src/shared/portfolio-tax-bridge.ts
+@@ -0,0 +1,101 @@
++/**
++ * @fileoverview Bridge between the canonical gate engine and the 363-ФЗ tax calculator
++ * (TD-41, Batch 3 §3.3). Pure functions, no DOM.
++ */
++
++import { ASSET_ORDER } from "./advisor-order";
++import { calcAdvisorTax } from "./advisor-tax";
++import type { Allocation, AdvisorInputs, Iis3TermInput } from "./advisor-types";
++import type { MuByClass } from "./portfolio-mu";
++import type { RiskProfileInput } from "./portfolio-types";
++
++const PERCENT = 100;
++const LINEAR_FALLBACK_EPS = 1e-12;
++const KEEP_FACTOR_MAX = 2;
++
++/** Profile-level IIS-3 inputs (optional; defaults keep legacy policies intact). */
++export interface ProfileTaxOptions {
++  iisRub: number;
++  iisOpenYear?: number;
++  maxKeyRatePercent: number;
++}
++
++export function profileTaxOptions(profile: RiskProfileInput): ProfileTaxOptions {
++  return {
++    iisRub: Math.max(0, profile.iisRub ?? 0),
++    iisOpenYear: profile.iisOpenYear,
++    maxKeyRatePercent: Math.max(0, profile.maxKeyRatePercent ?? 0),
++  };
++}
++
++/** Tax options from AdvisorInputs for the advisor tab pipeline. */
++export function taxOptionsFromInputs(inputs: AdvisorInputs): ProfileTaxOptions {
++  return {
++    iisRub: Math.max(0, inputs.iisRub ?? 0),
++    iisOpenYear: inputs.iisOpenYear,
++    maxKeyRatePercent: Math.max(0, inputs.maxKeyRateOfYearPercent),
++  };
++}
++
++function iisTerm(profile: RiskProfileInput, options: ProfileTaxOptions): Iis3TermInput | undefined {
++  if (options.iisRub <= 0 || options.iisOpenYear === undefined) return undefined;
++  // Каноническая семантика calcAdvisorTax: horizonYears — остаток горизонта плана
++  // от базового года asOfDate; льгота ИИС-3 проверяется на закрытии плана.
++  return {
++    openYear: options.iisOpenYear,
++    horizonYears: Math.max(0, Math.floor(profile.horizonYears)),
++  };
++}
++
++/** Accurate net portfolio return after 363-ФЗ tax and fees (fraction per year). */
++export function portfolioNetReturnAfterTaxAndFees(
++  weights: Record<string, number>,
++  profile: RiskProfileInput,
++  mu: MuByClass,
++  keyRatePercent: number,
++): number {
++  const capital = profile.capitalRub;
++  if (!(capital > 0)) {
++    return ASSET_ORDER.reduce(
++      (sum, id) => sum + (weights[id] ?? 0) * (mu[id].muNet - profile.feeDrag),
++      0,
++    );
++  }
++  const options = profileTaxOptions(profile);
++  const allocation = {} as Allocation;
++  for (const id of ASSET_ORDER) allocation[id] = (weights[id] ?? 0) * PERCENT;
++  const tax = calcAdvisorTax(
++    allocation,
++    capital,
++    options.maxKeyRatePercent > 0 ? options.maxKeyRatePercent : keyRatePercent,
++    mu,
++    options.iisRub,
++    profile.expectedInflation,
++    iisTerm(profile, options),
++  );
++  return tax.netIncomeRub / capital - profile.feeDrag;
++}
++
++/**
++ * Linear μ_eff approximation for the LP (Min-CVaR, maxOverCappedSimplex, G7): the
++ * accurate-vs-linear ratio at reference weights scales μ_net uniformly, feeDrag on top.
++ */
++export function effectiveMuVectorForProfile(
++  profile: RiskProfileInput,
++  mu: MuByClass,
++  keyRatePercent: number,
++  referenceWeights?: Record<string, number>,
++): number[] {
++  const equal: Record<string, number> = {};
++  for (const id of ASSET_ORDER) equal[id] = 1 / ASSET_ORDER.length;
++  const weights = referenceWeights ?? equal;
++  const linear = ASSET_ORDER.reduce(
++    (sum, id) => sum + (weights[id] ?? 0) * (mu[id].muNet - profile.feeDrag),
++    0,
++  );
++  const accurate = portfolioNetReturnAfterTaxAndFees(weights, profile, mu, keyRatePercent);
++  const keepFactor = linear > LINEAR_FALLBACK_EPS
++    ? Math.max(0, Math.min(KEEP_FACTOR_MAX, accurate / linear))
++    : 1;
++  return ASSET_ORDER.map((id) => mu[id].muNet * keepFactor - profile.feeDrag);
++}
+diff --git a/src/shared/portfolio-types.ts b/src/shared/portfolio-types.ts
+index 3192216..c27a4e1 100644
+--- a/src/shared/portfolio-types.ts
++++ b/src/shared/portfolio-types.ts
+@@ -37,6 +37,12 @@ export interface RiskProfileInput {
+   /** Buffer before stop, fraction > 0 (default 0.02). */
+   dBuffer: number;
+   targetTerminalCapitalRub?: number;
++  /** TD-41: сумма на ИИС-3, ₽ (0 = весь капитал на БС). Опционально для старых политик. */
++  iisRub?: number;
++  /** TD-41: год открытия ИИС-3; с iisRub > 0 включает проверку срока через calcAdvisorTax. */
++  iisOpenYear?: number;
++  /** TD-41: максимальная ключевая ставка года, % — льгота вкладов 1 млн × maxKeyRate. */
++  maxKeyRatePercent?: number;
+   asOfDate: string;
+   maxDurationYears: number;
+   maxFxShare: number;
+diff --git a/src/shared/portfolio-walkforward-candidates.ts b/src/shared/portfolio-walkforward-candidates.ts
+new file mode 100644
+index 0000000..9a25f99
+--- /dev/null
++++ b/src/shared/portfolio-walkforward-candidates.ts
+@@ -0,0 +1,55 @@
++/**
++ * @fileoverview Ready-made Min-CVaR walk-forward candidate (Batch 3 §3.5): solves the
++ * cutting-plane LP strictly on `trainRows` passed by walkForwardOos — no look-ahead.
++ */
++
++import { ASSET_ORDER } from "./advisor-order";
++import { boundsVectors, marketDurationVector } from "./portfolio-presets";
++import type { Matrix } from "./portfolio-matrix";
++import { solveMinCvar } from "./portfolio-optimizer";
++import type { WalkCandidate } from "./portfolio-walkforward";
++import type { Weights } from "./portfolio-types";
++
++export interface MinCvarCandidateParams {
++  name?: string;
++  /** Профильный порог доходности (μ_net, годовые); 0 — чистый Min-CVaR без цели. */
++  rTarget?: number;
++  /** Потолок рыночной дюрации (годы). */
++  dMax?: number;
++  /** Ограничение FX-доли (замещающие облигации), доля. */
++  maxFxShare?: number;
++  /** ALM-пол ликвидности: w_money_market + w_bank_deposits ≥ floor. */
++  almFloor?: number;
++}
++
++/** Deterministic Min-CVaR candidate: solve(mu, sigma, trainRows) on the training slice. */
++export function createMinCvarWalkCandidate(params: MinCvarCandidateParams = {}): WalkCandidate {
++  return {
++    name: params.name ?? "min_cvar",
++    solve: (mu: number[], _sigma: Matrix, trainRows?: number[][]): Weights => {
++      const scenarios = trainRows ?? [];
++      if (scenarios.length === 0) {
++        // Без обучающих сценариев честнее вернуть равные веса, чем решать LP на пустоте.
++        const equal = {} as Weights;
++        for (const id of ASSET_ORDER) equal[id] = 1 / ASSET_ORDER.length;
++        return equal;
++      }
++      const solution = solveMinCvar(scenarios, mu, params.rTarget ?? 0, marketDurationVector(), params.dMax ?? 1.5, boundsVectors(), {
++        ...(params.maxFxShare !== undefined ? { maxFxShare: params.maxFxShare } : {}),
++        ...(params.almFloor !== undefined ? { almFloor: params.almFloor } : {}),
++      });
++      return solution.weights;
++    },
++  };
++}
++
++/** Полуоборот |w_new − w_old|/2 — утилита для тестов и отчётности по обороту. */
++export function turnoverOf(weights: Weights, previous: Weights): number {
++  return ASSET_ORDER.reduce(
++    (sum, id) => sum + Math.abs((weights[id] ?? 0) - (previous[id] ?? 0)), 0,
++  ) / 2;
++}
++
++export function weightsSum(weights: Weights): number {
++  return ASSET_ORDER.reduce((sum, id) => sum + (weights[id] ?? 0), 0);
++}
+diff --git a/src/shared/portfolio-walkforward.ts b/src/shared/portfolio-walkforward.ts
+index acec589..e681b01 100644
+--- a/src/shared/portfolio-walkforward.ts
++++ b/src/shared/portfolio-walkforward.ts
+@@ -15,19 +15,31 @@ import { ASSET_ORDER } from "./advisor-portfolio";
+ import type { AssetClassId } from "./advisor-types";
+ import { dot, type Matrix } from "./portfolio-matrix";
+ import { ledoitWolfShrinkage } from "./portfolio-shrinkage";
++import { deflatedSharpeRatio, sampleMoments } from "./portfolio-dsr";
++
++export { deflatedSharpeRatio, sampleMoments } from "./portfolio-dsr";
++
++function mean(values: number[]): number {
++  return values.reduce((a, b) => a + b, 0) / values.length;
++}
++
++function stdev(values: number[], mu: number): number {
++  if (values.length < 2) return 0;
++  const variance = values.reduce((a, b) => a + (b - mu) ** 2, 0) / (values.length - 1);
++  return Math.sqrt(variance);
++}
+ import type { Weights } from "./portfolio-types";
+ 
+ export const WF_TRAIN_DAYS_MIN = 252;
+ export const WF_STEP_DAYS = 63;
+ const ANNUALIZATION_DAYS = 252;
+-const EULER_MASCHERONI = 0.577_215_664_9;
+ 
+ export const ONE_CRISIS_NOTE_RU =
+   "Выборка: 5 лет дневных рядов, один кризис (2022); длиннее — данные не позволяют.";
+ 
+ export interface WalkCandidate {
+   name: string;
+-  solve: (mu: number[], sigma: Matrix) => Weights;
++  solve: (mu: number[], sigma: Matrix, trainRows?: number[][]) => Weights;
+ }
+ 
+ export interface WalkForwardCandidateStat {
+@@ -38,6 +50,10 @@ export interface WalkForwardCandidateStat {
+   sharpeAnnual: number;
+   maxDrawdown: number;
+   deflatedSharpe: number;
++  /** Среднегодовой односторонний оборот на ребалансировках (доля). */
++  annualTurnover: number;
++  /** Применённая издержка ребалансировки, б.п. за одну сторону. */
++  costBps: number;
+ }
+ 
+ export interface WalkForwardResult {
+@@ -49,98 +65,7 @@ export interface WalkForwardResult {
+   noteRu: string;
+ }
+ 
+-function normalCdf(x: number): number {
+-  // Abramowitz–Stegun 7.1.26 erf approximation, |eps| < 1.5e-7.
+-  const sign = x < 0 ? -1 : 1;
+-  const z = Math.abs(x) / Math.SQRT2;
+-  const t = 1 / (1 + 0.327_591_1 * z);
+-  const erf = 1 - (((((1.061_405_429 * t - 1.453_152_027) * t) + 1.421_413_741) * t
+-    - 0.284_496_736) * t + 0.254_829_592) * t * Math.exp(-z * z);
+-  return 0.5 * (1 + sign * erf);
+-}
+ 
+-/** Acklam's rational approximation of the standard normal inverse CDF. */
+-function normalInv(p: number): number {
+-  const a = [-3.969_683_028_665_376e1, 2.209_460_984_205_1e2, -2.759_285_104_469_687e2,
+-    1.383_577_518_672_69e2, -3.066_479_806_614_716e1, 2.506_628_277_459_239];
+-  const b = [-5.447_609_879_822_406e1, 1.615_858_368_580_409e2, -1.556_989_798_598_876e2,
+-    6.680_131_188_126_196e1, -1.328_068_155_288_572e1];
+-  const c = [-7.784_894_002_430_293e-3, -3.223_964_580_411_365e-1, -2.400_758_277_161_838,
+-    -2.549_732_539_343_734, 4.374_664_141_464_968, 2.938_163_982_982_83e1,
+-    2.710_930_762_038_433e2, 5.833_724_385_815_731e2];
+-  const d = [7.784_695_709_041_462e-3, 3.224_671_290_700_398e-1, 2.445_134_137_142_996,
+-    3.754_408_661_907_416];
+-  const pLow = 0.024_25;
+-  if (p < pLow) {
+-    const q = Math.sqrt(-2 * Math.log(p));
+-    return (((((c[0]! * q + c[1]!) * q + c[2]!) * q + c[3]!) * q + c[4]!) * q + c[5]!)
+-      / ((((d[0]! * q + d[1]!) * q + d[2]!) * q + d[3]!) * q + 1);
+-  }
+-  if (p <= 1 - pLow) {
+-    const q = p - 0.5;
+-    const r = q * q;
+-    return (((((a[0]! * r + a[1]!) * r + a[2]!) * r + a[3]!) * r + a[4]!) * r + a[5]!) * q
+-      / (((((b[0]! * r + b[1]!) * r + b[2]!) * r + b[3]!) * r + b[4]!) * r + 1);
+-  }
+-  const q = Math.sqrt(-2 * Math.log(1 - p));
+-  return -(((((c[0]! * q + c[1]!) * q + c[2]!) * q + c[3]!) * q + c[4]!) * q + c[5]!)
+-    / ((((d[0]! * q + d[1]!) * q + d[2]!) * q + d[3]!) * q + 1);
+-}
+-
+-/**
+- * DSR: probability that the true Sharpe exceeds zero after accounting for
+- * `trials` tried configurations and the variance of their Sharpe estimates.
+- * `sr`/`nObs` are daily-frequency OOS values. For a single trial SR0 = 0.
+- * `kurt` is raw kurtosis (3 for a normal distribution), not excess — Bailey &
+- * López de Prado (2014), eq. 2: 1 − skew·SR + ((kurt − 1)/4)·SR².
+- */
+-export function deflatedSharpeRatio(
+-  sr: number,
+-  nObs: number,
+-  trials: number,
+-  trialsSharpeVar = 0,
+-  skew = 0,
+-  kurt = 3,
+-): number {
+-  if (!Number.isFinite(sr) || nObs < 2) return 0;
+-  let sr0 = 0;
+-  if (trials >= 2 && trialsSharpeVar > 0) {
+-    const m = trials;
+-    const gamma = EULER_MASCHERONI;
+-    sr0 = Math.sqrt(trialsSharpeVar)
+-      * ((1 - gamma) * normalInv(1 - 1 / m) + gamma * normalInv(1 - 1 / (m * Math.E)));
+-  }
+-  const inside = 1 - skew * sr + ((kurt - 1) / 4) * sr * sr;
+-  if (!(inside > 1e-12)) return 0;
+-  const denom = Math.sqrt(inside);
+-  return normalCdf(((sr - sr0) * Math.sqrt(nObs - 1)) / denom);
+-}
+-
+-export function sampleMoments(values: number[]): { skew: number; kurt: number } {
+-  if (values.length < 4) return { skew: 0, kurt: 3 };
+-  const mu = mean(values);
+-  const sd = stdev(values, mu);
+-  if (sd <= 1e-12) return { skew: 0, kurt: 3 };
+-  let m3 = 0;
+-  let m4 = 0;
+-  for (const x of values) {
+-    const z = (x - mu) / sd;
+-    const z2 = z * z;
+-    m3 += z2 * z;
+-    m4 += z2 * z2;
+-  }
+-  return { skew: m3 / values.length, kurt: m4 / values.length };
+-}
+-
+-function mean(values: number[]): number {
+-  return values.reduce((a, b) => a + b, 0) / values.length;
+-}
+-
+-function stdev(values: number[], mu: number): number {
+-  if (values.length < 2) return 0;
+-  const variance = values.reduce((a, b) => a + (b - mu) ** 2, 0) / (values.length - 1);
+-  return Math.sqrt(variance);
+-}
+ 
+ function maxDrawdown(series: number[]): number {
+   let value = 1;
+@@ -166,6 +91,11 @@ export interface WalkForwardOptions {
+   dates?: string[];
+   /** Дневной безрисковый ряд (по умолчанию series.money_market, если передан; иначе 0). */
+   riskFreeSeries?: number[];
++  /**
++   * Издержка ребалансировки на шаге, б.п. за одну сторону (дефолт 10 ≈ комиссия
++   * + полспреда); 0 воспроизводит старый режим без издержек.
++   */
++  rebalanceCostBps?: number;
+ }
+ 
+ function resolveAnnualization(
+@@ -208,6 +138,8 @@ function buildCandidateStat(
+       sharpeAnnual: srDaily * Math.sqrt(obsPerYear),
+       maxDrawdown: maxDrawdown(oos),
+       deflatedSharpe: 0,
++      annualTurnover: 0,
++      costBps: 0,
+     },
+     srDaily,
+     excess,
+@@ -232,7 +164,11 @@ export function walkForwardOos(
+   });
+ 
+   const oosByCandidate = candidates.map(() => [] as number[]);
++  const turnoverByCandidate = candidates.map(() => 0);
++  const costBps = opts.rebalanceCostBps ?? 10;
+   let steps = 0;
++  // Дрейф весов свой у каждого кандидата — чужие дрейфы не являются их оборотом.
++  const driftedByCandidate: Array<number[] | null> = candidates.map(() => null);
+   for (let t = train; t < total; t += step) {
+     const next = Math.min(t + step, total);
+     const trainRows: number[][] = [];
+@@ -240,9 +176,28 @@ export function walkForwardOos(
+     const mu = cols.map((col) => mean(col.slice(0, t)));
+     const sigma = ledoitWolfShrinkage(trainRows).ledoitWolf;
+     for (let ci = 0; ci < candidates.length; ci += 1) {
+-      const weights = candidates[ci]!.solve(mu, sigma);
++      const weights = candidates[ci]!.solve(mu, sigma, trainRows);
++      const w = ASSET_ORDER.map((id) => weights[id] ?? 0);
++      // §3.5: издержка ребалансировки — полуоборот от дрейфовавших весов к новым,
++      // списывается мультипликативно в первый день шага. Первый шаг — без входного оборота.
++      const drifted = driftedByCandidate[ci];
++      let cost = 0;
++      if (drifted) {
++        const turnover = drifted.reduce(
++          (sum, value, j) => sum + Math.abs((w[j] ?? 0) - (value ?? 0)), 0,
++        ) / 2;
++        turnoverByCandidate[ci]! += turnover;
++        cost = turnover * (costBps / 10_000);
++      }
+       for (let i = t; i < next; i += 1) {
+-        oosByCandidate[ci]!.push(dot(ASSET_ORDER.map((id) => weights[id] ?? 0), cols.map((col) => col[i]!)));
++        const row = cols.map((col) => col[i]!);
++        const gross = dot(w, row);
++        const net = i === t && cost > 0 ? (1 + gross) * (1 - cost) - 1 : gross;
++        oosByCandidate[ci]!.push(net);
++        const rp = 1 + gross;
++        if (rp > 1e-9) {
++          driftedByCandidate[ci] = w.map((weight, j) => (weight * (1 + (row[j] ?? 0))) / rp);
++        }
+       }
+     }
+     steps += 1;
+@@ -254,17 +209,23 @@ export function walkForwardOos(
+   const rfOos = rfCol ? rfCol.slice(train, train + oosLen) : null;
+   const { years, obsPerYear } = resolveAnnualization(opts.dates, total, train, oosLen);
+ 
+-  const built = oosByCandidate.map((oos, ci) =>
+-    buildCandidateStat(candidates[ci]!.name, oos, rfOos, years, obsPerYear));
++  const built = oosByCandidate.map((oos, ci) => {
++    const entry = buildCandidateStat(candidates[ci]!.name, oos, rfOos, years, obsPerYear);
++    entry.stat.annualTurnover = Number((
++      turnoverByCandidate[ci]! / Math.max(years, 1e-6)
++    ).toFixed(4));
++    entry.stat.costBps = costBps;
++    return entry;
++  });
+   const n = built[0]?.stat.oosObservations ?? 0;
+   const trialSharpes = built.map((b) => b.srDaily);
+   const varSr = trialSharpes.length >= 2
+     ? trialSharpes.reduce((a, s) => a + (s - mean(trialSharpes)) ** 2, 0) / (trialSharpes.length - 1)
+     : 0;
+-  built.forEach(({ stat, srDaily, excess }) => {
+-    const moments = sampleMoments(excess);
+-    stat.deflatedSharpe = Number(deflatedSharpeRatio(
+-      srDaily, n, candidates.length, varSr, moments.skew, moments.kurt,
++  built.forEach((entry) => {
++    const moments = sampleMoments(entry.excess);
++    entry.stat.deflatedSharpe = Number(deflatedSharpeRatio(
++      entry.srDaily, n, candidates.length, varSr, moments.skew, moments.kurt,
+     ).toFixed(4));
+   });
+   return {
+@@ -275,4 +236,4 @@ export function walkForwardOos(
+     candidates: built.map((b) => b.stat),
+     noteRu: ONE_CRISIS_NOTE_RU,
+   };
+-}
++}
+\ No newline at end of file
