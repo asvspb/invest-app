@@ -84,12 +84,16 @@ export const INITIAL_CHART_OPTIONS = {
   },
 } as const;
 
+/** Длина риски делений шкалы. Внутренний отступ плашек оси = fontSize/12 × tickLength,
+ *  поэтому ею же задаётся запас слева от значения в белой плашке кроссхейра (LWC 5.4). */
+const AXIS_TICK_LENGTH = 9;
+
 /** Только визуальные токены темы; структурные опции — в INITIAL_CHART_OPTIONS. */
 function axesOptions(t: ChartTheme) {
   return {
     layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: t.textColor },
     grid: { vertLines: { color: t.gridColor }, horzLines: { color: t.gridColor } },
-    rightPriceScale: { borderColor: t.borderColor, mode: PriceScaleMode.Normal },
+    rightPriceScale: { borderColor: t.borderColor, mode: PriceScaleMode.Normal, tickLength: AXIS_TICK_LENGTH },
     leftPriceScale: { mode: PriceScaleMode.Normal },
     timeScale: { borderColor: t.borderColor },
     // Crosshair lines and axis label plates from tokens: readable in both themes.
