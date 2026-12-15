@@ -92,6 +92,7 @@ export function useChartDrawings({ api, el, ticker, barDates, tf }: DrawingCompo
     draft.value = [];
     cursor.value = null;
     tool.value = null;
+    if (error.value === ERROR_TEXT.place) error.value = ""; // подсказка про клик мимо — гаснет вместе с инструментом
   }
 
   async function create(points: DrawingPoint[]): Promise<void> {
@@ -115,7 +116,8 @@ export function useChartDrawings({ api, el, ticker, barDates, tf }: DrawingCompo
     const kind = tool.value;
     const local = localPoint(event, el.value);
     const point = local ? pointAt(local.x, local.y) : null;
-    if (!kind || !local || !point) return;
+    if (!kind || !local) return;
+    if (!point) { error.value = ERROR_TEXT.place; return; } // цена ≤ 0 или вне шкалы дат
     const points = [...draft.value, point];
     if (points.length >= DRAWING_TOOL_POINTS[kind]) void create(points);
     else { draft.value = points; autoScroll.begin(local.x); }
@@ -159,7 +161,10 @@ export function useChartDrawings({ api, el, ticker, barDates, tf }: DrawingCompo
     if (!box) return;
     const x = event.clientX - box.left;
     const y = event.clientY - box.top;
-    if (!insidePlot(x, y)) return;
+    if (!insidePlot(x, y)) {
+      if (tool.value) error.value = ERROR_TEXT.place;
+      return;
+    }
     if (tool.value) {
       place(event);
       return;

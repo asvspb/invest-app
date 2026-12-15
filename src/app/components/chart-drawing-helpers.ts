@@ -16,6 +16,8 @@ import type { ChartRenderApi } from "./useChartRender";
 export const ERROR_TEXT = {
   load: "не удалось загрузить разметку",
   save: "не удалось сохранить разметку — нужен доступ на запись",
+  /** Клик при активном инструменте за пределами цен (ниже нуля, шкала, панели RS/OBV). */
+  place: "точка не поставлена: кликайте в основном поле графика, выше нулевой линии",
 } as const;
 
 const TOKENS = { line: "--color-fetch", handle: "--color-warning", text: "--color-text-muted" };
