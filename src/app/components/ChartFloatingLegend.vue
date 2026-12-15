@@ -114,19 +114,21 @@ watch(() => props.ticker, () => { infoOpen.value = false; });
         <span v-if="formatVolume(candle.volume)" class="tv-muted">V {{ formatVolume(candle.volume) }}</span>
       </template>
       <span v-else-if="loading">Загрузка котировок…</span>
-      <div v-if="infoOpen" class="tv-info-popover" data-testid="chart-instrument-info">
-        <div class="tv-info-head">
-          <strong>{{ info.title }}</strong>
-          <button type="button" class="tv-info-close" aria-label="Закрыть описание"
-            @click="infoOpen = false">×</button>
-        </div>
-        <p>{{ info.description }}</p>
-      </div>
     </div>
     <div v-if="indicators.length" class="tv-legend-plate">
       <span v-for="item in indicators" :key="item.label">
         <span :style="{ color: item.color }">{{ item.label }}</span>
         {{ item.value === null ? "—" : formatDecimal(item.value) }}</span>
+    </div>
+    <!-- Вне плашек: у плашек backdrop-filter создаёт свой stacking-контекст,
+         и поповер изнутри плашки перекрывался следующей плашкой индикаторов. -->
+    <div v-if="infoOpen" class="tv-info-popover" data-testid="chart-instrument-info">
+      <div class="tv-info-head">
+        <strong>{{ info.title }}</strong>
+        <button type="button" class="tv-info-close" aria-label="Закрыть описание"
+          @click="infoOpen = false">×</button>
+      </div>
+      <p>{{ info.description }}</p>
     </div>
   </div>
 </template>
