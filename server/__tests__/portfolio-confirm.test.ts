@@ -4,7 +4,7 @@ import { applyPortfolioSchema } from "../portfolio-schema";
 import {
   confirmRebalance,
   type Representative,
-} from "../portfolio-rebalance";
+} from "../portfolio-rebalance-confirm";
 import { StoreError } from "../portfolio-errors";
 import { createLot } from "../portfolio-store";
 
