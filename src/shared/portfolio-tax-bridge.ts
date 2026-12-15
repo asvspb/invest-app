@@ -89,13 +89,16 @@ export function effectiveMuVectorForProfile(
   const equal: Record<string, number> = {};
   for (const id of ASSET_ORDER) equal[id] = 1 / ASSET_ORDER.length;
   const weights = referenceWeights ?? equal;
-  const linear = ASSET_ORDER.reduce(
-    (sum, id) => sum + (weights[id] ?? 0) * (mu[id].muNet - profile.feeDrag),
+  // §3.3 (P1): keepFactor считается ДО вычета feeDrag — иначе на referenceWeights
+  // Σ w·μ_eff = M·(A−f)/(M−f) − f ≠ A, систематическое смещение f·(A−M)/(M−f).
+  const linearPreFee = ASSET_ORDER.reduce(
+    (sum, id) => sum + (weights[id] ?? 0) * mu[id].muNet,
     0,
   );
   const accurate = portfolioNetReturnAfterTaxAndFees(weights, profile, mu, keyRatePercent);
-  const keepFactor = linear > LINEAR_FALLBACK_EPS
-    ? Math.max(0, Math.min(KEEP_FACTOR_MAX, accurate / linear))
+  const accuratePreFee = accurate + profile.feeDrag;
+  const keepFactor = linearPreFee > LINEAR_FALLBACK_EPS
+    ? Math.max(0, Math.min(KEEP_FACTOR_MAX, accuratePreFee / linearPreFee))
     : 1;
   return ASSET_ORDER.map((id) => mu[id].muNet * keepFactor - profile.feeDrag);
 }

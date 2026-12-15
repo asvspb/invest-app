@@ -105,6 +105,19 @@ describe("TD-41 §3.3: portfolio-tax-bridge", () => {
     expect(sumLarge).toBeCloseTo(accurate, 2);
   });
 
+  it("P1-регрессия: keepFactor без двойного feeDrag — точное тождество на referenceWeights", () => {
+    const large = { ...baseProfile(40_000_000) };  // feeDrag = 0.003 > 0
+    const plan = weightsOf(PLAN_V2_SHARES as Record<string, number>);
+    const vector = effectiveMuVectorForProfile(large, mu, 14, plan);
+    const accurate = portfolioNetReturnAfterTaxAndFees(plan, large, mu, 14);
+    const sum = ASSET_ORDER.reduce(
+      (acc, id) => acc + (plan[id] ?? 0) * (vector[ASSET_ORDER.indexOf(id)] ?? 0),
+      0,
+    );
+    // До фикса: Σ w·μ_eff = M·(A−f)/(M−f) − f ≠ A (смещение f·(A−M)/(M−f)).
+    expect(sum).toBeCloseTo(accurate, 9);
+  });
+
   it("runGates (клиент) и точный G2 согласованы: G2 на 40 млн ниже, чем на 5 млн", () => {
     const g2Of = (capitalRub: number, iisRub?: number, iisOpenYear?: number): number => {
       const result = runGates({

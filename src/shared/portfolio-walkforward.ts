@@ -189,16 +189,20 @@ export function walkForwardOos(
         turnoverByCandidate[ci]! += turnover;
         cost = turnover * (costBps / 10_000);
       }
+      // §3.5 (P0): дрейф весов накапливается внутри шага — иначе на следующем
+      // ребалансе учитывается только последний день и оборот занижен.
+      let curW = [...w];
       for (let i = t; i < next; i += 1) {
         const row = cols.map((col) => col[i]!);
-        const gross = dot(w, row);
+        const gross = dot(curW, row);
         const net = i === t && cost > 0 ? (1 + gross) * (1 - cost) - 1 : gross;
         oosByCandidate[ci]!.push(net);
         const rp = 1 + gross;
-        if (rp > 1e-9) {
-          driftedByCandidate[ci] = w.map((weight, j) => (weight * (1 + (row[j] ?? 0))) / rp);
+        if (rp > 0) {
+          curW = curW.map((weight, j) => (weight * (1 + (row[j] ?? 0))) / rp);
         }
       }
+      driftedByCandidate[ci] = curW;
     }
     steps += 1;
   }

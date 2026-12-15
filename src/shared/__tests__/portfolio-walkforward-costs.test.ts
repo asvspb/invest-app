@@ -89,6 +89,30 @@ describe("Батч 3 §3.5: издержки и Min-CVaR в OOS walk-forward", (
     expect(minCvar.oosObservations).toBe(63 * 4);
   });
 
+  it("P0-регрессия: дрейф накапливается внутри шага — turnover следующего ребаланса = 0.10", () => {
+    // Статические [0.5, 0.5, 0…]; первый OOS-день +50 % по money_market:
+    // дрейф → [0.60, 0.40]; остальные дни 0. До фикса drifted затирался от
+    // исходного w каждый день → turnover был 0 вместо 0.10.
+    const train = 5;
+    const step = 2;
+    const total = train + step * 2; // 9 наблюдений, 2 шага ребалансировки
+    const series = {} as Record<AssetClassId, number[]>;
+    for (const id of ASSET_ORDER) series[id] = new Array<number>(total).fill(0);
+    series.money_market![train] = 0.5;
+    const candidate: WalkCandidate = {
+      name: "static_half",
+      solve: () => Object.fromEntries(
+        ASSET_ORDER.map((id, i) => [id, i <= 1 ? 0.5 : 0]),
+      ) as Weights,
+    };
+    const result = walkForwardOos(series, [candidate], {
+      trainDaysMin: train, stepDays: step, rebalanceCostBps: 20,
+    });
+    const s = result.candidates[0]!;
+    const years = (result.totalDays - train) / 252;
+    expect(s.annualTurnover * years).toBeCloseTo(0.10, 8);
+  });
+
   it("turnoverOf: полуоборот |w_new − w_old|/2", () => {
     const a = Object.fromEntries(ASSET_ORDER.map((id) => [id, 0])) as Weights;
     const b = Object.fromEntries(ASSET_ORDER.map((id) => [id, id === "money_market" ? 1 : 0])) as Weights;

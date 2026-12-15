@@ -38,6 +38,16 @@ export function createMinCvarWalkCandidate(params: MinCvarCandidateParams = {}):
         ...(params.maxFxShare !== undefined ? { maxFxShare: params.maxFxShare } : {}),
         ...(params.almFloor !== undefined ? { almFloor: params.almFloor } : {}),
       });
+      // Недостижимый LP возвращает fallback-точку — она валидна (симплекс, в границах),
+      // но по ТЗ при feasible === false откатываемся на равные веса.
+      const sum = ASSET_ORDER.reduce((acc, id) => acc + (solution.weights[id] ?? 0), 0);
+      const valid = solution.feasible
+        && Number.isFinite(sum) && Math.abs(sum - 1) < 1e-6;
+      if (!valid) {
+        const equal = {} as Weights;
+        for (const id of ASSET_ORDER) equal[id] = 1 / ASSET_ORDER.length;
+        return equal;
+      }
       return solution.weights;
     },
   };

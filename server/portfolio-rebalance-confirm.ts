@@ -239,6 +239,9 @@ export function confirmRebalance(db: Database.Database, input: ConfirmInput): vo
       }
       // §3.4: ордера корзины приходят с конкретным secid и целым количеством лотов.
       const isBasketOrder = order.quantity > 0 && order.secid;
+      if (isBasketOrder && !(order.amountRub > 0)) {
+        throw new StoreError(400, "buy amountRub must be positive");
+      }
       let secid: string;
       let title: string;
       let quantity: number;
