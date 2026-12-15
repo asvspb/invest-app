@@ -19,7 +19,7 @@ vi.mock("../db", () => ({ getDb: () => holder.db }));
 vi.mock("../market-history", () => ({ readHistoryRows: () => [], STORED_SERIES_IDS: [] }));
 vi.mock("../portfolio-valuation", () => ({
   getValuation: async () => ({
-    lots: [{ lotId: 1, priceRub: 100_000 }],
+    lots: [{ lotId: 1, priceRub: 1_000 }],
     byClass: {
       corporate_bonds: { share: 1 },
     },
@@ -29,8 +29,10 @@ vi.mock("../portfolio-valuation", () => ({
 vi.mock("../portfolio-prices", () => ({
   fetchSecurityQuote: async (secid: string) => (
     secid === "SU26242RMFS6"
-      ? { shortName: "ОФЗ 26242", price: 100, faceValue: 1_000 }
-      : null
+      ? { shortName: "ОФЗ 26242", price: 100, faceValue: 1_000, lotSize: 1 }
+      : secid === "LQDT"
+        ? { shortName: "LQDT", price: 1.5, faceValue: 1, lotSize: 1 }
+        : null
   ),
 }));
 vi.mock("../../src/shared/portfolio-gates-run", () => ({

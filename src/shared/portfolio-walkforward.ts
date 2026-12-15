@@ -15,19 +15,31 @@ import { ASSET_ORDER } from "./advisor-portfolio";
 import type { AssetClassId } from "./advisor-types";
 import { dot, type Matrix } from "./portfolio-matrix";
 import { ledoitWolfShrinkage } from "./portfolio-shrinkage";
+import { deflatedSharpeRatio, sampleMoments } from "./portfolio-dsr";
+
+export { deflatedSharpeRatio, sampleMoments } from "./portfolio-dsr";
+
+function mean(values: number[]): number {
+  return values.reduce((a, b) => a + b, 0) / values.length;
+}
+
+function stdev(values: number[], mu: number): number {
+  if (values.length < 2) return 0;
+  const variance = values.reduce((a, b) => a + (b - mu) ** 2, 0) / (values.length - 1);
+  return Math.sqrt(variance);
+}
 import type { Weights } from "./portfolio-types";
 
 export const WF_TRAIN_DAYS_MIN = 252;
 export const WF_STEP_DAYS = 63;
 const ANNUALIZATION_DAYS = 252;
-const EULER_MASCHERONI = 0.577_215_664_9;
 
 export const ONE_CRISIS_NOTE_RU =
   "Выборка: 5 лет дневных рядов, один кризис (2022); длиннее — данные не позволяют.";
 
 export interface WalkCandidate {
   name: string;
-  solve: (mu: number[], sigma: Matrix) => Weights;
+  solve: (mu: number[], sigma: Matrix, trainRows?: number[][]) => Weights;
 }
 
 export interface WalkForwardCandidateStat {
@@ -38,6 +50,10 @@ export interface WalkForwardCandidateStat {
   sharpeAnnual: number;
   maxDrawdown: number;
   deflatedSharpe: number;
+  /** Среднегодовой односторонний оборот на ребалансировках (доля). */
+  annualTurnover: number;
+  /** Применённая издержка ребалансировки, б.п. за одну сторону. */
+  costBps: number;
 }
 
 export interface WalkForwardResult {
@@ -49,98 +65,7 @@ export interface WalkForwardResult {
   noteRu: string;
 }
 
-function normalCdf(x: number): number {
-  // Abramowitz–Stegun 7.1.26 erf approximation, |eps| < 1.5e-7.
-  const sign = x < 0 ? -1 : 1;
-  const z = Math.abs(x) / Math.SQRT2;
-  const t = 1 / (1 + 0.327_591_1 * z);
-  const erf = 1 - (((((1.061_405_429 * t - 1.453_152_027) * t) + 1.421_413_741) * t
-    - 0.284_496_736) * t + 0.254_829_592) * t * Math.exp(-z * z);
-  return 0.5 * (1 + sign * erf);
-}
 
-/** Acklam's rational approximation of the standard normal inverse CDF. */
-function normalInv(p: number): number {
-  const a = [-3.969_683_028_665_376e1, 2.209_460_984_205_1e2, -2.759_285_104_469_687e2,
-    1.383_577_518_672_69e2, -3.066_479_806_614_716e1, 2.506_628_277_459_239];
-  const b = [-5.447_609_879_822_406e1, 1.615_858_368_580_409e2, -1.556_989_798_598_876e2,
-    6.680_131_188_126_196e1, -1.328_068_155_288_572e1];
-  const c = [-7.784_894_002_430_293e-3, -3.223_964_580_411_365e-1, -2.400_758_277_161_838,
-    -2.549_732_539_343_734, 4.374_664_141_464_968, 2.938_163_982_982_83e1,
-    2.710_930_762_038_433e2, 5.833_724_385_815_731e2];
-  const d = [7.784_695_709_041_462e-3, 3.224_671_290_700_398e-1, 2.445_134_137_142_996,
-    3.754_408_661_907_416];
-  const pLow = 0.024_25;
-  if (p < pLow) {
-    const q = Math.sqrt(-2 * Math.log(p));
-    return (((((c[0]! * q + c[1]!) * q + c[2]!) * q + c[3]!) * q + c[4]!) * q + c[5]!)
-      / ((((d[0]! * q + d[1]!) * q + d[2]!) * q + d[3]!) * q + 1);
-  }
-  if (p <= 1 - pLow) {
-    const q = p - 0.5;
-    const r = q * q;
-    return (((((a[0]! * r + a[1]!) * r + a[2]!) * r + a[3]!) * r + a[4]!) * r + a[5]!) * q
-      / (((((b[0]! * r + b[1]!) * r + b[2]!) * r + b[3]!) * r + b[4]!) * r + 1);
-  }
-  const q = Math.sqrt(-2 * Math.log(1 - p));
-  return -(((((c[0]! * q + c[1]!) * q + c[2]!) * q + c[3]!) * q + c[4]!) * q + c[5]!)
-    / ((((d[0]! * q + d[1]!) * q + d[2]!) * q + d[3]!) * q + 1);
-}
-
-/**
- * DSR: probability that the true Sharpe exceeds zero after accounting for
- * `trials` tried configurations and the variance of their Sharpe estimates.
- * `sr`/`nObs` are daily-frequency OOS values. For a single trial SR0 = 0.
- * `kurt` is raw kurtosis (3 for a normal distribution), not excess — Bailey &
- * López de Prado (2014), eq. 2: 1 − skew·SR + ((kurt − 1)/4)·SR².
- */
-export function deflatedSharpeRatio(
-  sr: number,
-  nObs: number,
-  trials: number,
-  trialsSharpeVar = 0,
-  skew = 0,
-  kurt = 3,
-): number {
-  if (!Number.isFinite(sr) || nObs < 2) return 0;
-  let sr0 = 0;
-  if (trials >= 2 && trialsSharpeVar > 0) {
-    const m = trials;
-    const gamma = EULER_MASCHERONI;
-    sr0 = Math.sqrt(trialsSharpeVar)
-      * ((1 - gamma) * normalInv(1 - 1 / m) + gamma * normalInv(1 - 1 / (m * Math.E)));
-  }
-  const inside = 1 - skew * sr + ((kurt - 1) / 4) * sr * sr;
-  if (!(inside > 1e-12)) return 0;
-  const denom = Math.sqrt(inside);
-  return normalCdf(((sr - sr0) * Math.sqrt(nObs - 1)) / denom);
-}
-
-export function sampleMoments(values: number[]): { skew: number; kurt: number } {
-  if (values.length < 4) return { skew: 0, kurt: 3 };
-  const mu = mean(values);
-  const sd = stdev(values, mu);
-  if (sd <= 1e-12) return { skew: 0, kurt: 3 };
-  let m3 = 0;
-  let m4 = 0;
-  for (const x of values) {
-    const z = (x - mu) / sd;
-    const z2 = z * z;
-    m3 += z2 * z;
-    m4 += z2 * z2;
-  }
-  return { skew: m3 / values.length, kurt: m4 / values.length };
-}
-
-function mean(values: number[]): number {
-  return values.reduce((a, b) => a + b, 0) / values.length;
-}
-
-function stdev(values: number[], mu: number): number {
-  if (values.length < 2) return 0;
-  const variance = values.reduce((a, b) => a + (b - mu) ** 2, 0) / (values.length - 1);
-  return Math.sqrt(variance);
-}
 
 function maxDrawdown(series: number[]): number {
   let value = 1;
@@ -166,6 +91,11 @@ export interface WalkForwardOptions {
   dates?: string[];
   /** Дневной безрисковый ряд (по умолчанию series.money_market, если передан; иначе 0). */
   riskFreeSeries?: number[];
+  /**
+   * Издержка ребалансировки на шаге, б.п. за одну сторону (дефолт 10 ≈ комиссия
+   * + полспреда); 0 воспроизводит старый режим без издержек.
+   */
+  rebalanceCostBps?: number;
 }
 
 function resolveAnnualization(
@@ -208,6 +138,8 @@ function buildCandidateStat(
       sharpeAnnual: srDaily * Math.sqrt(obsPerYear),
       maxDrawdown: maxDrawdown(oos),
       deflatedSharpe: 0,
+      annualTurnover: 0,
+      costBps: 0,
     },
     srDaily,
     excess,
@@ -232,7 +164,11 @@ export function walkForwardOos(
   });
 
   const oosByCandidate = candidates.map(() => [] as number[]);
+  const turnoverByCandidate = candidates.map(() => 0);
+  const costBps = opts.rebalanceCostBps ?? 10;
   let steps = 0;
+  // Дрейф весов свой у каждого кандидата — чужие дрейфы не являются их оборотом.
+  const driftedByCandidate: Array<number[] | null> = candidates.map(() => null);
   for (let t = train; t < total; t += step) {
     const next = Math.min(t + step, total);
     const trainRows: number[][] = [];
@@ -240,9 +176,28 @@ export function walkForwardOos(
     const mu = cols.map((col) => mean(col.slice(0, t)));
     const sigma = ledoitWolfShrinkage(trainRows).ledoitWolf;
     for (let ci = 0; ci < candidates.length; ci += 1) {
-      const weights = candidates[ci]!.solve(mu, sigma);
+      const weights = candidates[ci]!.solve(mu, sigma, trainRows);
+      const w = ASSET_ORDER.map((id) => weights[id] ?? 0);
+      // §3.5: издержка ребалансировки — полуоборот от дрейфовавших весов к новым,
+      // списывается мультипликативно в первый день шага. Первый шаг — без входного оборота.
+      const drifted = driftedByCandidate[ci];
+      let cost = 0;
+      if (drifted) {
+        const turnover = drifted.reduce(
+          (sum, value, j) => sum + Math.abs((w[j] ?? 0) - (value ?? 0)), 0,
+        ) / 2;
+        turnoverByCandidate[ci]! += turnover;
+        cost = turnover * (costBps / 10_000);
+      }
       for (let i = t; i < next; i += 1) {
-        oosByCandidate[ci]!.push(dot(ASSET_ORDER.map((id) => weights[id] ?? 0), cols.map((col) => col[i]!)));
+        const row = cols.map((col) => col[i]!);
+        const gross = dot(w, row);
+        const net = i === t && cost > 0 ? (1 + gross) * (1 - cost) - 1 : gross;
+        oosByCandidate[ci]!.push(net);
+        const rp = 1 + gross;
+        if (rp > 1e-9) {
+          driftedByCandidate[ci] = w.map((weight, j) => (weight * (1 + (row[j] ?? 0))) / rp);
+        }
       }
     }
     steps += 1;
@@ -254,17 +209,23 @@ export function walkForwardOos(
   const rfOos = rfCol ? rfCol.slice(train, train + oosLen) : null;
   const { years, obsPerYear } = resolveAnnualization(opts.dates, total, train, oosLen);
 
-  const built = oosByCandidate.map((oos, ci) =>
-    buildCandidateStat(candidates[ci]!.name, oos, rfOos, years, obsPerYear));
+  const built = oosByCandidate.map((oos, ci) => {
+    const entry = buildCandidateStat(candidates[ci]!.name, oos, rfOos, years, obsPerYear);
+    entry.stat.annualTurnover = Number((
+      turnoverByCandidate[ci]! / Math.max(years, 1e-6)
+    ).toFixed(4));
+    entry.stat.costBps = costBps;
+    return entry;
+  });
   const n = built[0]?.stat.oosObservations ?? 0;
   const trialSharpes = built.map((b) => b.srDaily);
   const varSr = trialSharpes.length >= 2
     ? trialSharpes.reduce((a, s) => a + (s - mean(trialSharpes)) ** 2, 0) / (trialSharpes.length - 1)
     : 0;
-  built.forEach(({ stat, srDaily, excess }) => {
-    const moments = sampleMoments(excess);
-    stat.deflatedSharpe = Number(deflatedSharpeRatio(
-      srDaily, n, candidates.length, varSr, moments.skew, moments.kurt,
+  built.forEach((entry) => {
+    const moments = sampleMoments(entry.excess);
+    entry.stat.deflatedSharpe = Number(deflatedSharpeRatio(
+      entry.srDaily, n, candidates.length, varSr, moments.skew, moments.kurt,
     ).toFixed(4));
   });
   return {

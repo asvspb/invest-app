@@ -1,6 +1,6 @@
 /**
  * @fileoverview Request parsing and buy-instrument lookup for rebalance routes
- * (split from portfolio-rebalance.ts to keep both modules under the size limit).
+ * (Batch 3 §3.4: basket execution instead of a single representative ticker).
  */
 
 import { isRecord } from "./http";
@@ -10,19 +10,55 @@ import { fetchSecurityQuote, type MarketKind } from "./portfolio-prices";
 import type { listLots } from "./portfolio-store";
 import { ASSET_ORDER } from "../src/shared/advisor-portfolio";
 import type { RebalanceOrder } from "../src/shared/portfolio-rebalance";
+import type { Basket, BasketLeg } from "../src/shared/portfolio-rebalance-basket";
 import type { AssetClassId } from "../src/shared/advisor-types";
-
-export const DEFAULT_INSTRUMENTS: Partial<Record<AssetClassId, { secid: string; market: MarketKind }>> = {
-  money_market: { secid: "LQDT", market: "shares" },
-  index_equities: { secid: "TMOS", market: "shares" },
-  gold: { secid: "GLDRUB_TOM", market: "currency" },
-  ofz_pd_ladder: { secid: "SU26242RMFS6", market: "bonds" },
-};
 
 export interface Representative {
   secid: string;
   title: string;
   priceRub: number;
+}
+
+/** §3.4: покупка корзиной ног вместо одного тикера; веса — доли суммы покупки. */
+const DEFAULT_BASKET_DEFS: Partial<Record<AssetClassId, Array<{ secid: string; market: MarketKind; weight: number }>>> = {
+  money_market: [{ secid: "LQDT", market: "shares", weight: 1 }],
+  ofz_pd_ladder: [
+    { secid: "SU26242RMFS6", market: "bonds", weight: 0.5 },
+    { secid: "SU26239RMFS2", market: "bonds", weight: 0.5 },
+  ],
+  index_equities: [
+    { secid: "TMOS", market: "shares", weight: 0.5 },
+    { secid: "EQMX", market: "shares", weight: 0.5 },
+  ],
+  gold: [{ secid: "GLDRUB_TOM", market: "currency", weight: 1 }],
+};
+
+export function defaultBasketClasses(): AssetClassId[] {
+  return Object.keys(DEFAULT_BASKET_DEFS) as AssetClassId[];
+}
+
+/** Resolves default baskets with live quotes and lot sizes; legs without quotes are dropped. */
+export async function defaultBaskets(): Promise<Map<AssetClassId, Basket>> {
+  const baskets = new Map<AssetClassId, Basket>();
+  for (const [classId, defs] of Object.entries(DEFAULT_BASKET_DEFS) as Array<[AssetClassId, NonNullable<typeof DEFAULT_BASKET_DEFS[AssetClassId]>]>) {
+    const legs: BasketLeg[] = [];
+    for (const def of defs) {
+      const quote = await fetchSecurityQuote(def.secid, def.market);
+      if (!quote) continue;
+      const face = quote.faceValue ?? 1_000;
+      const priceRub = def.market === "bonds" ? (face * quote.price) / 100 : quote.price;
+      legs.push({
+        secid: def.secid,
+        market: def.market,
+        weight: def.weight,
+        priceRub,
+        lotSize: quote.lotSize,
+        title: quote.shortName ?? def.secid,
+      });
+    }
+    if (legs.length > 0) baskets.set(classId, { assetClass: classId, legs });
+  }
+  return baskets;
 }
 
 export function mskToday(): string {
@@ -84,6 +120,7 @@ export function planOrder(value: unknown): RebalanceOrder {
   };
 }
 
+/** Legacy single-representative lookup — fallback for buy orders without secid/quantity. */
 export async function representativesFor(
   lots: ReturnType<typeof listLots>,
   valuation: Awaited<ReturnType<typeof getValuation>>,
@@ -93,14 +130,6 @@ export async function representativesFor(
     if (map.has(lot.asset_class)) continue;
     const priced = valuation.lots.find((item) => item.lotId === lot.id);
     map.set(lot.asset_class, { secid: lot.secid, title: lot.title, priceRub: priced?.priceRub ?? lot.avg_buy_price });
-  }
-  for (const [id, instrument] of Object.entries(DEFAULT_INSTRUMENTS)) {
-    if (map.has(id) || !instrument) continue;
-    const quote = await fetchSecurityQuote(instrument.secid, instrument.market);
-    if (!quote) continue;
-    const face = quote.faceValue ?? 1_000;
-    const priceRub = instrument.market === "bonds" ? (face * quote.price) / 100 : quote.price;
-    map.set(id, { secid: instrument.secid, title: quote.shortName ?? instrument.secid, priceRub });
   }
   return map;
 }

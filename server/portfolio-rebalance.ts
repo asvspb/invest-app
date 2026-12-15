@@ -17,8 +17,9 @@ import {
   verifyPlanForConfirm,
 } from "./portfolio-plan-cache";
 import {
-  DEFAULT_INSTRUMENTS,
   calendarDue,
+  defaultBasketClasses,
+  defaultBaskets,
   mskToday,
   parseCashRub,
   parseWeights,
@@ -26,6 +27,11 @@ import {
   representativesFor,
   type Representative,
 } from "./portfolio-rebalance-inputs";
+import {
+  resolveBuyOrdersToBasket,
+  resolveBaskets,
+  type Basket,
+} from "../src/shared/portfolio-rebalance-basket";
 import { listLots, listPolicies } from "./portfolio-store";
 import { getValuation } from "./portfolio-valuation";
 import { readHistoryRows } from "./market-history";
@@ -96,25 +102,47 @@ export function confirmRebalance(db: Database.Database, input: ConfirmInput): vo
         );
         continue;
       }
-      const representative = input.representatives.get(order.assetClass);
-      if (!representative) {
-        throw new StoreError(400, `no instrument to buy for ${order.assetClass}; load a lot first`);
+      // §3.4: ордера корзины приходят с конкретным secid и целым количеством лотов.
+      const isBasketOrder = order.quantity > 0 && order.secid;
+      let secid: string;
+      let title: string;
+      let quantity: number;
+      let priceRub: number;
+      let amountRub = order.amountRub;
+      let feeRub = order.feeRub;
+      if (isBasketOrder) {
+        secid = order.secid;
+        title = `Ребаланс: ${order.secid}`;
+        quantity = order.quantity;
+        priceRub = quantity > 0 ? Math.max(1e-9, order.amountRub / order.quantity) : 1;
+      } else {
+        // Legacy-фолбэк для тестов/старых клиентов: абстрактная покупка по representative.
+        const representative = input.representatives.get(order.assetClass);
+        if (!representative) {
+          throw new StoreError(400, `no instrument to buy for ${order.assetClass}; load a lot first`);
+        }
+        secid = representative.secid;
+        title = `Ребаланс: ${representative.title}`;
+        quantity = order.amountRub / Math.max(1e-9, representative.priceRub);
+        priceRub = representative.priceRub;
+        void amountRub; void feeRub;
+        amountRub = order.amountRub;
+        feeRub = order.feeRub;
       }
-      const quantity = order.amountRub / Math.max(1e-9, representative.priceRub);
       const info = db.prepare(
         "INSERT INTO portfolio_lots (account_type, asset_class, secid, title, quantity,"
         + " avg_buy_price, buy_date, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'open')",
       ).run(
-        order.accountType, order.assetClass, representative.secid,
-        `Ребаланс: ${representative.title}`, quantity, representative.priceRub, input.today,
+        order.accountType, order.assetClass, secid,
+        title, quantity, priceRub, input.today,
       );
       db.prepare(
         "INSERT INTO portfolio_transactions (lot_id, ts, kind, account_type, secid, quantity,"
         + " amount_rub, tax_rub, fee_rub, policy_version_id, reason)"
         + " VALUES (?, ?, 'buy', ?, ?, ?, ?, 0, ?, ?, 'rebalance')",
       ).run(
-        Number(info.lastInsertRowid), now, order.accountType, representative.secid, quantity,
-        order.amountRub, order.feeRub, input.policyVersionId,
+        Number(info.lastInsertRowid), now, order.accountType, secid, quantity,
+        amountRub, feeRub, input.policyVersionId,
       );
     }
     db.prepare(
@@ -161,17 +189,29 @@ export function registerPortfolioRebalanceRoutes(app: Express): void {
         purchasableClasses: [
           ...new Set([
             ...lots.map((lot) => lot.assetClass),
-            ...Object.keys(DEFAULT_INSTRUMENTS) as AssetClassId[],
+            ...defaultBasketClasses(),
           ]),
         ],
       });
+      // §3.4: исполнение корзиной + целые лоты ДО gatesAfter и снимка плана.
+      const baskets: Map<AssetClassId, Basket> = await defaultBaskets();
+      const resolved = resolveBuyOrdersToBasket(plan, resolveBaskets(lots, baskets));
+      const basketPlan = {
+        ...plan,
+        orders: resolved.orders,
+        residualCashRub: Math.round((plan.residualCashRub + resolved.residualRub) * 100) / 100,
+      };
+      const violations = resolved.skipped.length > 0
+        ? [...plan.violations, ...resolved.skipped]
+        : plan.violations;
+      const fullPlan = { ...basketPlan, violations, feasible: violations.length === 0 };
       const history = assembleHistoryMatrix(readHistoryRows(), buildPresetFallback(), {
         today: mskToday(),
         days: 1250,
       });
       const gatesAfter = runGates({
         mode: "express",
-        weights: plan.after,
+        weights: fullPlan.after,
         profile,
         keyRatePercent: policy.anchor_key_rate,
         history,
@@ -182,14 +222,14 @@ export function registerPortfolioRebalanceRoutes(app: Express): void {
         createdAt: Date.now(),
         policyVersionId: policy.id,
         lotsHash: computeLotsHash(rawLots, policy.id),
-        orders: plan.orders,
+        orders: fullPlan.orders,
         gatesAfterStatus: gatesAfter.report.overallStatus,
-        feasible: plan.feasible,
+        feasible: fullPlan.feasible,
       });
       res.json({
         planId,
         policyVersionId: policy.id,
-        ...plan,
+        ...fullPlan,
         gatesAfter: gatesAfter.report,
         disclaimerRu: PLAN_DISCLAIMER_RU,
       });

@@ -214,7 +214,7 @@ export async function getValuation(refresh = false): Promise<ValuationResponse> 
           quote = {
             secid, market: "currency", boardId: "CBR", shortName: "Золото, учётная цена ЦБ",
             price: gold.price, live: false, asOf: gold.asOf, faceValue: null,
-            faceUnit: "SUR", priceSource: "cbr_metal",
+            lotSize: 1, faceUnit: "SUR", priceSource: "cbr_metal",
           };
         }
       }

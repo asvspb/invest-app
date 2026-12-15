@@ -19,6 +19,8 @@ export interface SecurityQuote {
   live: boolean;
   asOf: string;
   faceValue: number | null;
+  /** ISS LOTSIZE (default 1): instruments trade in whole multiples of this. */
+  lotSize: number;
   /** ISS FACEUNIT, e.g. "SUR", "USD", "EUR", "CNY". */
   faceUnit: string;
   /** ISS DURATION in days (bonds); null for non-bond instruments. */
@@ -145,6 +147,7 @@ async function fetchQuoteForMarket(secid: string, market: MarketKind): Promise<S
       live: live !== null,
       asOf,
       faceValue: num(item.row.FACEVALUE),
+      lotSize: Math.max(1, Math.round(num(item.row.LOTSIZE) ?? 1)),
       faceUnit: resolveQuoteCurrency(market, item.row.FACEUNIT, item.row.CURRENCYID),
       durationDays: num(item.md.DURATION) ?? num(item.row.DURATION),
     };

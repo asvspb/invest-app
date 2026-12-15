@@ -18,6 +18,7 @@ const quote = (overrides: Partial<SecurityQuote> = {}): SecurityQuote => ({
   live: false,
   asOf: "2026-12-02",
   faceValue: 1_000,
+  lotSize: 1,
   faceUnit: "SUR",
   ...overrides,
 });
