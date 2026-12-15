@@ -1,0 +1,22 @@
+/* Состояния фида «Графика»: вращение иконки «Обновить» при фоновом
+   ревалидейте (revalidating) и спокойный бейдж «Кеш» при stale.
+   Вынесено из chart-workspace.css (лимит 300 строк, ТЗ SWR Шаг 0 п. 3). */
+
+.tv-rail-btn.tv-rail-spinning svg {
+  animation: tv-feed-spin 2s linear infinite;
+}
+
+@keyframes tv-feed-spin {
+  to { transform: rotate(360deg); }
+}
+
+.tv-cache-badge {
+  font-size: 11px;
+  line-height: 1;
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  padding: 3px 8px;
+  cursor: default;
+  user-select: none;
+}

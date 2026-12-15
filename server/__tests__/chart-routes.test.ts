@@ -194,8 +194,15 @@ describe("chart-routes", () => {
     expect(first.status).toBe(200);
     expect(first.body.seriesKind).toBe("line");
     expect(first.body.unit).toBe("%");
-    const points = first.body.points as Array<{ date: string; close: number }>;
-    expect(points.at(-1)?.close).toBeCloseTo(17.27);
+    // SWR: первый запрос отдаёт stored мгновенно (revalidating:true) и греет
+    // кеш в фоне; свежие бары появляются после завершения фонового фетчера.
+    expect(first.body.revalidating).toBe(true);
+    await vi.waitFor(() => {
+      const fresh = db.prepare(
+        "SELECT COUNT(*) AS n FROM chart_candles_daily WHERE ticker = 'RU10Y' AND abs(close - 17.27) < 0.01",
+      ).get() as { n: number };
+      expect(fresh.n).toBeGreaterThan(0);
+    });
     const callsAfterFirst = zcycCalls;
 
     const second = await callRoute(app, "/api/chart?ticker=RU05Y&tf=D");

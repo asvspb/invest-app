@@ -25,7 +25,7 @@ import ChartBacktestDrawer from "./ChartBacktestDrawer.vue";
 import { buildLegendIndicators, buildToasts, legendCandleOf, rsWindowsText as rsWindowsTextOf, type Toast } from "./chart-view-model";
 import { loadCandleStyle, loadMaStyles, saveCandleStyle, saveMaStyles } from "./chart-styles-storage";
 
-const { ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, lagDays, seriesKind, unit, refresh, rsPoints, benchCandles, ensureBenchmark } = useChartData();
+const { ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, revalidating, lagDays, seriesKind, unit, refresh, rsPoints, benchCandles, ensureBenchmark } = useChartData();
 const isMoexShareNow = computed(() => /\.TQBR$/.test(ticker.value));
 const signalsOpen = ref(false);
 const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, supertrend, donchian, bb, mansfield, signalReport, signalVerdict } =
@@ -217,7 +217,7 @@ watch(chartInput, (input) => {
       :flags="flags" :verdict="signalVerdict"
       :ma-styles="maStyles" @update:ma-style="updateMaStyle" @patch="patch"
       v-model:custom-error="customError" :loading="loading" :source="source"
-      :cached="cached" :stale="stale" :lag-days="lagDays" :last-trade-date="lastBarDate" :next-poll-at="nextPollAt" :quote-lane="quoteLane" :bar-updated-at="barUpdatedAt"
+      :cached="cached" :stale="stale" :revalidating="revalidating" :lag-days="lagDays" :last-trade-date="lastBarDate" :next-poll-at="nextPollAt" :quote-lane="quoteLane" :bar-updated-at="barUpdatedAt"
       @refresh="refresh(true)" />
     <div class="tv-body">
       <div class="tv-stage">

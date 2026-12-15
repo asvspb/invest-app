@@ -169,7 +169,9 @@ describe("chart-feed: ожидаемый торговый день", () => {
   });
 
   it("отставание считается в торговых днях", () => {
-    expect(tradeDayLag("IMOEX", "2026-12-11")).toBe(0);
-    expect(tradeDayLag("IMOEX", "2026-12-09")).toBe(2);
+    // Явный now: тест не зависит от системной даты (пятница 2026-12-11 после закрытия).
+    const now = new Date("2026-12-11T20:00:00Z");
+    expect(tradeDayLag("IMOEX", "2026-12-11", now)).toBe(0);
+    expect(tradeDayLag("IMOEX", "2026-12-09", now)).toBe(2);
   });
 });

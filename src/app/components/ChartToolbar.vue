@@ -37,6 +37,8 @@ const props = defineProps<{
   source: string;
   cached: boolean;
   stale: boolean;
+  /** Фоновое обновление провайдером идёт — иконка «Обновить» мягко вращается. */
+  revalidating: boolean;
   /** Unix-мс следующего планового опроса живых котировок (0 — не запланирован). */
   nextPollAt: number;
   /** Полоса тикера («fast»/«slow») и момент реального обновления бара сервером. */
@@ -216,7 +218,12 @@ const timerFace = computed((): { offset: number; handX: number; handY: number; f
             @click="selectProvider(p.value)">{{ p.label }}</button>
         </div>
       </div>
-      <button type="button" class="tv-rail-btn" :disabled="loading" aria-label="Обновить" title="Обновить"
+      <!-- stale && !revalidating — спокойный индикатор «Кеш»: показана история из БД. -->
+      <span v-if="stale && !revalidating && sourceText(source)" class="tv-cache-badge"
+        :title="`Показан кеш, последний бар ${lastTradeDate || 'нет данных'}; «Обновить» — синхронное обновление`">Кеш</span>
+      <button type="button" class="tv-rail-btn" :class="{ 'tv-rail-spinning': revalidating }"
+        :disabled="loading" :aria-busy="revalidating || undefined"
+        :title="revalidating ? 'Обновляется в фоне…' : 'Обновить'" aria-label="Обновить"
         @click="emit('refresh')">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

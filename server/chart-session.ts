@@ -4,9 +4,19 @@
  */
 
 import { isExternalTicker } from "./external-candles";
-import { isCbrChartTicker } from "./chart-cbr";
+import { CBR_ZCYC_BACKFILL_DAYS, isCbrChartTicker, isCbrZcycTicker } from "./chart-cbr";
 
 const MS_PER_DAY = 86_400_000;
+/** Глубина первичной загрузки дневной истории: хватает и для D, и для W/M/Y. */
+const BACKFILL_DAYS = 2000;
+/** Перекрытие хвоста: последний бар мог быть не закрыт — переписываем его. */
+const TAIL_OVERLAP_DAYS = 3;
+/**
+ * Tolerance for the backfill check: the first trading candle of a window that
+ * starts on a weekend or a holiday falls a few calendar days after the window
+ * start. Without this gap every TTL expiry would re-download the whole window.
+ */
+const BACKFILL_GAP_DAYS = 7;
 /** MOEX публикует дневной бар вечером МСК (16:00 UTC), CME/ICE — ночью (22:30 UTC). */
 const MOEX_CLOSE_MINUTES = 16 * 60;
 const US_FUTURES_CLOSE_MINUTES = 22 * 60 + 30;
@@ -50,4 +60,54 @@ export function tradeDayLag(ticker: string, lastTradeDate: string | null, now: D
     lag += 1;
   }
   return lag;
+}
+
+/**
+ * Глубина первичной загрузки по тикеру: у КБД ЦБ своя (3 года) — историю глубже
+ * догружает фоновая задача, а не клиентский запрос.
+ */
+export function backfillDaysFor(ticker: string): number {
+  return isCbrZcycTicker(ticker) ? CBR_ZCYC_BACKFILL_DAYS : BACKFILL_DAYS;
+}
+
+/** Start of the requested history window (calendar days back from today). */
+function windowStart(historyDays: number): string {
+  return new Date(Date.now() - historyDays * MS_PER_DAY).toISOString().slice(0, 10);
+}
+
+/** True when the first stored candle reaches the window start (gap tolerance). */
+export function reachesWindow(firstStored: string | null, historyDays: number): boolean {
+  if (!firstStored) return false;
+  const gapStart = new Date(Date.parse(`${windowStart(historyDays)}T00:00:00Z`) + BACKFILL_GAP_DAYS * MS_PER_DAY)
+    .toISOString()
+    .slice(0, 10);
+  return firstStored <= gapStart;
+}
+
+/**
+ * Lower bound of the next fetch: the day after the stored last trade date for
+ * an incremental update, or the window start when the cache does not yet cover
+ * the requested history.
+ *
+ * The stored first candle is a trading day, so it usually falls a few calendar
+ * days after the window start (weekends, holidays). The gap tolerance keeps a
+ * covered window from being re-downloaded in full on every TTL expiry.
+ */
+export function nextFetchFrom(
+  firstStored: string | null,
+  lastStored: string | null,
+  historyDays: number,
+  deepStart: string | null = null,
+): string {
+  const start = windowStart(historyDays);
+  // Глубокая история (индексы MOEX с 1997): вызывающий передаёт её один раз, пока полнота не отмечена.
+  if (deepStart !== null) return deepStart;
+  if (!lastStored) return start;
+  // The cache does not reach far enough back → backfill from the window start.
+  if (!reachesWindow(firstStored, historyDays)) return start;
+  // Хвост с перекрытием: последний бар мог остаться незакрытым — переписываем его.
+  const overlap = new Date(Date.parse(`${lastStored}T00:00:00Z`) - TAIL_OVERLAP_DAYS * MS_PER_DAY)
+    .toISOString()
+    .slice(0, 10);
+  return overlap < start ? start : overlap;
 }

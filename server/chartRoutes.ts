@@ -94,6 +94,7 @@ export function registerChartRoutes(app: Express, db?: Database.Database): void 
         points,
         cached: series.cached,
         stale: series.stale,
+        revalidating: series.revalidating,
         source: series.source,
         lagDays: series.lagDays,
         lastFetchedAt: series.lastFetchedAt,

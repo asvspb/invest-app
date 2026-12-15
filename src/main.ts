@@ -16,6 +16,7 @@ import "./styles/chart-workspace.css";
 import "./styles/chart-drawings.css";
 import "./styles/chart-indicators.css";
 import "./styles/chart-backtest.css";
+import "./styles/chart-feed-state.css";
 import "./styles/ui-polish.css";
 
 import {

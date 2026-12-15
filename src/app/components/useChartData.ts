@@ -1,83 +1,29 @@
 /**
  * @fileoverview Chart data loading: one selected series per timeframe (+ the RS peer
- * for IMOEX/RGBI only) via GET /api/chart.
+ * for IMOEX/RGBI only) via GET /api/chart. Switching instruments renders the
+ * session cache instantly and revalidates in the background
+ * (spec-chart-stale-while-revalidate §2.3).
  */
 
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { relativeStrength, type Candle } from "@shared/indicators";
 import type { ChartSeriesKind, ChartTimeframe, ChartUnit } from "@shared/candles-aggregate";
 import { hasRsPane, rsPeer } from "./chart-tickers";
+import { hasCandlesChanged, REVALIDATE_DELAYS_MS, sessionCacheGet, sessionCacheSet } from "./chart-session-cache";
+import { fetchChart, loadImoexBenchmark, FETCH_TIMEOUT_MS, type ChartResponse } from "./chart-fetch";
 
-const FETCH_TIMEOUT_MS = 30_000;
 /** Пауза перед тихим повтором: провайдер был недоступен, данные могли устареть. */
 const STALE_RETRY_DELAY_MS = 20_000;
-
-/** Calendar days of daily history to request: enough bars for SMA-200 on every tf. */
-const DAYS_BY_TF: Record<ChartTimeframe, number> = { D: 15000, W: 15000, M: 15000, Y: 15000 };
 
 export const ERROR_TEXT = {
   main: "не удалось загрузить данные графика",
   rs: "не удалось загрузить второй индекс для панели относительной силы",
 } as const;
 
-interface ChartResponse {
-  ticker: string;
-  tf: ChartTimeframe;
-  points: Candle[];
-  cached?: boolean;
-  stale?: boolean;
-  source?: string;
-  /** Отставание от последнего ожидаемого торгового дня (в торговых днях). */
-  lagDays?: number;
-  /** Вид ряда: свечи или линия (доходности, курсы). */
-  seriesKind?: ChartSeriesKind;
-  /** Единица значения ("%" — проценты годовых). */
-  unit?: ChartUnit;
-}
-
-async function fetchChart(
-  ticker: string,
-  tf: ChartTimeframe,
-  force: boolean,
-  provider: string,
-  signal: AbortSignal,
-): Promise<ChartResponse> {
-  const suffix = force ? "&refresh=true" : "";
-  const prov = provider !== "auto" ? `&provider=${encodeURIComponent(provider)}` : "";
-  const resp = await fetch(
-    `/api/chart?ticker=${ticker}&tf=${tf}&days=${DAYS_BY_TF[tf]}${suffix}${prov}`,
-    { signal },
-  );
-  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  return (await resp.json()) as ChartResponse;
-}
-
 const TICKER_KEY = "chart-ticker";
 
 /** document-event: чип Pro-сигнала просит график открыть тикер (см. SectorTrafficLight). */
 export const CHART_OPEN_TICKER_EVENT = "chart:open-ticker";
-
-/** RAM-кеш бенчмарка IMOEX на сессию: ключ `${tf}` → агрегированные свечи. */
-const imoexCache = new Map<string, Candle[]>();
-let imoexInFlight: Promise<Candle[]> | null = null;
-
-/** Ленивая загрузка IMOEX (Mansfield RS) через /api/chart: RAM-кеш, мягкий фолбэк. */
-async function loadImoexBenchmark(tf: ChartTimeframe, signal: AbortSignal): Promise<Candle[]> {
-  const cachedCandles = imoexCache.get(tf);
-  if (cachedCandles) return cachedCandles;
-  if (!imoexInFlight) imoexInFlight = fetchChart("IMOEX", tf, false, "auto", signal)
-    .then((resp) => {
-      const rows: Candle[] = resp.points.map((p) => ({ date: p.date, open: p.open, high: p.high, low: p.low, close: p.close, volume: p.volume }));
-      imoexCache.set(tf, rows);
-      return rows;
-    })
-    .catch((reason: unknown) => {
-      console.warn(`Бенчмарк IMOEX недоступен (${String(reason)}) — панель RS деградирует`);
-      return [] as Candle[];
-    })
-    .finally(() => { imoexInFlight = null; });
-  return imoexInFlight;
-}
 
 const TF_KEY = "chart-tf";
 const VALID_TFS = new Set<string>(["D", "W", "M", "Y"]);
@@ -106,6 +52,8 @@ export function useChartData() {
   const source = ref("");
   const cached = ref(false);
   const stale = ref(false);
+  /** Фоновое обновление провайдером идёт — иконка «Обновить» мягко вращается. */
+  const revalidating = ref(false);
   /** Отставание данных в торговых днях: 0 — за последний ожидаемый день. */
   const lagDays = ref(0);
   /** Вид ряда: свечи или линия (доходности ОФЗ, курсы — одно значение на дату). */
@@ -117,6 +65,33 @@ export function useChartData() {
   let requestSeq = 0;
   let staleRetryTimer: ReturnType<typeof setTimeout> | null = null;
   let staleRetryDone = false;
+  let revalidateTimer: ReturnType<typeof setTimeout> | null = null;
+  let revalidateAttempt = 0;
+
+  function clearRevalidateTimer(): void {
+    if (revalidateTimer) {
+      clearTimeout(revalidateTimer);
+      revalidateTimer = null;
+    }
+    revalidateAttempt = 0;
+  }
+
+  /** Ступенчатый re-GET без refresh: фон на сервере мог уже дописать свечи. */
+  function scheduleRevalidate(): void {
+    if (revalidateTimer) return;
+    const delay: number | undefined = REVALIDATE_DELAYS_MS[revalidateAttempt];
+    if (delay === undefined) {
+      // Лестница исчерпана: снимаем флаг и передаём управление тихому повтору.
+      revalidating.value = false;
+      if (stale.value) scheduleStaleRetry();
+      return;
+    }
+    revalidateTimer = setTimeout(() => {
+      revalidateTimer = null;
+      revalidateAttempt += 1;
+      void refresh(false);
+    }, delay);
+  }
 
   function applyResponse(resp: ChartResponse, seq: number): void {
     if (seq !== requestSeq) return; // superseded by a newer request
@@ -126,6 +101,13 @@ export function useChartData() {
     lagDays.value = resp.lagDays ?? 0;
     seriesKind.value = resp.seriesKind ?? "ohlc";
     unit.value = resp.unit ?? "";
+    if (resp.revalidating === true) {
+      revalidating.value = true;
+      scheduleRevalidate();
+      return;
+    }
+    revalidating.value = false;
+    clearRevalidateTimer();
     if (resp.stale === true) {
       // Служебная информация: провайдер не ответил, показан кеш.
       console.info(`Chart ${ticker.value}: провайдер недоступен, показан кеш (${resp.source ?? "?"})`);
@@ -144,47 +126,58 @@ export function useChartData() {
     staleRetryDone = true;
     staleRetryTimer = setTimeout(() => {
       staleRetryTimer = null;
-      void refresh();
+      void refresh(false);
     }, STALE_RETRY_DELAY_MS);
   }
 
-  function applyResult(
-    result: PromiseSettledResult<ChartResponse | null>,
-    target: { value: Candle[] },
-    name: string,
-    seq: number,
-  ): boolean {
+  /** Записывает ответ в сессионный кеш и возвращает его свечи. */
+  function cacheResponse(resp: ChartResponse, name: string): Candle[] {
+    sessionCacheSet(`${name}|${resp.tf}`, { candles: resp.points, peer: [], stale: resp.stale === true });
+    return resp.points;
+  }
+
+  function applyResult(result: PromiseSettledResult<ChartResponse | null>, name: string, seq: number, isMain: boolean): boolean {
     if (result.status === "rejected") {
       console.error(`Chart ${name} failed:`, result.reason);
       return false;
     }
     const resp = result.value;
     if (!resp) return false;
-    target.value = resp.points;
-    if (name === ticker.value) applyResponse(resp, seq);
+    const points = cacheResponse(resp, name);
+    if (isMain && seq === requestSeq && name === ticker.value
+      && candles.value.length > 0 && !hasCandlesChanged(candles.value, points)) {
+      applyResponse(resp, seq); // фон не изменил бары — свечи не трогаем (без setData)
+    } else if (isMain) {
+      candles.value = points;
+      applyResponse(resp, seq);
+    } else if (seq === requestSeq) {
+      peer.value = points;
+    }
     return true;
   }
 
   async function refresh(force = false): Promise<void> {
     const seq = ++requestSeq;
+    if (force) clearRevalidateTimer();
     controller?.abort();
     const ctl = new AbortController();
     controller = ctl;
     const timer = setTimeout(() => {
       if (seq === requestSeq) ctl.abort();
     }, FETCH_TIMEOUT_MS);
-    const withRs = hasRsPane(ticker.value);
+    const reqTicker = ticker.value;
+    const withRs = hasRsPane(reqTicker);
     loading.value = true;
     error.value = "";
     rsError.value = "";
     try {
       const [main, rs] = await Promise.allSettled([
-        fetchChart(ticker.value, tf.value, force, provider.value, ctl.signal),
-        withRs ? fetchChart(rsPeer(ticker.value), tf.value, force, provider.value, ctl.signal) : Promise.resolve(null),
+        fetchChart(reqTicker, tf.value, force, provider.value, ctl.signal),
+        withRs ? fetchChart(rsPeer(reqTicker), tf.value, force, provider.value, ctl.signal) : Promise.resolve(null),
       ]);
       if (seq !== requestSeq) return;
-      const mainOk = applyResult(main, candles, ticker.value, seq);
-      const rsOk = !withRs || applyResult(rs, peer, rsPeer(ticker.value), seq);
+      const mainOk = applyResult(main, reqTicker, seq, true);
+      const rsOk = !withRs || applyResult(rs, rsPeer(reqTicker), seq, false);
       if (!mainOk) error.value = ERROR_TEXT.main;
       else if (!rsOk) rsError.value = ERROR_TEXT.rs;
       if (!withRs) peer.value = [];
@@ -214,13 +207,26 @@ export function useChartData() {
       clearTimeout(staleRetryTimer);
       staleRetryTimer = null;
     }
-    // Другой инструмент — старые свечи не показываем: иначе на графике остался
-    // бы ряд прежнего тикера, а подпись уже новая.
+    clearRevalidateTimer();
     if (t !== prevTicker) {
-      candles.value = [];
-      peer.value = [];
+      const cachedEntry = sessionCacheGet(`${t}|${frame}`);
+      if (cachedEntry) {
+        // Сессионный кеш: рисуем сразу, без кадра пустого экрана.
+        candles.value = cachedEntry.candles;
+        peer.value = cachedEntry.peer;
+        stale.value = cachedEntry.stale;
+        revalidating.value = true;
+        error.value = "";
+        rsError.value = "";
+      } else {
+        // Другой инструмент без кеша — старые свечи не показываем: иначе на
+        // графике остался бы ряд прежнего тикера, а подпись уже новая.
+        candles.value = [];
+        peer.value = [];
+        revalidating.value = false;
+      }
     }
-    void refresh();
+    void refresh(false);
   });
   /** Cross-component deep link: another tab's chip asks the chart to open a ticker. */
   const onOpenTicker = (event: Event): void => {
@@ -238,6 +244,7 @@ export function useChartData() {
     requestSeq += 1;
     controller?.abort();
     if (staleRetryTimer) clearTimeout(staleRetryTimer);
+    clearRevalidateTimer();
   });
 
   watch(provider, (p) => {
@@ -252,7 +259,7 @@ export function useChartData() {
   }
 
   return {
-    ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, lagDays,
-    seriesKind, unit, refresh, rsPoints, benchCandles, ensureBenchmark,
+    ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, revalidating,
+    lagDays, seriesKind, unit, refresh, rsPoints, benchCandles, ensureBenchmark,
   };
 }
