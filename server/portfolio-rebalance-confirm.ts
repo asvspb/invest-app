@@ -42,16 +42,28 @@ const PLAN_DISCLAIMER_RU =
   "План — предложение для человека, а не рекомендация и не исполнение. "
   + "Налоги оценочные (TD-17); решение и подтверждение за владельцем.";
 
-/** §3.4: residual от целых лотов возвращается в money_market, after нормируется к 1. */
+/**
+ * §3.4: недоразвёрнутый остаток корзины (dust/skipped) — это кэш: вычитается из
+ * класса-источника (он фактически получил меньше плана) и появляется в
+ * money_market; после нормируется к 1. Без вычитания класс-источник остался бы
+ * искусственно завышенным в gatesAfter.
+ */
 function foldResidualIntoAfter(
   plan: RebalancePlanCore,
-  extraResidualRub: number,
+  residualByClass: Partial<Record<AssetClassId, number>>,
   capitalRub: number,
 ): Record<AssetClassId, number> {
   const after = { ...plan.after };
-  if (capitalRub <= 0 || extraResidualRub === 0) return after;
-  const shift = extraResidualRub / capitalRub;
-  after.money_market = (after.money_market ?? 0) + shift;
+  if (capitalRub <= 0) return after;
+  for (const value of Object.values(residualByClass)) {
+    if (!value) continue;
+    const shift = value / capitalRub;
+    after.money_market = (after.money_market ?? 0) + shift;
+  }
+  for (const [classId, value] of Object.entries(residualByClass)) {
+    if (!value) continue;
+    after[classId as AssetClassId] = Math.max(0, (after[classId as AssetClassId] ?? 0) - value / capitalRub);
+  }
   const sum = ASSET_ORDER.reduce((acc, id) => acc + (after[id] ?? 0), 0);
   if (sum > 0) for (const id of ASSET_ORDER) after[id] = (after[id] ?? 0) / sum;
   return after;
@@ -66,7 +78,7 @@ async function buildBasketPlan(
   const baskets: Map<AssetClassId, Basket> = await defaultBaskets();
   const resolved = resolveBuyOrdersToBasket(plan, resolveBaskets(lots, baskets));
   const totalFeeRub = Math.round(
-    resolved.orders.reduce((sum: number, order: import("../src/shared/portfolio-rebalance").RebalanceOrder) => sum + order.feeRub, 0) * 100,
+    resolved.orders.reduce((sum, order) => sum + order.feeRub, 0) * 100,
   ) / 100;
   const violations = resolved.skipped.length > 0
     ? [...plan.violations, ...resolved.skipped]
@@ -74,7 +86,7 @@ async function buildBasketPlan(
   return {
     ...plan,
     orders: resolved.orders,
-    after: foldResidualIntoAfter(plan, resolved.residualRub, capitalRub),
+    after: foldResidualIntoAfter(plan, resolved.residualByClass, capitalRub),
     residualCashRub: Math.round((plan.residualCashRub + resolved.residualRub) * 100) / 100,
     totalFeeRub,
     violations,

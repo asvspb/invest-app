@@ -30,12 +30,22 @@ const round2 = (value: number): number => Math.round(value * 100) / 100;
  * (rounding + sub-lot dust) is returned separately and must be folded into residualCashRub.
  * Sell orders pass through untouched.
  */
+export interface BasketResolution {
+  orders: RebalanceOrder[];
+  /** Суммарный недоразвёрнутый остаток (dust + skipped), ₽. */
+  residualRub: number;
+  /** Остаток по классу-источнику: его вес в after должен уменьшиться на эту сумму. */
+  residualByClass: Partial<Record<AssetClassId, number>>;
+  skipped: string[];
+}
+
 export function resolveBuyOrdersToBasket(
   plan: RebalancePlanCore,
   baskets: Map<AssetClassId, Basket>,
-): { orders: RebalanceOrder[]; residualRub: number; skipped: string[] } {
+): BasketResolution {
   const orders: RebalanceOrder[] = [];
   let residualRub = 0;
+  const residualByClass: Partial<Record<AssetClassId, number>> = {};
   const skipped: string[] = [];
   for (const order of plan.orders) {
     if (order.side === "sell") {
@@ -46,6 +56,8 @@ export function resolveBuyOrdersToBasket(
     if (!basket || basket.legs.length === 0) {
       skipped.push(`${order.assetClass}: нет корзины исполнения`);
       residualRub += order.amountRub + order.feeRub;
+      residualByClass[order.assetClass] = (residualByClass[order.assetClass] ?? 0)
+        + order.amountRub + order.feeRub;
       continue;
     }
     const totalWeight = basket.legs.reduce((sum, leg) => sum + leg.weight, 0) || 1;
@@ -78,13 +90,15 @@ export function resolveBuyOrdersToBasket(
         warnings: order.warnings,
       });
     });
-    residualRub += Math.max(0, order.amountRub + order.feeRub - deployed);
+    const dust = Math.max(0, order.amountRub + order.feeRub - deployed);
+    residualRub += dust;
+    residualByClass[order.assetClass] = (residualByClass[order.assetClass] ?? 0) + dust;
     if (deployed <= 0) {
       skipped.push(`${order.assetClass}: сумма покупки меньше 1 лота`);
     }
     void feeTotal;
   }
-  return { orders, residualRub, skipped };
+  return { orders, residualRub, residualByClass, skipped };
 }
 
 /** Basket per class from open lots (grouped by secid) or the default basket with quotes. */

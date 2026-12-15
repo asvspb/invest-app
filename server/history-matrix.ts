@@ -163,7 +163,8 @@ export function assembleHistoryMatrix(
   }
   for (const [id, series] of cbr) {
     const aligned = alignCbrToMarketDates(dates, [...series.keys()], series);
-    dates = dates.filter((date) => aligned.dates.includes(date));
+    const alignedSet = new Set(aligned.dates);
+    dates = dates.filter((date) => alignedSet.has(date));
     market.set(id, aligned.values);
   }
   // Any series entirely missing (e.g. gold rows absent) → the matrix is not buildable.

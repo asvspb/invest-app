@@ -42,8 +42,10 @@ describe("Батч 3 §3.4: исполнение корзиной и целые 
       ])],
     ]);
     const plan = planWithBuy("ofz_pd_ladder", 200_000);
-    const { orders, residualRub, skipped } = resolveBuyOrdersToBasket(plan, baskets);
+    const { orders, residualRub, residualByClass, skipped } = resolveBuyOrdersToBasket(plan, baskets);
     expect(skipped).toEqual([]);
+    // Остаток относится к классу-источнику ордера — не размазывается по другим.
+    expect(residualByClass.ofz_pd_ladder).toBeGreaterThan(0);
     const su26242 = orders.find((order) => order.secid === "SU26242RMFS6");
     const su26239 = orders.find((order) => order.secid === "SU26239RMFS2");
     const q42 = su26242?.quantity ?? 0;
