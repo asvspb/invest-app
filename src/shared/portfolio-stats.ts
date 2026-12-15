@@ -9,7 +9,6 @@ import {
   TRADING_DAYS_PER_YEAR,
   dot,
   matVec,
-  quantile,
   sampleCovariance,
   type Matrix,
   type SampleCovariance,
@@ -18,6 +17,7 @@ import {
   buildStressCovariance,
   ledoitWolfShrinkage,
 } from "./portfolio-shrinkage";
+import { exactCvarAndSubgradient } from "./portfolio-cvar";
 import type {
   CovarianceResult,
   RiskContributionReport,
@@ -100,33 +100,12 @@ export function computeEulerRiskBudget(
       );
     }
   }
-
-  const scenarioLosses = scenarioReturns.map((row) => {
-    let portfolioReturn = 0;
-    for (let i = 0; i < w.length; i += 1) {
-      portfolioReturn += (w[i] ?? 0) * (row[i] ?? 0);
-    }
-    return -portfolioReturn;
-  });
-  const sortedLosses = [...scenarioLosses].sort((a, b) => a - b);
-  const varAlpha = quantile(sortedLosses, alpha);
-  const tailIndexes = scenarioLosses
-    .map((loss, index) => ({ loss, index }))
-    .filter((entry) => entry.loss >= varAlpha)
-    .map((entry) => entry.index);
-  const cvar = tailIndexes.length > 0
-    ? tailIndexes.reduce((sum, index) => sum + (scenarioLosses[index] ?? 0), 0)
-      / tailIndexes.length
-    : 0;
-  const cvarValue = cvar > 1e-12 ? cvar : 0;
-
+  const exact = exactCvarAndSubgradient(w, scenarioReturns, alpha);
+  const cvarValue = exact.cvar > 1e-12 ? exact.cvar : 0;
   if (cvarValue > 0) {
     ASSET_ORDER.forEach((id, assetIndex) => {
-      const meanLoss = tailIndexes.reduce(
-        (sum, index) => sum - (scenarioReturns[index]?.[assetIndex] ?? 0),
-        0,
-      ) / tailIndexes.length;
-      rcCvar[id] = (w[assetIndex] ?? 0) * meanLoss / cvarValue;
+      // exact.grad = −Σ q_s r_s, which is the weighted tail loss per asset.
+      rcCvar[id] = (w[assetIndex] ?? 0) * (exact.grad[assetIndex] ?? 0) / cvarValue;
     });
   }
 

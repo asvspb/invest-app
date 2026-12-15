@@ -10,8 +10,10 @@ import { dot, matVec, type Matrix } from "./portfolio-matrix";
 import {
   ASSET_PARAMS,
   HISTORICAL_EPISODES,
+  MARKET_INDICES,
   PROXY_DISCOUNTS,
   SHOCK_SCENARIOS,
+  extractMarketSigma,
   type AssetClassParams,
   type HistoricalEpisode,
   type ShockScenario,
@@ -222,6 +224,22 @@ export function runCalibratedStress(
   return { worstLoss: Math.max(0, ...result.map((r) => r.loss)), scenarios: result };
 }
 
+/** Linear G5 stress loss rows wᵀL_k ≤ D_test (worst replacement proxy discount). */
+export function buildStressLossRows(
+  scenarios: ShockScenario[] = SHOCK_SCENARIOS,
+  params: Record<AssetClassId, AssetClassParams> = ASSET_PARAMS,
+): number[][] {
+  const worstDiscount = Math.max(...PROXY_DISCOUNTS);
+  return scenarios.map((scenario) => {
+    const rateShock = scenario.rateShockBp / 10_000;
+    return ASSET_ORDER.map((id) => {
+      const fixed = scenario.fixedLoss[id] ?? 0;
+      const proxy = id === "replacement_bonds" ? worstDiscount : 0;
+      return fixed + classRateLoss(params[id], rateShock) + proxy;
+    });
+  });
+}
+
 const MAHALANOBIS_MIN = 2.5;
 
 /** Contour 4 — closed-form reverse stress and Mahalanobis distance. */
@@ -231,18 +249,25 @@ export function computeReverseStress(
   sigmaStress: Matrix,
   dStop: number,
 ): ReverseStressResult {
-  const w = weightsToVector(weights);
-  const sigmaW = matVec(sigmaStress, w);
-  const varW = dot(w, sigmaW);
-  if (!(varW > ZERO_VARIANCE)) {
-    const zero = {} as Weights;
-    for (const id of ASSET_ORDER) zero[id] = 0;
-    return { shockVector: zero, mahalanobisDistance: Number.POSITIVE_INFINITY, passesDistanceGate: true };
-  }
-  const numerator = dStop + dot(w, mu);
+  const wFull = weightsToVector(weights);
+  const wMarket = MARKET_INDICES.map((index) => wFull[index] ?? 0);
+  const muMarket = MARKET_INDICES.map((index) => mu[index] ?? 0);
+  const sigmaMarket = extractMarketSigma(sigmaStress);
+  const sigmaW = matVec(sigmaMarket, wMarket);
+  const varW = dot(wMarket, sigmaW);
   const shockVector = {} as Weights;
-  ASSET_ORDER.forEach((id, i) => {
-    shockVector[id] = (mu[i] ?? 0) - (numerator / varW) * (sigmaW[i] ?? 0);
+  for (const id of ASSET_ORDER) shockVector[id] = 0;
+  if (!(varW > ZERO_VARIANCE)) {
+    return {
+      shockVector,
+      mahalanobisDistance: Number.POSITIVE_INFINITY,
+      passesDistanceGate: true,
+    };
+  }
+  const numerator = dStop + dot(wMarket, muMarket);
+  MARKET_INDICES.forEach((assetIndex, i) => {
+    shockVector[ASSET_ORDER[assetIndex]!] = (muMarket[i] ?? 0)
+      - (numerator / varW) * (sigmaW[i] ?? 0);
   });
   const distance = Math.abs(numerator) / Math.sqrt(varW);
   return {

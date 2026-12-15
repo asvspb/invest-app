@@ -4,8 +4,10 @@ import type { Allocation } from "@shared/advisor-types";
 import {
   CLASS_CORRELATIONS,
   HISTORICAL_EPISODES,
+  MARKET_INDICES,
   WEIGHT_BOUNDS,
   ASSET_PARAMS,
+  extractMarketSigma,
 } from "@shared/portfolio-presets";
 import { covarianceFromCorrelation, dot } from "@shared/portfolio-matrix";
 import {
@@ -213,9 +215,11 @@ describe("portfolio-stress: contour 4 (reverse stress)", () => {
     expect(-dot(w, shock)).toBeCloseTo(dStop, 6);
   });
 
-  it("matches the direct Mahalanobis form via Cholesky solve", () => {
-    const deviation = shock.map((value, i) => value - (muVector[i] ?? 0));
-    const solved = choleskySolve(sigma, deviation);
+  it("matches the direct Mahalanobis form via Cholesky solve on the market block", () => {
+    const shockMarket = MARKET_INDICES.map((i) => shock[i] ?? 0);
+    const muMarket = MARKET_INDICES.map((i) => muVector[i] ?? 0);
+    const deviation = shockMarket.map((value, i) => value - (muMarket[i] ?? 0));
+    const solved = choleskySolve(extractMarketSigma(sigma), deviation);
     expect(reverse.mahalanobisDistance).toBeCloseTo(Math.sqrt(dot(deviation, solved)), 5);
     expect(reverse.passesDistanceGate).toBe(reverse.mahalanobisDistance >= 2.5);
   });

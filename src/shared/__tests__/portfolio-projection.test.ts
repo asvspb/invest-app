@@ -7,6 +7,8 @@ import {
   maxOverCappedSimplex,
   pinnedShare,
   projectCappedSimplex,
+  projectDykstra,
+  projectSimplex,
   type Bounds,
 } from "@shared/portfolio-projection";
 
@@ -98,3 +100,37 @@ describe("portfolio-projection: pinned share (§7.4)", () => {
     expect(maxOverCappedSimplex(mu, { low: ASSET_ORDER.map(() => 0), high: ASSET_ORDER.map(() => 0.1) })).toBe(0);
   });
 });
+
+describe("portfolio-optimizer: Dykstra projection", () => {
+  it("enforces simplex and box without collapsing the vector", () => {
+    const bounds: Bounds = {
+      low: ASSET_ORDER.map(() => 0.02),
+      high: ASSET_ORDER.map(() => 0.4),
+    };
+    const start = ASSET_ORDER.map((_, i) => (i === 0 ? 2 : -0.5));
+    const { vector: projected, converged } = projectDykstra(start, [
+      projectSimplex,
+      (v) => v.map((value, i) => Math.min(bounds.high[i]!, Math.max(bounds.low[i]!, value))),
+    ]);
+    expect(converged).toBe(true);
+    expect(projected.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6);
+    projected.forEach((value, i) => {
+      expect(value).toBeGreaterThanOrEqual(bounds.low[i]! - 1e-9);
+      expect(value).toBeLessThanOrEqual(bounds.high[i]! + 1e-9);
+    });
+    expect(MAX_DYKSTRA_ITERS).toBe(600);
+  });
+
+  it("reports converged = false when the convex sets do not intersect", () => {
+    const infeasible: Bounds = {
+      low: ASSET_ORDER.map(() => 0.6),
+      high: ASSET_ORDER.map(() => 1),
+    };
+    const { converged } = projectDykstra(ASSET_ORDER.map(() => 0.5), [
+      projectSimplex,
+      (v) => v.map((value, i) => Math.min(infeasible.high[i]!, Math.max(infeasible.low[i]!, value))),
+    ]);
+    expect(converged).toBe(false);
+  });
+});
+

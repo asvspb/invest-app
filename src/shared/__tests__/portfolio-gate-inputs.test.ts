@@ -7,6 +7,7 @@ import {
   perturbedWorstLoss,
   standardErrors,
 } from "@shared/portfolio-gate-inputs";
+import { evaluateGates } from "@shared/portfolio-gates";
 import type {
   RiskContributionReport,
   RiskProfileDerived,
@@ -70,7 +71,11 @@ describe("portfolio-gate-inputs: assembly", () => {
     dStop: 0.1057,
     dTest: 0.0857,
     feasibility: "REQUIRES_RISK_BUDGET",
-    alm: { contourARub: 0, contourBRub: 25_000_000, contourAShare: 0, monthsCovered: 0 },
+    alm: {
+      contourARub: 0, contourBRub: 25_000_000, contourAShare: 0, monthsCovered: 0,
+      horizon12mRub: 0,
+    },
+    almLiquidityFloor: 0,
   };
   const riskBudget: RiskContributionReport = {
     volAnnual: 0.1,
@@ -108,9 +113,9 @@ describe("portfolio-gate-inputs: assembly", () => {
       riskBudget,
     });
     expect(inputs.bounds).toBe(WEIGHT_BOUNDS);
-    // G2 must use the same μ vector the CVaR solver got, not the preset default.
+    // G2 uses μ_eff = μ_net − feeDrag (same scale as the CVaR solver).
     const expected = ASSET_ORDER.reduce(
-      (sum, id, i) => sum + (weights[id] ?? 0) * (muNet[i] ?? 0),
+      (sum, id, i) => sum + (weights[id] ?? 0) * ((muNet[i] ?? 0) - profile.feeDrag),
       0,
     );
     expect(inputs.expectedNetReturn).toBeCloseTo(expected, 12);
@@ -137,9 +142,32 @@ describe("portfolio-gate-inputs: assembly", () => {
       riskBudget,
     });
     const expected = ASSET_ORDER.reduce(
-      (sum, id) => sum + (weights[id] ?? 0) * ASSET_PARAMS[id].muNet,
+      (sum, id) => sum + (weights[id] ?? 0) * (ASSET_PARAMS[id].muNet - profile.feeDrag),
       0,
     );
     expect(inputs.expectedNetReturn).toBeCloseTo(expected, 12);
+  });
+
+  it("G2 падает при μ_net = r_req + 0.001 и feeDrag = 0.003", () => {
+    const moneyOnly = weightsOf({ money_market: 1 });
+    const assembly = (feeDrag: number) => buildGateInputs({
+      weights: moneyOnly,
+      profile: { ...profile, feeDrag },
+      derivedRisk: { ...derivedRisk, rReqNetNom: 0.0636 },
+      maxDurationYears: 1.71,
+      historicalWorstMdd: 0,
+      bootstrapProbExceedStop: 0,
+      bootstrapCvar95Mdd: 0,
+      syntheticWorstLoss: 0,
+      reverseStress: { shockVector: weightsOf({}), mahalanobisDistance: 3, passesDistanceGate: true },
+      perturbedSigma: [[0]],
+      annualVols: ASSET_ORDER.map(() => 0.1),
+      muNet: ASSET_ORDER.map(() => 0.0646),
+      riskBudget,
+    });
+    const g2 = (feeDrag: number) => evaluateGates(assembly(feeDrag))
+      .gates.find((gate) => gate.id === "G2")?.status;
+    expect(g2(0.003)).toBe("FAIL");
+    expect(g2(0)).toBe("PASS");
   });
 });

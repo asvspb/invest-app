@@ -14,12 +14,13 @@ import {
 } from "@shared/portfolio-mu";
 import { maxOverCappedSimplex } from "@shared/portfolio-optimizer";
 import { boundsVectors } from "@shared/portfolio-presets";
-import { deriveRiskProfile } from "@shared/portfolio-profile";
+import { computeOptimizerReturnTarget, deriveRiskProfile } from "@shared/portfolio-profile";
 import {
   DURATIONS,
   DURATION_SAFETY,
   RATE_SHOCK_STEP,
 } from "@shared/portfolio-gates-run";
+import { buildStressLossRows } from "@shared/portfolio-stress";
 import type { AllocationConstraints } from "@shared/portfolio-allocation";
 import type { RiskProfileInput, Weights } from "@shared/portfolio-types";
 
@@ -70,18 +71,23 @@ export function buildCvarConstraints(
     reinvest,
   });
   const muNet = muNetVector(buildExpectedReturns(muInputs));
+  const muEff = muNet.map((value) => value - profile.feeDrag);
   const riskFreeNet = riskFreeForwardNet(muInputs);
-  const derived = deriveRiskProfile(
-    profile,
-    riskFreeNet,
-    maxOverCappedSimplex(muNet, boundsVectors()),
+  const maxFeasibleEff = maxOverCappedSimplex(muEff, boundsVectors());
+  const derived = deriveRiskProfile(profile, riskFreeNet, maxFeasibleEff);
+  const rOptTarget = computeOptimizerReturnTarget(
+    profile, derived, riskFreeNet, maxFeasibleEff,
   );
   const dMax = (DURATION_SAFETY * derived.dTest) / RATE_SHOCK_STEP;
   return {
     bounds: boundsVectors(),
     durations: DURATIONS,
     dMax,
-    muNet,
-    rReqNetNom: derived.rReqNetNom,
+    muNet: muEff,
+    rReqNetNom: rOptTarget,
+    maxFxShare: profile.maxFxShare,
+    almFloor: derived.almLiquidityFloor,
+    stressLossRows: buildStressLossRows(),
+    stressDTest: derived.dTest,
   };
 }

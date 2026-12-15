@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ASSET_ORDER } from "@shared/advisor-portfolio";
 import type { AssetClassId } from "@shared/advisor-types";
 import { isPositiveDefinite } from "@shared/portfolio-matrix";
+import { extractMarketSigma } from "@shared/portfolio-presets";
 import {
   buildStressCovariance,
   computeEulerRiskBudget,
@@ -182,7 +183,8 @@ describe("portfolio-stats: stress covariance", () => {
     expect(stress.crisisDays).toBeGreaterThanOrEqual(30);
     expect(stress.stress.length).toBe(ASSET_ORDER.length);
     expect(stress.stress[0]?.[1]).toBeCloseTo(stress.stress[1]?.[0] ?? 0, 12);
-    expect(isPositiveDefinite(stress.stress)).toBe(true);
+    expect(stress.stress[6]?.every((value) => value === 0)).toBe(true);
+    expect(isPositiveDefinite(extractMarketSigma(stress.stress))).toBe(true);
   });
 
   it("captures a bond-only crisis through the OFZ tail", () => {
@@ -208,6 +210,6 @@ describe("portfolio-stats: stress covariance", () => {
     });
     expect(stress.mode).toBe("parametric_fallback");
     expect(stress.crisisDays).toBeLessThan(30);
-    expect(isPositiveDefinite(stress.stress)).toBe(true);
+    expect(isPositiveDefinite(extractMarketSigma(stress.stress))).toBe(true);
   });
 });

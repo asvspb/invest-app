@@ -1,54 +1,93 @@
 /**
- * @fileoverview Projected minimum-CVaR solver (methodology §7): tail-gradient descent
- * with Dykstra projection onto simplex ∩ box ∩ duration ∩ required-return.
- * Pure functions, deterministic. Vector form; the optimizer wraps it into Weights.
+ * @fileoverview Minimum-CVaR via exact fractional CVaR subgradients and a Rockafellar–
+ * Uryasev cutting-plane LP (Batch 2 §2A.2). Pure, deterministic, no dependencies.
  */
 
-import { dot, quantile } from "./portfolio-matrix";
 import {
   BOUND_TOL,
   boundViolations,
-  extremeOverBox,
   projectCappedSimplex,
-  projectDykstra,
-  projectHalfSpace,
   projectSimplex,
   type Bounds,
 } from "./portfolio-projection";
+import {
+  buildBaseConstraints,
+  diagnoseInfeasible,
+  empiricalTailMean,
+  type CvarProblemOptions,
+} from "./portfolio-cvar-constraints";
+
+export type { CvarProblemOptions } from "./portfolio-cvar-constraints";
+import { LP_TOL, solveLp } from "./portfolio-lp";
 
 const CVAR_ALPHA = 0.95;
-const CVAR_MAX_ITERS = 300;
-/** Stop after this many steps without a new best admissible point (tail CVaR plateaus). */
-const CVAR_PATIENCE = 25;
-/** Improvements below this are numerical noise, not progress — they must not reset patience. */
-const CVAR_GAIN_MIN = 1e-6;
+const MAX_CUTS = 80;
+const CONVERGENCE_GAP = 1e-4;
+const STALE_LIMIT = 8;
+const T_BOUND = 1e3;
+const ASSET_COUNT = 7;
+const STABILIZE = 0.5;
+const NUMERIC_EPS = 1e-12;
+
 
 export interface CvarSolutionVector {
   vector: number[];
   feasible: boolean;
+  solverFeasible: boolean;
   violations: string[];
   cvar95: number;
+  lpGap: number;
+  targetReturnUsed: number;
 }
 
-function cvarOf(weights: number[], scenarios: number[][], alpha: number): number {
-  const losses = scenarios.map((row) => -dot(row, weights));
-  const sorted = [...losses].sort((a, b) => a - b);
-  const threshold = quantile(sorted, alpha);
-  const tail = losses.filter((loss) => loss >= threshold);
-  if (tail.length === 0) return 0;
-  return tail.reduce((acc, loss) => acc + loss, 0) / tail.length;
+interface Cut {
+  grad: number[];
+  rhs: number;
 }
 
-function tailGradient(weights: number[], scenarios: number[][], alpha: number): number[] {
-  const losses = scenarios.map((row) => -dot(row, weights));
-  const threshold = quantile([...losses].sort((a, b) => a - b), alpha);
-  const tail = scenarios.filter((_, index) => (losses[index] ?? 0) >= threshold);
-  const gradient = new Array<number>(weights.length).fill(0);
-  if (tail.length === 0) return gradient;
-  for (const row of tail) {
-    row.forEach((value, i) => { gradient[i] = (gradient[i] ?? 0) - value / tail.length; });
-  }
-  return gradient;
+/** Exact fractional Rockafellar–Uryasev CVaR at alpha and one subgradient. */
+export function exactCvarAndSubgradient(
+  weights: number[],
+  scenarios: number[][],
+  alpha = CVAR_ALPHA,
+): { cvar: number; grad: number[] } {
+  const n = weights.length;
+  const grad = new Array<number>(n).fill(0);
+  const count = scenarios.length;
+  const tailMass = (1 - alpha) * count;
+  if (count === 0 || !(tailMass > NUMERIC_EPS)) return { cvar: 0, grad };
+  const entries = scenarios.map((row, index) => ({
+    index,
+    loss: -row.reduce((sum, value, i) => sum + value * (weights[i] ?? 0), 0),
+  }));
+  entries.sort((a, b) => b.loss - a.loss || a.index - b.index);
+  const full = Math.floor(tailMass);
+  const fraction = tailMass - full;
+  let sumLoss = 0;
+  const addRow = (rowIndex: number, coefficient: number): void => {
+    const entry = entries[rowIndex];
+    if (!entry) return;
+    const row = scenarios[entry.index] ?? [];
+    sumLoss += coefficient * entry.loss;
+    for (let i = 0; i < n; i += 1) grad[i] = (grad[i] ?? 0) - coefficient * (row[i] ?? 0);
+  };
+  for (let j = 0; j < full; j += 1) addRow(j, 1);
+  if (fraction > 0) addRow(full, fraction);
+  return {
+    cvar: sumLoss / tailMass,
+    grad: grad.map((value) => value / tailMass),
+  };
+}
+
+/** Convenience scalar wrapper used by the Euler risk budget. */
+export function exactCvar(weights: number[], scenarios: number[][], alpha = CVAR_ALPHA): number {
+  return exactCvarAndSubgradient(weights, scenarios, alpha).cvar;
+}
+
+function dot(a: number[], b: number[]): number {
+  let sum = 0;
+  for (let i = 0; i < a.length; i += 1) sum += (a[i] ?? 0) * (b[i] ?? 0);
+  return sum;
 }
 
 export function solveMinCvarVector(
@@ -58,81 +97,124 @@ export function solveMinCvarVector(
   durations: number[],
   dMax: number,
   bounds: Bounds,
+  options: CvarProblemOptions = {},
 ): CvarSolutionVector {
-  const n = muNet.length;
-  // Capped simplex goes LAST so the returned point always has Σw = 1 inside the box; a
-  // violated μ/duration face is then the honest feasibility signal instead of junk.
-  const projectors = [
-    (v: number[]) => projectHalfSpace(v, durations, dMax, false),
-    (v: number[]) => projectHalfSpace(v, muNet, rReqNetNom, true),
-    (v: number[]) => projectCappedSimplex(v, bounds),
-  ];
-  const equal = new Array<number>(n).fill(1 / n);
-  const lowSum = bounds.low.reduce((acc, value) => acc + value, 0);
-  const highSum = bounds.high.reduce((acc, value) => acc + value, 0);
-  if (lowSum > 1 + 1e-9 || highSum < 1 - 1e-9) {
-    const fallback = projectSimplex(equal);
-    const violation = lowSum > 1 + 1e-9 ? "Σ l_i > 1" : "Σ u_i < 1";
-    return { vector: fallback, feasible: false,
-      violations: [`${violation}: симплекс и боксы несовместимы`],
-      cvar95: cvarOf(fallback, scenarioReturns, CVAR_ALPHA) };
+  const alpha = options.alpha ?? CVAR_ALPHA;
+  const feeDrag = options.feeDrag ?? 0;
+  const muEff = muNet.map((value) => value - feeDrag);
+  const equal = new Array<number>(ASSET_COUNT).fill(1 / ASSET_COUNT);
+  const base = buildBaseConstraints(muEff, rReqNetNom, durations, dMax, options);
+  const fallback = (): CvarSolutionVector => {
+    const lowSum = bounds.low.reduce((sum, value) => sum + value, 0);
+    const highSum = bounds.high.reduce((sum, value) => sum + value, 0);
+    const vector = lowSum > 1 + 1e-9 || highSum < 1 - 1e-9
+      ? projectSimplex(equal)
+      : projectCappedSimplex(equal, bounds);
+    const violations = diagnoseInfeasible(bounds, muEff, rReqNetNom, durations, dMax, options);
+    return {
+      vector,
+      feasible: false,
+      solverFeasible: false,
+      violations,
+      cvar95: empiricalTailMean(vector, scenarioReturns, alpha),
+      lpGap: Number.NaN,
+      targetReturnUsed: rReqNetNom,
+    };
+  };
+  const sumRow = new Array<number>(ASSET_COUNT).fill(1);
+  const feasibleLp = solveLp({
+    c: new Array<number>(ASSET_COUNT).fill(0),
+    A_eq: [sumRow],
+    b_eq: [1],
+    A_ub: base.ubRows,
+    b_ub: base.ubRhs,
+    low: bounds.low,
+    high: bounds.high,
+  });
+  if (feasibleLp.status !== "optimal") {
+    const violations = boundViolations(feasibleLp.x, bounds);
+    return violations.length > 0 ? fallback() : {
+      ...fallback(),
+      violations: diagnoseInfeasible(bounds, muEff, rReqNetNom, durations, dMax, options),
+    };
   }
-  // Cheap relaxations: a box-only optimum bounds the true one, so these two tests can
-  // reject an unreachable r_req / D_max up front instead of grinding Dykstra for seconds.
-  const maxMu = extremeOverBox(muNet, bounds, true);
-  const minDuration = extremeOverBox(durations, bounds, false);
-  if (maxMu < rReqNetNom - BOUND_TOL || minDuration > dMax + BOUND_TOL) {
-    const fallback = projectCappedSimplex(equal, bounds);
-    const violations: string[] = [];
-    if (maxMu < rReqNetNom - BOUND_TOL) {
-      violations.push(`μ_net^T w < r_req: максимум в коробках ${(maxMu * 100).toFixed(2)} %`);
-    }
-    if (minDuration > dMax + BOUND_TOL) {
-      violations.push(`Duration(w) > D_max: минимум в коробках ${minDuration.toFixed(2)} г.`);
-    }
-    return { vector: fallback, feasible: false, violations,
-      cvar95: cvarOf(fallback, scenarioReturns, CVAR_ALPHA) };
-  }
-  const admissible = (vector: number[], converged: boolean): boolean => (
-    converged
-    && boundViolations(vector, bounds).length === 0
-    && dot(vector, durations) <= dMax + BOUND_TOL
-    && dot(vector, muNet) >= rReqNetNom - BOUND_TOL
-  );
-  const initial = projectDykstra(equal, projectors);
-  let best = initial.vector;
-  let bestCvar = cvarOf(best, scenarioReturns, CVAR_ALPHA);
-  let bestAdmissible = admissible(best, initial.converged);
-  let current = [...best];
+
+  let bestW = feasibleLp.x;
+  let bestCvar = exactCvarAndSubgradient(bestW, scenarioReturns, alpha);
+  const initial = exactCvarAndSubgradient(bestW, scenarioReturns, alpha);
+  const cuts: Cut[] = [{
+    grad: initial.grad,
+    rhs: dot(initial.grad, bestW) - initial.cvar,
+  }];
+  let upper = bestCvar.cvar;
+  let lower = Number.NEGATIVE_INFINITY;
   let stale = 0;
-  for (let iter = 1; iter <= CVAR_MAX_ITERS; iter += 1) {
-    const gradient = tailGradient(current, scenarioReturns, CVAR_ALPHA);
-    const step = 0.8 / Math.sqrt(iter);
-    const projection = projectDykstra(
-      current.map((value, i) => value - step * (gradient[i] ?? 0)),
-      projectors,
-    );
-    const candidate = projection.vector;
-    const value = cvarOf(candidate, scenarioReturns, CVAR_ALPHA);
-    const currentAdmissible = admissible(candidate, projection.converged);
-    // An admissible candidate always beats an inadmissible one; among equals, lower CVaR wins.
-    if ((currentAdmissible && !bestAdmissible)
-      || (currentAdmissible === bestAdmissible && value < bestCvar - CVAR_GAIN_MIN)) {
-      best = candidate;
+  let gap = Number.NaN;
+
+  const evaluate = (w: number[]): { cvar: number; grad: number[] } =>
+    exactCvarAndSubgradient(w, scenarioReturns, alpha);
+  const pushCut = (w: number[], value: { cvar: number; grad: number[] }): void => {
+    cuts.push({ grad: value.grad, rhs: dot(value.grad, w) - value.cvar });
+  };
+
+  for (let iter = 0; iter < MAX_CUTS; iter += 1) {
+    const eqRow = [...sumRow, 0];
+    const ubA = [
+      ...base.ubRows.map((row) => [...row, 0]),
+      ...cuts.map((cut) => [...cut.grad, -1]),
+    ];
+    const ubB = [...base.ubRhs, ...cuts.map((cut) => cut.rhs)];
+    const master = solveLp({
+      c: [...new Array<number>(ASSET_COUNT).fill(0), 1],
+      A_eq: [eqRow],
+      b_eq: [1],
+      A_ub: ubA,
+      b_ub: ubB,
+      low: [...bounds.low, -T_BOUND],
+      high: [...bounds.high, T_BOUND],
+    });
+    if (master.status !== "optimal") break;
+    const wNext = master.x.slice(0, ASSET_COUNT);
+    const value = evaluate(wNext);
+    lower = master.x[ASSET_COUNT] ?? master.objective;
+    if (value.cvar < upper - NUMERIC_EPS) {
+      upper = value.cvar;
+      bestW = wNext;
       bestCvar = value;
-      bestAdmissible = currentAdmissible;
       stale = 0;
-    } else if (bestAdmissible) {
-      // Patience applies only while polishing an already admissible point: the tail gradient
-      // is non-smooth and may not improve every step, but the search must never stop before
-      // any feasible point has been found.
+    } else {
       stale += 1;
-      if (stale >= CVAR_PATIENCE) break;
     }
-    current = candidate;
+    gap = Math.max(0, (upper - lower) / Math.max(1e-9, Math.abs(upper)));
+    if (gap <= CONVERGENCE_GAP) break;
+    pushCut(wNext, value);
+    if (stale >= STALE_LIMIT && gap > CONVERGENCE_GAP) {
+      const mid = bestW.map((value0, i) => STABILIZE * value0 + (1 - STABILIZE) * (wNext[i] ?? 0));
+      const midValue = evaluate(mid);
+      if (midValue.cvar < upper - NUMERIC_EPS) {
+        upper = midValue.cvar;
+        bestW = mid;
+        bestCvar = midValue;
+      }
+      pushCut(mid, midValue);
+      stale = 0;
+    }
   }
-  const violations = boundViolations(best, bounds);
-  if (dot(best, durations) > dMax + BOUND_TOL) violations.push("Duration(w) > D_max");
-  if (dot(best, muNet) < rReqNetNom - BOUND_TOL) violations.push("μ_net^T w < r_req");
-  return { vector: best, feasible: violations.length === 0, violations, cvar95: bestCvar };
+
+  const violations = boundViolations(bestW, bounds);
+  if (dot(bestW, durations) > dMax + BOUND_TOL) violations.push("Duration(w) > D_max");
+  if (dot(bestW, muEff) < rReqNetNom - BOUND_TOL) violations.push("μ_net^T w < r_req");
+  const feasible = violations.length === 0;
+  return {
+    vector: bestW,
+    feasible,
+    solverFeasible: true,
+    violations,
+    cvar95: empiricalTailMean(bestW, scenarioReturns, alpha),
+    lpGap: Number.isFinite(gap) ? gap : Number.NaN,
+    targetReturnUsed: rReqNetNom,
+  };
 }
+
+/** Re-export for diagnostic parity with LP tolerance checks. */
+export { LP_TOL };

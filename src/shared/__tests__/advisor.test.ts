@@ -280,7 +280,7 @@ describe("инвариант «витрина = движок» (TD-28)", () => {
 
     const gates = runGates({ mode: "express", weights: w, profile, keyRatePercent: 14 });
     const g2 = gates.report.gates.find((gate) => gate.id === "G2");
-    expect(g2?.actualRu).toBe(`μ_net = ${summary.weightedYieldNet.toFixed(2)} %`);
+    expect(g2?.actualRu).toBe(`μ_net = ${(summary.weightedYieldNet - profile.feeDrag * 100).toFixed(2)} %`);
   });
 
   it("аудит коридора: план v2 внутри [8; 17.5] %, 100 % золота — вне", () => {
@@ -335,7 +335,7 @@ describe("TD-28: инвариант «витрина = движок» при К�
     const summary21 = calcPortfolioSummary(PLAN_V2_SHARES, 25_000_000, mu21);
     const gates21 = runGates({ mode: "express", weights: weightsOf(PLAN_V2_SHARES), profile, keyRatePercent: 21 });
     const g2 = gates21.report.gates.find((gate) => gate.id === "G2");
-    expect(g2?.actualRu).toBe(`μ_net = ${summary21.weightedYieldNet.toFixed(2)} %`);
+    expect(g2?.actualRu).toBe(`μ_net = ${(summary21.weightedYieldNet - profile.feeDrag * 100).toFixed(2)} %`);
 
     const summary14 = calcPortfolioSummary(PLAN_V2_SHARES, 25_000_000, mu);
     expect(summary21.weightedYieldNet).toBeGreaterThan(summary14.weightedYieldNet);

@@ -15,6 +15,10 @@ export interface AllocationConstraints {
   dMax?: number;
   muNet?: number[];
   rReqNetNom?: number;
+  maxFxShare?: number;
+  almFloor?: number;
+  stressLossRows?: number[][];
+  stressDTest?: number;
 }
 
 export const ALLOCATION_TOL = 1e-9;
@@ -94,6 +98,27 @@ function constraintViolation(percent: number[], constraints: AllocationConstrain
       violation += constraints.rReqNetNom - mu;
     }
   }
+  if (constraints.maxFxShare !== undefined) {
+    const fx = weights[3] ?? 0;
+    if (fx > constraints.maxFxShare + ALLOCATION_TOL) violation += fx - constraints.maxFxShare;
+  }
+  if (constraints.almFloor !== undefined) {
+    const liquidity = (weights[0] ?? 0) + (weights[6] ?? 0);
+    if (liquidity < constraints.almFloor - ALLOCATION_TOL) {
+      violation += constraints.almFloor - liquidity;
+    }
+  }
+  if (constraints.stressLossRows && constraints.stressDTest !== undefined) {
+    for (const lossRow of constraints.stressLossRows) {
+      const loss = weights.reduce(
+        (sum, weight, i) => sum + weight * (lossRow[i] ?? 0),
+        0,
+      );
+      if (loss > constraints.stressDTest + ALLOCATION_TOL) {
+        violation += loss - constraints.stressDTest;
+      }
+    }
+  }
   return violation;
 }
 
@@ -121,7 +146,10 @@ function improveConstraints(
   high: number[],
   constraints: AllocationConstraints,
 ): number[] {
-  if (!constraints.durations && !constraints.muNet) return initial;
+  if (!constraints.durations && !constraints.muNet && !constraints.stressLossRows
+    && constraints.maxFxShare === undefined && constraints.almFloor === undefined) {
+    return initial;
+  }
   const current = [...initial];
   let currentViolation = constraintViolation(current, constraints);
   for (let step = 0; step < MAX_SWAPS && currentViolation > ALLOCATION_TOL; step += 1) {

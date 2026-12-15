@@ -55,6 +55,8 @@ export interface AlmContours {
   contourBRub: number;
   contourAShare: number;
   monthsCovered: number;
+  /** 12-month liquidity need net of the external cushion (rubles). */
+  horizon12mRub: number;
 }
 
 export interface RiskProfileDerived extends RequiredReturnResult {
@@ -63,6 +65,8 @@ export interface RiskProfileDerived extends RequiredReturnResult {
   dTest: number;
   feasibility: Feasibility;
   alm: AlmContours;
+  /** Liquidity floor for Min-CVaR: min(0.65, horizon12mRub / capital). */
+  almLiquidityFloor: number;
 }
 
 export type StressCovarianceMode = "empirical" | "parametric_fallback";
@@ -147,4 +151,8 @@ export interface OptimizerResult {
   pinnedShare: number;
   /** `pinnedShare > 0.5`: точка весов — угловое решение. */
   cornered: boolean;
+  /** LP cutting-plane certificate gap (CVAR only). */
+  lpGap?: number;
+  /** Actual Min-CVaR return target used after profile binding (CVAR only). */
+  targetReturnUsed?: number;
 }

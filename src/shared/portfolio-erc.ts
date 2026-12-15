@@ -6,6 +6,7 @@
 import { ASSET_ORDER } from "./advisor-portfolio";
 import type { Matrix } from "./portfolio-matrix";
 import { projectCappedSimplex, type Bounds } from "./portfolio-projection";
+import { MARKET_INDICES, extractMarketSigma } from "./portfolio-presets";
 import type { Weights } from "./portfolio-types";
 
 const ERC_MAX_ITERS = 400;
@@ -15,9 +16,14 @@ const ACTIVE_SET_MAX_ITERS = 20;
 const SCALE_BISECT_ITERS = 45;
 const BOUND_EPS = 1e-9;
 
-function toWeights(vector: number[]): Weights {
+function toWeights(vector: number[], fixedDepositsWeight = 0): Weights {
   const weights = {} as Weights;
-  ASSET_ORDER.forEach((id, i) => { weights[id] = vector[i] ?? 0; });
+  for (const id of ASSET_ORDER) weights[id] = 0;
+  const marketScale = 1 - fixedDepositsWeight;
+  MARKET_INDICES.forEach((assetIndex, i) => {
+    weights[ASSET_ORDER[assetIndex]!] = (vector[i] ?? 0) * marketScale;
+  });
+  weights.bank_deposits = fixedDepositsWeight;
   return weights;
 }
 
@@ -162,12 +168,29 @@ function solveErcBounded(sigma: Matrix, budgets: number[], bounds: Bounds): numb
   return Math.abs(total - 1) > 1e-6 || outOfBox ? projectCappedSimplex(w, bounds) : w;
 }
 
-/** Equal Risk Contribution / risk budgeting via Spinu CCD + active-set bound enforcement. */
-export function solveErc(sigma: Matrix, riskBudgets?: number[], bounds?: Bounds): Weights {
-  const n = sigma.length;
-  const raw = riskBudgets ?? new Array<number>(n).fill(1 / Math.max(1, n));
+/** ERC over the 6 market classes; bank_deposits stays fixed at 0 by default. */
+export function solveErc(
+  sigma: Matrix,
+  riskBudgets?: number[],
+  bounds?: Bounds,
+  fixedDepositsWeight = 0,
+): Weights {
+  const sigmaMarket = extractMarketSigma(sigma);
+  const n = sigmaMarket.length;
+  const raw = riskBudgets
+    ? MARKET_INDICES.map((index) => riskBudgets[index] ?? 0)
+    : new Array<number>(n).fill(1 / Math.max(1, n));
   const sum = raw.reduce((acc, value) => acc + value, 0) || 1;
   const budgets = raw.map((value) => value / sum);
-  const vector = bounds ? solveErcBounded(sigma, budgets, bounds) : spinuUnconstrained(sigma, budgets);
-  return toWeights(vector);
+  const marketScale = Math.max(1e-12, 1 - fixedDepositsWeight);
+  const marketBounds: Bounds | undefined = bounds
+    ? {
+      low: MARKET_INDICES.map((index) => (bounds.low[index] ?? 0) / marketScale),
+      high: MARKET_INDICES.map((index) => (bounds.high[index] ?? 1) / marketScale),
+    }
+    : undefined;
+  const vector = marketBounds
+    ? solveErcBounded(sigmaMarket, budgets, marketBounds)
+    : spinuUnconstrained(sigmaMarket, budgets);
+  return toWeights(vector, fixedDepositsWeight);
 }

@@ -86,8 +86,10 @@ export interface GateAssembly {
 export function buildGateInputs(assembly: GateAssembly): GateInputs {
   const { weights, profile, derivedRisk, riskBudget } = assembly;
   const muNet = assembly.muNet ?? ASSET_ORDER.map((id) => ASSET_PARAMS[id].muNet);
+  // G2 and Min-CVaR share the same net-after-costs scale: μ_eff = μ_net − feeDrag.
+  const muEff = muNet.map((value) => value - profile.feeDrag);
   const expectedNetReturn = ASSET_ORDER.reduce(
-    (sum, id, i) => sum + (weights[id] ?? 0) * (muNet[i] ?? 0),
+    (sum, id, i) => sum + (weights[id] ?? 0) * (muEff[i] ?? 0),
     0,
   );
   return {

@@ -4,7 +4,6 @@
  * is empirical on crisis days, with an explicit parametric fallback.
  */
 
-import { ASSET_ORDER } from "./advisor-portfolio";
 import type { AssetClassId } from "./advisor-types";
 import {
   TRADING_DAYS_PER_YEAR,
@@ -16,6 +15,12 @@ import {
   symmetrize,
   type Matrix,
 } from "./portfolio-matrix";
+import {
+  MARKET_ASSET_ORDER,
+  embedMarketSigma,
+  extractMarketSigma,
+  projectMarketRows,
+} from "./portfolio-presets";
 import type {
   ShrinkageResult,
   StressCovarianceConfig,
@@ -27,16 +32,21 @@ const ROLLING_VOL_WINDOW = 63;
 const CASH_IDS: AssetClassId[] = ["money_market", "bank_deposits"];
 const MAX_CORRELATION = 0.95;
 
-/** Ledoit–Wolf (2004) shrinkage to a constant-correlation target. */
+/** Ledoit–Wolf (2004) shrinkage on the 6×6 market block, embedded into 7×7. */
 export function ledoitWolfShrinkage(returnsMatrix: number[][]): ShrinkageResult {
-  const sample = sampleCovariance(returnsMatrix, TRADING_DAYS_PER_YEAR);
-  const t = returnsMatrix.length;
+  const marketRows = projectMarketRows(returnsMatrix);
+  const sample = sampleCovariance(marketRows, TRADING_DAYS_PER_YEAR);
+  const t = marketRows.length;
   const n = sample.covariance.length;
   if (t < 2 || n < 2) {
-    return { sample: sample.covariance, ledoitWolf: sample.covariance, shrinkageDelta: 0 };
+    return {
+      sample: embedMarketSigma(sample.covariance),
+      ledoitWolf: embedMarketSigma(sample.covariance),
+      shrinkageDelta: 0,
+    };
   }
 
-  const daily = sampleCovariance(returnsMatrix, 1);
+  const daily = sampleCovariance(marketRows, 1);
   const s = daily.covariance;
   const means = daily.means;
   const vols = s.map((row, i) => Math.sqrt(Math.max(0, row[i] ?? 0)));
@@ -64,7 +74,7 @@ export function ledoitWolfShrinkage(returnsMatrix: number[][]): ShrinkageResult 
   for (let i = 0; i < n; i += 1) {
     for (let j = 0; j < n; j += 1) {
       let sum = 0;
-      for (const row of returnsMatrix) {
+      for (const row of marketRows) {
         const product = ((row[i] ?? 0) - (means[i] ?? 0))
           * ((row[j] ?? 0) - (means[j] ?? 0));
         sum += Math.pow(product - (s[i]?.[j] ?? 0), 2);
@@ -88,7 +98,7 @@ export function ledoitWolfShrinkage(returnsMatrix: number[][]): ShrinkageResult 
       const sij = s[i]?.[j] ?? 0;
       let thetaII = 0;
       let thetaJJ = 0;
-      for (const row of returnsMatrix) {
+      for (const row of marketRows) {
         const xi = (row[i] ?? 0) - (means[i] ?? 0);
         const xj = (row[j] ?? 0) - (means[j] ?? 0);
         const centeredProduct = xi * xj - sij;
@@ -117,8 +127,8 @@ export function ledoitWolfShrinkage(returnsMatrix: number[][]): ShrinkageResult 
     (row) => row.map((value) => value * TRADING_DAYS_PER_YEAR),
   );
   return {
-    sample: sample.covariance,
-    ledoitWolf: symmetrize(annualize(lwDaily)),
+    sample: embedMarketSigma(sample.covariance),
+    ledoitWolf: embedMarketSigma(symmetrize(annualize(lwDaily))),
     shrinkageDelta: delta,
   };
 }
@@ -157,13 +167,14 @@ export function buildStressCovariance(
   returnsMatrix: number[][],
   config?: StressCovarianceConfig,
 ): StressCovarianceResult {
-  const marketColumn = ASSET_ORDER.indexOf("index_equities");
-  const ofzColumn = ASSET_ORDER.indexOf("ofz_pd_ladder");
-  const equityLosses = returnsMatrix.map((row) => -(row[marketColumn] ?? 0));
-  const ofzLosses = returnsMatrix.map((row) => -(row[ofzColumn] ?? 0));
+  const marketRows = projectMarketRows(returnsMatrix);
+  const marketEguityColumn = MARKET_ASSET_ORDER.indexOf("index_equities");
+  const marketOfzColumn = MARKET_ASSET_ORDER.indexOf("ofz_pd_ladder");
+  const equityLosses = marketRows.map((row) => -(row[marketEguityColumn] ?? 0));
+  const ofzLosses = marketRows.map((row) => -(row[marketOfzColumn] ?? 0));
   const equityVar90 = quantile([...equityLosses].sort((a, b) => a - b), 0.9);
   const ofzVar90 = quantile([...ofzLosses].sort((a, b) => a - b), 0.9);
-  const crisisRows = returnsMatrix.filter((_, index) => (
+  const crisisRows = marketRows.filter((_, index) => (
     (equityLosses[index] ?? 0) >= equityVar90
     || (ofzLosses[index] ?? 0) >= ofzVar90
   ));
@@ -171,13 +182,13 @@ export function buildStressCovariance(
   if (crisisRows.length >= CRISIS_DAYS_MIN) {
     const crisis = sampleCovariance(crisisRows, 1).covariance;
     const correlations = correlationFromCovariance(crisis);
-    const vols = ASSET_ORDER.map((_, column) => {
-      const p95 = rollingVolatility95(returnsMatrix, column);
+    const vols = MARKET_ASSET_ORDER.map((_, column) => {
+      const p95 = rollingVolatility95(marketRows, column);
       return p95 > 0 ? p95 : Math.sqrt(Math.max(0, crisis[column]?.[column] ?? 0)
         * TRADING_DAYS_PER_YEAR);
     });
     return {
-      stress: regularize(covarianceFromCorrelation(correlations, vols)),
+      stress: embedMarketSigma(regularize(covarianceFromCorrelation(correlations, vols))),
       mode: "empirical",
       crisisDays: crisisRows.length,
     };
@@ -192,15 +203,16 @@ export function buildStressCovariance(
 
   const lift = Math.max(0, Math.min(1, config.parametricLift));
   const multiplier = Math.max(1, config.parametricVolMultiplier);
-  const correlations = correlationFromCovariance(sigmaLw);
-  const vols = ASSET_ORDER.map((id, index) => {
-    const base = Math.sqrt(Math.max(0, sigmaLw[index]?.[index] ?? 0));
+  const sigmaMarket = extractMarketSigma(sigmaLw);
+  const correlations = correlationFromCovariance(sigmaMarket);
+  const vols = MARKET_ASSET_ORDER.map((id, index) => {
+    const base = Math.sqrt(Math.max(0, sigmaMarket[index]?.[index] ?? 0));
     return isCash(id) ? base : base * multiplier;
   });
 
-  for (let i = 0; i < ASSET_ORDER.length; i += 1) {
-    for (let j = i + 1; j < ASSET_ORDER.length; j += 1) {
-      if (isCash(ASSET_ORDER[i]!) || isCash(ASSET_ORDER[j]!)) continue;
+  for (let i = 0; i < MARKET_ASSET_ORDER.length; i += 1) {
+    for (let j = i + 1; j < MARKET_ASSET_ORDER.length; j += 1) {
+      if (isCash(MARKET_ASSET_ORDER[i]!) || isCash(MARKET_ASSET_ORDER[j]!)) continue;
       const base = correlations[i]?.[j] ?? 0;
       const lifted = Math.min(MAX_CORRELATION, base + lift * (1 - base));
       correlations[i]![j] = lifted;
@@ -209,7 +221,7 @@ export function buildStressCovariance(
   }
 
   return {
-    stress: regularize(covarianceFromCorrelation(correlations, vols)),
+    stress: embedMarketSigma(regularize(covarianceFromCorrelation(correlations, vols))),
     mode: "parametric_fallback",
     crisisDays: crisisRows.length,
   };

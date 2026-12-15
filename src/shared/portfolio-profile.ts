@@ -16,6 +16,10 @@ const TARGET_IRR_HIGH = 2;
 const TARGET_IRR_ITERATIONS = 60;
 const MAX_DRAWDOWN = 0.95;
 const DEFAULT_CONTOUR_A_YEARS = 2;
+const MAX_ALM_LIQUIDITY_FLOOR = 0.65;
+const MIN_REAL_SPREAD = 0.02;
+const PROFILE_RISK_SLOPE = 0.20;
+const TARGET_CAP_EPS = 1e-4;
 
 function finite(value: number, fallback = 0): number {
   return Number.isFinite(value) ? value : fallback;
@@ -180,6 +184,7 @@ export function splitAlmContours(
     contourBRub,
     contourAShare: capital > 0 ? contourARub / capital : 0,
     monthsCovered: withdrawal > 0 ? contourARub / (withdrawal / 12) : 0,
+    horizon12mRub: Math.min(capital, Math.max(0, withdrawal - cushion)),
   };
 }
 
@@ -194,6 +199,11 @@ export function deriveRiskProfile(
   const dTolerance = nonNegative(profile.dTolerance);
   const dBuffer = nonNegative(profile.dBuffer);
   const dStop = Math.min(capacity, dTolerance);
+  const alm = splitAlmContours(profile);
+  const capital = nonNegative(profile.capitalRub);
+  const almLiquidityFloor = capital > 0 && alm.horizon12mRub > 0
+    ? Math.min(MAX_ALM_LIQUIDITY_FLOOR, alm.horizon12mRub / capital)
+    : 0;
   return {
     ...required,
     dCapacity: capacity,
@@ -204,6 +214,27 @@ export function deriveRiskProfile(
       riskFreeNetReturn,
       maxFeasibleNetReturn,
     ),
-    alm: splitAlmContours(profile),
+    alm,
+    almLiquidityFloor,
   };
+}
+
+/**
+ * Binding return target for Min-CVaR: reacts to the profile even when risk-free cash
+ * exceeds inflation; falls back to r_req when the target is unreachable.
+ */
+export function computeOptimizerReturnTarget(
+  profile: RiskProfileInput,
+  derivedRisk: RiskProfileDerived,
+  riskFreeNetReturn: number,
+  maxFeasibleNetEff: number,
+): number {
+  if (derivedRisk.rReqNetNom > maxFeasibleNetEff) return derivedRisk.rReqNetNom;
+  const riskFreeEff = riskFreeNetReturn - nonNegative(profile.feeDrag);
+  const realFloor = (1 + finite(profile.expectedInflation)) * (1 + MIN_REAL_SPREAD) - 1;
+  const profileFloor = riskFreeEff + PROFILE_RISK_SLOPE * derivedRisk.dTest;
+  return Math.min(
+    maxFeasibleNetEff - TARGET_CAP_EPS,
+    Math.max(derivedRisk.rReqNetNom, realFloor, profileFloor),
+  );
 }

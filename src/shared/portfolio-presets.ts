@@ -21,12 +21,22 @@ import { ASSET_ORDER } from "./advisor-portfolio";
 import type { AssetClassId } from "./advisor-types";
 import { DEFAULT_MU_INPUTS, buildExpectedReturns } from "./portfolio-mu";
 
+export {
+  MARKET_ASSET_ORDER,
+  MARKET_INDICES,
+  embedMarketSigma,
+  extractMarketSigma,
+  projectMarketRows,
+} from "./portfolio-market";
+
 export interface AssetClassParams {
   /** Expected gross return, fraction per year (§6.1 model, portfolio-mu.ts). */
   muGross: number;
   /** Expected net return after a uniform 13 % tax, fraction per year. */
   muNet: number;
   durationYears: number;
+  /** Duration for market-rate budget: deposits are not revalued by rate shocks (0). */
+  marketDurationYears: number;
   /** Convexity, years² (rate-shock term 0.5·Conv·Δy²). */
   convexity: number;
   /** Fraction of ruble rate shock transmitted to this class (defaults to 1). */
@@ -46,10 +56,15 @@ const DEFAULT_MU = buildExpectedReturns(DEFAULT_MU_INPUTS);
 /** Non-return parameters are calibrated constants; μ is injected from the §6.1 model. */
 function classParams(
   id: AssetClassId,
-  base: Omit<AssetClassParams, "muGross" | "muNet">,
+  base: Omit<AssetClassParams, "muGross" | "muNet" | "marketDurationYears">,
 ): AssetClassParams {
   const mu = DEFAULT_MU[id];
-  return { ...base, muGross: mu.muGross, muNet: mu.muNet };
+  return {
+    ...base,
+    muGross: mu.muGross,
+    muNet: mu.muNet,
+    marketDurationYears: id === "bank_deposits" ? 0 : base.durationYears,
+  };
 }
 
 export const ASSET_PARAMS: Record<AssetClassId, AssetClassParams> = {
@@ -269,6 +284,11 @@ export const SHOCK_SCENARIOS: ShockScenario[] = [
 /** Per-class vectors aligned to ASSET_ORDER for the optimizer and gates. */
 export function paramVector(field: Exclude<keyof AssetClassParams, "rubRateBeta">): number[] {
   return ASSET_ORDER.map((id) => ASSET_PARAMS[id][field]);
+}
+
+/** Market-duration vector (bank_deposits = 0): rate budget excludes deposits. */
+export function marketDurationVector(): number[] {
+  return ASSET_ORDER.map((id) => ASSET_PARAMS[id].marketDurationYears);
 }
 
 export function boundsVectors(): { low: number[]; high: number[] } {

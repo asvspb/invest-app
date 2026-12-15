@@ -16,7 +16,13 @@ import {
   projectCappedSimplex,
   type Bounds,
 } from "./portfolio-projection";
-import { solveMinCvarVector } from "./portfolio-cvar";
+import {
+  MARKET_INDICES,
+  embedMarketSigma,
+  extractMarketSigma,
+  projectMarketRows,
+} from "./portfolio-presets";
+import { solveMinCvarVector, type CvarProblemOptions } from "./portfolio-cvar";
 import { mulberry32 } from "./portfolio-stress";
 import {
   ALLOCATION_TOL,
@@ -45,7 +51,15 @@ export {
 export { solveErc } from "./portfolio-erc";
 import { solveErc } from "./portfolio-erc";
 
-export interface CvarSolution { weights: Weights; feasible: boolean; violations: string[]; cvar95: number; }
+export interface CvarSolution {
+  weights: Weights;
+  feasible: boolean;
+  solverFeasible: boolean;
+  violations: string[];
+  cvar95: number;
+  lpGap: number;
+  targetReturnUsed: number;
+}
 
 export interface BootstrapBands { weights: Weights; bandLow: Weights; bandHigh: Weights; }
 
@@ -137,10 +151,22 @@ function recursiveBisection(
   recursiveBisection(right, sigma, allocation * (1 - leftShare), weights);
 }
 
-/** Hierarchical Risk Parity with single-linkage clustering and quasi-diagonalization. */
-export function solveHrp(sigma: Matrix, bounds?: Bounds): Weights {
-  const n = sigma.length;
-  const distance = correlationFromCovariance(sigma).map((row, i) => row.map(
+function marketWeightsToFull(vector: number[], fixedDepositsWeight = 0): Weights {
+  const weights = {} as Weights;
+  for (const id of ASSET_ORDER) weights[id] = 0;
+  const marketScale = 1 - fixedDepositsWeight;
+  MARKET_INDICES.forEach((assetIndex, i) => {
+    weights[ASSET_ORDER[assetIndex]!] = (vector[i] ?? 0) * marketScale;
+  });
+  weights.bank_deposits = fixedDepositsWeight;
+  return weights;
+}
+
+/** Hierarchical Risk Parity over the 6 market classes (bank_deposits fixed at 0). */
+export function solveHrp(sigma: Matrix, bounds?: Bounds, fixedDepositsWeight = 0): Weights {
+  const sigmaMarket = extractMarketSigma(sigma);
+  const n = sigmaMarket.length;
+  const distance = correlationFromCovariance(sigmaMarket).map((row, i) => row.map(
     (rho, j) => Math.sqrt(Math.max(0, 0.5 * (1 - (i === j ? 1 : rho)))),
   ));
   let clusters: number[][] = Array.from({ length: n }, (_, i) => [i]);
@@ -166,12 +192,22 @@ export function solveHrp(sigma: Matrix, bounds?: Bounds): Weights {
     clusters.push(merged);
   }
   const weights = new Array<number>(n).fill(0);
-  recursiveBisection(clusters[0] ?? [], sigma, 1, weights);
+  recursiveBisection(clusters[0] ?? [], sigmaMarket, 1, weights);
   const vector = normalize(weights);
-  return vectorToWeights(bounds ? projectCappedSimplex(vector, bounds) : vector);
+  const marketScale = Math.max(1e-12, 1 - fixedDepositsWeight);
+  const marketBounds = bounds
+    ? {
+      low: MARKET_INDICES.map((index) => (bounds.low[index] ?? 0) / marketScale),
+      high: MARKET_INDICES.map((index) => (bounds.high[index] ?? 1) / marketScale),
+    }
+    : undefined;
+  return marketWeightsToFull(
+    marketBounds ? projectCappedSimplex(vector, marketBounds) : vector,
+    fixedDepositsWeight,
+  );
 }
 
-/** Minimum-CVaR with Dykstra projection onto simplex ∩ box ∩ duration ∩ return. */
+/** Minimum-CVaR via exact fractional CVaR cutting-plane LP over the policy polytope. */
 export function solveMinCvar(
   scenarioReturns: number[][],
   muNet: number[],
@@ -179,19 +215,25 @@ export function solveMinCvar(
   durations: number[],
   dMax: number,
   bounds: Bounds,
+  options?: CvarProblemOptions,
 ): CvarSolution {
   const solution = solveMinCvarVector(
-    scenarioReturns, muNet, rReqNetNom, durations, dMax, bounds,
+    scenarioReturns, muNet, rReqNetNom, durations, dMax, bounds, options,
   );
   return {
     weights: vectorToWeights(solution.vector),
     feasible: solution.feasible,
+    solverFeasible: solution.solverFeasible,
     violations: solution.violations,
     cvar95: solution.cvar95,
+    lpGap: solution.lpGap,
+    targetReturnUsed: solution.targetReturnUsed,
   };
 }
 
-const defaultCovariance = (rows: number[][]): Matrix => regularize(sampleCovariance(rows, 252).covariance);
+const defaultCovariance = (rows: number[][]): Matrix => regularize(
+  embedMarketSigma(sampleCovariance(projectMarketRows(rows), 252).covariance),
+);
 
 /**
  * Bootstrap [w25, w75] bands for ERC/HRP over resampled covariance matrices.

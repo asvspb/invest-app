@@ -5,22 +5,15 @@
  */
 
 import { ASSET_ORDER } from "./advisor-portfolio";
-import {
-  ASSET_PARAMS,
-  BOOTSTRAP_EPISODE_ID,
-  CLASS_CORRELATIONS,
-  HISTORICAL_EPISODES,
-  boundsVectors,
-  type HistoricalEpisode,
-} from "./portfolio-presets";
+import { boundsVectors, marketDurationVector } from "./portfolio-presets";
 import { buildExpectedReturns, muInputsFor, muNetVector, riskFreeForwardNet } from "./portfolio-mu";
-import { covarianceFromCorrelation } from "./portfolio-matrix";
 import { computeCovarianceSet, computeEulerRiskBudget } from "./portfolio-stats";
-import { deriveRiskProfile } from "./portfolio-profile";
+import { computeOptimizerReturnTarget, deriveRiskProfile } from "./portfolio-profile";
 import {
   BOOTSTRAP_SEED,
   EXPRESS_PATHS,
   FULL_PATHS,
+  buildStressLossRows,
   computeReverseStress,
   evalHistoricalDrawdown,
   evaluateGates,
@@ -38,6 +31,12 @@ import {
   solveMinCvar,
 } from "./portfolio-optimizer";
 import { buildGateInputs, perturbedSigmaFrom, volsFromSigma } from "./portfolio-gate-inputs";
+import {
+  STRESS_COVARIANCE_CONFIG,
+  contextFor,
+  type GatesContext,
+  type GatesHistory,
+} from "./portfolio-gates-context";
 import type {
   AdvisorReinvestConfig,
   AssetClassId,
@@ -46,9 +45,12 @@ import type {
   CanonicalStressReport,
   Feasibility,
   OptimizerResult,
+  RiskProfileDerived,
   RiskProfileInput,
   Weights,
 } from "./portfolio-types";
+
+export type { GatesHistory } from "./portfolio-gates-context";
 
 export const RATE_SHOCK_STEP = 0.03;
 export const DURATION_SAFETY = 0.6;
@@ -57,85 +59,11 @@ const BAND_SAMPLES_EXPRESS = 24;
 const BAND_SAMPLES_FULL = 200;
 /** §7.4: доля классов на границах, после которой решение считается угловым. */
 const CORNERED_SHARE = 0.5;
-const STRESS_COVARIANCE_CONFIG = { parametricLift: 0.3, parametricVolMultiplier: 1.5 };
 
-const VOLS = ASSET_ORDER.map((id) => ASSET_PARAMS[id].annualVol);
-const CALM_SIGMA = covarianceFromCorrelation(CLASS_CORRELATIONS, VOLS);
-export const DURATIONS = ASSET_ORDER.map((id) => ASSET_PARAMS[id].durationYears);
+export const DURATIONS = marketDurationVector();
 const DURATION_RECORD = Object.fromEntries(
-  ASSET_ORDER.map((id) => [id, ASSET_PARAMS[id].durationYears]),
+  ASSET_ORDER.map((id, i) => [id, DURATIONS[i] ?? 0]),
 ) as Record<AssetClassId, number>;
-const MIN_LIVE_DAYS = 60;
-
-const PRESET_EPISODE = HISTORICAL_EPISODES.find((item) => item.id === BOOTSTRAP_EPISODE_ID)
-  ?? HISTORICAL_EPISODES[0]!;
-const PRESET_SCENARIOS = Array.from(
-  { length: PRESET_EPISODE.observations },
-  (_, t) => ASSET_ORDER.map((id) => PRESET_EPISODE.returns[id]?.[t] ?? 0),
-);
-const PRESET_SIGMA = computeCovarianceSet(PRESET_SCENARIOS, STRESS_COVARIANCE_CONFIG).stress;
-
-/** Live daily window from /api/portfolio/history-matrix (TD-22). */
-export interface GatesHistory {
-  returns: Record<AssetClassId, number[]>;
-  dates: string[];
-  asOfDate: string;
-  source: "sqlite" | "snapshot_fallback";
-  stale: boolean;
-}
-
-interface GatesContext {
-  episode: HistoricalEpisode;
-  scenarios: number[][];
-  calmSigma: number[][];
-  sigma: number[][];
-}
-
-const PRESET_CONTEXT: GatesContext = {
-  episode: PRESET_EPISODE,
-  scenarios: PRESET_SCENARIOS,
-  calmSigma: CALM_SIGMA,
-  sigma: PRESET_SIGMA,
-};
-
-let liveCache: { asOfDate: string; observations: number; context: GatesContext } | null = null;
-
-/**
- * Live history when it has enough observations, otherwise the immutable 2022 episode.
- * G3 (evalHistoricalDrawdown) always stays on the 2008/2014/2022 reference episodes.
- */
-function contextFor(history?: GatesHistory | null): GatesContext {
-  if (!history || history.source !== "sqlite") return PRESET_CONTEXT;
-  const observations = Math.min(...ASSET_ORDER.map((id) => history.returns[id]?.length ?? 0));
-  if (observations < MIN_LIVE_DAYS) return PRESET_CONTEXT;
-  if (liveCache?.asOfDate === history.asOfDate && liveCache.observations === observations) {
-    return liveCache.context;
-  }
-  const scenarios = Array.from(
-    { length: observations },
-    (_, t) => ASSET_ORDER.map((id) => history.returns[id]?.[t] ?? 0),
-  );
-  const cov = computeCovarianceSet(scenarios, STRESS_COVARIANCE_CONFIG);
-  const context: GatesContext = {
-    episode: {
-      id: "live",
-      labelRu: "Живая дневная история",
-      startDate: history.dates[0] ?? "",
-      endDate: history.asOfDate,
-      aggregation: "daily",
-      observations,
-      proxyTickersRu: "",
-      sourceRu: "MOEX ISS / ЦБ (history-matrix)",
-      snapshotDate: history.asOfDate,
-      returns: history.returns,
-    },
-    scenarios,
-    calmSigma: cov.ledoitWolf,
-    sigma: cov.stress,
-  };
-  liveCache = { asOfDate: history.asOfDate, observations, context };
-  return context;
-}
 
 export interface GatesRunRequest {
   mode: "express" | "full";
@@ -172,13 +100,19 @@ export interface GatesWorkerResponse {
 
 const vector = (weights: Weights): number[] => ASSET_ORDER.map((id) => weights[id] ?? 0);
 
-function buildOptimizers(
-  rReqNetNom: number,
-  dMax: number,
-  context: GatesContext,
-  muNet: number[],
-  samples: number,
-): OptimizerResult[] {
+interface OptimizerArgs {
+  rOptTarget: number;
+  dMax: number;
+  context: GatesContext;
+  muNet: number[];
+  muEff: number[];
+  samples: number;
+  profile: RiskProfileInput;
+  derivedRisk: RiskProfileDerived;
+}
+
+function buildOptimizers(args: OptimizerArgs): OptimizerResult[] {
+  const { rOptTarget, dMax, context, muNet, muEff, samples, profile, derivedRisk } = args;
   const bounds = boundsVectors();
   const sigma = context.sigma;
   const bandOptions = {
@@ -188,7 +122,12 @@ function buildOptimizers(
     sigma,
     covarianceOf: (rows: number[][]) => computeCovarianceSet(rows, STRESS_COVARIANCE_CONFIG).stress,
   };
-  const cvar = solveMinCvar(context.scenarios, muNet, rReqNetNom, DURATIONS, dMax, bounds);
+  const cvar = solveMinCvar(context.scenarios, muEff, rOptTarget, DURATIONS, dMax, bounds, {
+    maxFxShare: profile.maxFxShare,
+    almFloor: derivedRisk.almLiquidityFloor,
+    stressLossRows: buildStressLossRows(),
+    stressDTest: derivedRisk.dTest,
+  });
   const erc = solveErc(sigma, undefined, bounds);
   const hrp = solveHrp(sigma, bounds);
   const ercBands = computeBootstrapWeightBands("ERC", context.scenarios, bandOptions);
@@ -200,6 +139,7 @@ function buildOptimizers(
     high: Weights,
     feasible = true,
     violations: string[] = [],
+    extra: Pick<OptimizerResult, "lpGap" | "targetReturnUsed"> = {},
   ): OptimizerResult => {
     const pinned = pinnedShare(vector(candidate), bounds);
     return {
@@ -216,6 +156,7 @@ function buildOptimizers(
       violations,
       pinnedShare: pinned,
       cornered: pinned > CORNERED_SHARE,
+      ...extra,
     };
   };
   const ercViolations = boundViolations(vector(erc), bounds);
@@ -223,7 +164,9 @@ function buildOptimizers(
   return [
     option("ERC", erc, ercBands.bandLow, ercBands.bandHigh, ercViolations.length === 0, ercViolations),
     option("HRP", hrp, hrpBands.bandLow, hrpBands.bandHigh, hrpViolations.length === 0, hrpViolations),
-    option("CVAR", cvar.weights, cvar.weights, cvar.weights, cvar.feasible, cvar.violations),
+    option("CVAR", cvar.weights, cvar.weights, cvar.weights, cvar.feasible, cvar.violations, {
+      lpGap: cvar.lpGap, targetReturnUsed: cvar.targetReturnUsed,
+    }),
   ];
 }
 
@@ -238,9 +181,11 @@ export function runGates(request: GatesRunRequest): GatesRunResult {
     reinvest: request.reinvest,
   });
   const muNet = muNetVector(buildExpectedReturns(muInputs));
+  const muEff = muNet.map((value) => value - profile.feeDrag);
   const riskFreeNet = riskFreeForwardNet(muInputs);
-  const maxFeasibleNet = maxOverCappedSimplex(muNet, boundsVectors());
-  const derivedRisk = deriveRiskProfile(profile, riskFreeNet, maxFeasibleNet);
+  const maxFeasibleNetEff = maxOverCappedSimplex(muEff, boundsVectors());
+  const derivedRisk = deriveRiskProfile(profile, riskFreeNet, maxFeasibleNetEff);
+  const rOptTarget = computeOptimizerReturnTarget(profile, derivedRisk, riskFreeNet, maxFeasibleNetEff);
   const dMax = DURATION_SAFETY * derivedRisk.dTest / RATE_SHOCK_STEP;
 
   const historical = evalHistoricalDrawdown(weights);
@@ -273,13 +218,16 @@ export function runGates(request: GatesRunRequest): GatesRunResult {
   }));
   return {
     report,
-    options: buildOptimizers(
-      derivedRisk.rReqNetNom,
+    options: buildOptimizers({
+      rOptTarget,
       dMax,
       context,
       muNet,
-      mode === "full" ? BAND_SAMPLES_FULL : BAND_SAMPLES_EXPRESS,
-    ),
+      muEff,
+      samples: mode === "full" ? BAND_SAMPLES_FULL : BAND_SAMPLES_EXPRESS,
+      profile,
+      derivedRisk,
+    }),
     thresholds: {
       dCapacity: derivedRisk.dCapacity,
       dTolerance: profile.dTolerance,

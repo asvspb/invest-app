@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ASSET_ORDER } from "@shared/advisor-portfolio";
 import {
-  MAX_DYKSTRA_ITERS,
   computeBootstrapWeightBands,
   optimizerAllocation,
-  projectDykstra,
-  projectSimplex,
   solveErc,
   solveHrp,
   solveMinCvar,
@@ -49,22 +46,24 @@ describe("portfolio-optimizer: ERC", () => {
     const sigma = diagonalSigma([0.01, 0.06, 0.05, 0.12, 0.2, 0.24, 0.01]);
     const weights = solveErc(sigma);
     const contributions = riskContributions(sigma, vector(weights));
-    for (const rc of contributions) expect(rc).toBeCloseTo(1 / ASSET_ORDER.length, 2);
+    for (const rc of contributions.slice(0, 6)) expect(rc).toBeCloseTo(1 / 6, 2);
+    expect(weights.bank_deposits).toBe(0);
     expect(vector(weights).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
   });
 
   it("stays at equal risk on a diagonal matrix (rho = 0), where the old fixed point oscillated", () => {
     const sigma = diagonalSigma([0.01, 0.06, 0.05, 0.12, 0.2, 0.24, 0.01], 0);
     const contributions = riskContributions(sigma, vector(solveErc(sigma)));
-    for (const rc of contributions) expect(rc).toBeCloseTo(1 / ASSET_ORDER.length, 4);
+    for (const rc of contributions.slice(0, 6)) expect(rc).toBeCloseTo(1 / 6, 4);
   });
 
   it("stays at equal risk on the real 2022 stress covariance with negative correlations", () => {
     const sigma = stressCovariance();
     const weights = vector(solveErc(sigma));
-    expect(weights.every((value) => value > 0.005)).toBe(true);
-    for (const rc of riskContributions(sigma, weights)) {
-      expect(rc).toBeCloseTo(1 / ASSET_ORDER.length, 2);
+    expect(weights.slice(0, 6).every((value) => value > 0.005)).toBe(true);
+    expect(weights[6]).toBe(0);
+    for (const rc of riskContributions(sigma, weights).slice(0, 6)) {
+      expect(rc).toBeCloseTo(1 / 6, 2);
     }
   });
 
@@ -79,7 +78,7 @@ describe("portfolio-optimizer: ERC", () => {
       expect(value).toBeLessThanOrEqual((policy.high[i] ?? 1) + 1e-8);
     });
     expect(weights.money_market).toBeCloseTo(0.6, 4);
-    expect(weights.bank_deposits).toBeCloseTo(0.15, 4);
+    expect(weights.bank_deposits).toBe(0);
     const rc = riskContributions(sigma, w);
     const freeRc = [rc[1]!, rc[2]!, rc[3]!, rc[4]!, rc[5]!];
     expect(Math.max(...freeRc) - Math.min(...freeRc)).toBeLessThan(1e-4);
@@ -101,7 +100,7 @@ describe("portfolio-optimizer: ERC", () => {
 
   it("respects an explicit risk-budget vector", () => {
     const sigma = diagonalSigma([0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35]);
-    const budgets = [0.4, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1];
+    const budgets = [0.4, 0.12, 0.12, 0.12, 0.12, 0.12, 0];
     const weights = solveErc(sigma, budgets);
     const contributions = riskContributions(sigma, vector(weights));
     expect(contributions[0]).toBeCloseTo(0.4, 2);
@@ -220,39 +219,6 @@ describe("portfolio-optimizer: minimum CVaR", () => {
       expect(value).toBeLessThanOrEqual((policy.high[i] ?? 1) + 1e-6);
     });
     expect(w[2]).toBeCloseTo(0.3, 6);
-  });
-});
-
-describe("portfolio-optimizer: Dykstra projection", () => {
-  it("enforces simplex and box without collapsing the vector", () => {
-    const bounds: Bounds = {
-      low: ASSET_ORDER.map(() => 0.02),
-      high: ASSET_ORDER.map(() => 0.4),
-    };
-    const start = ASSET_ORDER.map((_, i) => (i === 0 ? 2 : -0.5));
-    const { vector: projected, converged } = projectDykstra(start, [
-      projectSimplex,
-      (v) => v.map((value, i) => Math.min(bounds.high[i]!, Math.max(bounds.low[i]!, value))),
-    ]);
-    expect(converged).toBe(true);
-    expect(projected.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6);
-    projected.forEach((value, i) => {
-      expect(value).toBeGreaterThanOrEqual(bounds.low[i]! - 1e-9);
-      expect(value).toBeLessThanOrEqual(bounds.high[i]! + 1e-9);
-    });
-    expect(MAX_DYKSTRA_ITERS).toBe(600);
-  });
-
-  it("reports converged = false when the convex sets do not intersect", () => {
-    const infeasible: Bounds = {
-      low: ASSET_ORDER.map(() => 0.6),
-      high: ASSET_ORDER.map(() => 1),
-    };
-    const { converged } = projectDykstra(ASSET_ORDER.map(() => 0.5), [
-      projectSimplex,
-      (v) => v.map((value, i) => Math.min(infeasible.high[i]!, Math.max(infeasible.low[i]!, value))),
-    ]);
-    expect(converged).toBe(false);
   });
 });
 

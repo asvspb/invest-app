@@ -199,7 +199,7 @@ describe("portfolio-gates-run: форвардная r_f(H-1), box-simplex и ж�
       profile: { ...profile, horizonYears: 4, expectedInflation: 0.044, annualNetWithdrawalRub: 0, dTolerance: 0.15, dBuffer: 0.02 },
       keyRatePercent: 14,
     });
-    expect(res.report.gates.find((x) => x.id === "G2")?.actualRu).toContain("10.23 %");
+    expect(res.report.gates.find((x) => x.id === "G2")?.actualRu).toContain("9.93 %");
   }, 20_000);
 
   it("фикстурный sanity конвейера: набор v2.4 (60/10/20/5/5/0/0) проходит G1..G7 = PASS", () => {
@@ -232,9 +232,33 @@ describe("portfolio-gates-run: форвардная r_f(H-1), box-simplex и ж�
       expect(g(id)?.status).toBe("PASS");
     }
     expect(g("G1")?.actualRu).toContain("D = 0.59");
-    expect(g("G2")?.actualRu).toContain("9.70 %");
+    expect(g("G2")?.actualRu).toContain("9.40 %");
     expect(g("G3")?.actualRu).toContain("3.71 %");
   }, 20_000);
+
+  it("профильная чувствительность: разные r_req и dCapacity дают разные веса CVAR", () => {
+    const base: RiskProfileInput = {
+      ...profile, horizonYears: 4, expectedInflation: 0.044,
+      annualNetWithdrawalRub: 0, dTolerance: 0.15, dBuffer: 0.02,
+    };
+    const cvarOf = (p: RiskProfileInput) => {
+      const result = runGates({ mode: "express", weights, profile: p, keyRatePercent: 14 });
+      const option = result.options.find((item) => item.method === "CVAR");
+      if (!option) throw new Error("CVAR missing");
+      return option;
+    };
+    const a = cvarOf(base);
+    const b = cvarOf({ ...base, dTolerance: 0.08 });
+    const c = cvarOf({ ...base, preserveMode: "nominal" });
+    const l1 = (x: Weights, y: Weights): number => ASSET_ORDER.reduce(
+      (sum, id) => sum + Math.abs((x[id] ?? 0) - (y[id] ?? 0)), 0,
+    );
+    expect(a.feasible && b.feasible && c.feasible).toBe(true);
+    expect(l1(a.weights, b.weights)).toBeGreaterThan(0.03);
+    expect(l1(a.weights, c.weights)).toBeGreaterThan(0.03);
+    expect(a.targetReturnUsed).not.toBeCloseTo(b.targetReturnUsed ?? 0, 4);
+    expect(a.targetReturnUsed).not.toBeCloseTo(c.targetReturnUsed ?? 0, 4);
+  }, 30_000);
 
   it("INFEASIBLE: при r_req между maxOverCappedSimplex (12.50 %) и max(muNet) (13.26 %) цель недостижима", () => {
     const muInputs = muInputsFor({ horizonYears: 4, piRub: 0.044, keyRatePercent: 14 });

@@ -62,8 +62,9 @@ export function validatePolicyForActivation(input: PolicyGuardInput): CanonicalS
     keyRatePercent: input.anchorKeyRate,
   });
   const muNet = muNetVector(buildExpectedReturns(muInputs));
+  const muEff = muNet.map((value) => value - profile.feeDrag);
   const riskFreeNet = riskFreeForwardNet(muInputs);
-  const maxFeasibleNet = maxOverCappedSimplex(muNet, boundsVectors());
+  const maxFeasibleNet = maxOverCappedSimplex(muEff, boundsVectors());
   const derived = deriveRiskProfile(profile, riskFreeNet, maxFeasibleNet);
   if (derived.feasibility === "INFEASIBLE") {
     throw new StoreError(422, "profile_infeasible: требуемая доходность недостижима в границах");
