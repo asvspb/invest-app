@@ -22,6 +22,7 @@ import {
 } from "@shared/portfolio-gates-run";
 import { buildStressLossRows } from "@shared/portfolio-stress";
 import type { AllocationConstraints } from "@shared/portfolio-allocation";
+import type { MaxYieldOptions } from "@shared/advisor-portfolio";
 import type { RiskProfileInput, Weights } from "@shared/portfolio-types";
 
 const ADVISOR_TAX = 0.13;
@@ -56,6 +57,11 @@ export function buildProfile(input: AdvisorInputs): RiskProfileInput {
     maxSingleFactorCvarShare: 0.45,
     maxEquityCvarShare: 0.35,
   };
+}
+
+/** Max-yield options with the real advisor profile for dTest derivation. */
+export function maxYieldOptionsFor(inputs: AdvisorInputs): MaxYieldOptions {
+  return { profile: buildProfile(inputs), keyRatePercent: inputs.keyRatePercent };
 }
 
 /** Same duration/return constraints the CVaR optimizer was solved under. */

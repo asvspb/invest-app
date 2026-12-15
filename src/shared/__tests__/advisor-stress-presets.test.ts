@@ -12,7 +12,9 @@ import { analyzeYieldCeiling, unleveredWorstStress } from "@shared/advisor-yield
 import { calcAdvisorTax, calcRealYieldPercent } from "@shared/advisor-tax";
 import { buildAdvisorReport } from "@shared/advisor-report";
 import { DEFAULT_MU_INPUTS, buildExpectedReturns, muInputsFor } from "@shared/portfolio-mu";
+import { runCalibratedStress } from "@shared/portfolio-stress";
 import type { AdvisorInputs, Allocation } from "@shared/advisor-types";
+import type { Weights } from "@shared/portfolio-types";
 
 /** Профиль по умолчанию: H=4, π=4.4 %, КС=14 % (как DEFAULT_MU_INPUTS). */
 const mu = buildExpectedReturns(muInputsFor({
@@ -73,30 +75,29 @@ describe("§2.2: реальная нетто-доходность по Фише�
 });
 
 describe("§2.3: optimizeMaxYield без акций по умолчанию", () => {
-  it("стоп −15 %: 0 % акций, ОФЗ 58, корп 15, ФДМ 5, проходит стоп", () => {
+  const weightsOf = (allocation: Allocation): Weights => {
+    const weights = {} as Weights;
+    for (const id of ASSET_ORDER) weights[id] = (allocation[id] ?? 0) / 100;
+    return weights;
+  };
+
+  it("стоп −15 %: 0 % акций, сетка под каноническим G5 (loss ≤ dTest)", () => {
     const allocation = optimizeMaxYield(-15, mu);
     expect(allocation.index_equities).toBe(0);
     expect(sumShares(allocation)).toBe(100);
-    expect(allocation.ofz_pd_ladder).toBe(58);
-    expect(allocation.corporate_bonds).toBe(15);
-    expect(allocation.money_market).toBe(5);
+    expect(allocation.ofz_pd_ladder).toBe(28);
+    expect(allocation.corporate_bonds).toBe(0);
+    expect(allocation.money_market).toBe(50);
     expect(allocation.replacement_bonds).toBe(15);
     expect(allocation.gold).toBe(7);
-    const binding = evaluateStopBinding(
-      runStressTests(allocation, 10_000_000, -15), allocation, -15,
-    );
-    expect(binding.passes).toBe(true);
+    expect(runCalibratedStress(weightsOf(allocation)).worstLoss).toBeLessThanOrEqual(0.0691);
   });
 
-  it("жёсткий стоп −5 %: перекладывает часть в ФДМ и всё равно проходит", () => {
+  it("жёсткий стоп −5 %: канонический G5 недостижим в сетке → откат в optimizeMinRisk", () => {
     const allocation = optimizeMaxYield(-5, mu);
     expect(allocation.index_equities).toBe(0);
     expect(sumShares(allocation)).toBe(100);
-    expect(allocation.money_market).toBeGreaterThan(5);
-    const binding = evaluateStopBinding(
-      runStressTests(allocation, 10_000_000, -5), allocation, -5,
-    );
-    expect(binding.passes).toBe(true);
+    expect(allocation).toEqual(optimizeMinRisk());
   });
 
   it("недостижимый стоп −1 % откатывается в optimizeMinRisk без падения", () => {

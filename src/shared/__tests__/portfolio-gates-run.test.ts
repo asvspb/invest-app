@@ -148,11 +148,11 @@ describe("portfolio-gates-run: форвардная r_f(H-1), box-simplex и ж�
     const makeHistory = (scale: number, asOfDate: string) => {
       const returns = {} as NonNullable<Parameters<typeof runGates>[0]["history"]>["returns"];
       for (const id of ASSET_ORDER) {
-        returns[id] = Array.from({ length: 120 }, (_, t) => scale * 0.01 * Math.sin(t + ASSET_ORDER.indexOf(id)));
+        returns[id] = Array.from({ length: 300 }, (_, t) => scale * 0.01 * Math.sin(t + ASSET_ORDER.indexOf(id)));
       }
       return {
         returns,
-        dates: Array.from({ length: 120 }, (_, t) => `2026-01-${String((t % 28) + 1).padStart(2, "0")}`),
+        dates: Array.from({ length: 300 }, (_, t) => `2026-01-${String((t % 28) + 1).padStart(2, "0")}`),
         asOfDate,
         source: "sqlite" as const,
         stale: false,

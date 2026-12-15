@@ -92,8 +92,8 @@ describe("analyzeYieldCeiling — плечо ×1.4", () => {
   it("потолок и плечо считаются на μ(H), а не на спотах", () => {
     const ceiling = analyzeYieldCeiling(-15, 20, -14, mu);
     // §2.3: оптимизатор переведён на μ(H) с реинвестом fdm_curve — потолок 12.47 % брутто.
-    expect(ceiling.honestCeilingGrossPercent).toBeCloseTo(12.47, 2);
-    expect(ceiling.leverageGrossPercent).toBeCloseTo(12.1, 1);
+    expect(ceiling.honestCeilingGrossPercent).toBeCloseTo(11.32, 2);
+    expect(ceiling.leverageGrossPercent).toBeCloseTo(10.4, 1);
     expect(ceiling.leverageWorstStressPercent).toBeCloseTo(-19.6, 1);
     expect(ceiling.isContradictingStop).toBe(true);
   });

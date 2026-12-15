@@ -46,6 +46,10 @@ export interface GateInputs {
   reverseStress: ReverseStressResult;
   perturbedWorstLoss: number;
   riskBudget: RiskContributionReport;
+  validationWindowMode?: "split_holdout" | "in_sample";
+  optimizationWindowLabelRu?: string;
+  validationWindowLabelRu?: string;
+  dataAxisStatus?: GateStatus;
 }
 
 function gate(
@@ -134,6 +138,11 @@ export function evaluateGates(inputs: GateInputs): CanonicalStressReport {
   let overallStatus: GateStatus = "PASS";
   if (gates.some((g) => g.status === "FAIL")) overallStatus = "FAIL";
   else if (gates.some((g) => g.status === "UNVERIFIED")) overallStatus = "UNVERIFIED";
+  const modelGates = gates.filter((g) => g.id !== "G8");
+  const model: GateStatus = modelGates.some((g) => g.status === "FAIL")
+    ? "FAIL"
+    : modelGates.some((g) => g.status === "UNVERIFIED") ? "UNVERIFIED" : "PASS";
+  const execution = gates.find((g) => g.id === "G8")?.status ?? "UNVERIFIED";
   return {
     gates,
     overallStatus,
@@ -144,5 +153,9 @@ export function evaluateGates(inputs: GateInputs): CanonicalStressReport {
     syntheticWorstLoss: inputs.syntheticWorstLoss,
     reverseStress: inputs.reverseStress,
     riskBudget: inputs.riskBudget,
+    validationWindowMode: inputs.validationWindowMode ?? "in_sample",
+    optimizationWindowLabelRu: inputs.optimizationWindowLabelRu ?? "",
+    validationWindowLabelRu: inputs.validationWindowLabelRu ?? "",
+    statusAxes: { model, data: inputs.dataAxisStatus ?? "UNVERIFIED", execution },
   };
 }

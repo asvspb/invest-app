@@ -5,10 +5,23 @@
  */
 
 import { ASSET_ORDER } from "./advisor-portfolio";
-import { correlationFromCovariance, covarianceFromCorrelation, dot, type Matrix } from "./portfolio-matrix";
-import { ASSET_PARAMS, WEIGHT_BOUNDS } from "./portfolio-presets";
+import {
+  correlationFromCovariance,
+  covarianceFromCorrelation,
+  dot,
+  isPositiveDefinite,
+  symmetrize,
+  type Matrix,
+} from "./portfolio-matrix";
+import {
+  ASSET_PARAMS,
+  WEIGHT_BOUNDS,
+  embedMarketSigma,
+  extractMarketSigma,
+} from "./portfolio-presets";
 import type { GateInputs } from "./portfolio-gates";
 import type {
+  GateStatus,
   ReverseStressResult,
   RiskContributionReport,
   RiskProfileDerived,
@@ -20,14 +33,17 @@ export const MDD_Z = 2.5;
 export const CALIBRATION_YEARS = 20;
 const CORR_SHOCK = 0.2;
 const MAX_CORRELATION = 0.95;
+const PSD_SHRINK_STEPS = 20;
 
 export function volsFromSigma(sigma: readonly (readonly number[])[]): number[] {
   return sigma.map((row, i) => Math.sqrt(Math.max(0, row[i] ?? 0)));
 }
 
+/** G7 perturbation on the 6×6 market block with iterative PSD shrink-to-diagonal. */
 export function perturbedSigmaFrom(sigma: readonly (readonly number[])[]): number[][] {
-  const vols = volsFromSigma(sigma);
-  const correlations = correlationFromCovariance(sigma as number[][]).map((row) => [...row]);
+  const sigmaMarket = extractMarketSigma(sigma as number[][]);
+  const vols = volsFromSigma(sigmaMarket);
+  const correlations = correlationFromCovariance(sigmaMarket).map((row) => [...row]);
   for (let i = 0; i < correlations.length; i += 1) {
     correlations[i]![i] = 1;
     for (let j = i + 1; j < correlations.length; j += 1) {
@@ -36,7 +52,16 @@ export function perturbedSigmaFrom(sigma: readonly (readonly number[])[]): numbe
       correlations[j]![i] = lifted;
     }
   }
-  return covarianceFromCorrelation(correlations, vols);
+  const base = symmetrize(covarianceFromCorrelation(correlations, vols));
+  let candidate = base;
+  for (let step = 0; step <= PSD_SHRINK_STEPS; step += 1) {
+    const lambda = step / PSD_SHRINK_STEPS;
+    candidate = base.map((row, i) => row.map((value, j) => (
+      i === j ? value : (1 - lambda) * value
+    )));
+    if (isPositiveDefinite(candidate)) return embedMarketSigma(candidate);
+  }
+  return embedMarketSigma(candidate);
 }
 
 /** Standard error of the annual mean: σ / √T. */
@@ -81,6 +106,10 @@ export interface GateAssembly {
   /** §6.1 μ_net vector; defaults to ASSET_PARAMS so G2 and the CVaR solver never diverge. */
   muNet?: number[];
   riskBudget: RiskContributionReport;
+  validationWindowMode?: "split_holdout" | "in_sample";
+  optimizationWindowLabelRu?: string;
+  validationWindowLabelRu?: string;
+  dataAxisStatus?: GateStatus;
 }
 
 export function buildGateInputs(assembly: GateAssembly): GateInputs {
@@ -121,5 +150,9 @@ export function buildGateInputs(assembly: GateAssembly): GateInputs {
       assembly.syntheticWorstLoss,
     ),
     riskBudget,
+    ...(assembly.validationWindowMode ? { validationWindowMode: assembly.validationWindowMode } : {}),
+    ...(assembly.optimizationWindowLabelRu ? { optimizationWindowLabelRu: assembly.optimizationWindowLabelRu } : {}),
+    ...(assembly.validationWindowLabelRu ? { validationWindowLabelRu: assembly.validationWindowLabelRu } : {}),
+    ...(assembly.dataAxisStatus ? { dataAxisStatus: assembly.dataAxisStatus } : {}),
   };
 }

@@ -6,7 +6,7 @@
  */
 
 import type { ReframingResult, YieldCeilingResult } from "./advisor-types";
-import { ASSET_ORDER, optimizeMaxYield } from "./advisor-portfolio";
+import { ASSET_ORDER, optimizeMaxYield, type MaxYieldOptions } from "./advisor-portfolio";
 import type { MuByClass } from "./portfolio-mu";
 import { STOP_BUFFER_PERCENT, runStressTests } from "./advisor-stress";
 
@@ -33,8 +33,9 @@ export function analyzeYieldCeiling(
   requestedYieldPercent: number,
   unleveredWorstStressPercent: number,
   mu: MuByClass,
+  options?: number | MaxYieldOptions,
 ): YieldCeilingResult {
-  const ceilingAllocation = optimizeMaxYield(stopPercent, mu);
+  const ceilingAllocation = optimizeMaxYield(stopPercent, mu, 0, options);
   const honestCeilingGrossPercent = weightedYieldGross(ceilingAllocation, mu);
 
   const leverageGrossPercent = Number(

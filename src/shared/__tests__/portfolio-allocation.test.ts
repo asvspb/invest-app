@@ -118,7 +118,8 @@ describe("portfolio-optimizer: constraint-aware rounding (§2.5)", () => {
     const option: OptimizerResult = {
       method: "ERC", weights: equalWeights(), bandLow: equalWeights(),
       bandHigh: equalWeights(), expectedNetReturn: 0.1, worstStressLoss: 0.1,
-      feasible: true, violations: [], pinnedShare: 0, cornered: false,
+      feasible: true, solverFeasible: true, allGatesPassed: true,
+      roleNoteRu: "", violations: [], pinnedShare: 0, cornered: false,
     };
     const constraints = {
       bounds: { low: [0.1, 0, 0, 0, 0, 0, 0], high: [1, 1, 1, 1, 1, 1, 1] },

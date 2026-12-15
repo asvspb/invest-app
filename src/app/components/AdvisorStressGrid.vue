@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { formatNumber } from "@shared/format";
+import { ADVISOR_STRESS_SHOWCASE_NOTE_RU } from "@shared/advisor-stress";
 import type { StressScenarioResult } from "@shared/advisor-types";
 
 const props = defineProps<{ stress: StressScenarioResult[] }>();
@@ -8,6 +9,7 @@ const rub = (v: number): string => formatNumber(v) + " ₽";
 
 <template>
   <div class="stress-grid">
+    <p class="stress-note">{{ ADVISOR_STRESS_SHOWCASE_NOTE_RU }}</p>
     <div v-for="r in props.stress" :key="r.scenario.id"
       class="stress-card" :class="r.violatesStop ? 'stress-bad' : 'stress-ok'">
       <div class="stress-head">

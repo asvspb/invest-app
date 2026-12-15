@@ -234,6 +234,25 @@ export function solveMinCvar(
 const defaultCovariance = (rows: number[][]): Matrix => regularize(
   embedMarketSigma(sampleCovariance(projectMarketRows(rows), 252).covariance),
 );
+const BLOCK_MEAN_DAYS = 21;
+
+/** Stationary block bootstrap row resampling (synchronous across all classes). */
+function blockResample(
+  returnsMatrix: number[][],
+  random: () => number,
+): number[][] {
+  const rows = returnsMatrix.length;
+  const resample: number[][] = [];
+  let index = Math.floor(random() * rows);
+  const resetProb = 1 / BLOCK_MEAN_DAYS;
+  for (let t = 0; t < rows; t += 1) {
+    resample.push(returnsMatrix[index] ?? []);
+    index = random() < resetProb
+      ? Math.floor(random() * rows)
+      : (index + 1) % rows;
+  }
+  return resample;
+}
 
 /**
  * Bootstrap [w25, w75] bands for ERC/HRP over resampled covariance matrices.
@@ -251,13 +270,9 @@ export function computeBootstrapWeightBands(
   const full = options.sigma ?? regularize(covarianceOf(returnsMatrix));
   const point = method === "ERC" ? solveErc(full, undefined, bounds) : solveHrp(full, bounds);
   const random = mulberry32(seed);
-  const rows = returnsMatrix.length;
   const draws: number[][] = [];
   for (let s = 0; s < samples; s += 1) {
-    const resample: number[][] = [];
-    for (let t = 0; t < rows; t += 1) {
-      resample.push(returnsMatrix[Math.floor(random() * rows)] ?? []);
-    }
+    const resample = blockResample(returnsMatrix, random);
     const covariance = regularize(covarianceOf(resample));
     const weights = method === "ERC" ? solveErc(covariance, undefined, bounds) : solveHrp(covariance, bounds);
     draws.push(weightsToVector(weights));

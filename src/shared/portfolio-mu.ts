@@ -11,7 +11,7 @@
  * остальные связи — только типы, поэтому цикла с advisor-portfolio нет.
  */
 
-import { ASSET_ORDER } from "./advisor-portfolio";
+import { ASSET_ORDER } from "./advisor-order";
 import type { AdvisorReinvestConfig, AssetClassId } from "./advisor-types";
 import {
   DEFAULT_ADVISOR_REINVEST,
@@ -247,4 +247,24 @@ export function muInputsFor(ctx: MuContext): MuModelInputs {
 /** μ_net в порядке ASSET_ORDER — для гейтов, CVaR и аудита. */
 export function muNetVector(mu: MuByClass): number[] {
   return ASSET_ORDER.map((id) => mu[id].muNet);
+}
+
+export const MU_SNAPSHOT_AS_OF = "2026-12-03";
+export const MU_SNAPSHOT_MAX_AGE_DAYS = 30;
+const MS_PER_DAY = 86_400_000;
+
+function mskToday(): string {
+  return new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
+}
+
+/** Calendar age of the manual μ/YTM snapshot in days (Infinity if unparseable). */
+export function muSnapshotAgeDays(asOfDate: string, today = mskToday()): number {
+  const asOf = Date.parse(`${asOfDate}T00:00:00Z`);
+  const now = Date.parse(`${today}T00:00:00Z`);
+  if (!Number.isFinite(asOf) || !Number.isFinite(now)) return Number.POSITIVE_INFINITY;
+  return Math.floor((now - asOf) / MS_PER_DAY);
+}
+
+export function isMuSnapshotStale(asOfDate: string, today = mskToday()): boolean {
+  return muSnapshotAgeDays(asOfDate, today) > MU_SNAPSHOT_MAX_AGE_DAYS;
 }

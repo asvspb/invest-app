@@ -136,6 +136,10 @@ export interface CanonicalStressReport {
   syntheticWorstLoss: number;
   reverseStress: ReverseStressResult;
   riskBudget: RiskContributionReport;
+  validationWindowMode: "split_holdout" | "in_sample";
+  optimizationWindowLabelRu: string;
+  validationWindowLabelRu: string;
+  statusAxes: { model: GateStatus; data: GateStatus; execution: GateStatus };
 }
 
 export interface OptimizerResult {
@@ -145,7 +149,11 @@ export interface OptimizerResult {
   bandHigh: Weights;
   expectedNetReturn: number;
   worstStressLoss: number;
+  /** Backward-compatible alias of solverFeasible. */
   feasible: boolean;
+  solverFeasible: boolean;
+  allGatesPassed: boolean;
+  roleNoteRu: string;
   violations: string[];
   /** Доля классов, прижатых к l_i/u_i (§7.4) — 0..1. */
   pinnedShare: number;

@@ -17,6 +17,10 @@ import type {
 /** Буфер стоп-связки: худшая просадка ≤ |стоп| − 2 п.п. (§7). */
 export const STOP_BUFFER_PERCENT = 2.0;
 
+/** TD-42: these behavioural scenarios are a showcase; G5 uses the 7 canonical shocks. */
+export const ADVISOR_STRESS_SHOWCASE_NOTE_RU =
+  "Дополнительные сценарии Советника (витрина); гейт G5 проверяется по 7 каноническим сценариям §5.3.";
+
 /** Чувствительность по умолчанию: 1 п.п. акций ↔ ОФЗ ≈ 0.4 п.п. просадки. */
 const DEFAULT_EQUITY_SENSITIVITY = 0.4;
 

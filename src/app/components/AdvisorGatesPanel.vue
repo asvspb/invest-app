@@ -1,9 +1,15 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { ASSET_CLASSES } from "@shared/advisor-portfolio";
 import type { AssetClassId } from "@shared/advisor-types";
 import type { CanonicalStressReport, GateStatus, OptimizerResult } from "@shared/portfolio-types";
 import { calcRealYieldPercent } from "@shared/advisor-tax";
-import { DEFAULT_MU_INPUTS } from "@shared/portfolio-mu";
+import {
+  DEFAULT_MU_INPUTS,
+  MU_SNAPSHOT_AS_OF,
+  MU_SNAPSHOT_MAX_AGE_DAYS,
+  isMuSnapshotStale,
+} from "@shared/portfolio-mu";
 
 const props = defineProps<{
   report: CanonicalStressReport | null;
@@ -37,6 +43,13 @@ const thresholdLine = (t: Thresholds): string => {
     : `D_cap = ${pct2(t.dCapacity)} ≥ допуск ${pct2(t.dTolerance)} → порог D_test = ${pct2(t.dTest)}`;
   return head;
 };
+const windowLine = (r: CanonicalStressReport): string => (
+  r.validationWindowMode === "split_holdout"
+    ? `Оптимизация ${r.optimizationWindowLabelRu} / Валидация ${r.validationWindowLabelRu} (OOS-срез)`
+    : `In-sample (1 окно): ${r.optimizationWindowLabelRu || r.validationWindowLabelRu}`
+);
+const muStale = computed(() => isMuSnapshotStale(DEFAULT_MU_INPUTS.asOfDate));
+const isExpress = computed(() => props.bootstrapLabel.includes("Предварительный"));
 </script>
 
 <template>
@@ -46,6 +59,15 @@ const thresholdLine = (t: Thresholds): string => {
         <strong>Гейты G1–G8: {{ props.report.overallStatus }}</strong>
         <span v-if="props.busy" class="gates-busy">пересчёт…</span>
       </div>
+      <div class="gates-axes">
+        <span :class="statusClass(props.report.statusAxes.model)">Модель: {{ props.report.statusAxes.model }}</span>
+        <span :class="statusClass(props.report.statusAxes.data)">Данные: {{ props.report.statusAxes.data }}</span>
+        <span :class="statusClass(props.report.statusAxes.execution)">Исполнение: {{ props.report.statusAxes.execution }}</span>
+      </div>
+      <p class="gates-thresholds">{{ windowLine(props.report) }}</p>
+      <p v-if="muStale" class="form-error" role="alert">
+        Ручные YTM/APR от {{ MU_SNAPSHOT_AS_OF }} — устарели (&gt; {{ MU_SNAPSHOT_MAX_AGE_DAYS }} дн.)
+      </p>
       <p v-if="props.thresholds" class="gates-thresholds">
         {{ thresholdLine(props.thresholds) }}
       </p>
@@ -55,6 +77,7 @@ const thresholdLine = (t: Thresholds): string => {
       </p>
       <p class="gates-express">
         {{ props.bootstrapLabel }}
+        <span v-if="isExpress"> · полосы [w25–w75] предварительные (24 ресэмпла)</span>
         <button type="button" class="btn btn-secondary gates-full-btn"
           :disabled="props.busy" @click="emit('runFull')">Полный прогон (10 000)</button>
       </p>
@@ -93,10 +116,13 @@ const thresholdLine = (t: Thresholds): string => {
             <span class="gates-metric">стресс {{ pct1(option.worstStressLoss) }}</span>
             <span class="gates-metric" title="доля классов на границах l_i/u_i (§7.4)">
               прижато {{ pinnedPct(option.pinnedShare) }}</span>
+            <span class="gates-metric">{{ option.roleNoteRu }}</span>
             <span v-if="option.cornered" class="gates-status gates-status-fail"
               title="> 50 % классов на границах: точка весов несёт мало информации (§7.4)">
               угловое решение</span>
-            <span v-if="!option.feasible" class="gates-status gates-status-fail">несовместно</span>
+            <span v-if="!option.solverFeasible" class="gates-status gates-status-fail">несовместно</span>
+            <span v-else-if="option.allGatesPassed" class="gates-status gates-status-pass">G1–G7 PASS</span>
+            <span v-else class="gates-status gates-status-unverified">G1–G7 не все PASS</span>
             <button type="button" class="btn btn-primary gates-apply"
               :disabled="!option.feasible || props.busy"
               @click="emit('apply', option.method)">Подставить веса</button>

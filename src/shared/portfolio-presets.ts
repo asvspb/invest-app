@@ -17,7 +17,7 @@
  * comes from /api/portfolio/history-matrix (TD-22 closed in iteration 2).
  */
 
-import { ASSET_ORDER } from "./advisor-portfolio";
+import { ASSET_ORDER } from "./advisor-order";
 import type { AssetClassId } from "./advisor-types";
 import { DEFAULT_MU_INPUTS, buildExpectedReturns } from "./portfolio-mu";
 

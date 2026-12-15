@@ -24,6 +24,7 @@ import { DEFAULT_MU_INPUTS, buildExpectedReturns, muInputsFor } from "@shared/po
 import type { AdvisorInputs, Allocation, AssetClassId } from "@shared/advisor-types";
 import { fetchCbrRateValue } from "../../cbr";
 import { useAdvisorGates } from "./useAdvisorGates";
+import { maxYieldOptionsFor } from "./advisor-gate-profile";
 import { FALLBACK_DEFAULTS, useAdvisorProfile } from "./useAdvisorProfile";
 import { useAdvisorReinvest } from "./useAdvisorReinvest";
 
@@ -134,16 +135,13 @@ export function useAdvisor() {
       ? evaluateStopBinding(stress.value, allocation.value, inputs.value.stopPercent)
       : null,
   );
-  const ceiling = computed(() =>
-    inputs.value && binding.value
-      ? analyzeYieldCeiling(
-          inputs.value.stopPercent,
-          inputs.value.requestedYieldPercent,
-          unleveredWorstStress(allocation.value, inputs.value.stopPercent),
-          mu.value,
-        )
-      : null,
-  );
+  const ceiling = computed(() => {
+    const input = inputs.value;
+    if (!input || !binding.value) return null;
+    return analyzeYieldCeiling(input.stopPercent, input.requestedYieldPercent,
+      unleveredWorstStress(allocation.value, input.stopPercent), mu.value,
+      maxYieldOptionsFor(input));
+  });
   const reframing = computed(() =>
     inputs.value && tax.value
       ? analyzeReframing(
@@ -195,7 +193,8 @@ export function useAdvisor() {
     const stopPercent = inputs.value?.stopPercent ?? -DEFAULTS.stop;
     if (kind === "v2") allocation.value = { ...PLAN_V2_SHARES };
     else if (kind === "cautious") allocation.value = { ...PLAN_CAUTIOUS_SHARES };
-    else if (kind === "maxyield") allocation.value = optimizeMaxYield(stopPercent, mu.value);
+    else if (kind === "maxyield") allocation.value = optimizeMaxYield(stopPercent, mu.value, 0,
+      inputs.value ? maxYieldOptionsFor(inputs.value) : undefined);
     else allocation.value = optimizeMinRisk();
   }
 

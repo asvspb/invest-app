@@ -256,8 +256,9 @@ describe("portfolio-optimizer: allocation bridge", () => {
     const weights = equalWeights();
     return {
       method: "ERC", weights, bandLow: weights, bandHigh: weights,
-      expectedNetReturn: 0.1, worstStressLoss: 0.1, feasible, violations: [],
-      pinnedShare: 0, cornered: false,
+      expectedNetReturn: 0.1, worstStressLoss: 0.1, feasible,
+      solverFeasible: feasible, allGatesPassed: feasible, roleNoteRu: "",
+      violations: [], pinnedShare: 0, cornered: false,
     };
   };
 

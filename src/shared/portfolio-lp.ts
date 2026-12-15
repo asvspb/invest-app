@@ -1,44 +1,20 @@
-/**
- * @fileoverview Small dense two-phase simplex LP solver (Batch 2 §2A.2).
- * Solves min cᵀx s.t. A_ub x ≤ b_ub, A_eq x = b_eq, l ≤ x ≤ u.
- * Bland's rule prevents cycling; pure TypeScript, deterministic, no dependencies.
- */
-
+/** Small dense two-phase simplex LP solver (Batch 2 §2A.2), Bland anti-cycling. */
 export const LP_TOL = 1e-10;
 export const MAX_PIVOTS = 2000;
 const FEAS_TOL = 1e-7;
 const PIVOT_EPS = 1e-12;
 const PHASE1_COST = 1;
-
 export interface LpProblem {
-  c: number[];
-  A_ub?: number[][];
-  b_ub?: number[];
-  A_eq?: number[][];
-  b_eq?: number[];
-  low: number[];
-  high: number[];
+  c: number[]; A_ub?: number[][]; b_ub?: number[]; A_eq?: number[][]; b_eq?: number[];
+  low: number[]; high: number[];
 }
-
-export interface LpResult {
-  status: "optimal" | "infeasible" | "unbounded" | "limit";
-  x: number[];
-  objective: number;
-}
-
-interface Tableau {
-  rows: number[][];
-  rhs: number[];
-  basis: number[];
-  cols: number;
-}
-
+export interface LpResult { status: "optimal" | "infeasible" | "unbounded" | "limit"; x: number[]; objective: number; }
+interface Tableau { rows: number[][]; rhs: number[]; basis: number[]; cols: number; }
 function dotRow(row: number[], x: number[]): number {
   let sum = 0;
   for (let j = 0; j < x.length; j += 1) sum += (row[j] ?? 0) * (x[j] ?? 0);
   return sum;
 }
-
 /** Reduced costs c_j − c_Bᵀ A_j; returns index of Bland-entering column or -1. */
 function enteringColumn(tableau: Tableau, costs: number[], activeCols: number): number {
   const cb = tableau.basis.map((basic) => costs[basic] ?? 0);
@@ -51,7 +27,6 @@ function enteringColumn(tableau: Tableau, costs: number[], activeCols: number): 
   }
   return -1;
 }
-
 function leavingRow(tableau: Tableau, col: number): number {
   let best = -1;
   let bestRatio = Number.POSITIVE_INFINITY;
@@ -70,7 +45,6 @@ function leavingRow(tableau: Tableau, col: number): number {
   }
   return best;
 }
-
 function pivot(tableau: Tableau, row: number, col: number): void {
   const pivotRow = tableau.rows[row]!;
   const p = pivotRow[col] ?? 0;
@@ -88,7 +62,6 @@ function pivot(tableau: Tableau, row: number, col: number): void {
   }
   tableau.basis[row] = col;
 }
-
 /** Runs simplex on a canonical tableau; returns "optimal" | "unbounded" | "limit". */
 function simplex(
   tableau: Tableau,
@@ -106,11 +79,9 @@ function simplex(
   }
   return "limit";
 }
-
 function objectiveOf(costs: number[], basis: number[], rhs: number[]): number {
   return basis.reduce((sum, basic, i) => sum + (costs[basic] ?? 0) * (rhs[i] ?? 0), 0);
 }
-
 /** Solves the LP with a two-phase simplex; all bounds must be finite. */
 export function solveLp(problem: LpProblem): LpResult {
   const n = problem.c.length;
@@ -138,7 +109,6 @@ export function solveLp(problem: LpProblem): LpResult {
   const totalCols = nv + m;
   const rows: number[][] = [];
   const rhs: number[] = [];
-
   const pushRow = (coeffs: number[], value: number, slackCol: number): void => {
     const row = new Array<number>(totalCols).fill(0);
     coeffs.forEach((value0, j) => { row[j] = value0; });
@@ -151,7 +121,6 @@ export function solveLp(problem: LpProblem): LpResult {
     }
     rows.push(row);
   };
-
   for (let i = 0; i < eqRows.length; i += 1) {
     const raw = eqRows[i]!;
     const shifted = raw.map((value, j) => value * -(low[j] ?? 0));
@@ -168,14 +137,12 @@ export function solveLp(problem: LpProblem): LpResult {
     raw[i] = 1;
     pushRow(raw, Math.max(0, (high[i] ?? 0) - (low[i] ?? 0)), n + ubRows.length + i);
   }
-
   // Artificial identity columns give a trivial Phase I feasible basis (b ≥ 0).
   const tableau: Tableau = { rows, rhs, basis: [], cols: totalCols };
   for (let i = 0; i < m; i += 1) {
     rows[i]![nv + i] = 1;
     tableau.basis.push(nv + i);
   }
-
   const phase1Costs = new Array<number>(totalCols).fill(0);
   for (let i = 0; i < m; i += 1) phase1Costs[nv + i] = PHASE1_COST;
   const budget = { left: MAX_PIVOTS };
@@ -187,7 +154,6 @@ export function solveLp(problem: LpProblem): LpResult {
   if (phase1Objective > FEAS_TOL) {
     return { status: "infeasible", x: new Array<number>(n).fill(0), objective: 0 };
   }
-
   // Drop artificial columns and rows that stayed basic with an artificial.
   const reducedRows = rows.map((row) => row.slice(0, nv));
   const reducedRhs = rhs.slice();
@@ -228,7 +194,6 @@ export function solveLp(problem: LpProblem): LpResult {
     }
     reducedBasis[i] = pivotCol;
   }
-
   const phase2Tableau: Tableau = {
     rows: reducedRows,
     rhs: reducedRhs,
