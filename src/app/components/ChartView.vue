@@ -222,7 +222,8 @@ watch(chartInput, (input) => {
     <div class="tv-body">
       <div class="tv-stage">
         <ChartFloatingLegend :ticker="ticker" :loading="loading" :candle="legendCandle"
-          :indicators="legendIndicators" :series-kind="seriesKind" :unit="unit" />
+          :indicators="legendIndicators" :series-kind="seriesKind" :unit="unit"
+          :stale="stale" :revalidating="revalidating" :last-trade-date="lastBarDate" />
         <div ref="chartEl" class="tv-canvas" @dblclick="onCanvasDoubleClick"></div>
         <div v-if="!loading && candles.length === 0" class="tv-empty-state">
           <p>{{ error || `Нет торговых данных для ${ticker} за выбранный период` }}</p>

@@ -218,9 +218,6 @@ const timerFace = computed((): { offset: number; handX: number; handY: number; f
             @click="selectProvider(p.value)">{{ p.label }}</button>
         </div>
       </div>
-      <!-- stale && !revalidating — спокойный индикатор «Кеш»: показана история из БД. -->
-      <span v-if="stale && !revalidating && sourceText(source)" class="tv-cache-badge"
-        :title="`Показан кеш, последний бар ${lastTradeDate || 'нет данных'}; «Обновить» — синхронное обновление`">Кеш</span>
       <button type="button" class="tv-rail-btn" :class="{ 'tv-rail-spinning': revalidating }"
         :disabled="loading" :aria-busy="revalidating || undefined"
         :title="revalidating ? 'Обновляется в фоне…' : 'Обновить'" aria-label="Обновить"

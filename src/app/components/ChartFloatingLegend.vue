@@ -31,6 +31,10 @@ const props = defineProps<{
   indicators: LegendIndicator[];
   seriesKind: ChartSeriesKind;
   unit: ChartUnit;
+  /** Показан кеш из БД (провайдер не ответил); подсказка — дата последнего бара. */
+  stale?: boolean;
+  revalidating?: boolean;
+  lastTradeDate?: string;
 }>();
 
 /** OHLC in display order; a label and its value never split across lines. */
@@ -83,6 +87,8 @@ const changeClass = computed((): string => {
   <div class="tv-legend" data-testid="chart-legend">
     <div class="tv-legend-plate">
       <span class="tv-legend-ticker">{{ ticker }}</span>
+      <span v-if="stale && !revalidating" class="tv-legend-cache"
+        :title="`Показан кеш, последний бар ${lastTradeDate || 'нет данных'}; «Обновить» — синхронное обновление`">(кеш)</span>
       <template v-if="candle">
           <span>{{ candle.date }}</span>
         <template v-if="isLine">
