@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { formatDecimal } from "@shared/format";
 import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
+import { instrumentInfo } from "./chart-instrument-info";
 
 interface LegendCandle {
   date: string;
@@ -81,11 +82,18 @@ const changeClass = computed((): string => {
   const chg = props.candle?.chgPct;
   return chg !== null && chg !== undefined && chg < 0 ? "num-neg" : "num-pos";
 });
+
+const infoOpen = ref(false);
+const info = computed(() => instrumentInfo(props.ticker));
+watch(() => props.ticker, () => { infoOpen.value = false; });
 </script>
 
 <template>
   <div class="tv-legend" data-testid="chart-legend">
     <div class="tv-legend-plate">
+      <button type="button" class="tv-legend-info" aria-label="Описание инструмента"
+        :aria-expanded="infoOpen" title="Описание инструмента"
+        @click="infoOpen = !infoOpen">i</button>
       <span class="tv-legend-ticker">{{ ticker }}</span>
       <span v-if="stale && !revalidating" class="tv-legend-cache"
         :title="`Показан кеш, последний бар ${lastTradeDate || 'нет данных'}; «Обновить» — синхронное обновление`">(кеш)</span>
@@ -106,6 +114,14 @@ const changeClass = computed((): string => {
         <span v-if="formatVolume(candle.volume)" class="tv-muted">V {{ formatVolume(candle.volume) }}</span>
       </template>
       <span v-else-if="loading">Загрузка котировок…</span>
+      <div v-if="infoOpen" class="tv-info-popover" data-testid="chart-instrument-info">
+        <div class="tv-info-head">
+          <strong>{{ info.title }}</strong>
+          <button type="button" class="tv-info-close" aria-label="Закрыть описание"
+            @click="infoOpen = false">×</button>
+        </div>
+        <p>{{ info.description }}</p>
+      </div>
     </div>
     <div v-if="indicators.length" class="tv-legend-plate">
       <span v-for="item in indicators" :key="item.label">

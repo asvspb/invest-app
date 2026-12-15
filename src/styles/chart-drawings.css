@@ -34,6 +34,54 @@
 
 .tv-legend-pair { white-space: nowrap; }
 
+/* ---------- Instrument info (legend «i») ---------- */
+
+/* Легенда сама pointer-events:none — интерактивные части включают события явно. */
+.tv-legend-info,
+.tv-info-popover { pointer-events: auto; }
+
+.tv-legend-info {
+  align-self: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--color-text-muted) 55%, transparent);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: italic 600 0.72rem/1 inherit;
+  cursor: pointer;
+}
+.tv-legend-info:hover { color: var(--color-text-primary); border-color: var(--color-text-muted); }
+
+.tv-info-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 6;
+  width: min(460px, 92vw);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--color-text-muted) 45%, transparent);
+  background: color-mix(in srgb, var(--color-surface) 96%, transparent);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  font-size: 0.78rem;
+  color: var(--color-text-primary);
+}
+.tv-info-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; }
+.tv-info-popover p { margin: 0.45rem 0 0; line-height: 1.45; }
+.tv-info-close {
+  background: none;
+  border: none;
+  color: var(--color-text-muted);
+  font-size: 1rem;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.tv-info-close:hover { color: var(--color-text-primary); }
+
 /* ---------- Toast layer ---------- */
 
 .tv-toast-layer {
