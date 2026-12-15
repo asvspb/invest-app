@@ -11,7 +11,7 @@ export const MOEX_INDEX_TICKERS = [
   "IMOEX", "RGBI", "RTSI", "MCFTR",
   // Секторные индексы (ICS): только живые — MOEXTL не публикуется с 2026-03,
   // тикера MOEXIN в ISS нет (промышленность индексом не считается).
-  "MOEXEU", "MOEXOG", "MOEXMM", "MOEXFN", "MOEXCN", "MOEXCH", "MOEXINN",
+  "MOEXEU", "MOEXIT", "MOEXOG", "MOEXMM", "MOEXFN", "MOEXCN", "MOEXCH", "MOEXINN",
   // Индекс недвижимости (TR): плоские бары O=H=L=C, борд RTSI.
   "MREFTR",
   // Ставка денежного рынка RUSFAR (ставка о/н по репо с НКЦ, % годовых):

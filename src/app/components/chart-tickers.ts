@@ -22,6 +22,7 @@ export const CHART_TICKER_GROUPS: ChartTickerGroup[] = [
       { value: "IMOEX", label: "IMOEX — Индекс МосБиржи (IRUS)" },
       { value: "MREFTR", label: "MREFTR — Индекс недвижимости (TR)" },
       { value: "MOEXEU", label: "MOEXEU — Электроэнергетика" },
+      { value: "MOEXIT", label: "MOEXIT — ИТ" },
       { value: "MOEXOG", label: "MOEXOG — Нефть и газ" },
       { value: "MOEXMM", label: "MOEXMM — Металлы и добыча" },
       { value: "MOEXFN", label: "MOEXFN — Финансы" },
@@ -98,7 +99,7 @@ export function normalizeCustomTicker(raw: string): string | null {
 }
 
 /** Секторные индексы: панель RS считается против IMOEX (за 6 мес — «RS 6M»). */
-const SECTOR_INDEXES = new Set(["MOEXEU", "MOEXOG", "MOEXMM", "MOEXFN", "MOEXCN", "MOEXCH", "MOEXINN"]);
+const SECTOR_INDEXES = new Set(["MOEXEU", "MOEXIT", "MOEXOG", "MOEXMM", "MOEXFN", "MOEXCN", "MOEXCH", "MOEXINN"]);
 
 /** The relative-strength pane: IMOEX/RGBI pair and sector indexes vs IMOEX. */
 export function hasRsPane(ticker: string): boolean {

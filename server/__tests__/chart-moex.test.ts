@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchMoexDaily, parseIssHistoryPage } from "../chart-moex";
+import { fetchMoexDaily, isMoexIndexTicker, parseIssHistoryPage } from "../chart-moex";
+import { SECTOR_WATCHLIST } from "../../src/shared/sector-rules";
 
 /** Страница ISS history: нулевой бар, валидный бар и дубль той же даты. */
 const PAGE_WITH_ZEROES = {
@@ -19,6 +20,15 @@ function zeroPage(start: string, count: number): unknown {
   for (let i = 0; i < count; i += 1) data.push([start, 0, 0, 0, 0]);
   return { history: { columns: ["TRADEDATE", "OPEN", "HIGH", "LOW", "CLOSE"], data } };
 }
+
+describe("chart-moex: секторные индексы светофора доступны «Графику»", () => {
+  it("каждый moexTicker из SECTOR_WATCHLIST (включая MOEXIT) — валидный индекс", () => {
+    for (const sector of SECTOR_WATCHLIST) {
+      expect(isMoexIndexTicker(sector.moexTicker)).toBe(true);
+    }
+    expect(isMoexIndexTicker("MOEXIT")).toBe(true);
+  });
+});
 
 describe("chart-moex: разбор страницы ISS", () => {
   it("нулевые бары отброшены, дубли по дате свёрнуты", () => {
