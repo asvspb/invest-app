@@ -246,11 +246,20 @@ app.use(["/server", "/src", "/scripts"], (_req: Request, res: Response) => {
 
 /**
  * Serve built static files from dist/ (production). In dev, Vite serves the client.
+ * index.html — no-cache: хэши чанков меняются на каждой сборке, устаревший
+ * index.html из кэша браузера ссылается на несуществующие файлы (404 чанков).
  */
-app.use(express.static(path.join(APP_ROOT, "dist")));
+app.use(
+  express.static(path.join(APP_ROOT, "dist"), {
+    setHeaders(res, filePath) {
+      if (filePath.endsWith("index.html")) res.setHeader("Cache-Control", "no-cache");
+    },
+  }),
+);
 
 // --- SPA fallback: serve index.html for non-/api, non-static routes ---
 app.get("/", (_req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "no-cache");
   res.sendFile(path.join(APP_ROOT, "dist", "index.html"));
 });
 
