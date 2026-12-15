@@ -109,8 +109,10 @@ onUnmounted(() => {
             <div class="form-group col-md-6">
               <label for="bond-quantity">Количество</label>
               <div class="input-unit" data-unit="шт.">
+                <!-- v-model на number-инпуте приводит ref к числу (looseToNumber), а
+                     парсеры ждут строку — пересчёт падал на str.replace (15.12.2026). -->
                 <input id="bond-quantity" type="number" class="form-control" min="1" step="1"
-                  v-model="quantity">
+                  :value="quantity" @input="quantity = String($event.target.value)">
               </div>
             </div>
             <div class="form-group col-md-6">
