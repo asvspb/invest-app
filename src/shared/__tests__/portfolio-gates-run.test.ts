@@ -199,7 +199,8 @@ describe("portfolio-gates-run: форвардная r_f(H-1), box-simplex и ж�
       profile: { ...profile, horizonYears: 4, expectedInflation: 0.044, annualNetWithdrawalRub: 0, dTolerance: 0.15, dBuffer: 0.02 },
       keyRatePercent: 14,
     });
-    expect(res.report.gates.find((x) => x.id === "G2")?.actualRu).toContain("9.93 %");
+    // TD-41: брутто 2.94 млн > 2.4 млн — 15 % на превышение снижает μ_net с 9.93 до 9.89.
+    expect(res.report.gates.find((x) => x.id === "G2")?.actualRu).toContain("9.89 %");
   }, 20_000);
 
   it("фикстурный sanity конвейера: набор v2.4 (60/10/20/5/5/0/0) проходит G1..G7 = PASS", () => {
@@ -232,7 +233,8 @@ describe("portfolio-gates-run: форвардная r_f(H-1), box-simplex и ж�
       expect(g(id)?.status).toBe("PASS");
     }
     expect(g("G1")?.actualRu).toContain("D = 0.59");
-    expect(g("G2")?.actualRu).toContain("9.40 %");
+    // TD-41: 15 % вкладов получают льготу 1 млн × maxKeyRate → μ_net выше плоских 13 %.
+    expect(g("G2")?.actualRu).toContain("9.47 %");
     expect(g("G3")?.actualRu).toContain("3.71 %");
   }, 20_000);
 

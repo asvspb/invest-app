@@ -47,6 +47,8 @@ const DURATION_RECORD = Object.fromEntries(
   ASSET_ORDER.map((id, i) => [id, DURATIONS[i] ?? 0]),
 ) as Record<AssetClassId, number>;
 
+import type { MuByClass } from "./portfolio-mu";
+
 export interface GateEvalInputs {
   profile: RiskProfileInput;
   context: GatesContext;
@@ -58,6 +60,8 @@ export interface GateEvalInputs {
   optimizationWindowLabelRu?: string;
   validationWindowLabelRu?: string;
   dataAxisStatus?: GateStatus;
+  /** TD-41: μ model + key rate for the accurate 363-ФЗ G2. */
+  taxContext?: { mu: MuByClass; keyRatePercent: number };
 }
 
 /** Full G1–G8 report for one candidate weight vector. */
@@ -94,6 +98,7 @@ export function evaluatePortfolioGates(
     annualVols: volsFromSigma(context.calmSigma),
     muNet,
     riskBudget,
+    ...(deps.taxContext ? { taxContext: deps.taxContext } : {}),
     ...(deps.validationWindowMode ? { validationWindowMode: deps.validationWindowMode } : {}),
     ...(deps.optimizationWindowLabelRu ? { optimizationWindowLabelRu: deps.optimizationWindowLabelRu } : {}),
     ...(deps.validationWindowLabelRu ? { validationWindowLabelRu: deps.validationWindowLabelRu } : {}),

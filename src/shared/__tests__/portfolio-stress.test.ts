@@ -5,25 +5,21 @@ import {
   CLASS_CORRELATIONS,
   HISTORICAL_EPISODES,
   MARKET_INDICES,
-  WEIGHT_BOUNDS,
   ASSET_PARAMS,
   extractMarketSigma,
 } from "@shared/portfolio-presets";
 import { covarianceFromCorrelation, dot } from "@shared/portfolio-matrix";
 import {
   BOOTSTRAP_SEED,
-  GATE_DISCLAIMER_RU,
   computeReverseStress,
   evalHistoricalDrawdown,
-  evaluateGates,
   maxDrawdown,
   portfolioReturnSeries,
   runBlockBootstrap,
   runCalibratedStress,
-  type GateInputs,
 } from "@shared/portfolio-stress";
 import { choleskySolve } from "@shared/portfolio-matrix";
-import type { RiskContributionReport, Weights } from "@shared/portfolio-types";
+import type { Weights } from "@shared/portfolio-types";
 
 const weightsFromShares = (shares: Allocation): Weights => {
   const weights = {} as Weights;
@@ -51,53 +47,6 @@ const conservative: Weights = {
 const muVector = ASSET_ORDER.map((id) => ASSET_PARAMS[id].muNet);
 const vols = ASSET_ORDER.map((id) => ASSET_PARAMS[id].annualVol);
 const sigma = covarianceFromCorrelation(CLASS_CORRELATIONS, vols);
-
-const dummyBudget = (weights: Weights): RiskContributionReport => {
-  const zero = ZERO_WEIGHTS();
-  return {
-    volAnnual: 0,
-    cvar95: 0,
-    rcVol: { ...zero },
-    rcCvar: { ...zero },
-    portfolioDuration: ASSET_ORDER.reduce((sum, id) => sum + (weights[id] ?? 0) * ASSET_PARAMS[id].durationYears, 0),
-    maxFactorCvarShare: 0,
-    equityCvarShare: 0,
-  };
-};
-
-function buildInputs(weights: Weights, dStop: number, dTest: number): GateInputs {
-  const historical = evalHistoricalDrawdown(weights);
-  const bootstrap = runBlockBootstrap(portfolioReturnSeries(weights, HISTORICAL_EPISODES[0]!), dStop, {
-    paths: 200,
-    horizonYears: 5,
-  });
-  const synthetic = runCalibratedStress(weights);
-  const reverse = computeReverseStress(weights, muVector, sigma, dStop);
-  const fxShare = weights.replacement_bonds;
-  return {
-    weights,
-    bounds: WEIGHT_BOUNDS,
-    portfolioDuration: ASSET_ORDER.reduce((sum, id) => sum + (weights[id] ?? 0) * ASSET_PARAMS[id].durationYears, 0),
-    maxDurationYears: 4,
-    fxShare,
-    maxFxShare: 0.3,
-    maxFactorCvarShare: 0,
-    maxSingleFactorCvarShare: 0.45,
-    equityCvarShare: 0,
-    maxEquityCvarShare: 0.35,
-    expectedNetReturn: ASSET_ORDER.reduce((sum, id) => sum + (weights[id] ?? 0) * ASSET_PARAMS[id].muNet, 0),
-    rReqNetNom: 0.08544,
-    dStop,
-    dTest,
-    historicalWorstMdd: historical.worstMdd,
-    bootstrapProbExceedStop: bootstrap.probExceedStop,
-    bootstrapCvar95Mdd: bootstrap.cvar95Mdd,
-    syntheticWorstLoss: synthetic.worstLoss,
-    reverseStress: reverse,
-    perturbedWorstLoss: historical.worstMdd,
-    riskBudget: dummyBudget(weights),
-  };
-}
 
 describe("portfolio-stress: contour 1 (historical)", () => {
   it("keeps plan v2.4 within D_test on the real 2008/2014/2022 episodes", () => {

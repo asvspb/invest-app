@@ -9,10 +9,10 @@ import {
   DEFAULT_MU_INPUTS,
   buildExpectedReturns,
   muInputsFor,
-  muNetVector,
   riskFreeForwardNet,
 } from "@shared/portfolio-mu";
 import { maxOverCappedSimplex } from "@shared/portfolio-optimizer";
+import { effectiveMuVectorForProfile } from "@shared/portfolio-tax-bridge";
 import { boundsVectors } from "@shared/portfolio-presets";
 import { computeOptimizerReturnTarget, deriveRiskProfile } from "@shared/portfolio-profile";
 import {
@@ -56,6 +56,10 @@ export function buildProfile(input: AdvisorInputs): RiskProfileInput {
     maxFxShare: 0.3,
     maxSingleFactorCvarShare: 0.45,
     maxEquityCvarShare: 0.35,
+    // TD-41: налоговый контур ИИС-3/льготы вкладов в гейтах и Min-CVaR.
+    iisRub: Math.max(0, input.iisRub ?? 0),
+    ...(input.iisOpenYear !== undefined ? { iisOpenYear: input.iisOpenYear } : {}),
+    maxKeyRatePercent: Math.max(0, input.maxKeyRateOfYearPercent),
   };
 }
 
@@ -76,8 +80,8 @@ export function buildCvarConstraints(
     keyRatePercent,
     reinvest,
   });
-  const muNet = muNetVector(buildExpectedReturns(muInputs));
-  const muEff = muNet.map((value) => value - profile.feeDrag);
+  const mu = buildExpectedReturns(muInputs);
+  const muEff = effectiveMuVectorForProfile(profile, mu, keyRatePercent);
   const riskFreeNet = riskFreeForwardNet(muInputs);
   const maxFeasibleEff = maxOverCappedSimplex(muEff, boundsVectors());
   const derived = deriveRiskProfile(profile, riskFreeNet, maxFeasibleEff);

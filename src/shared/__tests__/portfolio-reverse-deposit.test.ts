@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { expect, it, describe } from "vitest";
 import { ASSET_ORDER, PLAN_V2_SHARES } from "@shared/advisor-portfolio";
-import { choleskySolve, covarianceFromCorrelation, dot } from "@shared/portfolio-matrix";
-import { CLASS_CORRELATIONS, ASSET_PARAMS, extractMarketSigma } from "@shared/portfolio-presets";
+import { covarianceFromCorrelation } from "@shared/portfolio-matrix";
+import { CLASS_CORRELATIONS, ASSET_PARAMS } from "@shared/portfolio-presets";
 import { computeReverseStress } from "@shared/portfolio-stress";
 import type { Weights } from "@shared/portfolio-types";
 
@@ -13,6 +13,7 @@ const vols = ASSET_ORDER.map((id) => ASSET_PARAMS[id].annualVol);
 const sigma = covarianceFromCorrelation(CLASS_CORRELATIONS, vols);
 const dStop = 0.125;
 
+describe("portfolio-stress: reverse stress with deposits (FIX#3)", () => {
   it("детерминированный доход вкладов входит в числитель (deposit µ·w поднимает d_M)", () => {
     const depIndex = ASSET_ORDER.indexOf("bank_deposits");
     const withDeposit: Weights = { ...plan, bank_deposits: 0.3, money_market: (plan.money_market ?? 0) - 0.3 };
@@ -24,3 +25,4 @@ const dStop = 0.125;
     expect(withD.mahalanobisDistance).toBeGreaterThan(without.mahalanobisDistance);
     expect(withD.shockVector.bank_deposits).toBe(0);
   });
+});

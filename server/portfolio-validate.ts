@@ -120,6 +120,24 @@ export function requirePolicyProfile(raw: unknown, today: string): RiskProfileIn
   if (target !== undefined && (typeof target !== "number" || !Number.isFinite(target))) {
     throw new StoreError(400, "invalid_profile: targetTerminalCapitalRub must be finite");
   }
+  // TD-41: optional tax fields — presence is validated, absence keeps legacy policies.
+  const iisRub = source.iisRub;
+  if (iisRub !== undefined
+    && (typeof iisRub !== "number" || !Number.isFinite(iisRub) || iisRub < 0)) {
+    throw new StoreError(400, "invalid_profile: iisRub must be a non-negative number");
+  }
+  const iisOpenYear = source.iisOpenYear;
+  if (iisOpenYear !== undefined
+    && (typeof iisOpenYear !== "number" || !Number.isInteger(iisOpenYear)
+      || iisOpenYear < 2024 || iisOpenYear > 2100)) {
+    throw new StoreError(400, "invalid_profile: iisOpenYear must be an integer in [2024, 2100]");
+  }
+  const maxKeyRatePercent = source.maxKeyRatePercent;
+  if (maxKeyRatePercent !== undefined
+    && (typeof maxKeyRatePercent !== "number" || !Number.isFinite(maxKeyRatePercent)
+      || maxKeyRatePercent < 0 || maxKeyRatePercent > 100)) {
+    throw new StoreError(400, "invalid_profile: maxKeyRatePercent must be in [0, 100]");
+  }
   return {
     capitalRub: source.capitalRub as number,
     externalCushionRub: source.externalCushionRub as number,

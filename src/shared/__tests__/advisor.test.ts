@@ -335,7 +335,16 @@ describe("TD-28: инвариант «витрина = движок» при К�
     const summary21 = calcPortfolioSummary(PLAN_V2_SHARES, 25_000_000, mu21);
     const gates21 = runGates({ mode: "express", weights: weightsOf(PLAN_V2_SHARES), profile, keyRatePercent: 21 });
     const g2 = gates21.report.gates.find((gate) => gate.id === "G2");
-    expect(g2?.actualRu).toBe(`μ_net = ${(summary21.weightedYieldNet - profile.feeDrag * 100).toFixed(2)} %`);
+    // TD-41: брутто > 2.4 млн — точный G2 (363-ФЗ прогрессия) ниже витрины на feeDrag + прогрессию.
+    // μ в runGates строится из профиля (horizon 5, π 0.06), а не из DEFAULT_MU_INPUTS.
+    const muForGates = buildExpectedReturns(muInputsFor({
+      horizonYears: profile.horizonYears,
+      piRub: profile.expectedInflation,
+      keyRatePercent: 21,
+    }));
+    const tax21 = calcAdvisorTax(PLAN_V2_SHARES, profile.capitalRub, 21, muForGates);
+    const expected21 = (tax21.netIncomeRub / profile.capitalRub - profile.feeDrag) * 100;
+    expect(g2?.actualRu).toBe(`μ_net = ${expected21.toFixed(2)} %`);
 
     const summary14 = calcPortfolioSummary(PLAN_V2_SHARES, 25_000_000, mu);
     expect(summary21.weightedYieldNet).toBeGreaterThan(summary14.weightedYieldNet);

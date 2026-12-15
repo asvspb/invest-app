@@ -1,7 +1,7 @@
 /**
  * @fileoverview Daily market history loader for the portfolio engine (TD-22,
- * spec-portfolio-iter2 §2). Fetches MOEX ISS total-return indices and CBR USD/gold
- * prices into market_history_daily; failures are logged per series, never fatal.
+ * spec-portfolio-iter2 §2; Batch 3 §3.1/§3.2). Fetches MOEX ISS total-return indices
+ * and CBR gold into market_history_daily; failures are logged per series, never fatal.
  */
 
 import { getDb } from "./db";
@@ -12,32 +12,37 @@ export interface HistoryRow {
   series_id: string;
   trade_date: string;
   close: number;
+  /** Qualified provenance, e.g. "moex_iss:RUGBITR3Y" / "cbr:gold" (Batch 3 §3.2). */
+  source?: string;
 }
 
 interface SeriesPoint { trade_date: string; close: number }
 
 const ISS_HISTORY = "http://iss.moex.com/iss/history/engines/stock/markets/index/securities";
-const CBR_USD_URL = "https://www.cbr.ru/scripts/XML_dynamic.asp";
 const CBR_METALS_URL = "https://www.cbr.ru/scripts/XML_metall.asp";
-const USD_VAL_NM_RQ = "R01235";
 const GOLD_CODE = "1";
 const PAGE_SIZE = 100;
 const MAX_PAGES = 50;
 const HISTORY_YEARS = 5;
 const REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const MS_PER_DAY = 86_400_000;
+/** CBR publishes rates "for tomorrow": fetch 2 days ahead (§3.1). */
+const CBR_TILL_OFFSET_DAYS = 2;
 
 export type StoredSeriesId = Exclude<AssetClassId, "bank_deposits">;
 
-const SERIES: Array<{ id: StoredSeriesId; source: string; ticker?: string; kind: "iss" | "usd" | "gold" }> = [
-  { id: "money_market", source: "moex_iss", ticker: "RUSFARIND", kind: "iss" },
-  { id: "ofz_pd_ladder", source: "moex_iss", ticker: "RGBITR", kind: "iss" },
-  // RUCBITR (broad CBI TR) stops publishing on 2023-05-31; RUCBITR1Y is the live
-  // total-return proxy (all ratings, duration ≤ 1 year vs the plan's ≤ 3 years).
-  { id: "corporate_bonds", source: "moex_iss", ticker: "RUCBITR1Y", kind: "iss" },
-  { id: "index_equities", source: "moex_iss", ticker: "MCFTR", kind: "iss" },
-  { id: "replacement_bonds", source: "cbr", kind: "usd" },
-  { id: "gold", source: "cbr", kind: "gold" },
+const SERIES: Array<{ id: StoredSeriesId; source: string; ticker?: string; kind: "iss" | "gold" }> = [
+  { id: "money_market", source: "moex_iss:RUSFARIND", ticker: "RUSFARIND", kind: "iss" },
+  // Batch 3 §3.2 (Шаг 0: 4008 дн. с 2010-12-30): ОФЗ 1–3 г. TR ближе к лестнице D≈3.1,
+  // чем широкий RGBITR (D > 5 л.).
+  { id: "ofz_pd_ladder", source: "moex_iss:RUGBITR3Y", ticker: "RUGBITR3Y", kind: "iss" },
+  // Шаг 0: 1994 дн. с 2018-12-29 — корпораты AAA–AA 1–3 г. вместо RUCBITR1Y (≤ 1 г.).
+  { id: "corporate_bonds", source: "moex_iss:RUCBTRAA3YNS", ticker: "RUCBTRAA3YNS", kind: "iss" },
+  { id: "index_equities", source: "moex_iss:MCFTR", ticker: "MCFTR", kind: "iss" },
+  // Шаг 0: 1006 дн. с 2022-12-30 — TR-индекс замещающих: купонный carry и USD-дюрация
+  // внутри индекса; снимает и лаг ЦБ для этого класса.
+  { id: "replacement_bonds", source: "moex_iss:RURPLTR", ticker: "RURPLTR", kind: "iss" },
+  { id: "gold", source: "cbr:gold", kind: "gold" },
 ];
 
 function mskDate(offsetDays = 0): string {
@@ -77,20 +82,6 @@ function parseIssHistory(raw: unknown): SeriesPoint[] {
 
 const CBR_RECORD = /<Record Date="(\d{2}\.\d{2}\.\d{4})"[^>]*>([\s\S]*?)<\/Record>/g;
 
-function parseCbrUsd(xml: string): SeriesPoint[] {
-  const points: SeriesPoint[] = [];
-  for (const match of xml.matchAll(CBR_RECORD)) {
-    const date = fromCbrDate(match[1] ?? "");
-    const body = match[2] ?? "";
-    const value = /<Value>([\d.,]+)<\/Value>/.exec(body)?.[1];
-    const nominal = /<Nominal>([\d.,]+)<\/Nominal>/.exec(body)?.[1] ?? "1";
-    if (!date || !value) continue;
-    const close = Number(value.replace(",", ".")) / Number(nominal.replace(",", "."));
-    if (Number.isFinite(close) && close > 0) points.push({ trade_date: date, close });
-  }
-  return points;
-}
-
 function parseCbrGold(xml: string): SeriesPoint[] {
   const points: SeriesPoint[] = [];
   for (const match of xml.matchAll(CBR_RECORD)) {
@@ -118,14 +109,11 @@ async function fetchIssSeries(ticker: string, from: string, till: string): Promi
   return points;
 }
 
-async function fetchCbrSeries(kind: "usd" | "gold", from: string, till: string): Promise<SeriesPoint[]> {
-  const base = kind === "usd" ? CBR_USD_URL : CBR_METALS_URL;
-  const code = kind === "usd" ? `&VAL_NM_RQ=${USD_VAL_NM_RQ}` : "";
-  const url = `${base}?date_req1=${toCbrRequestDate(from)}&date_req2=${toCbrRequestDate(till)}${code}`;
+async function fetchCbrGoldSeries(from: string, till: string): Promise<SeriesPoint[]> {
+  const url = `${CBR_METALS_URL}?date_req1=${toCbrRequestDate(from)}&date_req2=${toCbrRequestDate(till)}`;
   const response = await fetchWithTimeout(url);
-  if (!response.ok) throw new Error(`${kind}: HTTP ${response.status}`);
-  const xml = await response.text();
-  return kind === "usd" ? parseCbrUsd(xml) : parseCbrGold(xml);
+  if (!response.ok) throw new Error(`gold: HTTP ${response.status}`);
+  return parseCbrGold(await response.text());
 }
 
 function nextFromDate(seriesId: StoredSeriesId): string | null {
@@ -152,13 +140,23 @@ function storeSeries(seriesId: StoredSeriesId, source: string, points: SeriesPoi
 }
 
 async function refreshSeries(series: (typeof SERIES)[number], full: boolean): Promise<void> {
+  // §3.2: защита от склейки уровней — при смене прокси старые строки ряда удаляются,
+  // ряд грузится целиком под новым qualified source.
+  const storedSources = getDb()
+    .prepare("SELECT DISTINCT source FROM market_history_daily WHERE series_id = ?")
+    .all(series.id) as Array<{ source: string | null }>;
+  const stale = storedSources.some((row) => row.source !== series.source);
+  if (stale) {
+    getDb().prepare("DELETE FROM market_history_daily WHERE series_id = ?").run(series.id);
+    full = true;
+  }
   const start = full ? null : nextFromDate(series.id);
   const from = start ?? mskDate(-Math.round(HISTORY_YEARS * 365.25));
-  const till = mskDate();
+  const till = series.kind === "iss" ? mskDate() : mskDate(CBR_TILL_OFFSET_DAYS);
   if (from > till) return;
   const points = series.kind === "iss"
     ? await fetchIssSeries(series.ticker ?? "", from, till)
-    : await fetchCbrSeries(series.kind, from, till);
+    : await fetchCbrGoldSeries(from, till);
   storeSeries(series.id, series.source, points);
 }
 
@@ -190,7 +188,7 @@ export function refreshMarketHistory(options: { full?: boolean } = {}): Promise<
 export function readHistoryRows(): HistoryRow[] {
   return getDb()
     .prepare(
-      "SELECT series_id, trade_date, close FROM market_history_daily"
+      "SELECT series_id, trade_date, close, source FROM market_history_daily"
       + " ORDER BY series_id, trade_date",
     )
     .all() as HistoryRow[];

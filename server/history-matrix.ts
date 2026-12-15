@@ -1,7 +1,8 @@
 /**
- * @fileoverview `/api/portfolio/history-matrix` (TD-22, spec-portfolio-iter2 §2).
- * Aligns six daily series by common dates, converts closes to returns and degrades to the
- * embedded preset snapshot with stale: true instead of ever returning 500.
+ * @fileoverview `/api/portfolio/history-matrix` (TD-22, spec-portfolio-iter2 §2; Batch 3 §3.1).
+ * Aligns six daily series by common dates with the CBR +1-day publication lag folded in,
+ * converts closes to returns and degrades to the embedded preset snapshot with stale: true
+ * instead of ever returning 500.
  */
 
 import type { Express, Request, Response } from "express";
@@ -42,6 +43,8 @@ const MIN_COMMON_DAYS = 60;
 const STALE_TRADING_DAYS = 5;
 const FALLBACK_EPISODE_ID = "2022";
 const MS_PER_DAY = 86_400_000;
+/** CBR publication may lag a MOEX trading day by up to a week (holidays). */
+const CBR_LAG_MAX_DAYS = 7;
 
 function emptyReturns(): Record<AssetClassId, number[]> {
   return {
@@ -81,10 +84,15 @@ function tradingDaysBetween(fromIso: string, toIso: string): number {
   return days;
 }
 
-function commonDates(closes: Map<string, Map<string, number>>): string[] | null {
+/** CBR-sourced series: qualified source wins; legacy rows fall back per class (§3.1). */
+export function isCbrSeries(row: Pick<HistoryRow, "series_id" | "source">): boolean {
+  if (row.source) return row.source.startsWith("cbr");
+  return row.series_id === "replacement_bonds" || row.series_id === "gold";
+}
+
+function commonDatesOf(maps: Array<Map<string, number> | undefined>): string[] | null {
   let common: string[] | null = null;
-  for (const id of STORED_SERIES_IDS) {
-    const series = closes.get(id);
+  for (const series of maps) {
     if (!series) return null;
     const dates = [...series.keys()];
     common = common === null ? dates : common.filter((date) => series.has(date));
@@ -94,28 +102,76 @@ function commonDates(closes: Map<string, Map<string, number>>): string[] | null 
 }
 
 /**
- * Pure response builder: rows → aligned daily returns, or the fallback snapshot when the
- * table is empty/insufficient or the upstream failed.
+ * §3.1: CBR publishes "for tomorrow", so the value of a CBR series on MOEX trading day t
+ * is the first publication d with t < d ≤ t + 7 calendar days. Pure: SQLite dates are
+ * never mutated — the shift lives only in this builder.
  */
+export function alignCbrToMarketDates(
+  marketDates: string[],
+  cbrDates: string[],
+  cbrCloses: Map<string, number>,
+): { dates: string[]; values: Map<string, number> } {
+  const sorted = [...cbrDates].sort();
+  const values = new Map<string, number>();
+  const dates: string[] = [];
+  let cursor = 0;
+  for (const marketDate of marketDates) {
+    const t = Date.parse(`${marketDate}T00:00:00Z`);
+    while (cursor < sorted.length
+      && Date.parse(`${sorted[cursor]}T00:00:00Z`) <= t) {
+      cursor += 1;
+    }
+    const candidate = sorted[cursor];
+    if (!candidate) break;
+    const lag = Date.parse(`${candidate}T00:00:00Z`) - t;
+    if (lag > CBR_LAG_MAX_DAYS * MS_PER_DAY) continue;
+    const close = cbrCloses.get(candidate);
+    if (close === undefined) continue;
+    dates.push(marketDate);
+    values.set(marketDate, close);
+  }
+  return { dates, values };
+}
+
+/** Pure response builder: rows → aligned daily returns, or the fallback snapshot. */
 export function assembleHistoryMatrix(
   rows: HistoryRow[],
   fallback: HistoryMatrix | null,
   options: HistoryOptions,
 ): HistoryMatrix {
   const minCommonDays = options.minCommonDays ?? MIN_COMMON_DAYS;
-  const closes = new Map<string, Map<string, number>>();
+  const market = new Map<StoredSeriesId, Map<string, number>>();
+  const cbr = new Map<StoredSeriesId, Map<string, number>>();
   for (const row of rows) {
     if (!STORED_SERIES_IDS.includes(row.series_id as StoredSeriesId)) continue;
     if (!Number.isFinite(row.close) || row.close <= 0) continue;
-    let series = closes.get(row.series_id);
+    const target = isCbrSeries(row) ? cbr : market;
+    let series = target.get(row.series_id as StoredSeriesId);
     if (!series) {
       series = new Map();
-      closes.set(row.series_id, series);
+      target.set(row.series_id as StoredSeriesId, series);
     }
     series.set(row.trade_date, row.close);
   }
-  const dates = commonDates(closes);
+  // §3.1: trading-day calendar is the intersection of the non-CBR series only.
+  const marketIds = STORED_SERIES_IDS.filter((id) => market.has(id));
+  const marketMaps = marketIds.map((id) => market.get(id)!);
+  let dates = commonDatesOf(marketMaps);
   if (!dates || dates.length < minCommonDays + 1) {
+    const empty = fallback ?? { ...buildPresetFallback(), returns: emptyReturns(), asOfDate: options.today };
+    return { ...empty, stale: true, staleReason: empty.staleReason ?? "empty_table" };
+  }
+  for (const [id, series] of cbr) {
+    const aligned = alignCbrToMarketDates(dates, [...series.keys()], series);
+    dates = dates.filter((date) => aligned.dates.includes(date));
+    market.set(id, aligned.values);
+  }
+  // Any series entirely missing (e.g. gold rows absent) → the matrix is not buildable.
+  if (STORED_SERIES_IDS.some((id) => !market.has(id))) {
+    const empty = fallback ?? { ...buildPresetFallback(), returns: emptyReturns(), asOfDate: options.today };
+    return { ...empty, stale: true, staleReason: empty.staleReason ?? "empty_table" };
+  }
+  if (dates.length < minCommonDays + 1) {
     const empty = fallback ?? { ...buildPresetFallback(), returns: emptyReturns(), asOfDate: options.today };
     return { ...empty, stale: true, staleReason: empty.staleReason ?? "empty_table" };
   }
@@ -127,7 +183,7 @@ export function assembleHistoryMatrix(
     const current = dates[i]!;
     returnDates.push(current);
     for (const id of STORED_SERIES_IDS) {
-      const series = closes.get(id)!;
+      const series = market.get(id)!;
       const before = series.get(previous) ?? 0;
       const after = series.get(current) ?? 0;
       returns[id].push(before > 0 ? after / before - 1 : 0);

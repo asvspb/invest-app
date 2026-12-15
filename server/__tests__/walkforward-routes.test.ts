@@ -37,7 +37,9 @@ describe("walkforward-routes: выравнивание дат и bank_deposits",
     const res = buildWalkforwardFromRows(rows, "2025-03-01");
     expect(res.steps).toBeGreaterThan(0);
     expect(res.totalDays).toBeLessThan(totalCalendarDays);
-    expect(res.totalDays).toBe(expectedCommonCloses - 1);
+    // §3.1: последняя рыночная дата выпадает — после неё в фикстуре нет публикации ЦБ
+    // (d > t в окне ≤ 7 дней), и CBR-лаг-выравнивание её исключает.
+    expect(res.totalDays).toBe(expectedCommonCloses - 2);
 
     const erc = res.candidates.find((c) => c.name === "erc");
     const hrp = res.candidates.find((c) => c.name === "hrp");

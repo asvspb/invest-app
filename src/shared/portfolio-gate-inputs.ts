@@ -20,6 +20,8 @@ import {
   extractMarketSigma,
 } from "./portfolio-presets";
 import type { GateInputs } from "./portfolio-gates";
+import { portfolioNetReturnAfterTaxAndFees } from "./portfolio-tax-bridge";
+import type { MuByClass } from "./portfolio-mu";
 import type {
   GateStatus,
   ReverseStressResult,
@@ -110,6 +112,8 @@ export interface GateAssembly {
   optimizationWindowLabelRu?: string;
   validationWindowLabelRu?: string;
   dataAxisStatus?: GateStatus;
+  /** TD-41: when present, G2 uses the accurate 363-ФЗ net return instead of the linear μ_eff dot. */
+  taxContext?: { mu: MuByClass; keyRatePercent: number };
 }
 
 export function buildGateInputs(assembly: GateAssembly): GateInputs {
@@ -117,10 +121,12 @@ export function buildGateInputs(assembly: GateAssembly): GateInputs {
   const muNet = assembly.muNet ?? ASSET_ORDER.map((id) => ASSET_PARAMS[id].muNet);
   // G2, G7 and Min-CVaR share the same net-after-costs scale: μ_eff = μ_net − feeDrag.
   const muEff = muNet.map((value) => value - profile.feeDrag);
-  const expectedNetReturn = ASSET_ORDER.reduce(
-    (sum, id, i) => sum + (weights[id] ?? 0) * (muEff[i] ?? 0),
-    0,
-  );
+  const expectedNetReturn = assembly.taxContext
+    ? portfolioNetReturnAfterTaxAndFees(weights, profile, assembly.taxContext.mu, assembly.taxContext.keyRatePercent)
+    : ASSET_ORDER.reduce(
+      (sum, id, i) => sum + (weights[id] ?? 0) * (muEff[i] ?? 0),
+      0,
+    );
   return {
     weights,
     bounds: WEIGHT_BOUNDS,

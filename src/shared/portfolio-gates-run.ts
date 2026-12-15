@@ -14,6 +14,7 @@ import {
   riskFreeForwardNet,
 } from "./portfolio-mu";
 import { computeOptimizerReturnTarget, deriveRiskProfile } from "./portfolio-profile";
+import { effectiveMuVectorForProfile } from "./portfolio-tax-bridge";
 import {
   contextFor,
   liveObservations,
@@ -108,8 +109,10 @@ export function runGates(request: GatesRunRequest): GatesRunResult {
     keyRatePercent,
     reinvest: request.reinvest,
   });
-  const muNet = muNetVector(buildExpectedReturns(muInputs));
-  const muEff = muNet.map((value) => value - profile.feeDrag);
+  const mu = buildExpectedReturns(muInputs);
+  const muNet = muNetVector(mu);
+  // TD-41: эффективная μ после 363-ФЗ (прогрессия/ИИС-3/льгота вкладов) + feeDrag.
+  const muEff = effectiveMuVectorForProfile(profile, mu, keyRatePercent);
   const riskFreeNet = riskFreeForwardNet(muInputs);
   const maxFeasibleNetEff = maxOverCappedSimplex(muEff, boundsVectors());
   const derivedRisk = deriveRiskProfile(profile, riskFreeNet, maxFeasibleNetEff);
@@ -124,6 +127,7 @@ export function runGates(request: GatesRunRequest): GatesRunResult {
     derivedRisk,
     dMax,
     mode,
+    taxContext: { mu, keyRatePercent },
     ...contextLabels(context, dataAxisFor(request.history)),
   };
   return {

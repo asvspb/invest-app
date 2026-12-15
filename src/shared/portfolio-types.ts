@@ -37,6 +37,12 @@ export interface RiskProfileInput {
   /** Buffer before stop, fraction > 0 (default 0.02). */
   dBuffer: number;
   targetTerminalCapitalRub?: number;
+  /** TD-41: сумма на ИИС-3, ₽ (0 = весь капитал на БС). Опционально для старых политик. */
+  iisRub?: number;
+  /** TD-41: год открытия ИИС-3; с iisRub > 0 включает проверку срока через calcAdvisorTax. */
+  iisOpenYear?: number;
+  /** TD-41: максимальная ключевая ставка года, % — льгота вкладов 1 млн × maxKeyRate. */
+  maxKeyRatePercent?: number;
   asOfDate: string;
   maxDurationYears: number;
   maxFxShare: number;
