@@ -74,12 +74,9 @@ export const INITIAL_CHART_OPTIONS = {
   handleScale: {
     mouseWheel: true,
     pinch: true,
-    // price: false — после перетаскивания ценовой шкалы LWC 5.4 рассинхронизирует
-    // кроссхейр: линия и лейбл цены под курсором показывают значение, не совпадающее
-    // с делениями оси (наблюдение 15.12.2026, RU05Y: «0.06 %» там, где ось ~10).
-    // Вертикальный пан перетаскиванием внутри плейта (handleScroll) и «Сбросить
-    // масштаб» остаются.
-    axisPressedMouseMove: { time: true, price: false },
+    // price: true — вертикальный зум мышкой по шкале; рассинхрон лейбла кроссхейра
+    // после драга (LWC 5.4) лечится сбросом в useChartRender.onAxisPointerUp.
+    axisPressedMouseMove: { time: true, price: true },
     axisDoubleClickReset: { time: true, price: true },
   },
 } as const;

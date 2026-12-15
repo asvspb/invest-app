@@ -268,6 +268,21 @@
 - **Причина:** `prevRange` снимался, но не восстанавливался; `setData([])` скрытых серий и `ensureLower`/`setVisible` меняли набор точек общей шкалы времени и сдвигали окно.
 - **Закрыто:** `restoreVisibleRange(scale, prev)` в `chart-render-panes.ts` (не дёргает `setVisibleLogicalRange`, если диапазон не изменился); в `render()` после всех `setData`/`ensureLower`/оверлеев диапазон восстанавливается при `!seriesChanged && !kindChanged && prevRange` (при смене тикера/ТФ/fit — прежний путь `fitWithMargin`). Юнит-тесты `src/app/__tests__/chart-range-restore.test.ts`; браузерный смок SBER.TQBR (D): включение/выключение RSI, Mansfield RS off/on, Mansfield→classic — диапазон 2022…июль 2026 сохраняется (скриншоты `.playwright-mcp/td56-*.png`).
 
+### TD-59. «График»: лейбл цены кроссхейра рассинхронизируется после драга ценовой шкалы — ОТКРЫТО 15.12.2026 (upstream LWC 5.4)
+
+- **Где:** `src/app/components/chart-theme.ts` (`axisPressedMouseMove.price: true`), `lightweight-charts` 5.4.
+- **Симптом:** после вертикального перетаскивания правой ценовой шкалы линия и белая плашка
+  лейбла кроссхейра перестают следовать за курсором и совпадать с делениями оси
+  (RU05Y: «0.06 %» на месте ~10 %; фиксируется произвольное значение, лечится только
+  перезагрузкой страницы). Воспроизводится в браузере детерминированно (drag по шкале →
+  hover по плейту). `clearCrosshairPosition()` и `setCrosshairPosition()` по pointerup
+  на шкале НЕ лечат (проверено 15.12.2026).
+- **Компромисс владельца (15.12.2026):** масштабирование шкалы мышкой возвращено
+  (`price: false` → `true`, коммит по откату `53ee04c`); рассинхрон лейбла — известная
+  плата за фичу до обновления LWC.
+- **Условия закрытия:** обновить lightweight-charts ≥ версии с фиксом либо перейти
+  на собственный зум шкалы; проверить сценарий «драг шкалы → hover → лейбл = деление оси».
+
 ### TD-57. Дивиденды в «Песочнице» и «Рейтинге» на dohod.ru — ЗАКРЫТО 14.12.2026 (ba17d45)
 - **Где (было):** `server/sandbox-iss.ts` (`loadEquityDivYield`), `server/screener-equities-iss.ts` (`fetchDividends`) читали мёртвый ISS `/securities/{secid}/dividends.json`.
 - **Закрыто:** оба модуля переведены на `loadDividends(getDb(), "${secid}.TQBR", …)` из `server/chart-dividends.ts` (dohod.ru + SQLite-кеш `chart_dividends`, TTL 24 ч); в песочнице сохранён фолбэк 6 % при пустых/битых данных (вынесено в чистый `dividendYieldFromDividends`), в скринере дивиденды грузятся последовательно после истории с перехватом ошибки на бумагу (`toEquityDividendItems`, `currency → currencyId`). Смок: `GET /api/sandbox/resolve?secids=SBER` → `dividendYieldPercent 13.61` (не 6 %); `GET /api/screener?group=equities` → `dividendYearsHit` SBER 4 / LKOH 5 / TATN 5, 23 бумаги > 0. Тесты: `server/__tests__/td57-dividends-wiring.test.ts`.
