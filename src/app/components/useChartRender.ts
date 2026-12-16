@@ -22,7 +22,7 @@ import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, type CandleSty
 import { calendarStepDays, computeFitLogicalRange } from "@shared/chart-drawings-projection";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
 import { extractIsoTime, applyLowerPaneData, restoreVisibleRange, seriesSignatureChanged, syncOverlays, type LowerPaneState } from "./chart-render-panes";
-import { createVolumeHandle, lowerPaneLevels, lowerPaneStyle, lowerSeriesCount, rsPaneLevels, syncPriceLines, type VolumeHandle } from "./chart-pane-styles";
+import { createVolumeHandle, currentDisplay, lowerPaneLevels, lowerPaneStyle, lowerSeriesCount, rsPaneLevels, syncPriceLinesStyled, type VolumeHandle } from "./chart-pane-styles";
 import { createFutureAxis, type FutureAxisController } from "./chart-axis-future";
 
 const MAIN_STRETCH = 4, LOWER_STRETCH = 1;
@@ -110,10 +110,9 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
       if (!slot) {
         const paneIndex = chart.panes().length;
         // Серии всегда видимы: включение/выключение — ТОЛЬКО на панели (регресс 40d661b/201abbf).
-        const series = Array.from({ length: lowerSeriesCount(kind) }, (_, j) =>
-          kind === "rs" && j === 0
-            ? chart!.addSeries(HistogramSeries, { priceLineVisible: false }, paneIndex)
-            : chart!.addSeries(LineSeries, lowerPaneStyle(kind, j), paneIndex));
+        const series = Array.from({ length: lowerSeriesCount(kind) }, (_, j) => (kind === "rs" && j === 0
+          ? chart!.addSeries(HistogramSeries, { priceLineVisible: false }, paneIndex)
+          : chart!.addSeries(LineSeries, lowerPaneStyle(kind, j), paneIndex)));
         if (kind === "obv-icalc") divMarkers.set(kind, createSeriesMarkers<Time>(series[0]!, []));
         chart.panes()[paneIndex]?.setStretchFactor(LOWER_STRETCH);
         chart.panes()[paneIndex]?.setVisible(false);
@@ -167,6 +166,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
         slot.loaded = false;
         slot.series.forEach((s, j) => { if (j > 0 || !kinds.includes(slot.kind)) s.setData([]); });
       }
+
       syncOverlays(chart, overlaySlots, input.overlays, dataChanged);
       // Ось времени продолжается будущими месяцами/годами (whitespace-серия).
       futureAxis?.sync(input.candles.map((c) => c.date), input.tf);
@@ -176,6 +176,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     syncOverlays(chart, overlaySlots, input.overlays, dataChanged);
     const lowerData = { obv: null, obvICalc: input.obvICalc, obvFlowPct: input.obvFlowPct, rsi: input.rsi, rs: input.rs, mansfield: input.mansfield, rsMode: input.rsMode };
     const paneState: LowerPaneState = { lastICalc, lastRsi };
+
     for (const slot of lower) {
       if (!kinds.includes(slot.kind)) continue;
       // obv-icalc/rsi пересчитываются по ссылке результата (флаги меняют объект без смены свечей).
@@ -183,7 +184,11 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
       applyLowerPaneData(slot.kind, slot.series as ISeriesApi<"Line">[], lowerData, dataChanged, paneState, divMarkers.get(slot.kind));
       const levels = slot.kind === "rs" ? rsPaneLevels(input.rsMode) : lowerPaneLevels(slot.kind, input.obvFlowPct);
       const lineOwner = (slot.kind === "rs" ? slot.series[1] : slot.series[0]) as ISeriesApi<"Line"> | undefined;
-      if (lineOwner) slot.priceLines = syncPriceLines(lineOwner, slot.priceLines, levels, lowerPaneStyle(slot.kind, 2).color);
+      if (lineOwner) {
+        const display = currentDisplay();
+        const showZones = slot.kind === "rsi" ? display.rsi.showZones : slot.kind === "obv-icalc" ? display.obv.showZones : slot.kind === "rs" ? display.rs.showZeroLine : true;
+        slot.priceLines = syncPriceLinesStyled(lineOwner, slot.priceLines, levels, lowerPaneStyle(slot.kind, 2).color, showZones);
+      }
       slot.loaded = true;
     }
     lastICalc = paneState.lastICalc;
@@ -225,13 +230,10 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     api.value = { chart, series: candleSeries };
   }
 
-  /** Маркеры сделок Тестера на свечах (входы/выходы); маркеры OBV-iCalc живут на своей панели. */
-  function setTradeMarkers(markers: SeriesMarker<Time>[]): void {
-    tradeMarkers?.setMarkers(markers);
-  }
+  /** Маркеры сделок Тестера (входы/выходы); маркеры OBV-iCalc живут на своей панели. */
+  function setTradeMarkers(markers: SeriesMarker<Time>[]): void { tradeMarkers?.setMarkers(markers); }
 
-  /** Центрирование графика на дате сделки (±30 баров вокруг неё).
-   *  Индекс берётся у шкалы времени (она одна на весь график), а не у главной серии. */
+  /** Центрирование на дате сделки (±30 баров). Индекс — у шкалы времени, не у главной серии. */
   function scrollToDate(isoDate: string, dates: string[]): void {
     if (!chart) return;
     const scale = chart.timeScale();
@@ -241,8 +243,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     scale.setVisibleLogicalRange({ from: Math.max(0, fallback - 30), to: fallback + 30 });
   }
 
-  /** Идемпотентная подгонка: история + 25 % ширины под проекции (TD-54/TD-55).
-   *  Без fitContent и applyOptions({ rightOffset }): диапазон считается сам. */
+  /** Идемпотентная подгонка: история + 25 % под проекции (TD-54/55); без fitContent/rightOffset. */
   function fitWithMargin(): void {
     if (fitRaf !== null) { cancelAnimationFrame(fitRaf); fitRaf = null; }
     const applyFit = (): void => {

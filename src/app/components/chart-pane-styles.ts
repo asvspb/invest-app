@@ -127,16 +127,7 @@ export function lowerPaneStyle(kind: LowerPaneKind, index: number): {
   };
 }
 
-/** Синхронизация price-линий панели: снять старые, создать по уровням (легаси-путь). */
-export function syncPriceLines(
-  series: ISeriesApi<"Line">,
-  current: PriceLine[],
-  levels: number[],
-  color: string,
-): PriceLine[] {
-  for (const line of current) series.removePriceLine(line);
-  return levels.map((price) => series.createPriceLine({ price, color, lineWidth: 1, lineStyle: 3, axisLabelVisible: false }));
-}
+
 
 /** RVOL-гистограмма + линия устойчивой базы на pane 0 (шкала "volume", нижние 18 %). */
 export interface VolumeHandle {
