@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   formatInterpretation, mansfieldInterpretation, MANSFIELD_INTERPRETATION,
-  rsiInterpretation, RSI_INTERPRETATION,
+  rsiInterpretation, RSI_INTERPRETATION, VOLUME_INTERPRETATION,
 } from "../indicator-interpretation";
 
 describe("indicator-interpretation: справочные таблицы", () => {
@@ -27,6 +27,13 @@ describe("indicator-interpretation: справочные таблицы", () => 
     expect(mansfieldInterpretation(-6)?.readingDowntrend).toContain("сильное отставание");
   });
 
+  it("Volume: границы RVOL 1.8/0.6", () => {
+    expect(VOLUME_INTERPRETATION).toHaveLength(3);
+    expect(formatInterpretation(VOLUME_INTERPRETATION, 2.5, true)).toContain("импульсный день");
+    expect(formatInterpretation(VOLUME_INTERPRETATION, 1.2, true)).toContain("нормальное участие");
+    expect(formatInterpretation(VOLUME_INTERPRETATION, 0.4, true)).toContain("тонкий объём");
+  });
+
   it("формат: значение и режим в одной строке; NaN → null", () => {
     const text = formatInterpretation(RSI_INTERPRETATION, 68, true);
     expect(text).toContain("60–80");
@@ -35,7 +42,7 @@ describe("indicator-interpretation: справочные таблицы", () => 
   });
 
   it("regex-замок: в таблицах нет торговых рекомендаций", () => {
-    const all = [...RSI_INTERPRETATION, ...MANSFIELD_INTERPRETATION]
+    const all = [...RSI_INTERPRETATION, ...MANSFIELD_INTERPRETATION, ...VOLUME_INTERPRETATION]
       .map((row) => `${row.readingUptrend} ${row.readingDowntrend}`).join(" ");
     // замок ловит повелительные рекомендации; описательные существительные
     // («перепроданность», «продавцы») допускаются

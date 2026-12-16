@@ -75,6 +75,29 @@ export const MANSFIELD_INTERPRETATION: ValueInterpretation[] = [
   },
 ];
 
+/**
+ * Таблица Volume (RVOL): значение = объём дня / устойчивая база 20 дней (Lag-1,
+ * без искажения спайками). Поля reading* используются как единое толкование
+ * (режим рынка для объёма не различается).
+ */
+export const VOLUME_INTERPRETATION: ValueInterpretation[] = [
+  {
+    min: 1.8, max: 1001, rangeLabel: "RVOL ≥ 1.8×",
+    readingUptrend: "импульсный день: яркий бар — движение подтверждено участием; проверять пробой Donchian/уровня",
+    readingDowntrend: "импульсный день продажи: яркий бар — распродажа подтверждена объёмом",
+  },
+  {
+    min: 0.6, max: 1.8, rangeLabel: "0.6–1.8×",
+    readingUptrend: "нормальное участие: движение в рамках обычной торговли",
+    readingDowntrend: "нормальное участие: движение в рамках обычной торговли",
+  },
+  {
+    min: -1, max: 0.6, rangeLabel: "RVOL ≤ 0.6×",
+    readingUptrend: "тонкий объём: движению мало участников — пробои на таком объёме считаются ложными",
+    readingDowntrend: "тонкий объём: падение без участия — развороты часты, доверия движению нет",
+  },
+];
+
 /** Значение → строка таблицы (min включительно, max исключительно). */
 function pick(rows: ValueInterpretation[], value: number): ValueInterpretation | null {
   if (!Number.isFinite(value)) return null;

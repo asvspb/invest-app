@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import { INDICATOR_GUIDE, type IndicatorGuideCard } from "@shared/chart-indicator-guide-text";
 import type { ChartIndicatorFlags } from "./useChartIndicators";
-import { MANSFIELD_INTERPRETATION, RSI_INTERPRETATION, type ValueInterpretation } from "@shared/indicator-interpretation";
+import { MANSFIELD_INTERPRETATION, RSI_INTERPRETATION, VOLUME_INTERPRETATION, type ValueInterpretation } from "@shared/indicator-interpretation";
 import type { MaKey, MaStyle } from "./ChartToolbar";
 
 const props = defineProps<{
@@ -68,6 +68,7 @@ function varColor(token: string): string {
 const INTERPRETATION_BY_FLAG: Record<string, ValueInterpretation[]> = {
   rsi: RSI_INTERPRETATION,
   rs: MANSFIELD_INTERPRETATION,
+  volume: VOLUME_INTERPRETATION,
 };
 
 const lowerPanes = computed(() => (props.flags.obv ? 1 : 0) + (props.flags.rsi ? 1 : 0) + (props.flags.rs ? 1 : 0));
