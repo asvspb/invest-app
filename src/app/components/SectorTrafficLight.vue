@@ -32,6 +32,12 @@ const openChart = (ticker: string): void => {
   document.dispatchEvent(new CustomEvent(CHART_OPEN_TICKER_EVENT, { detail: { ticker } }));
 };
 
+/** «Причина» раскрывается по клику на название сектора — свёрнута по умолчанию. */
+const expandedSector = ref<string | null>(null);
+const toggleReason = (sector: string): void => {
+  expandedSector.value = expandedSector.value === sector ? null : sector;
+};
+
 const guideSector = ref<string | null>(null);
 const guideItem = computed<SectorSnapshot | null>(
   () => sectors.value.find((s) => s.sector === guideSector.value) ?? null,
@@ -123,13 +129,22 @@ async function copyForAdvisorWithToast(): Promise<void> {
             <th>Pro-сигнал</th>
             <th class="num"><button type="button" class="th-sort-btn" @click="toggleSort('balance')">Баланс{{ sortArrow("balance") }}</button></th>
             <th>Supertrend</th>
-            <th>Причина</th><th></th>
+            <th></th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="item in sortedSectors" :key="item.sector">
-            <td>{{ sectorName(item.sector) }}
-              <span class="data-empty">{{ item.inPortfolio ? "· портфель" : "· кандидат" }}</span></td>
+          <template v-for="item in sortedSectors" :key="item.sector">
+            <tr>
+            <td>
+              <button type="button" class="traffic-sector-toggle"
+                :aria-expanded="expandedSector === item.sector"
+                :title="expandedSector === item.sector ? 'Скрыть причину' : 'Показать причину'"
+                @click="toggleReason(item.sector)">
+                {{ sectorName(item.sector) }}
+                <span class="data-empty">{{ item.inPortfolio ? "· портфель" : "· кандидат" }}</span>
+                <span class="traffic-reason-caret">{{ expandedSector === item.sector ? "▾" : "▸" }}</span>
+              </button>
+            </td>
             <td class="mono">{{ item.ticker }}</td>
             <td class="num" :class="item.row?.rs_6m == null ? '' : item.row.rs_6m > 0 ? 'num-pos' : 'num-neg'"
               :title="rsTooltip(item)">
@@ -166,17 +181,20 @@ async function copyForAdvisorWithToast(): Promise<void> {
               :title="item.proSignal?.supertrend ? 'Режим Pro Supertrend и дистанция до уровня отмены идеи' : ''">
               {{ item.proSignal?.supertrend ? formatSupertrend(item.proSignal.supertrend) : "—" }}
             </td>
-            <td class="wrap traffic-reasons">
-              <p class="traffic-synthesis">{{ synthesisOf(item) }}</p>
-              {{ item.signal.reasons.join("; ") }}
-            </td>
             <td>
               <button v-if="item.row?.event_id" type="button" class="btn btn-secondary btn-sm"
                 @click="armDismiss(item.sector)">
                 {{ armedSector === item.sector ? "Точно снять?" : "Снять событие" }}
               </button>
             </td>
-          </tr>
+            </tr>
+            <tr v-if="expandedSector === item.sector" class="traffic-reason-row">
+              <td colspan="9">
+                <p class="traffic-synthesis">{{ synthesisOf(item) }}</p>
+                {{ item.signal.reasons.join("; ") || "— базовый слой: причин нет" }}
+              </td>
+            </tr>
+          </template>
         </tbody>
       </table>
     </div>

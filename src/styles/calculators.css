@@ -102,11 +102,6 @@
   border-color: var(--color-success-border);
 }
 
-.traffic-reasons {
-  max-width: 22rem;
-  font-size: 0.8rem;
-}
-
 /* Chart tab */
 .chart-controls {
   display: flex;

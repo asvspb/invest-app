@@ -67,3 +67,25 @@
 
 /* Синтезирующая строка слоя (RS × тренд × маржа) над причинами базового слоя. */
 .traffic-synthesis { margin: 0 0 0.2rem; color: var(--color-text-primary); font-weight: 500; }
+
+
+/* «Причина» — раскрывается по клику на название сектора (свёрнута по умолчанию). */
+.traffic-sector-toggle {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.traffic-sector-toggle:hover { color: var(--color-accent); }
+.traffic-reason-caret { color: var(--color-text-muted); font-size: 0.75rem; margin-left: 0.3rem; }
+.traffic-reason-row td {
+  padding: 0.35rem 0.75rem 0.6rem;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  border-bottom: 1px dashed var(--color-border);
+  max-width: 48rem;
+}
+.traffic-reason-row .traffic-synthesis { color: var(--color-text-primary); }
