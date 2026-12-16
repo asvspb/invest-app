@@ -22,7 +22,7 @@ import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, type CandleSty
 import { calendarStepDays, computeFitLogicalRange } from "@shared/chart-drawings-projection";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
 import { extractIsoTime, applyLowerPaneData, restoreVisibleRange, seriesSignatureChanged, syncOverlays, type LowerPaneState } from "./chart-render-panes";
-import { createVolumeHandle, currentDisplay, lowerPaneLevels, lowerPaneStyle, lowerSeriesCount, rsPaneLevels, syncPriceLinesStyled, type VolumeHandle } from "./chart-pane-styles";
+import { createVolumeHandle, currentDisplay, dashToLwcStyle, displayColor, lowerPaneLevels, lowerPaneStyle, lowerSeriesCount, rsPaneLevels, syncPriceLinesStyled, type VolumeHandle } from "./chart-pane-styles";
 import { createFutureAxis, type FutureAxisController } from "./chart-axis-future";
 
 const MAIN_STRETCH = 4, LOWER_STRETCH = 1;
@@ -193,7 +193,9 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
       if (lineOwner) {
         const display = currentDisplay();
         const showZones = slot.kind === "rsi" ? display.rsi.showZones : slot.kind === "obv-icalc" ? display.obv.showZones : slot.kind === "rs" ? display.rs.showZeroLine : true;
-        slot.priceLines = syncPriceLinesStyled(lineOwner, slot.priceLines, levels, lowerPaneStyle(slot.kind, 2).color, showZones);
+        const zoneColor = slot.kind === "rsi" ? displayColor(display.rsi.lineColor, "--color-text-muted") : lowerPaneStyle(slot.kind, 2).color;
+        const zoneDash = slot.kind === "rsi" ? dashToLwcStyle(display.rsi.zoneLineStyle) : undefined;
+        slot.priceLines = syncPriceLinesStyled(lineOwner, slot.priceLines, levels, zoneColor, showZones, zoneDash);
       }
       slot.loaded = true;
     }

@@ -20,12 +20,19 @@ export function displayColor(custom: string | null | undefined, token: string): 
   return custom ?? readToken(token);
 }
 
-/** Кастомный цвет серии (index 0 — основная линия панели), иначе null = токен. */
+/** Кастомный цвет серии (index 0 — основная, 1 — сигнальная/MA), иначе null = токен. */
 function paneLineColor(kind: LowerPaneKind, index: number, display: ChartDisplaySettings): string | null {
-  if (index !== 0) return null;
-  if (kind === "obv-icalc") return display.obv.lineColor;
-  if (kind === "rsi") return display.rsi.lineColor;
-  if (kind === "rs") return display.rs.classicColor;
+  if (index === 0) {
+    if (kind === "obv-icalc") return display.obv.lineColor;
+    if (kind === "rsi") return display.rsi.lineColor;
+    if (kind === "rs") return display.rs.classicColor;
+    return null;
+  }
+  if (index === 1) {
+    if (kind === "obv-icalc") return display.obv.maColor;
+    if (kind === "rsi") return display.rsi.signalColor;
+    return null;
+  }
   return null;
 }
 
@@ -65,6 +72,7 @@ export function syncPriceLinesStyled(
   levels: number[],
   color: string,
   showZones: boolean,
+  lineStyle?: number,
 ): PriceLine[] {
   const visible = showZones ? levels : [];
   const created: PriceLine[] = [];
@@ -73,7 +81,7 @@ export function syncPriceLinesStyled(
       if (current[i]) series.removePriceLine(current[i]!);
       continue;
     }
-    const options = { price: visible[i]!, color, lineVisible: true, axisLabelVisible: false };
+    const options = { price: visible[i]!, color, lineVisible: true, axisLabelVisible: false, ...(lineStyle !== undefined ? { lineStyle } : {}) };
     if (current[i]) current[i]!.applyOptions(options);
     else created.push(series.createPriceLine(options));
   }
