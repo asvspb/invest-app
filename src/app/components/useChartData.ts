@@ -9,6 +9,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { relativeStrength, type Candle } from "@shared/indicators";
 import type { ChartSeriesKind, ChartTimeframe, ChartUnit } from "@shared/candles-aggregate";
 import { hasRsPane, rsPeer } from "./chart-tickers";
+import type { SplitAdjustEvent } from "@shared/chart-split-adjust";
 import { hasCandlesChanged, REVALIDATE_DELAYS_MS, sessionCacheGet, sessionCacheSet } from "./chart-session-cache";
 import { fetchChart, loadImoexBenchmark, FETCH_TIMEOUT_MS, type ChartResponse } from "./chart-fetch";
 
@@ -60,6 +61,8 @@ export function useChartData() {
   const seriesKind = ref<ChartSeriesKind>("ohlc");
   /** Единица значения: "" или "%" (проценты годовых). */
   const unit = ref<ChartUnit>("");
+  /** Корректировки истории на сплиты (TD-61) — для бейджа «⇒ /k» в легенде. */
+  const splitAdjustments = ref<SplitAdjustEvent[]>([]);
 
   let controller: AbortController | null = null;
   let requestSeq = 0;
@@ -101,6 +104,7 @@ export function useChartData() {
     lagDays.value = resp.lagDays ?? 0;
     seriesKind.value = resp.seriesKind ?? "ohlc";
     unit.value = resp.unit ?? "";
+    splitAdjustments.value = resp.splitAdjustments ?? [];
     if (resp.revalidating === true) {
       revalidating.value = true;
       scheduleRevalidate();
@@ -223,6 +227,7 @@ export function useChartData() {
         // графике остался бы ряд прежнего тикера, а подпись уже новая.
         candles.value = [];
         peer.value = [];
+        splitAdjustments.value = [];
         revalidating.value = false;
       }
     }
@@ -260,6 +265,7 @@ export function useChartData() {
 
   return {
     ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, revalidating,
+    splitAdjustments,
     lagDays, seriesKind, unit, refresh, rsPoints, benchCandles, ensureBenchmark,
   };
 }

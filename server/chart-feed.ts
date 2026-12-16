@@ -27,6 +27,7 @@ import {
 import { seriesMetaFor } from "./chart-series-meta";
 import { backfillDaysFor, lastExpectedTradeDay, nextFetchFrom, reachesWindow, tradeDayLag } from "./chart-session";
 import { isRevalidating, runSerializedFetch, tryStartBackgroundRevalidate } from "./chart-feed-swr";
+import { adjustForSplits, type SplitAdjustEvent } from "../src/shared/chart-split-adjust";
 
 // Сессии, отставание и граница догрузки живут в chart-session (лимит 300 строк
 // на файл), но экспортируются и отсюда — импорт не должен зависеть от разбиения.
@@ -75,6 +76,24 @@ export interface ChartFeedResult {
   seriesKind: ChartSeriesKind;
   /** Единица значения ("%") — для доходностей ОФЗ. */
   unit: ChartUnit;
+  /** Корректировки истории на сплиты (TD-61); пустой массив — их не было. */
+  splitAdjustments: SplitAdjustEvent[];
+}
+
+/**
+ * TD-61: корректировка истории на сплиты — только биржевые акции MOEX ISS
+ * (источник moex_iss + тикер TQBR); КБД/прокси/внешние ряды не трогаем (§6 ТЗ).
+ */
+function splitAdjusted(
+  ticker: string,
+  source: string,
+  candles: DailyCandle[],
+): { points: DailyCandle[]; splitAdjustments: SplitAdjustEvent[] } {
+  if (source !== MOEX_SOURCE || !isTqbrTicker(ticker)) {
+    return { points: candles, splitAdjustments: [] };
+  }
+  const result = adjustForSplits(candles);
+  return { points: result.candles, splitAdjustments: result.adjustments };
 }
 
 function metaIsFresh(meta: ReturnType<typeof readFeedMeta>, ttlMs: number): boolean {
@@ -151,9 +170,9 @@ async function fetchFreshAndPersist(
       writeFeedMeta(db, ticker, fresh.source, lastDate, "ok", new Date().toISOString(),
         readFeedMeta(db, ticker)?.history_complete === 1 || exhausted);
     }
-    const merged = readDailyCandles(db, ticker);
+    const merged = splitAdjusted(ticker, fresh.source, readDailyCandles(db, ticker));
     return {
-      points: merged,
+      points: merged.points,
       cached: false,
       stale: false,
       revalidating: false,
@@ -162,6 +181,7 @@ async function fetchFreshAndPersist(
       lastFetchedAt: new Date().toISOString(),
       seriesKind: series.seriesKind,
       unit: series.unit,
+      splitAdjustments: merged.splitAdjustments,
     };
   } catch (error) {
     console.error(`Chart feed ${ticker} failed:`, (error as Error).message);
@@ -200,8 +220,9 @@ async function loadChartSeriesInner(
   // Глубокая история: индексы MOEX тянем с 1997, пока полнота не отмечена.
   const deepStart = isMoexIndexTicker(ticker) && meta?.history_complete !== 1 ? MOEX_INDEX_HISTORY_START : null;
   const from = nextFetchFrom(readFirstTradeDate(db, ticker), lastTradeDate, historyDays, deepStart);
+  const adjustedStored = splitAdjusted(ticker, meta?.source ?? "", stored);
   const fromStored = (stale: boolean): ChartFeedResult => ({
-    points: stored,
+    points: adjustedStored.points,
     cached: true,
     stale,
     revalidating: false,
@@ -210,6 +231,7 @@ async function loadChartSeriesInner(
     lastFetchedAt: meta?.last_fetched_at ?? null,
     seriesKind: series.seriesKind,
     unit: series.unit,
+    splitAdjustments: adjustedStored.splitAdjustments,
   });
 
   // Ветка А — свежий кеш. Кеш после неудачи отдаём с признаком «устарело».

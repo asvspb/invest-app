@@ -6,6 +6,7 @@
 
 import type { Candle } from "@shared/indicators";
 import type { ChartSeriesKind, ChartTimeframe, ChartUnit } from "@shared/candles-aggregate";
+import type { SplitAdjustEvent } from "@shared/chart-split-adjust";
 
 const FETCH_TIMEOUT_MS = 30_000;
 /** Calendar days of daily history to request: enough bars for SMA-200 on every tf. */
@@ -26,6 +27,8 @@ export interface ChartResponse {
   seriesKind?: ChartSeriesKind;
   /** Единица значения ("%" — проценты годовых). */
   unit?: ChartUnit;
+  /** Корректировки истории на сплиты (TD-61); пустой/отсутствующий — их не было. */
+  splitAdjustments?: SplitAdjustEvent[];
 }
 
 export async function fetchChart(

@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { formatDecimal } from "@shared/format";
 import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
 import { instrumentInfo } from "./chart-instrument-info";
+import { splitBadgeText, splitBadgeTooltip, type SplitAdjustEvent } from "@shared/chart-split-adjust";
 
 interface LegendCandle {
   date: string;
@@ -38,6 +39,8 @@ const props = defineProps<{
   stale?: boolean;
   revalidating?: boolean;
   lastTradeDate?: string;
+  /** Корректировки истории на сплиты (TD-61) — бейдж «⇒ /k» рядом с тикером. */
+  splitAdjustments?: SplitAdjustEvent[];
 }>();
 
 /** OHLC in display order; a label and its value never split across lines. */
@@ -89,6 +92,10 @@ const emit = defineEmits<{ openSettings: [] }>();
 const infoOpen = ref(false);
 const info = computed(() => instrumentInfo(props.ticker));
 watch(() => props.ticker, () => { infoOpen.value = false; });
+
+/** TD-61: бейдж «⇒ /k» и его tooltip — текст из констант модуля chart-split-adjust. */
+const splitBadge = computed(() => splitBadgeText(props.splitAdjustments ?? []));
+const splitTooltip = computed(() => splitBadgeTooltip(props.splitAdjustments ?? []));
 </script>
 
 <template>
@@ -103,6 +110,8 @@ watch(() => props.ticker, () => { infoOpen.value = false; });
         <span class="tv-legend-ticker">{{ ticker }}</span>
         <span v-if="stale && !revalidating" class="tv-legend-cache"
           :title="`Показан кеш, последний бар ${lastTradeDate || 'нет данных'}; «Обновить» — синхронное обновление`">(кеш)</span>
+        <span v-if="splitBadge" class="tv-legend-cache"
+          :title="splitTooltip">{{ splitBadge }}</span>
         <template v-if="candle">
           <span>{{ candle.date }}</span>
           <template v-if="isLine">

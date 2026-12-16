@@ -28,7 +28,7 @@ import { buildLegendIndicators, buildToasts, legendCandleOf, rsWindowsText as rs
 import { useChartSettings } from "./useChartSettings";
 import { resolveChartCandleColors } from "./chart-theme";
 
-const { ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, revalidating, lagDays, seriesKind, unit, refresh, rsPoints, benchCandles, ensureBenchmark } = useChartData();
+const { ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, revalidating, lagDays, seriesKind, unit, splitAdjustments, refresh, rsPoints, benchCandles, ensureBenchmark } = useChartData();
 const isMoexShareNow = computed(() => /\.TQBR$/.test(ticker.value));
 const signalsOpen = ref(false);
 const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, supertrend, donchian, bb, mansfield, signalReport, signalVerdict } =
@@ -246,6 +246,7 @@ watch(chartInput, (input) => {
         <ChartFloatingLegend :ticker="ticker" :loading="loading" :candle="legendCandle"
           :indicators="legendIndicators" :series-kind="seriesKind" :unit="unit"
           :stale="stale" :revalidating="revalidating" :last-trade-date="lastBarDate"
+          :split-adjustments="splitAdjustments"
           @open-settings="openSettings(null)" />
         <div ref="chartEl" class="tv-canvas" @dblclick="onCanvasDoubleClick"></div>
         <div v-if="!loading && candles.length === 0" class="tv-empty-state">
