@@ -99,31 +99,31 @@ watch(() => props.ticker, () => { infoOpen.value = false; });
         <button type="button" class="tv-legend-info" aria-label="Настройки графика"
           title="Настройки графика" @click="emit('openSettings')">⚙</button>
       </div>
-      <span class="tv-legend-ticker">{{ ticker }}</span>
-      <span v-if="stale && !revalidating" class="tv-legend-cache"
-        :title="`Показан кеш, последний бар ${lastTradeDate || 'нет данных'}; «Обновить» — синхронное обновление`">(кеш)</span>
-      <template v-if="candle">
+      <div class="tv-legend-data">
+        <span class="tv-legend-ticker">{{ ticker }}</span>
+        <span v-if="stale && !revalidating" class="tv-legend-cache"
+          :title="`Показан кеш, последний бар ${lastTradeDate || 'нет данных'}; «Обновить» — синхронное обновление`">(кеш)</span>
+        <template v-if="candle">
           <span>{{ candle.date }}</span>
-        <template v-if="isLine">
-          <span class="tv-legend-pair">
-            <span :class="closeClass">{{ formatDecimal(candle.close) }}{{ unit === "%" ? " %" : "" }}</span>
-          </span>
+          <template v-if="isLine">
+            <span class="tv-legend-pair">
+              <span :class="closeClass">{{ formatDecimal(candle.close) }}{{ unit === "%" ? " %" : "" }}</span>
+            </span>
+          </template>
+          <template v-else>
+            <span v-for="key in OHLC_KEYS" :key="key" class="tv-legend-pair">
+              <span class="tv-muted">{{ OHLC_LABELS[key] }}</span>
+              <span :class="key === 'close' ? closeClass : ''">{{ formatDecimal(candle[key]) }}</span>
+            </span>
+          </template>
+          <span v-if="changeText" :class="changeClass">{{ changeText }}</span>
+          <span v-if="formatVolume(candle.volume)" class="tv-muted">V {{ formatVolume(candle.volume) }}</span>
         </template>
-        <template v-else>
-          <span v-for="key in OHLC_KEYS" :key="key" class="tv-legend-pair">
-            <span class="tv-muted">{{ OHLC_LABELS[key] }}</span>
-            <span :class="key === 'close' ? closeClass : ''">{{ formatDecimal(candle[key]) }}</span>
-          </span>
-        </template>
-        <span v-if="changeText" :class="changeClass">{{ changeText }}</span>
-        <span v-if="formatVolume(candle.volume)" class="tv-muted">V {{ formatVolume(candle.volume) }}</span>
-      </template>
-      <span v-else-if="loading">Загрузка котировок…</span>
-    </div>
-    <div v-if="indicators.length" class="tv-legend-plate">
-      <span v-for="item in indicators" :key="item.label">
-        <span :style="{ color: item.color }">{{ item.label }}</span>
-        {{ item.value === null ? "—" : formatDecimal(item.value) }}</span>
+        <span v-else-if="loading">Загрузка котировок…</span>
+        <span v-for="item in indicators" :key="item.label" class="tv-legend-ind">
+          <span :style="{ color: item.color }">{{ item.label }}</span>
+          {{ item.value === null ? "—" : formatDecimal(item.value) }}</span>
+      </div>
     </div>
     <!-- Вне плашек: у плашек backdrop-filter создаёт свой stacking-контекст,
          и поповер изнутри плашки перекрывался следующей плашкой индикаторов. -->

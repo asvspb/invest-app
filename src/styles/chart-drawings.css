@@ -260,3 +260,7 @@
 
 /* Колонка «i» + «⚙»: настройки строго ПОД описанием инструмента (решение владельца). */
 .tv-legend-btn-col { display: flex; flex-direction: column; gap: 3px; flex: none; align-self: flex-start; }
+
+/* Данные (тикер/OHLC/индикаторы) — справа от колонки кнопок «i»/«⚙». */
+.tv-legend-data { display: flex; flex-wrap: wrap; gap: 0.15rem 0.7rem; align-items: baseline; flex: 1; min-width: 0; }
+.tv-legend-ind { white-space: nowrap; }
