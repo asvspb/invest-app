@@ -10,6 +10,7 @@ import type Database from "better-sqlite3";
 import { EXTERNAL_TICKERS } from "./external-candles";
 import { loadChartSeries } from "./chart-feed";
 import { deepenZcycHistory } from "./chart-zcyc-deepen";
+import { deepenChartHistory } from "./chart-deepen";
 import { readFeedMeta, readLastTradeDate } from "./chart-store";
 import { lastExpectedTradeDay } from "./chart-feed";
 import { liveQuoteDate } from "./quote-scheduler";
@@ -24,6 +25,10 @@ const BETWEEN_TICKERS_MS = 25_000;
 const FRESH_TTL_MS = 4 * 60 * 60_000;
 /** Период углубления истории КБД ОФЗ. */
 const ZCYC_DEEPEN_INTERVAL_MS = 30 * 60_000;
+/** Период углубления истории «Графика» (TQBR/внешние, spec-deep-history-backfill). */
+const CHART_DEEPEN_INTERVAL_MS = 30 * 60_000;
+/** Тикеров за проход углубления — не душить ISS/Stooq (межпроходная пауза есть). */
+const CHART_DEEPEN_TICKERS_PER_PASS = 2;
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -76,6 +81,16 @@ export async function runZcycDeepenPass(db: Database.Database): Promise<void> {
   }
 }
 
+/** Углубление истории TQBR/внешних «Графика» — понемногу за проход (TQBR с 2007, внешние от Stooq). */
+export async function runChartDeepenPass(db: Database.Database): Promise<void> {
+  try {
+    const written = await deepenChartHistory(db, { maxTickers: CHART_DEEPEN_TICKERS_PER_PASS });
+    if (written > 0) console.info(`Chart scheduler: история «Графика» догружена баров — ${written}`);
+  } catch (error) {
+    console.warn("Chart scheduler deepen:", (error as Error).message);
+  }
+}
+
 /**
  * Запускает фоновые обновления. Возвращает функцию остановки —
  * её зовут при закрытии сервера, чтобы не осталось таймеров.
@@ -99,11 +114,22 @@ export function startChartExternalRefresh(db: Database.Database): () => void {
   const deepenStartup = setTimeout(() => {
     if (!stopped) void runZcycDeepenPass(db);
   }, STARTUP_DELAY_MS);
+  // Углубление истории TQBR/внешних — свой таймер (ISS/Stooq не должны
+  // конкурировать с внешним проходом по свежести).
+  const chartDeepenTimer = setInterval(() => {
+    if (stopped) return;
+    void runChartDeepenPass(db);
+  }, CHART_DEEPEN_INTERVAL_MS);
+  const chartDeepenStartup = setTimeout(() => {
+    if (!stopped) void runChartDeepenPass(db);
+  }, STARTUP_DELAY_MS + 5_000);
   return () => {
     stopped = true;
     clearInterval(timer);
     clearTimeout(startup);
     clearInterval(deepenTimer);
     clearTimeout(deepenStartup);
+    clearInterval(chartDeepenTimer);
+    clearTimeout(chartDeepenStartup);
   };
 }
