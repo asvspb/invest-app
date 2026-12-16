@@ -90,3 +90,49 @@ export const INDICATOR_GUIDE: IndicatorGuideCard[] = [
     pairsWith: "Volume RVOL (выход на объёме), Supertrend (направление выхода).",
   },
 ];
+
+/** Коды вердиктов (фиксированные ветки overallVerdict в chart-confluence.ts). */
+export type ChartVerdictCode =
+  | "confirmed_downtrend"
+  | "true_breakout"
+  | "caution_conflict"
+  | "healthy_pullback"
+  | "confirmed_uptrend"
+  | "mixed_neutral";
+
+/** Код по (verdict, verdictText) — вердиктные тексты стабильны, логика не трогается. */
+export function chartVerdictCodeOf(verdict: "bullish" | "bearish" | "caution" | "neutral", verdictText: string): ChartVerdictCode {
+  if (verdict === "bearish") return "confirmed_downtrend";
+  if (verdict === "caution") return "caution_conflict";
+  if (verdict === "neutral") return "mixed_neutral";
+  if (verdictText === "Подтверждённый пробой") return "true_breakout";
+  if (verdictText === "Откат в растущем тренде") return "healthy_pullback";
+  return "confirmed_uptrend";
+}
+
+/** One-line интерпретация вердикта: состояние, а не прогноз; отмена — Supertrend (спека §2.5). */
+export const CHART_VERDICT_INTERPRETATIONS: Record<ChartVerdictCode, string> = {
+  confirmed_downtrend:
+    "Подтверждённое снижение — тренд и импульс согласованы вниз, но это состояние, а не прогноз; уровнем отмены идеи остаётся Supertrend.",
+  true_breakout:
+    "Подтверждённый пробой — выход выше диапазона согласован со структурой тренда, но сам факт пробоя не гарантирует продолжения; отменой идеи остаётся Supertrend.",
+  caution_conflict:
+    "Перегрев или конфликт сигналов — цена растянута от средней или оси расходятся; это фиксация напряжённости, а не сигнал разворота.",
+  healthy_pullback:
+    "Откат в растущем тренде — старшая структура сохраняется вверх, пока цена остывает к средним; уровнем отмены идеи остаётся Supertrend.",
+  confirmed_uptrend:
+    "Подтверждённый рост — тренд и импульс согласованы вверх, но это текущее состояние, а не прогноз; уровнем отмены идеи остаётся Supertrend.",
+  mixed_neutral:
+    "Смешанные сигналы — направленные оси не дают согласия; инструмент в переходной фазе или боковике без явного перевеса.",
+};
+
+/** «Что смотреть дальше» по блокам панели Сигналов (спека §2.6). */
+export const CHART_WATCH_NEXT_TEXT = {
+  verdictNoStop: "смену сценария задаст закрытие бара против уровня Supertrend; пока — прогрев уровня",
+  verdictStop: "смену сценария задаст закрытие бара выше/ниже уровня Supertrend (текущий уровень — в карточке отмены идеи)",
+  squeeze: "выход из сжатия подтверждается закрытием за границей полос/канала Donchian",
+  conflict: "разрешение конфликта — возврат цены к EMA 20 или выравнивание импульса по RSI",
+  agreement: "сохранение согласия осей на следующем баре подтверждает сценарий",
+  axes:
+    "смену тона осей задают: закрытие относительно SMA 200/EMA 20, переход RSI через границы режима и пересечение Mansfield RS нуля",
+};

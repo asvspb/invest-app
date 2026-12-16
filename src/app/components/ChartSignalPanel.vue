@@ -42,15 +42,19 @@ function axisBadge(axis: AxisState): string {
       <button type="button" class="tv-sig-close" aria-label="Закрыть разбор сигналов" @click="emit('close')">✕</button>
     </div>
     <div class="tv-sig-count">Согласованность: {{ report.availableAxes }} из {{ axes.length }} осей · Баланс: {{ report.weightedScorePct > 0 ? "+" : "" }}{{ report.weightedScorePct }} %<template v-if="report.volatilityRegime"> · Режим · риск: {{ VOLATILITY_REGIME_LABELS[report.volatilityRegime] }}</template></div>
+    <p class="tv-sig-verdict-note">{{ report.verdictInterpretation }}</p>
     <div v-if="report.stopLevel" class="tv-sig-card tv-sig-kind-warning">
       <div class="tv-sig-card-title">Уровень отмены идеи (Pro Supertrend)</div>
       <p>{{ stopLevelText }}<template v-if="report.donchianPosPct !== null"> · DC {{ Math.round(report.donchianPosPct) }} %</template><template v-if="report.isSqueeze"> · Squeeze</template></p>
+      <p class="tv-sig-watch-next">Что смотреть дальше: {{ report.watchNext.verdict }}</p>
     </div>
+    <p v-else class="tv-sig-watch-next">Что смотреть дальше: {{ report.watchNext.verdict }}</p>
 
     <div v-for="insight in report.insights" :key="insight.id" class="tv-sig-card" :class="`tv-sig-kind-${insight.kind}`">
       <div class="tv-sig-card-title">{{ KIND_TITLES[insight.kind] }}: {{ insight.title }}</div>
       <p>{{ insight.detail }}</p>
     </div>
+    <p class="tv-sig-watch-next">Что смотреть дальше: {{ report.watchNext.insights }}</p>
 
     <div v-for="axis in axes" :key="axis.id" class="tv-sig-axis">
       <span class="tv-sig-dot" :class="axis.tone" aria-hidden="true"></span>
@@ -66,6 +70,7 @@ function axisBadge(axis: AxisState): string {
         @click="emit('toggle', axis.toggleId)">{{ flags[axis.toggleId] ? 'Скрыть' : 'Показать' }}</button>
     </div>
 
+    <p class="tv-sig-watch-next">Что смотреть дальше: {{ report.watchNext.axes }}</p>
     <div class="tv-sig-disclaimer" role="note">
       Автоматическая оценка по 5 осям — не инвестиционная рекомендация. Проверяйте связки
       на истории в Тестере стратегий и учитывайте горизонт.

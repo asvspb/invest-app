@@ -64,3 +64,6 @@
 .sector-guide-legend li { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.3rem; }
 .sector-guide-legend li span { font-size: 0.82rem; color: var(--color-text-muted); }
 
+
+/* Синтезирующая строка слоя (RS × тренд × маржа) над причинами базового слоя. */
+.traffic-synthesis { margin: 0 0 0.2rem; color: var(--color-text-primary); font-weight: 500; }

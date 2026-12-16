@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import type { SectorSnapshot } from "@shared/types";
 import { SECTOR_SIGNAL_LEGEND, buildSectorSignalGuide } from "@shared/sector-signal-guide";
+import { sectorProWatchNext, sectorTrafficWatchNext } from "@shared/sector-interpretation";
 import AppDrawer from "./ui/AppDrawer.vue";
 import SectorSignalBars from "./SectorSignalBars.vue";
 
@@ -14,6 +15,11 @@ const emit = defineEmits<{
 }>();
 
 const guide = computed(() => (props.item ? buildSectorSignalGuide(props.item) : null));
+
+const trafficWatchNext = computed((): string => sectorTrafficWatchNext(props.item));
+
+const proWatchNext = computed((): string => sectorProWatchNext(props.item?.proSignal ?? null));
+
 
 const quick = (kind: "openMargin" | "openEvent"): void => {
   if (!guide.value) return;
@@ -37,6 +43,7 @@ const quick = (kind: "openMargin" | "openEvent"): void => {
         <li v-for="r in guide.reasons" :key="r">{{ r }}</li>
         <li v-for="f in guide.facts" :key="f">{{ f }}</li>
       </ul>
+      <p class="data-meta">Что смотреть дальше: {{ trafficWatchNext }}</p>
 
       <p v-if="guide.provisionalNote" class="sector-guide-warn" role="alert">{{ guide.provisionalNote }}</p>
       <p v-if="guide.reminder" class="sector-guide-warn" role="alert">{{ guide.reminder }}</p>
@@ -52,6 +59,7 @@ const quick = (kind: "openMargin" | "openEvent"): void => {
       </div>
 
       <h4>Легенда уровней</h4>
+      <p class="data-meta">Pro-слой: {{ proWatchNext }}</p>
       <ul class="sector-guide-legend">
         <li v-for="entry in SECTOR_SIGNAL_LEGEND" :key="entry.color">
           <SectorSignalBars :color="entry.color" size="sm" />

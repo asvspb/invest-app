@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { SECTOR_LABELS_RU, SECTOR_WATCHLIST } from "@shared/sector-rules";
+import { sectorEventWatchNext, sectorMarginWatchNext } from "@shared/sector-interpretation";
 import AppDrawer from "./ui/AppDrawer.vue";
 
 defineProps<{
@@ -23,6 +25,9 @@ const eSector = defineModel<string>("eSector", { required: true });
 const eNote = defineModel<string>("eNote", { required: true });
 
 const sectorName = (key: string): string => SECTOR_LABELS_RU[key as keyof typeof SECTOR_LABELS_RU] ?? key;
+
+const marginWatchNext = computed((): string =>
+  sectorMarginWatchNext(mTrend.value, Number.parseInt(mStreak.value, 10)));
 </script>
 
 <template>
@@ -48,6 +53,7 @@ const sectorName = (key: string): string => SECTOR_LABELS_RU[key as keyof typeof
         <input id="sector-margin-streak" type="number" min="0" class="form-control" v-model="mStreak">
         <p class="field-hint">Поставьте 2, если падение маржи второе подряд — от этого зависит цвет.</p>
       </div>
+      <p class="field-hint">Что смотреть дальше: {{ marginWatchNext }}</p>
       <p v-if="mError" class="form-error" role="alert">{{ mError }}</p>
     </form>
 
@@ -62,6 +68,7 @@ const sectorName = (key: string): string => SECTOR_LABELS_RU[key as keyof typeof
         <label for="sector-event-note">Заметка</label>
         <input id="sector-event-note" type="text" class="form-control" v-model="eNote">
       </div>
+      <p class="field-hint">Что смотреть дальше: {{ sectorEventWatchNext(false) }}</p>
       <p v-if="eError" class="form-error" role="alert">{{ eError }}</p>
     </form>
 

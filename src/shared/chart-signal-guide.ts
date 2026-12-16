@@ -7,7 +7,7 @@
 import type { Candle, IndicatorPoint, RsPoint } from "./indicators";
 import type { AtrProPoint, RsiProPoint, VolumeProPoint } from "./indicators-pro";
 import type { ObvICalcResult } from "./obv-icalc";
-import { AXIS_LABELS, type AxisId } from "./chart-indicator-guide-text";
+import { AXIS_LABELS, CHART_VERDICT_INTERPRETATIONS, CHART_WATCH_NEXT_TEXT, chartVerdictCodeOf, type AxisId, type ChartVerdictCode } from "./chart-indicator-guide-text";
 import type { BollingerPoint, DonchianPoint, MansfieldRsPoint, SupertrendPoint } from "./chart-trend-indicators";
 import {
   evaluateAxisStates as evaluateAxisStatesImpl,
@@ -48,6 +48,12 @@ export type InsightKind = "confirm" | "opportunity" | "warning" | "conflict";
 export interface SignalReport {
   verdict: "bullish" | "bearish" | "caution" | "neutral";
   verdictText: string;
+  /** Код вердикта для интерпретаций (аддитивно, логика вердиктов не тронута). */
+  verdictCode: ChartVerdictCode;
+  /** One-line интерпретация «что это значит» (спека signal-layers-copy §2.5). */
+  verdictInterpretation: string;
+  /** «Что смотреть дальше» по блокам панели (спека §2.6). */
+  watchNext: { verdict: string; insights: string; axes: string };
   axes: AxisState[];
   insights: ConfluenceInsight[];
   availableAxes: number;
@@ -130,14 +136,29 @@ export function buildSignalReport(inputs: SignalInputs): SignalReport {
   const ctx = inputs.candles.length > 0 ? buildConfluenceContext(inputs, axes) : null;
   const insights = ctx ? evaluateConfluence(ctx) : [];
   const { verdict, verdictText, availableAxes } = overallVerdict(axes, insights, ctx ? isExtremeOverheat(ctx) : false);
+  const verdictCode = chartVerdictCodeOf(verdict, verdictText);
   const close = inputs.candles.at(-1)?.close ?? 0;
   const distAtr = lastDistAtr(close, lastValue(inputs.ema20), inputs.atr.at(-1));
+  const stopLevel = stopLevelOf(inputs.supertrend, close);
+  const isSqueeze = inputs.bb?.at(-1)?.isSqueeze ?? false;
+  const hasConflict = insights.some((i) => i.kind === "conflict" || i.kind === "warning");
   return {
-    verdict, verdictText, axes, insights, availableAxes, weightedScorePct: weightedScorePct(axes),
+    verdict, verdictText, verdictCode,
+    verdictInterpretation: CHART_VERDICT_INTERPRETATIONS[verdictCode],
+    watchNext: {
+      verdict: stopLevel ? CHART_WATCH_NEXT_TEXT.verdictStop : CHART_WATCH_NEXT_TEXT.verdictNoStop,
+      insights: isSqueeze
+        ? CHART_WATCH_NEXT_TEXT.squeeze
+        : hasConflict
+          ? CHART_WATCH_NEXT_TEXT.conflict
+          : CHART_WATCH_NEXT_TEXT.agreement,
+      axes: CHART_WATCH_NEXT_TEXT.axes,
+    },
+    axes, insights, availableAxes, weightedScorePct: weightedScorePct(axes),
     volatilityRegime: volatilityRegimeOf(inputs.bb?.at(-1), inputs.atr.at(-1), distAtr),
-    stopLevel: stopLevelOf(inputs.supertrend, close),
+    stopLevel,
     donchianPosPct: inputs.donchian?.at(-1)?.posPct ?? null,
-    isSqueeze: inputs.bb?.at(-1)?.isSqueeze ?? false,
+    isSqueeze,
     mansfieldPct: inputs.mansfieldRs?.at(-1)?.mansfieldPct ?? null,
   };
 }
