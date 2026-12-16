@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { INDICATOR_GUIDE, type IndicatorGuideCard } from "@shared/chart-indicator-guide-text";
 import type { ChartIndicatorFlags } from "./useChartIndicators";
+import { MANSFIELD_INTERPRETATION, RSI_INTERPRETATION, type ValueInterpretation } from "@shared/indicator-interpretation";
 import type { MaKey, MaStyle } from "./ChartToolbar";
 
 const props = defineProps<{
@@ -63,6 +64,12 @@ function varColor(token: string): string {
   return `var(${token})`;
 }
 
+/** Справочные таблицы значений (спека: «таблица интерпретаций» для RSI и Mansfield). */
+const INTERPRETATION_BY_FLAG: Record<string, ValueInterpretation[]> = {
+  rsi: RSI_INTERPRETATION,
+  rs: MANSFIELD_INTERPRETATION,
+};
+
 const lowerPanes = computed(() => (props.flags.obv ? 1 : 0) + (props.flags.rsi ? 1 : 0) + (props.flags.rs ? 1 : 0));
 const tooManyPanes = computed(() => lowerPanes.value >= 3);
 </script>
@@ -93,6 +100,21 @@ const tooManyPanes = computed(() => lowerPanes.value >= 3);
           <strong>{{ row.guide.summary }}</strong>
           <span>Как читать: {{ row.guide.howToRead }}</span>
           <span>С чем сочетать: {{ row.guide.pairsWith }}</span>
+          <table v-if="INTERPRETATION_BY_FLAG[row.flag]" class="tv-ind-interp">
+            <tbody>
+              <tr v-for="band in INTERPRETATION_BY_FLAG[row.flag]" :key="band.rangeLabel">
+                <td class="tv-ind-interp-range">{{ band.rangeLabel }}</td>
+                <td>{{ band.readingUptrend }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <span v-if="row.flag === 'rsi'" class="tv-ind-interp-note">
+            Зоны зависят от режима тренда: в росте здоровый диапазон 40–80, в падении 20–60
+            (см. SMA 200 — чья сторона, тот режим и активен).
+          </span>
+          <span v-if="row.flag === 'rs'" class="tv-ind-interp-note">
+            Пересечение нуля снизу вверх — смена фазы на опережение рынка.
+          </span>
         </div>
         <template v-if="row.flag === 'obv' && flags.obv">
           <label class="tv-popover-sub tv-popover-label">

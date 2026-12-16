@@ -5,9 +5,10 @@
 
 import { rsChangePct, type Candle, type IndicatorPoint, type RsPoint } from "@shared/indicators";
 import { formatDecimal } from "@shared/format";
-export interface LegendIndicator { label: string; value: number | null; color: string }
+export interface LegendIndicator { label: string; value: number | null; color: string; hint?: string | null }
 import { lowerColor, overlayColorByKey, regimeColor } from "./chart-theme";
 import type { ObvICalcResult } from "@shared/obv-icalc";
+import { formatInterpretation, MANSFIELD_INTERPRETATION, RSI_INTERPRETATION } from "@shared/indicator-interpretation";
 import type { RsiProPoint, AtrProPoint, VolumeProPoint } from "@shared/indicators-pro";
 
 const RS_SCANNER_DAYS = 214;
@@ -39,6 +40,8 @@ export interface LegendArgs {
   showMrs: boolean;
   rsiPoint: RsiProPoint | undefined;
   atrPoint: AtrProPoint | undefined;
+  /** Активный режим RSI (тренд вверх?) — для режимной интерпретации зон. */
+  rsiUptrend: boolean;
 }
 
 export function buildLegendIndicators(args: LegendArgs): LegendIndicator[] {
@@ -57,13 +60,20 @@ export function buildLegendIndicators(args: LegendArgs): LegendIndicator[] {
     const cap = obvPoint.isCapped ? " (CAP)" : "";
     list.push({ label: `Clean OBV · ${ICALC_REGIME_RU[obvPoint.regime]}${cap}`, value: obvPoint.value, color: regimeColor(obvPoint.regime) });
   }
-  if (args.showRsi) list.push({ label: "RSI 14", value: args.rsiPoint?.value ?? null, color: overlayColorByKey("ema20") });
+  if (args.showRsi) {
+    const rsiValue = args.rsiPoint?.value ?? null;
+    list.push({ label: "RSI 14", value: rsiValue, color: overlayColorByKey("ema20"),
+      hint: rsiValue !== null ? formatInterpretation(RSI_INTERPRETATION, rsiValue, args.rsiUptrend) : null });
+  }
   if (args.showAtr) list.push({ label: "ATR %", value: args.atrPoint?.atrPct ?? null, color: overlayColorByKey("sma50") });
   if (args.showRs && !args.showMrs) list.push({ label: "RS", value: args.rsByDate.get(args.date) ?? null, color: lowerColor("rs") });
   if (args.showSt && args.stPoint) list.push({ label: `ST ${args.stPoint.dir === 1 ? "▲" : "▼"}`, value: args.stPoint.value, color: args.stPoint.dir === 1 ? overlayColorByKey("ema20") : lowerColor("rs") });
   if (args.showDc && args.dcPosPct !== null) list.push({ label: "DC", value: args.dcPosPct, color: overlayColorByKey("sma50") });
   if (args.showBb && args.bbPoint) list.push({ label: `BB %B${args.bbPoint.isSqueeze ? " (SQZ)" : ""}`, value: args.bbPoint.percentB, color: overlayColorByKey("ema20") });
-  if (args.showMrs && args.mrsPct !== null) list.push({ label: "MRS", value: args.mrsPct, color: lowerColor("obv") });
+  if (args.showMrs && args.mrsPct !== null) {
+    list.push({ label: "MRS", value: args.mrsPct, color: lowerColor("obv"),
+      hint: formatInterpretation(MANSFIELD_INTERPRETATION, args.mrsPct, true) });
+  }
   return list;
 }
 

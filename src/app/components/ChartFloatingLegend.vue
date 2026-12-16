@@ -23,6 +23,8 @@ export interface LegendIndicator {
   /** null = no value on this bar (indicator warm-up). */
   value: number | null;
   color: string;
+  /** Интерпретация значения для тултипа (справка RSI/Mansfield), null = нет. */
+  hint: string | null;
 }
 
 const props = defineProps<{
@@ -118,7 +120,8 @@ watch(() => props.ticker, () => { infoOpen.value = false; });
           <span v-if="formatVolume(candle.volume)" class="tv-muted">V {{ formatVolume(candle.volume) }}</span>
         </template>
         <span v-else-if="loading">Загрузка котировок…</span>
-        <span v-for="item in indicators" :key="item.label" class="tv-legend-ind">
+        <span v-for="item in indicators" :key="item.label" class="tv-legend-ind"
+          :title="item.hint ?? undefined">
           <span :style="{ color: item.color }">{{ item.label }}</span>
           {{ item.value === null ? "—" : formatDecimal(item.value) }}</span>
       </div>

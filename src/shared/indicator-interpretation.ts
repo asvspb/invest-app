@@ -1,0 +1,101 @@
+/**
+ * @fileoverview Справочные таблицы интерпретации значений индикаторов «Графика»:
+ * RSI 14 (режимные зоны асимметричны — рост 40–80, падение 20–60) и Mansfield RS (%).
+ * Чистые данные + lookup-функции, без DOM. Тексты — описание методики, без торговых
+ * рекомендаций (regex-замок в тестах).
+ */
+
+export interface ValueInterpretation {
+  /** Границы диапазона: min включительно, max исключительно. */
+  min: number;
+  max: number;
+  /** Подпись диапазона, например «60–80». */
+  rangeLabel: string;
+  /** Как читать значение, когда активен восходящий режим (для RSI). */
+  readingUptrend: string;
+  /** Как читать значение в нисходящем режиме. */
+  readingDowntrend: string;
+}
+
+/** Таблица RSI 14: режимные зоны совпадают с отрисовкой сигналов (рост 40–80, падение 20–60). */
+export const RSI_INTERPRETATION: ValueInterpretation[] = [
+  {
+    min: 80, max: 101, rangeLabel: "80–100",
+    readingUptrend: "перегрев: импульс силён, но растяжка от средней велика — откат вероятнее продолжения",
+    readingDowntrend: "редкий медвежий ралли: краткий сильный отскок внутри падения",
+  },
+  {
+    min: 60, max: 80, rangeLabel: "60–80",
+    readingUptrend: "зона силы восходящего тренда: импульс здоровый, откатами считаются 40–55",
+    readingDowntrend: "значения выше 60 в падении — признак смены режима на восходящий",
+  },
+  {
+    min: 40, max: 60, rangeLabel: "40–60",
+    readingUptrend: "нейтраль растущего режима: здоровые откаты держатся 40–55",
+    readingDowntrend: "нейтраль падающего режима: отскоки обычно гаснут у 55–60",
+  },
+  {
+    min: 20, max: 40, rangeLabel: "20–40",
+    readingUptrend: "зона здорового отката в росте (глубже 40 — уже предупреждение)",
+    readingDowntrend: "зона слабости нисходящего тренда: продавцы контролируют импульс",
+  },
+  {
+    min: -1, max: 20, rangeLabel: "0–20",
+    readingUptrend: "глубокая перепроданность в росте — проверять нарушение SMA 200 и уровня стопа",
+    readingDowntrend: "перепроданность с ускорением вниз: отскоки слабые и короткие",
+  },
+];
+
+/** Таблица Mansfield RS (%): центрирован вокруг 0, режим-независим. */
+export const MANSFIELD_INTERPRETATION: ValueInterpretation[] = [
+  {
+    min: 5, max: 1001, rangeLabel: "> +5",
+    readingUptrend: "сильное устойчивое опережение рынка: бумага — лидер фазы",
+    readingDowntrend: "бумага тянет рынок вверх: лидер фазы",
+  },
+  {
+    min: 1, max: 5, rangeLabel: "+1…+5",
+    readingUptrend: "умеренное опережение рынка",
+    readingDowntrend: "слабое опережение рынка на фоне общего спада",
+  },
+  {
+    min: -1, max: 1, rangeLabel: "−1…+1",
+    readingUptrend: "движется вровень с рынком: фаза не выражена",
+    readingDowntrend: "движется вровень с рынком: фаза не выражена",
+  },
+  {
+    min: -5, max: -1, rangeLabel: "−5…−1",
+    readingUptrend: "умеренное отставание от рынка",
+    readingDowntrend: "отставание от рынка усиливается",
+  },
+  {
+    min: -1001, max: -5, rangeLabel: "< −5",
+    readingUptrend: "глубокое отставание: возможен разворот фазы при пересечении нуля вверх",
+    readingDowntrend: "сильное отставание от рынка",
+  },
+];
+
+/** Значение → строка таблицы (min включительно, max исключительно). */
+function pick(rows: ValueInterpretation[], value: number): ValueInterpretation | null {
+  if (!Number.isFinite(value)) return null;
+  return rows.find((row) => value >= row.min && value < row.max) ?? null;
+}
+
+export function rsiInterpretation(value: number): ValueInterpretation | null {
+  return pick(RSI_INTERPRETATION, value);
+}
+
+export function mansfieldInterpretation(value: number): ValueInterpretation | null {
+  return pick(MANSFIELD_INTERPRETATION, value);
+}
+
+/** Одна строка текста для тултипа/панели: «34.6 → 20–40: зона слабости…». */
+export function formatInterpretation(
+  rows: ValueInterpretation[],
+  value: number,
+  uptrend: boolean,
+): string | null {
+  const row = pick(rows, value);
+  if (row === null) return null;
+  return `${row.rangeLabel}: ${uptrend ? row.readingUptrend : row.readingDowntrend}`;
+}
