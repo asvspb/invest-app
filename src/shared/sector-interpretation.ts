@@ -60,7 +60,7 @@ export function formatRsTooltip(rs6m: number | null | undefined, coverageDays?: 
     : rs6m < 0
       ? "сектор отстал от индекса за полгода"
       : "сектор идёт вровень с индексом за полгода";
-  return `${RS_TOOLTIP_PREFIX} ${window}: ${signed} = ${sense}; ${RS_TOOLTIP_TAIL}`;
+  return `${RS_TOOLTIP_PREFIX} ${window}: ${signed} = ${sense}; ${RS_TOOLTIP_TAIL}; база — ценовый IMOEX, без дивидендов`;
 }
 
 /** Пороговая зона: вердикт близок к границе ±20 п.п. (спека §2.3). */

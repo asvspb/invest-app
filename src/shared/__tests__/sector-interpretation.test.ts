@@ -29,7 +29,7 @@ describe("sector-interpretation: маржа", () => {
 
 describe("sector-interpretation: RS 6м", () => {
   it("положительный / отрицательный / нулевой RS расшифровывает базу 183 дня", () => {
-    expect(formatRsTooltip(4.02)).toContain("относительная сила к IMOEX за 183 дня: +4.02 % = сектор опередил индекс за полгода; не изменение цены");
+    expect(formatRsTooltip(4.02)).toContain("относительная сила к IMOEX за 183 дня: +4.02 % = сектор опередил индекс за полгода; не изменение цены; база — ценовый IMOEX, без дивидендов");
     expect(formatRsTooltip(-3)).toContain("сектор отстал от индекса за полгода");
     expect(formatRsTooltip(0)).toContain("вровень с индексом");
   });
