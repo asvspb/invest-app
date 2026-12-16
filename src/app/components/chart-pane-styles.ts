@@ -20,6 +20,23 @@ export function displayColor(custom: string | null | undefined, token: string): 
   return custom ?? readToken(token);
 }
 
+/** Кастомный цвет серии (index 0 — основная линия панели), иначе null = токен. */
+function paneLineColor(kind: LowerPaneKind, index: number, display: ChartDisplaySettings): string | null {
+  if (index !== 0) return null;
+  if (kind === "obv-icalc") return display.obv.lineColor;
+  if (kind === "rsi") return display.rsi.lineColor;
+  if (kind === "rs") return display.rs.classicColor;
+  return null;
+}
+
+/** Кастомная толщина основной линии панели, иначе null = дефолт lowerPaneStyle. */
+function paneLineWidth(kind: LowerPaneKind, display: ChartDisplaySettings): number | null {
+  if (kind === "obv-icalc") return display.obv.lineWidth;
+  if (kind === "rsi") return display.rsi.lineWidth;
+  if (kind === "rs") return display.rs.lineWidth;
+  return null;
+}
+
 /** Секция display с гарантией дефолтов (старый v1 без display). */
 export function currentDisplay(): ChartDisplaySettings {
   return currentChartSettings().display ?? {
@@ -110,18 +127,22 @@ export function lowerPaneLevels(kind: LowerPaneKind, obvFlowPct: boolean): numbe
   return [];
 }
 
-/** Стиль серии панели по индексу (токены темы; цвет/толщину переопределяет settings.display в applyLowerPaneData). */
+/** Стиль серии панели по индексу (каскад: settings.display → токен темы). */
 export function lowerPaneStyle(kind: LowerPaneKind, index: number): {
   color: string; lineWidth: 1 | 2; priceLineVisible: false;
   lineStyle?: LineStyle; priceFormat: { type: "volume" } | { type: "price"; precision: number; minMove: number };
 } {
+  const display = currentDisplay();
   const tokens = ["--color-secondary", "--color-warning", "--color-text-muted", "--color-text-muted"];
   const primary = kind === "obv-icalc" || kind === "rsi" ? "--color-primary" : tokens[0]!;
-  const color = index === 0 ? primary : index === 1 ? tokens[1]! : tokens[2]!;
+  const auto = index === 0 ? primary : index === 1 ? tokens[1]! : tokens[2]!;
+  const color = paneLineColor(kind, index, display) ?? auto;
+  const customWidth = paneLineWidth(kind, display);
+  const lineWidth = ((index === 0 && customWidth) ? customWidth : index === 0 ? 2 : 1) as 1 | 2;
   const volumeFormat = { type: "volume" } as const;
   const priceFormat = { type: "price" as const, precision: 1, minMove: 0.1 };
   return {
-    color, lineWidth: index === 0 ? 2 : 1, priceLineVisible: false,
+    color, lineWidth, priceLineVisible: false,
     lineStyle: index >= 2 ? 2 : undefined,
     priceFormat: kind === "rsi" ? priceFormat : kind === "rs" ? priceFormat : volumeFormat,
   };

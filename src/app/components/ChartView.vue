@@ -58,6 +58,8 @@ useChartVerticalPan({ api, el: chartEl, tool });
 
 // TD-центр настроек: свечи/MA живут в settings (В1), рендер — resolveChartCandleColors.
 const { settings: chartSettings, updateSection } = useChartSettings();
+const styleEpoch = ref(0);
+watch(() => chartSettings.value.display, () => { styleEpoch.value += 1; }, { deep: true });
 const candleStyle = computed<CandleStyle>(() => resolveChartCandleColors(chartSettings.value));
 function updateCandleStyle(next: CandleStyle): void {
   updateSection("candles", {
@@ -113,6 +115,7 @@ const chartInput = computed(() => ({
   seriesKind: seriesKind.value,
   unit: unit.value,
   tf: tf.value,
+  styleEpoch: styleEpoch.value,
 }));
 
 const dateIndex = computed(() => new Map(candles.value.map((c, i) => [c.date, i])));

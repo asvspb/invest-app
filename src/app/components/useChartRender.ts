@@ -50,6 +50,8 @@ export interface ChartRenderInput {
   seriesKind: ChartSeriesKind;
   unit: ChartUnit;
   tf: ChartTimeframe;
+  /** Счётчик изменений настроек отображения: инкремент заставляет apply*() обновить стили. */
+  styleEpoch?: number;
 }
 
 interface LowerSlot {
@@ -85,6 +87,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   let stage2: Stage2Handle | null = null;
   let tradeMarkers: ISeriesMarkersPluginApi<Time> | null = null;
   let futureAxis: FutureAxisController | null = null;
+  let lastStyleEpoch: number | undefined = undefined;
 
   function mainSeries(): ChartSeries | null { return mainKind === "line" ? lineSeries : candleSeries; }
 
@@ -147,6 +150,9 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     const prevRange = timeScale.getVisibleLogicalRange();
     const dataChanged = input.candles !== lastCandles;
     const seriesChanged = seriesSignatureChanged(lastCandles, input.candles);
+    // Смена настроек отображения обновляет стили без setData (цвета/толщины/зоны).
+    const displayChanged = input.styleEpoch !== undefined && input.styleEpoch !== lastStyleEpoch;
+    lastStyleEpoch = input.styleEpoch ?? lastStyleEpoch;
     lastCandles = input.candles;
     lastCandleStyle = input.candleStyle;
     const kinds: LowerPaneKind[] = [];
@@ -180,8 +186,8 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     for (const slot of lower) {
       if (!kinds.includes(slot.kind)) continue;
       // obv-icalc/rsi пересчитываются по ссылке результата (флаги меняют объект без смены свечей).
-      if (slot.kind === "rs" && slot.loaded && !dataChanged) continue;
-      applyLowerPaneData(slot.kind, slot.series as ISeriesApi<"Line">[], lowerData, dataChanged, paneState, divMarkers.get(slot.kind));
+      if (slot.kind === "rs" && slot.loaded && !dataChanged && !displayChanged) continue;
+      applyLowerPaneData(slot.kind, slot.series as ISeriesApi<"Line">[], lowerData, dataChanged || displayChanged, paneState, divMarkers.get(slot.kind));
       const levels = slot.kind === "rs" ? rsPaneLevels(input.rsMode) : lowerPaneLevels(slot.kind, input.obvFlowPct);
       const lineOwner = (slot.kind === "rs" ? slot.series[1] : slot.series[0]) as ISeriesApi<"Line"> | undefined;
       if (lineOwner) {
@@ -193,8 +199,8 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     }
     lastICalc = paneState.lastICalc;
     lastRsi = paneState.lastRsi;
-    volume?.apply(input.volume, dataChanged);
-    stage2?.apply({ supertrend: input.supertrend, donchian: input.donchian, bb: input.bb }, dataChanged);
+    volume?.apply(input.volume, dataChanged || displayChanged);
+    stage2?.apply({ supertrend: input.supertrend, donchian: input.donchian, bb: input.bb }, dataChanged || displayChanged);
     if (dataChanged && (!prevRange || seriesChanged)) {
       fitWithMargin();
     } else if (!seriesChanged && !kindChanged && prevRange) {
