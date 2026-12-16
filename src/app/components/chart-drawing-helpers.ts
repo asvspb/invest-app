@@ -117,15 +117,17 @@ export function fetchDrawings(ticker: string): Promise<ApiResponse<{ drawings: C
   return apiFetchRaw<{ drawings: ChartDrawing[] }>(`/api/chart/drawings?ticker=${encodeURIComponent(ticker)}`);
 }
 
+/** TD-60-центр настроек: style_json новой фигуры = дефолты инструмента (спека В2). */
 export function createDrawing(
   ticker: string,
   tool_type: ChartDrawingTool,
   points: DrawingPoint[],
+  style_json?: string | null,
 ): Promise<ApiResponse<ChartDrawing>> {
   return apiFetchRaw<ChartDrawing>("/api/chart/drawings", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ticker, tool_type, points }),
+    body: JSON.stringify({ ticker, tool_type, points, style_json: style_json ?? undefined }),
   });
 }
 

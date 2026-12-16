@@ -5,6 +5,7 @@
 import { ColorType, CrosshairMode, LineStyle, PriceScaleMode, type IChartApi, type ISeriesApi, type LineData, type PriceFormat, type Time, type WhitespaceData } from "lightweight-charts";
 import type { ChartUnit } from "@shared/candles-aggregate";
 import type { IndicatorPoint } from "@shared/indicators";
+import type { ChartSettings } from "@shared/chart-settings-types";
 
 export type ChartSeries = ISeriesApi<"Candlestick"> | ISeriesApi<"Line">;
 
@@ -179,3 +180,46 @@ export function toLine(points: IndicatorPoint[]): Array<LineData | WhitespaceDat
   return points.map((p) =>
     p.value === null ? { time: p.date as Time } : { time: p.date as Time, value: p.value });
 }
+
+/** Палитровые пресеты: пары под light/dark (Okabe–Ito для colorblind). */
+const PALETTE_PRESETS: Record<string, Record<"light" | "dark", { up: string; down: string }>> = {
+  classic: {
+    light: { up: "#089981", down: "#f23645" },
+    dark: { up: "#26a69a", down: "#ef5350" },
+  },
+  colorblind: {
+    light: { up: "#009e73", down: "#d55e00" },
+    dark: { up: "#00c2a0", down: "#ff8046" },
+  },
+  monochrome: {
+    light: { up: "#555555", down: "#111111" },
+    dark: { up: "#cccccc", down: "#666666" },
+  },
+};
+
+/** Текущая дом-тема root'а (data-theme из theme.ts; fallback dark). */
+function domThemeNow(): "light" | "dark" {
+  const theme = document.documentElement.getAttribute("data-theme");
+  return theme === "light" ? "light" : "dark";
+}
+
+/**
+ * Каскад палитры свечей (спека В5): userOverride (settings.candles, !== null) →
+ * пресет по дом-теме → null (поля «Авто» адаптируются к теме в applyChartTheme).
+ * null-цвета НЕ перезаписываются — тема адаптирует их сама, кастомы не стираются.
+ */
+export function resolveChartCandleColors(settings: ChartSettings, domTheme: "light" | "dark" = domThemeNow()): CandleStyle {
+  const c = settings.candles;
+  const style: CandleStyle = {};
+  const preset = c.palette !== "auto" ? PALETTE_PRESETS[c.palette]?.[domTheme] : undefined;
+  const up = c.upColor ?? preset?.up ?? null;
+  const down = c.downColor ?? preset?.down ?? null;
+  if (up) { style.upColor = up; style.borderUpColor = up; }
+  if (down) { style.downColor = down; style.borderDownColor = down; }
+  if (c.wickUpColor) style.wickUpColor = c.wickUpColor;
+  if (c.wickDownColor) style.wickDownColor = c.wickDownColor;
+  style.borderVisible = c.borderVisible;
+  style.wickVisible = c.wickVisible;
+  return style;
+}
+

@@ -8,6 +8,7 @@ import { calculateEMA, calculateSMA, type Candle, type IndicatorPoint, type RsPo
 import { atrPro, rsiPro, volumePro, type AtrProPoint, type RsiProPoint, type VolumeProPoint } from "@shared/indicators-pro";
 import { calculateObvICalc, OBV_ICALC_DEFAULTS, type ObvICalcResult } from "@shared/obv-icalc";
 import { buildSignalReport, type SignalReport } from "@shared/chart-signal-guide";
+import { useChartSettings } from "./useChartSettings";
 import { bollingerSqueezePro, donchianPro, mansfieldRs, supertrendPro, type BollingerPoint, type DonchianPoint, type MansfieldRsPoint, type SupertrendPoint } from "@shared/chart-trend-indicators";
 
 export interface ChartIndicatorFlags {
@@ -91,6 +92,7 @@ export function useChartIndicators(
   benchCandles: Ref<Candle[]>,
   signalPanelOpen: Ref<boolean>,
 ): ChartIndicatorsApi {
+  const chartSettings = useChartSettings();
   const flags = ref<ChartIndicatorFlags>(loadFlags());
   watch(flags, (value) => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(value)); } catch { /* приватный режим — выбор живёт до перезагрузки */ }
@@ -104,8 +106,10 @@ export function useChartIndicators(
   const sma50 = computed(() => calculateSMA(candles.value, 50));
   const sma200 = computed(() => calculateSMA(candles.value, 200));
   const obvICalc = computed<ObvICalcResult | null>(() => {
+    const obvSettings = chartSettings.settings.value.signals.obv;
     const result = calculateObvICalc(candles.value, {
       ...OBV_ICALC_DEFAULTS,
+      ...obvSettings,
       volCap: flags.value.obvVolCap,
       weight: flags.value.obvClassic ? "classic" : "hybrid",
       mode: flags.value.obvFlowPct ? "normalized" : "cumulative",

@@ -10,6 +10,7 @@ import { readToken } from "./chart-theme";
 import { FIB_BAND_WIDTH, fibLevels, type ChartDrawingTool, type DrawingPoint, type XY } from "@shared/chart-geometry";
 import { FILL_ALPHA, hexToRgba } from "./chart-drawing-helpers";
 import { channelShapeColor } from "./chart-trend-colors";
+import { currentChartSettings } from "./useChartSettings";
 import { PROJECTION_FILL_SCALE, withProjectionSplit, type ProjectionBounds } from "./chart-projection-clip";
 
 export interface DrawingColors {
@@ -97,6 +98,12 @@ interface ShapeStyle {
   fill: string;
   lineWidth: number;
   withHandles: boolean;
+}
+
+/** TD-60-центр настроек: каскад ширины линии per-tool (settings.drawings), локально на рендере. */
+function defaultWidth(tool: ChartDrawingTool): number {
+  const key = tool === "fib" ? "fib" : tool === "channel" ? "channel" : "trend";
+  return currentChartSettings().drawings[key]?.lineWidth ?? LINE_WIDTH;
 }
 
 function drawHandles(context: Context2D, xy: XY[], colors: DrawingColors): void {
@@ -262,7 +269,7 @@ export function drawShape(
     fill: manualColor || autoColor
       ? hexToRgba(color, alpha)
       : isChannel ? hexToRgba(defaultColor, alpha) : colors.fill,
-    lineWidth: selected ? SELECTED_LINE_WIDTH : LINE_WIDTH,
+    lineWidth: selected ? SELECTED_LINE_WIDTH : defaultWidth(shape.tool),
     withHandles: selected || shape.preview === true,
   };
   if (visual.collapsed) {

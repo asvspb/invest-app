@@ -23,7 +23,8 @@ import { useChartIndicators } from "./useChartIndicators";
 import { useChartBacktest, tradesToMarkers } from "./useChartBacktest";
 import ChartBacktestDrawer from "./ChartBacktestDrawer.vue";
 import { buildLegendIndicators, buildToasts, legendCandleOf, rsWindowsText as rsWindowsTextOf, type Toast } from "./chart-view-model";
-import { loadCandleStyle, loadMaStyles, saveCandleStyle, saveMaStyles } from "./chart-styles-storage";
+import { useChartSettings } from "./useChartSettings";
+import { resolveChartCandleColors } from "./chart-theme";
 
 const { ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, revalidating, lagDays, seriesKind, unit, refresh, rsPoints, benchCandles, ensureBenchmark } = useChartData();
 const isMoexShareNow = computed(() => /\.TQBR$/.test(ticker.value));
@@ -53,14 +54,29 @@ const drawings = useChartDrawings({ api, el: chartEl, ticker, barDates, tf });
 const { tool, selectedId, selectedColor, selectedOpacity, selectedTool, draft } = drawings;
 useChartVerticalPan({ api, el: chartEl, tool });
 
-const candleModalOpen = ref(false), candleStyle = ref<CandleStyle>(loadCandleStyle());
-function updateCandleStyle(next: CandleStyle): void { candleStyle.value = next; saveCandleStyle(next); }
-function resetCandleStyle(): void { candleStyle.value = {}; saveCandleStyle({}); }
+// TD-центр настроек: свечи/MA живут в settings (В1), рендер — resolveChartCandleColors.
+const { settings: chartSettings, updateSection } = useChartSettings();
+const candleStyle = computed<CandleStyle>(() => resolveChartCandleColors(chartSettings.value));
+function updateCandleStyle(next: CandleStyle): void {
+  updateSection("candles", {
+    upColor: next.upColor ?? null, downColor: next.downColor ?? null,
+    wickUpColor: next.wickUpColor ?? null, wickDownColor: next.wickDownColor ?? null,
+    borderVisible: next.borderVisible ?? true, wickVisible: next.wickVisible ?? true,
+  });
+}
+function resetCandleStyle(): void { updateSection("candles", { upColor: null, downColor: null, wickUpColor: null, wickDownColor: null, palette: "auto" }); }
 
-const maStyles = ref<Record<MaKey, MaStyle>>(loadMaStyles());
+const maStyles = computed<Record<MaKey, MaStyle>>(() => {
+  const ma = chartSettings.value.ma;
+  return {
+    ema20: { color: ma.ema20.color ?? "var(--color-primary)", lineWidth: ma.ema20.lineWidth },
+    sma50: { color: ma.sma50.color ?? "var(--color-secondary)", lineWidth: ma.sma50.lineWidth },
+    sma200: { color: ma.sma200.color ?? "var(--color-warning)", lineWidth: ma.sma200.lineWidth },
+  };
+});
 function updateMaStyle(key: MaKey, patchStyle: Partial<MaStyle>): void {
-  maStyles.value = { ...maStyles.value, [key]: { ...maStyles.value[key], ...patchStyle } };
-  saveMaStyles(maStyles.value);
+  const current = maStyles.value[key];
+  updateSection("ma", { [key]: { color: patchStyle.color ?? current.color, lineWidth: patchStyle.lineWidth ?? current.lineWidth } });
 }
 
 const overlays = computed((): Overlay[] => {

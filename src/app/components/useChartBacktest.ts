@@ -8,6 +8,7 @@ import { computed, ref, watch, type ComputedRef, type Ref } from "vue";
 import type { SeriesMarker, Time } from "lightweight-charts";
 import { runProBacktest, type BacktestIndicators } from "@shared/chart-backtest";
 import { DEFAULT_BACKTEST_CONFIG, type BacktestConfig, type BacktestResult, type ChartTf } from "@shared/chart-backtest-types";
+import { useChartSettings } from "./useChartSettings";
 import type { DividendRecord } from "@shared/chart-total-return";
 import type { RuoniaPoint } from "@shared/ruonia-curve";
 import { apiFetchRaw } from "../api-client";
@@ -124,11 +125,14 @@ export function useChartBacktest(
   indicators: ComputedRef<BacktestIndicators>,
   ticker: Ref<string>,
 ): ChartBacktestApi {
-  const config = ref<BacktestConfig>(loadConfig());
+  const settingsStore = useChartSettings();
+  const seeded = { ...loadConfig(), cashYieldPct: settingsStore.settings.value.backtest.cashYieldPct };
+  const config = ref<BacktestConfig>(mergeBacktestConfig(seeded));
   const isOpen = ref(false);
   const showMarkers = ref(false);
   watch(config, (value) => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(value)); } catch { /* приватный режим — до перезагрузки */ }
+    settingsStore.updateSection("backtest", { cashYieldPct: value.cashYieldPct });
   }, { deep: true });
 
   /** Открыта шторка или включены маркеры → считаем; иначе null (0 нагрузки). */

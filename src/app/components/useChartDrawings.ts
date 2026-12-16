@@ -15,6 +15,8 @@ import { drawingColor, drawingOpacity } from "./chart-drawing-style";
 import { useDrawingStyleActions } from "./chart-drawing-style-actions";
 import { buildDrawingShapes, handleDrawingKey } from "./chart-drawing-preview";
 import { createDrawingAutoScroll } from "./chart-drag-autoscroll";
+import { buildDrawingCreateStyleJson } from "@shared/chart-settings-migrate";
+import { useChartSettings } from "./useChartSettings";
 import {
   ERROR_TEXT, applyDrawingColors, createDrawing, deleteDrawing,
   fetchDrawings, inMainPlot, localPoint, patchDrawing, plotBounds, pointFromEvent,
@@ -32,10 +34,10 @@ export interface DrawingComposableInput {
 }
 
 export function useChartDrawings({ api, el, ticker, barDates, tf }: DrawingComposableInput) {
+  const chartSettings = useChartSettings();
   const primitive = new DrawingsPrimitive();
   const tool = ref<ChartDrawingTool | null>(null);
-  const drawings = ref<ChartDrawing[]>([]);
-  const draft = ref<DrawingPoint[]>([]);
+  const drawings = ref<ChartDrawing[]>([]), draft = ref<DrawingPoint[]>([]);
   const cursor = ref<DrawingPoint | null>(null);
   const selectedId = ref<string | null>(null);
   const error = ref("");
@@ -61,10 +63,7 @@ export function useChartDrawings({ api, el, ticker, barDates, tf }: DrawingCompo
     else if (tool.value && draft.value.length > 0) cursor.value = point;
   }
 
-  const autoScroll = createDrawingAutoScroll({
-    api, el, barDates, tf, onPoint: applyAutoScrollPoint,
-  });
-
+  const autoScroll = createDrawingAutoScroll({ api, el, barDates, tf, onPoint: applyAutoScrollPoint });
   const shapes = computed(() => buildDrawingShapes(drawings.value, tool.value, draft.value, cursor.value));
 
   const selectedDrawing = computed(() => drawings.value.find((item) => item.id === selectedId.value) ?? null);
@@ -92,7 +91,7 @@ export function useChartDrawings({ api, el, ticker, barDates, tf }: DrawingCompo
     draft.value = [];
     cursor.value = null;
     tool.value = null;
-    if (error.value === ERROR_TEXT.place) error.value = ""; // подсказка про клик мимо — гаснет вместе с инструментом
+    if (error.value === ERROR_TEXT.place) error.value = ""; // подсказка «клик мимо» гаснет с инструментом
   }
 
   async function create(points: DrawingPoint[]): Promise<void> {
@@ -101,7 +100,9 @@ export function useChartDrawings({ api, el, ticker, barDates, tf }: DrawingCompo
     const currentTicker = ticker.value;
     error.value = "";
     resetInteraction();
-    const res = await createDrawing(ticker.value, kind, points);
+
+    const style_json = buildDrawingCreateStyleJson(kind === "fib" ? "fib" : kind === "channel" ? "channel" : "trend", chartSettings.settings.value);
+    const res = await createDrawing(ticker.value, kind, points, style_json);
     if (!res.ok || !res.body) {
       console.error("Chart drawing create failed:", res.status);
       error.value = ERROR_TEXT.save;
