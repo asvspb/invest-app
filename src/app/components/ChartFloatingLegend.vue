@@ -83,6 +83,7 @@ const changeClass = computed((): string => {
   return chg !== null && chg !== undefined && chg < 0 ? "num-neg" : "num-pos";
 });
 
+const emit = defineEmits<{ openSettings: [] }>();
 const infoOpen = ref(false);
 const info = computed(() => instrumentInfo(props.ticker));
 watch(() => props.ticker, () => { infoOpen.value = false; });
@@ -94,6 +95,8 @@ watch(() => props.ticker, () => { infoOpen.value = false; });
       <button type="button" class="tv-legend-info" aria-label="Описание инструмента"
         :aria-expanded="infoOpen" title="Описание инструмента"
         @click="infoOpen = !infoOpen">i</button>
+      <button type="button" class="tv-legend-info" aria-label="Настройки графика"
+        title="Настройки графика" @click="emit('openSettings')">⚙</button>
       <span class="tv-legend-ticker">{{ ticker }}</span>
       <span v-if="stale && !revalidating" class="tv-legend-cache"
         :title="`Показан кеш, последний бар ${lastTradeDate || 'нет данных'}; «Обновить» — синхронное обновление`">(кеш)</span>

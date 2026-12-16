@@ -54,7 +54,6 @@ const emit = defineEmits<{
   "update:tf": [value: ChartTimeframe];
   "update:provider": [value: string];
   patch: [patch: Partial<ChartIndicatorFlags>];
-  openSettings: [];
   "update:signalsOpen": [value: boolean];
   "update:backtestOpen": [value: boolean];
   "update:customError": [value: string];
@@ -193,8 +192,6 @@ const timerFace = computed((): { offset: number; handX: number; handY: number; f
       </div>
     </div>
     <div class="tv-right">
-      <button type="button" class="btn btn-secondary btn-sm" aria-label="Настройки графика"
-        title="Настройки графика" @click="emit('openSettings')">⚙</button>
       <button type="button" class="btn btn-secondary btn-sm" :aria-expanded="signalsOpen" aria-haspopup="true"
         data-testid="chart-signals-toggle" title="Разбор сигналов по 5 осям" @click="emit('update:signalsOpen', !signalsOpen)">
         <span class="tv-sig-dot" :class="verdict ?? ''" aria-hidden="true"></span> Сигналы

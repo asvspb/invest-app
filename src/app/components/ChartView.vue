@@ -233,7 +233,7 @@ watch(chartInput, (input) => {
     <ChartToolbar v-model:ticker="ticker" v-model:tf="tf" v-model:provider="provider"
       v-model:series-kind="seriesKind"
       v-model:signals-open="signalsOpen" v-model:backtest-open="btOpen" :show-trade-markers="btShowMarkers"
-      :flags="flags" :verdict="signalVerdict" @open-settings="openSettings(null)"
+      :flags="flags" :verdict="signalVerdict"
       :ma-styles="maStyles" @update:ma-style="updateMaStyle" @patch="patch"
       v-model:custom-error="customError" :loading="loading" :source="source"
       :cached="cached" :stale="stale" :revalidating="revalidating" :lag-days="lagDays" :last-trade-date="lastBarDate" :next-poll-at="nextPollAt" :quote-lane="quoteLane" :bar-updated-at="barUpdatedAt"
@@ -242,7 +242,8 @@ watch(chartInput, (input) => {
       <div class="tv-stage">
         <ChartFloatingLegend :ticker="ticker" :loading="loading" :candle="legendCandle"
           :indicators="legendIndicators" :series-kind="seriesKind" :unit="unit"
-          :stale="stale" :revalidating="revalidating" :last-trade-date="lastBarDate" />
+          :stale="stale" :revalidating="revalidating" :last-trade-date="lastBarDate"
+          @open-settings="openSettings(null)" />
         <div ref="chartEl" class="tv-canvas" @dblclick="onCanvasDoubleClick"></div>
         <div v-if="!loading && candles.length === 0" class="tv-empty-state">
           <p>{{ error || `Нет торговых данных для ${ticker} за выбранный период` }}</p>
