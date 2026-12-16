@@ -58,37 +58,74 @@ export const CHART_TICKER_GROUPS: ChartTickerGroup[] = [
       { value: "RUSFAR", label: "RUSFAR — ставка о/н (репо с НКЦ), % годовых" },
     ],
   },
+  // Акции MOEX разбиты по отраслевым группам — названия секторов совпадают
+  // с отраслевыми индексами MOEX (MOEXOG/MOEXFN/MOEXMM/MOEXIT/MOEXCN/MOEXCH/MOEXEU).
   {
-    label: "Акции MOEX",
+    label: "Акции · Нефть и газ",
     items: [
-      { value: "SBER.TQBR", label: "Сбербанк (SBER)" },
-      { value: "VTBR.TQBR", label: "ВТБ (VTBR)" },
-      { value: "T.TQBR", label: "Т-Технологии (T)" },
-      { value: "MOEX.TQBR", label: "МосБиржа (MOEX)" },
-      { value: "LKOH.TQBR", label: "Лукойл (LKOH)" },
-      { value: "GAZP.TQBR", label: "Газпром (GAZP)" },
-      { value: "TATN.TQBR", label: "Татнефть (TATN)" },
-      { value: "ROSN.TQBR", label: "Роснефть (ROSN)" },
-      { value: "NVTK.TQBR", label: "Новатэк (NVTK)" },
-      { value: "PLZL.TQBR", label: "Полюс (PLZL)" },
-      { value: "GMKN.TQBR", label: "Норникель (GMKN)" },
-      { value: "CHMF.TQBR", label: "Северсталь (CHMF)" },
-      { value: "OZON.TQBR", label: "Озон (OZON)" },
-      { value: "YDEX.TQBR", label: "Яндекс (YDEX)" },
-      { value: "MTSS.TQBR", label: "МТС (MTSS)" },
-      { value: "POSI.TQBR", label: "Positive Technologies (POSI)" },
-      { value: "LSNGP.TQBR", label: "Ленэнерго-п (LSNGP)" },
-      { value: "IRAO.TQBR", label: "Интер РАО (IRAO)" },
-      { value: "HYDR.TQBR", label: "РусГидро (HYDR)" },
-      { value: "FEES.TQBR", label: "Россети (FEES)" },
-      { value: "X5.TQBR", label: "ИКС 5 (X5)" },
-      { value: "MDMG.TQBR", label: "МД Медикал Груп (MDMG)" },
-      { value: "LENT.TQBR", label: "Лента (LENT)" },
-      { value: "MGNT.TQBR", label: "Магнит (MGNT)" },
-      { value: "PHOR.TQBR", label: "ФосАгро (PHOR)" },
-      { value: "AKRN.TQBR", label: "Акрон (AKRN)" },
-      { value: "NKNCP.TQBR", label: "НКНХ ап (NKNCP)" },
-      { value: "URKA.TQBR", label: "Уралкалий (URKA)" },
+      { value: "LKOH.TQBR", label: "Лукойл (LKOH) · Нефть и газ" },
+      { value: "GAZP.TQBR", label: "Газпром (GAZP) · Нефть и газ" },
+      { value: "TATN.TQBR", label: "Татнефть (TATN) · Нефть и газ" },
+      { value: "ROSN.TQBR", label: "Роснефть (ROSN) · Нефть и газ" },
+      { value: "NVTK.TQBR", label: "Новатэк (NVTK) · Нефть и газ" },
+    ],
+  },
+  {
+    label: "Акции · Финансы",
+    items: [
+      { value: "SBER.TQBR", label: "Сбербанк (SBER) · Финансы" },
+      { value: "VTBR.TQBR", label: "ВТБ (VTBR) · Финансы" },
+      { value: "T.TQBR", label: "Т-Технологии (T) · Финансы" },
+      { value: "MOEX.TQBR", label: "МосБиржа (MOEX) · Финансы" },
+    ],
+  },
+  {
+    label: "Акции · Металлы и добыча",
+    items: [
+      { value: "PLZL.TQBR", label: "Полюс (PLZL) · Металлы и добыча" },
+      { value: "GMKN.TQBR", label: "Норникель (GMKN) · Металлы и добыча" },
+      { value: "CHMF.TQBR", label: "Северсталь (CHMF) · Металлы и добыча" },
+    ],
+  },
+  {
+    label: "Акции · ИТ",
+    items: [
+      { value: "YDEX.TQBR", label: "Яндекс (YDEX) · ИТ" },
+      { value: "POSI.TQBR", label: "Positive Technologies (POSI) · ИТ" },
+    ],
+  },
+  {
+    label: "Акции · Потребительский сектор",
+    items: [
+      { value: "OZON.TQBR", label: "Озон (OZON) · Потребительский" },
+      { value: "X5.TQBR", label: "ИКС 5 (X5) · Потребительский" },
+      { value: "LENT.TQBR", label: "Лента (LENT) · Потребительский" },
+      { value: "MGNT.TQBR", label: "Магнит (MGNT) · Потребительский" },
+    ],
+  },
+  {
+    label: "Акции · Химия и нефтехимия",
+    items: [
+      { value: "PHOR.TQBR", label: "ФосАгро (PHOR) · Химия" },
+      { value: "AKRN.TQBR", label: "Акрон (AKRN) · Химия" },
+      { value: "NKNCP.TQBR", label: "НКНХ ап (NKNCP) · Нефтехимия" },
+      { value: "URKA.TQBR", label: "Уралкалий (URKA) · Химия (удобрения)" },
+    ],
+  },
+  {
+    label: "Акции · Электроэнергетика",
+    items: [
+      { value: "LSNGP.TQBR", label: "Ленэнерго-п (LSNGP) · Электроэнергетика" },
+      { value: "IRAO.TQBR", label: "Интер РАО (IRAO) · Электроэнергетика" },
+      { value: "HYDR.TQBR", label: "РусГидро (HYDR) · Электроэнергетика" },
+      { value: "FEES.TQBR", label: "Россети (FEES) · Электроэнергетика" },
+    ],
+  },
+  {
+    label: "Акции · Прочее",
+    items: [
+      { value: "MTSS.TQBR", label: "МТС (MTSS) · Телеком" },
+      { value: "MDMG.TQBR", label: "МД Медикал Груп (MDMG) · Здравоохранение" },
     ],
   },
   {
