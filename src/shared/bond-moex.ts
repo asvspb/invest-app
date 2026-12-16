@@ -1,7 +1,6 @@
 /**
  * @fileoverview Pure normalization of MOEX ISS bond responses.
- * No fetch, no Express: usable by the server and covered by Vitest.
- * Endpoints/fields verified 02.12.2026 (docs/prompts/bond-calculator-v2-...).
+ * No fetch, no Express: usable by the server and covered by Vitest (TD-60: +NEXTCOUPON).
  */
 
 export interface BondSearchItem {
@@ -47,6 +46,10 @@ export interface BondIssDetails {
   hasAmortization: boolean;
   hasUnknownCoupons: boolean;
   lastCouponDate: string | null;
+  /** ISS NEXTCOUPON (факт; сумма может быть ещё не зафиксирована). */
+  nextCouponDate?: string | null;
+  /** ISS COUPONVALUE ближайшего купона (null — не зафиксирован). */
+  nextCouponValue?: number | null;
 }
 
 export interface BondSearchResponse {
@@ -90,10 +93,14 @@ function toNumber(value: unknown): number | null {
   return Number.isFinite(num) ? num : null;
 }
 
+function positiveOrNull(value: unknown): number | null {
+  const num = toNumber(value);
+  return num !== null && num > 0 ? num : null; // COUPONVALUE 0/null = купон не зафиксирован
+}
+
 function toText(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 }
-
 function toIsoDate(value: unknown): string | null {
   const text = toText(value);
   return text !== null && ISO_DATE.test(text) && !text.startsWith("0000") ? text : null;
@@ -262,6 +269,8 @@ export function parseBondDetails(secRaw: unknown, bondizationRaw: unknown): Bond
     hasAmortization: hasAmortization(bondizationRaw, matDate),
     hasUnknownCoupons: couponData.hasUnknownCoupons,
     lastCouponDate: couponData.lastCouponDate,
+    nextCouponDate: toIsoDate(cell(row, securities.columns, "NEXTCOUPON")),
+    nextCouponValue: positiveOrNull(cell(row, securities.columns, "COUPONVALUE")),
   };
 }
 
@@ -279,8 +288,7 @@ export function mergeBondizationPages(pages: unknown[]): unknown {
       if (!isRecord(table)) continue;
       const columns = Array.isArray(table.columns) ? table.columns : [];
       const data = Array.isArray(table.data) ? table.data : [];
-      const target: { columns: unknown[]; data: unknown[] } =
-        merged[section] ?? { columns, data: [] };
+      const target: { columns: unknown[]; data: unknown[] } = merged[section] ?? { columns, data: [] };
       if (columns.length > 0) target.columns = columns;
       target.data.push(...data);
       merged[section] = target;

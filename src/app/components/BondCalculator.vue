@@ -20,6 +20,8 @@ const {
   errorMessage, result, isModalOpen,
   reinvestMode, reinvestRatePercent, yieldShiftPp, reinvestError, setYieldShiftPreset,
   searchQuery, candidates, isSearching, isLoadingDetails, autoloadError, loadedBond, warnings,
+  canGenerate, BOND_COUPON_UI_TEXT, pendingBondOverwrite, isSameSecidPending,
+  confirmOverwriteAll, confirmKeepCoupons, cancelBondOverwrite,
   onAmountInput, onDecimalInput, searchBonds, loadBond, clearAutoload,
   addCoupon, removeCoupon, generateCoupons,
   isUnsupportedCurrency, assetClassLabel,
@@ -90,16 +92,12 @@ onUnmounted(() => {
     <h2 class="calculator-title">Калькулятор облигаций</h2>
 
     <BondAutoloadBar
-      :search-query="searchQuery"
-      :candidates="candidates"
-      :is-searching="isSearching"
-      :is-loading-details="isLoadingDetails"
-      :autoload-error="autoloadError"
-      :loaded-bond="loadedBond"
-      @update:search-query="searchQuery = $event"
-      @search="onSearch"
-      @select="loadBond"
-      @clear="clearAutoload"
+      :search-query="searchQuery" :candidates="candidates" :is-searching="isSearching"
+      :is-loading-details="isLoadingDetails" :autoload-error="autoloadError" :loaded-bond="loadedBond"
+      :pending-overwrite="pendingBondOverwrite" :is-same-secid="isSameSecidPending"
+      @update:search-query="searchQuery = $event" @search="onSearch" @select="loadBond"
+      @clear="clearAutoload" @confirm-overwrite="confirmOverwriteAll"
+      @keep-coupons="confirmKeepCoupons" @cancel-overwrite="cancelBondOverwrite"
     />
 
     <div class="calc-layout">
@@ -172,12 +170,10 @@ onUnmounted(() => {
           </div>
 
           <button type="button" class="btn btn-secondary generate-btn"
-            :disabled="loadedBond !== null" @click="generateCoupons">
+            :disabled="!canGenerate" @click="generateCoupons">
             Сгенерировать купоны по ставке
           </button>
-          <p v-if="loadedBond" class="field-hint">
-            График загружен из MOEX ISS — генерация по ставке отключена.
-          </p>
+          <p class="field-hint">{{ loadedBond === null ? "Ручной режим — график генерируется по ставке." : canGenerate ? BOND_COUPON_UI_TEXT.ISS_ESTIMATE_HINT : BOND_COUPON_UI_TEXT.ISS_LOCKED_HINT }}</p>
 
           <BondCouponEditor v-model="coupons" :min-date="buyDate"
             @add="addCoupon" @remove="removeCoupon" />
@@ -241,10 +237,7 @@ onUnmounted(() => {
             </button>
             <button type="button" class="btn btn-secondary" @click="reset">Очистить</button>
           </div>
-          <p v-if="ladderMessage" class="field-hint">
-            {{ ladderMessage }}
-            <button type="button" class="link-btn" @click="openLadder">Открыть лестницу</button>
-          </p>
+          <p v-if="ladderMessage" class="field-hint">{{ ladderMessage }} <button type="button" class="link-btn" @click="openLadder">Открыть лестницу</button></p>
         </form>
       </div>
 

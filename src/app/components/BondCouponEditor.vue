@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { BOND_COUPON_UI_TEXT } from "@shared/bond-schedule";
 import { computed, ref } from "vue";
 import type { BondCouponItem } from "@shared/types";
 import DateInput from "./DateInput.vue";
@@ -53,7 +54,7 @@ function onValue(index: number, event: Event): void {
     </label>
 
     <p v-if="rows.length === 0" class="field-hint">
-      Купонов нет — бумага дисконтная или график не загружен.
+      {{ hiddenCount > 0 ? BOND_COUPON_UI_TEXT.EMPTY_NO_FUTURE_HINT : BOND_COUPON_UI_TEXT.EMPTY_DISCOUNT_HINT }}
     </p>
 
     <div v-for="row in rows" :key="row.index" class="coupon-row">

@@ -1,15 +1,21 @@
 /**
  * @fileoverview Reactive state and validation for the bond calculator v2.
- * Dates + editable coupon schedule + MOEX ISS autoload. No DOM reads.
+ * Dates + editable coupon schedule + MOEX ISS autoload (TD-60: флоатеры и защита
+ * от тихой перезаписи). No DOM reads. ТЗ: docs/ai/spec-td60-bond-floater-coupons.md.
  */
 
 import { computed, onMounted, onUnmounted, ref } from "vue";
-import { calculateBondV2, type BondParamsV2, type BondResultV2 } from "@shared/bonds-v2";
-import { generateCouponSchedule } from "@shared/bond-schedule";
-import { addYearsIso, isIsoDate, parseDecimalInput } from "@shared/bond-dates";
+import { calculateBondV2, type BondResultV2 } from "@shared/bonds-v2";
+import {
+  BOND_COUPON_UI_TEXT, buildBondWarnings, canGenerateCoupons,
+  generateCouponSchedule, generateEstimatedCoupons,
+} from "@shared/bond-schedule";
+import { validateBondForm } from "@shared/bond-form-validate";
+import { addYearsIso } from "@shared/bond-dates";
 import type { BondCouponItem, BondIssDetails } from "@shared/types";
 import { couponsPerYearFromPeriod } from "@shared/bond-moex";
 import { formatInputNumber, formatNumber, parseFormattedNumber } from "@shared/format";
+import { parseDecimalInput } from "@shared/bond-dates";
 import { useBondAutoload } from "./useBondAutoload";
 import { useBondReinvestForm } from "./useBondReinvestForm";
 import { useBondLadderStore } from "../bond-ladder-store";
@@ -26,9 +32,6 @@ const DEFAULTS = {
   sellNkd: "0",
   brokerCommissionPercent: "0.3",
 } as const;
-
-const MAX_PRICE_PERCENT = 1000;
-const MAX_COMMISSION_PERCENT = 100;
 
 function todayIso(): string {
   return new Date().toLocaleDateString("sv-SE");
@@ -62,29 +65,25 @@ export function useBondCalculator() {
   const { searchQuery, candidates, isSearching, isLoadingDetails, autoloadError, loadedBond,
     isStale, searchBonds, selectBond, clearAutoload } = autoload;
 
-  const warnings = computed<string[]>(() => {
-    const list: string[] = [];
-    const validDates = coupons.value.map((c) => c.date).filter(isIsoDate).sort();
-    const lastCoupon = validDates[validDates.length - 1];
-    if (lastCoupon !== undefined && lastCoupon < sellDate.value) {
-      list.push(`График купонов заканчивается ${lastCoupon}: после этой даты выплаты неизвестны`);
-    }
-    const bond = loadedBond.value;
-    if (bond?.hasAmortization) {
-      list.push("Амортизация номинала не моделируется — расчёт приблизительный");
-    }
-    if (bond?.hasUnknownCoupons) {
-      list.push("Часть купонов с неизвестной суммой пропущена");
-    }
-    if (bond?.offerDate !== null && bond?.offerDate !== undefined
-      && bond.offerDate > buyDate.value && bond.offerDate <= sellDate.value) {
-      list.push(`В периоде есть оферта: ${bond.offerDate}`);
-    }
-    if (isStale.value) {
-      list.push("Данные MOEX ISS взяты из кеша и могут быть устаревшими");
-    }
-    return list;
-  });
+  const canGenerate = computed((): boolean =>
+    canGenerateCoupons(loadedBond.value, buyDate.value, sellDate.value));
+  const estimatedCouponsActive = ref(false);
+  const hasCustomCoupons = ref(false);
+  const pendingBondOverwrite = ref<BondIssDetails | null>(null);
+  // «Та же/другая бумага» фиксируется в момент выбора: selectBond уже сменил loadedBond.
+  const pendingSameSecid = ref(false);
+
+  const warnings = computed<string[]>(() => buildBondWarnings({
+    coupons: coupons.value,
+    buyDate: buyDate.value,
+    sellDate: sellDate.value,
+    hasAmortization: loadedBond.value?.hasAmortization ?? false,
+    hasUnknownCoupons: loadedBond.value?.hasUnknownCoupons ?? false,
+    offerDate: loadedBond.value?.offerDate ?? null,
+    isStale: isStale.value,
+    estimatedCouponsActive: estimatedCouponsActive.value,
+    canGenerate: canGenerate.value,
+  }));
 
   const isUnsupportedCurrency = computed(() => {
     const bond = loadedBond.value;
@@ -100,24 +99,53 @@ export function useBondCalculator() {
     return bond.boardId === "TQOB" ? "ОФЗ" : "Корпоративная (RUB)";
   });
 
-  function applyBond(bond: BondIssDetails): void {
+  function applyBond(bond: BondIssDetails, replaceCoupons: boolean): void {
     faceValue.value = formatNumber(bond.faceValue);
     if (bond.pricePercent !== null) buyPricePercent.value = String(bond.pricePercent);
     if (bond.matDate !== null && bond.matDate > buyDate.value) sellDate.value = bond.matDate;
-    if (bond.accruedInt > 0 && buyDate.value === todayIso()) {
-      buyNkd.value = String(bond.accruedInt);
-    }
-    if (bond.couponPercent !== null && bond.couponPercent > 0) {
-      couponRate.value = String(bond.couponPercent);
-    }
+    if (bond.accruedInt > 0 && buyDate.value === todayIso()) buyNkd.value = String(bond.accruedInt);
+    if (bond.couponPercent !== null && bond.couponPercent > 0) couponRate.value = String(bond.couponPercent);
     const perYear = couponsPerYearFromPeriod(bond.couponPeriodDays);
     if (perYear !== null) couponsPerYear.value = perYear;
-    coupons.value = bond.coupons.map((coupon) => ({ ...coupon }));
+    if (replaceCoupons) {
+      coupons.value = bond.coupons.map((coupon) => ({ ...coupon }));
+      estimatedCouponsActive.value = false;
+      hasCustomCoupons.value = false;
+    }
   }
 
   async function loadBond(secid: string): Promise<void> {
+    // selectBond мутирует loadedBond до возврата — «та же бумага» фиксируем заранее.
+    const prevSecid = loadedBond.value?.secid ?? null;
     const bond = await selectBond(secid);
-    if (bond !== null) applyBond(bond);
+    if (bond === null) return;
+    if (hasCustomCoupons.value) {
+      pendingSameSecid.value = prevSecid === bond.secid;
+      pendingBondOverwrite.value = bond;
+      return;
+    }
+    applyBond(bond, true);
+  }
+
+  function confirmOverwriteAll(): void {
+    if (pendingBondOverwrite.value === null) return;
+    const bond = pendingBondOverwrite.value;
+    pendingBondOverwrite.value = null;
+    pendingSameSecid.value = false;
+    hasCustomCoupons.value = false;
+    applyBond(bond, true);
+  }
+
+  /** «Обновить цену, оставить купоны» — только для той же бумаги (спека §1). */
+  function confirmKeepCoupons(): void {
+    if (pendingBondOverwrite.value === null) return;
+    applyBond(pendingBondOverwrite.value, false);
+    pendingBondOverwrite.value = null;
+  }
+
+  function cancelBondOverwrite(): void {
+    pendingSameSecid.value = false;
+    pendingBondOverwrite.value = null;
   }
 
   function onAmountInput(event: Event): string {
@@ -137,106 +165,64 @@ export function useBondCalculator() {
 
   function addCoupon(): void {
     coupons.value = [...coupons.value, { date: sellDate.value, valueRub: 0 }];
+    hasCustomCoupons.value = true;
+    estimatedCouponsActive.value = false;
   }
 
   function updateCoupon(index: number, next: BondCouponItem): void {
     coupons.value = coupons.value.map((coupon, i) => (i === index ? next : coupon));
+    hasCustomCoupons.value = true;
   }
 
   function removeCoupon(index: number): void {
     coupons.value = coupons.value.filter((_, i) => i !== index);
+    hasCustomCoupons.value = true;
   }
 
   function generateCoupons(): void {
-    // A loaded ISS schedule is authoritative; generation would silently replace it.
-    if (loadedBond.value !== null) return;
-    coupons.value = generateCouponSchedule(
-      parseFormattedNumber(faceValue.value),
-      parseDecimalInput(couponRate.value),
-      Number(couponsPerYear.value),
-      buyDate.value,
-      sellDate.value,
-    );
+    if (!canGenerate.value) return;
+    const bond = loadedBond.value;
+    if (bond === null) {
+      coupons.value = generateCouponSchedule(
+        parseFormattedNumber(faceValue.value),
+        parseDecimalInput(couponRate.value),
+        Number(couponsPerYear.value),
+        buyDate.value,
+        sellDate.value,
+      );
+      return;
+    }
+    // TD-60: база — неизменяемый график ISS; расчётные купоны достраиваются после факта.
+    const res = generateEstimatedCoupons({
+      baseCoupons: bond.coupons,
+      buyDate: buyDate.value,
+      sellDate: sellDate.value,
+      faceValue: parseFormattedNumber(faceValue.value),
+      couponRate: parseDecimalInput(couponRate.value),
+      couponsPerYear: Number(couponsPerYear.value),
+      couponPeriodDays: bond.couponPeriodDays,
+      nextCouponDate: bond.nextCouponDate ?? null,
+      nextCouponValue: bond.nextCouponValue ?? null,
+    });
+    coupons.value = res.coupons;
+    hasCustomCoupons.value = true;
+    estimatedCouponsActive.value = res.estimatedCount > 0;
   }
 
   /** strict = кнопка «Рассчитать» (пишет ошибку); тихий пересчёт ошибку не пишет. */
-  function validate(strict: boolean): BondParamsV2 | null {
-    const fail = (message: string): null => {
-      if (strict) errorMessage.value = message;
-      return null;
-    };
-    if (isUnsupportedCurrency.value) {
-      return fail(`Замещающая / валютная облигация (${loadedBond.value?.faceUnit ?? "валюта"}): калькулятор поддерживает только рублёвые ОФЗ и корпораты`);
-    }
-    const qty = parseFormattedNumber(quantity.value);
-    if (isNaN(qty) || qty < 1) return fail("Количество облигаций должно быть целым числом не меньше 1");
-
-    const face = parseFormattedNumber(faceValue.value);
-    if (isNaN(face) || face <= 0) return fail("Введите корректный номинал");
-
-    const buyPrice = parseDecimalInput(buyPricePercent.value);
-    if (isNaN(buyPrice) || buyPrice <= 0 || buyPrice > MAX_PRICE_PERCENT) {
-      return fail("Цена покупки должна быть больше 0% и не выше 1000%");
-    }
-
-    const sellPrice = parseDecimalInput(sellPricePercent.value);
-    if (isNaN(sellPrice) || sellPrice < 0 || sellPrice > MAX_PRICE_PERCENT) {
-      return fail("Цена продажи должна быть от 0% до 1000%");
-    }
-
-    if (!isIsoDate(buyDate.value) || !isIsoDate(sellDate.value)) {
-      return fail("Укажите корректные даты покупки и продажи");
-    }
-    if (sellDate.value <= buyDate.value) {
-      return fail("Дата продажи должна быть позже даты покупки");
-    }
-
-    const buyNkdValue = parseDecimalInput(buyNkd.value);
-    const sellNkdValue = parseDecimalInput(sellNkd.value);
-    if (isNaN(buyNkdValue) || buyNkdValue < 0 || isNaN(sellNkdValue) || sellNkdValue < 0) {
-      return fail("НКД не может быть отрицательным");
-    }
-
-    for (const coupon of coupons.value) {
-      if (!isIsoDate(coupon.date)) return fail("В графике купонов есть некорректная дата");
-      if (!Number.isFinite(coupon.valueRub) || coupon.valueRub < 0) {
-        return fail("Сумма купона не может быть отрицательной");
-      }
-    }
-
-    const commission = parseDecimalInput(brokerCommissionPercent.value);
-    if (isNaN(commission) || commission < 0 || commission >= MAX_COMMISSION_PERCENT) {
-      return fail("Комиссия брокера должна быть от 0% до 99,99%");
-    }
-
-    const reinvest = validateReinvest();
-    if (reinvest === null) {
-      return fail(reinvestError.value || "Проверьте параметры реинвестирования");
-    }
-
-    function onOpenBondEvent(event: Event): void {
-    const secid = (event as CustomEvent<{ secid?: string }>).detail?.secid;
-    if (secid) void loadBond(secid);
-  }
-
-  onMounted(() => window.addEventListener("bond:open", onOpenBondEvent));
-  onUnmounted(() => window.removeEventListener("bond:open", onOpenBondEvent));
-
-  return {
-      quantity: qty,
-      faceValue: face,
-      buyPricePercent: buyPrice,
-      sellPricePercent: sellPrice,
-      buyDate: buyDate.value,
-      sellDate: sellDate.value,
-      coupons: coupons.value.map((coupon) => ({ ...coupon })),
-      buyNkd: buyNkdValue,
-      sellNkd: sellNkdValue,
-      brokerCommissionPercent: commission,
-      noTax: noTax.value,
-      showDetails: true, // события для модалки «Детали расчёта» считаются всегда
-      reinvest,
-    };
+  function validate(strict: boolean): ReturnType<typeof validateBondForm>["params"] {
+    const { params, error } = validateBondForm({
+      quantity: quantity.value, faceValue: faceValue.value,
+      buyPricePercent: buyPricePercent.value, sellPricePercent: sellPricePercent.value,
+      buyDate: buyDate.value, sellDate: sellDate.value, coupons: coupons.value,
+      buyNkd: buyNkd.value, sellNkd: sellNkd.value,
+      brokerCommissionPercent: brokerCommissionPercent.value, noTax: noTax.value,
+      unsupportedCurrency: isUnsupportedCurrency.value,
+      faceUnitLabel: loadedBond.value?.faceUnit ?? "валюта",
+      reinvest: validateReinvest(), reinvestError: reinvestError.value,
+    });
+    if (strict && params === null) errorMessage.value = error ?? "";
+    return params;
   }
 
   function calculate(): void {
@@ -244,7 +230,6 @@ export function useBondCalculator() {
     if (params === null) return;
     errorMessage.value = "";
     result.value = calculateBondV2(params);
-    // Модалка открывается ТОЛЬКО кнопкой «Детали расчёта» — никогда сама.
   }
 
   /** Тихий автопересчёт при вводе: валидно → результат, иначе без красной ошибки. */
@@ -283,6 +268,10 @@ export function useBondCalculator() {
     errorMessage.value = "";
     result.value = null;
     isModalOpen.value = false;
+    hasCustomCoupons.value = false;
+    estimatedCouponsActive.value = false;
+    pendingBondOverwrite.value = null;
+    pendingSameSecid.value = false;
     clearAutoload();
   }
 
@@ -302,6 +291,9 @@ export function useBondCalculator() {
     searchQuery, candidates, isSearching, isLoadingDetails, autoloadError, loadedBond, warnings,
     onAmountInput, onDecimalInput, searchBonds, loadBond, clearAutoload,
     addCoupon, updateCoupon, removeCoupon, generateCoupons,
+    canGenerate, estimatedCouponsActive, hasCustomCoupons, BOND_COUPON_UI_TEXT,
+    pendingBondOverwrite, isSameSecidPending: pendingSameSecid,
+    confirmOverwriteAll, confirmKeepCoupons, cancelBondOverwrite,
     isUnsupportedCurrency, assetClassLabel,
     calculate, recalculateSilent, openDetails, addToLadder, reset,
   };

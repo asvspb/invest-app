@@ -12,7 +12,7 @@ function searchRaw(rows: unknown[][]): unknown {
 const SEC_COLUMNS = [
   "SECID", "SHORTNAME", "SECNAME", "ISIN", "FACEVALUE", "MATDATE",
   "OFFERDATE", "PUTOPTIONDATE", "CALLOPTIONDATE", "ACCRUEDINT", "BOARDID",
-  "PREVPRICE", "PREVWAPRICE", "COUPONPERCENT", "COUPONPERIOD",
+  "PREVPRICE", "PREVWAPRICE", "COUPONPERCENT", "COUPONPERIOD", "NEXTCOUPON", "COUPONVALUE",
 ];
 
 function secRaw(
@@ -43,7 +43,7 @@ function bondizationRaw(
 
 const OFZ_SEC = [
   "SU26238RMFS4", "ОФЗ 26238", "ОФЗ-ПД 26238", "RU000A1038V6", 1000,
-  "2041-05-15", null, null, null, 0.19, "TQOB", 50.6, 50.5, 7.1, 182,
+  "2041-05-15", null, null, null, 0.19, "TQOB", 50.6, 50.5, 7.1, 182, "2041-04-16", 62.13,
 ];
 
 describe("parseBondSearch", () => {
@@ -174,5 +174,29 @@ describe("mergeBondizationPages", () => {
 
     expect(merged.coupons.data).toHaveLength(0);
     expect(merged.amortizations.data).toHaveLength(1);
+  });
+});
+
+describe("parseBondDetails TD-60: NEXTCOUPON/COUPONVALUE", () => {
+  it("парсит факт ближайшего купона", () => {
+    const details = parseBondDetails(secRaw(OFZ_SEC), bondizationRaw());
+    expect(details?.nextCouponDate).toBe("2041-04-16");
+    expect(details?.nextCouponValue).toBe(62.13);
+  });
+  it("0000-00-00 и COUPONVALUE=0 → null (купон не зафиксирован)", () => {
+    const row = [...OFZ_SEC];
+    row[15] = "0000-00-00";
+    row[16] = 0;
+    const details = parseBondDetails(secRaw(row), bondizationRaw());
+    expect(details?.nextCouponDate).toBeNull();
+    expect(details?.nextCouponValue).toBeNull();
+  });
+  it("null-поля → null/null", () => {
+    const row = [...OFZ_SEC];
+    row[15] = null;
+    row[16] = null;
+    const details = parseBondDetails(secRaw(row), bondizationRaw());
+    expect(details?.nextCouponDate).toBeNull();
+    expect(details?.nextCouponValue).toBeNull();
   });
 });

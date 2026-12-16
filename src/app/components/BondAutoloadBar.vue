@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { BOND_COUPON_UI_TEXT } from "@shared/bond-schedule";
 import type { BondIssDetails, BondSearchItem } from "@shared/types";
 
 defineProps<{
@@ -8,6 +9,8 @@ defineProps<{
   isLoadingDetails: boolean;
   autoloadError: string;
   loadedBond: BondIssDetails | null;
+  pendingOverwrite: BondIssDetails | null;
+  isSameSecid: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -15,6 +18,9 @@ const emit = defineEmits<{
   search: [];
   select: [secid: string];
   clear: [];
+  confirmOverwrite: [];
+  keepCoupons: [];
+  cancelOverwrite: [];
 }>();
 
 function onQuery(event: Event): void {
@@ -52,6 +58,24 @@ function onQuery(event: Event): void {
     <p v-if="loadedBond?.quoteTime" class="field-hint">
       Котировка: {{ loadedBond.priceSource }} в {{ loadedBond.quoteTime }}
     </p>
+    <!-- TD-60: inline-подтверждение перезаписи (без window.confirm — §7 AGENTS.md). -->
+    <div v-if="pendingOverwrite !== null" class="overwrite-banner" role="status" aria-live="polite">
+      <p>{{ isSameSecid ? BOND_COUPON_UI_TEXT.OVERWRITE_SAME_PROMPT : BOND_COUPON_UI_TEXT.OVERWRITE_OTHER_PROMPT }}</p>
+      <template v-if="isSameSecid">
+        <button type="button" class="btn btn-secondary btn-sm" @click="emit('confirmOverwrite')">
+          {{ BOND_COUPON_UI_TEXT.OVERWRITE_CONFIRM_ALL }}
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" @click="emit('keepCoupons')">
+          {{ BOND_COUPON_UI_TEXT.OVERWRITE_KEEP_COUPONS }}
+        </button>
+      </template>
+      <button v-else type="button" class="btn btn-secondary btn-sm" @click="emit('confirmOverwrite')">
+        {{ BOND_COUPON_UI_TEXT.OVERWRITE_LOAD_NEW }}
+      </button>
+      <button type="button" class="btn btn-secondary btn-sm" @click="emit('cancelOverwrite')">
+        {{ BOND_COUPON_UI_TEXT.OVERWRITE_CANCEL }}
+      </button>
+    </div>
   </div>
 </template>
 
@@ -107,5 +131,23 @@ function onQuery(event: Event): void {
   cursor: pointer;
   text-decoration: underline;
   padding: 0;
+}
+
+.overwrite-banner {
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.overwrite-banner p {
+  margin: 0;
+  flex: 1 1 100%;
+  font-size: 0.85rem;
+  color: var(--color-warning);
 }
 </style>
