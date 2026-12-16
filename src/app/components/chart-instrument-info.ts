@@ -2,7 +2,10 @@
  * @fileoverview Descriptions of the chart instruments for the legend «i» button
  * (must stay in sync with CHART_TICKER_GROUPS / server whitelists). Pure data —
  * no DOM. Тексты пользовательские: что это, источник, единицы, частота обновления.
+ * Акции MOEX живут в `chart-instrument-info-stocks.ts` и примешиваются ниже.
  */
+
+import { EQUITY_INSTRUMENT_INFO } from "./chart-instrument-info-stocks";
 
 export interface InstrumentInfo {
   /** Заголовок поповера (по умолчанию — тикер). */
@@ -122,31 +125,7 @@ export const INSTRUMENT_INFO: Record<string, InstrumentInfo> = {
     description:
       "RUSFAR — средневзвешенная ставка overnight-репо с ЦК на МосБирже (аналог SOFR); фактически = стоимость денег на рынке на один день. Единица — % годовых, история с 2018. Ориентир доходности фондов денежного рынка (LQDT и аналоги).",
   },
-  "SBER.TQBR": {
-    title: "Сбербанк (SBER)",
-    description:
-      "Акции ПАО Сбербанк на основном борде акций MOEX (T+). Источник — MOEX ISS: дневные свечи + живой бар (fast-контур 1 мин). Цена — рубли за акцию.",
-  },
-  "LKOH.TQBR": {
-    title: "Лукойл (LKOH)",
-    description:
-      "Акции ПАО «Лукойл» (борд T+ MOEX). Источник — MOEX ISS: дневные свечи + живой бар. Дивидендный heavyweight индекса МосБиржи.",
-  },
-  "GAZP.TQBR": {
-    title: "Газпром (GAZP)",
-    description:
-      "Акции ПАО «Газпром» (борд T+ MOEX). Источник — MOEX ISS: дневные свечи + живой бар. Цена — рубли за акцию.",
-  },
-  "NVTK.TQBR": {
-    title: "Новатэк (NVTK)",
-    description:
-      "Акции ПАО «НОВАТЭК» (борд T+ MOEX). Источник — MOEX ISS: дневные свечи + живой бар. Цена — рубли за акцию.",
-  },
-  "X5.TQBR": {
-    title: "ИКС 5 (X5)",
-    description:
-      "Акции X5 Group (продуктовый ритейл «Пятёрочка»/«Перекрёсток», борд T+ MOEX). Источник — MOEX ISS: дневные свечи + живой бар.",
-  },
+  ...EQUITY_INSTRUMENT_INFO,
   xauusd: {
     title: "Золото (XAU/USD)",
     description:
