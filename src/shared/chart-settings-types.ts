@@ -52,6 +52,8 @@ export interface ChartBacktestSettings {
 
 export interface ChartSettings {
   version: 1;
+  /** Секция Этапа 3 (опциональна в старых v1 — merge с DEFAULT_CHART_DISPLAY). */
+  display?: import("./chart-settings-display").ChartDisplaySettings;
   candles: ChartCandlesSettings;
   ma: ChartMaSettings;
   indicators: ChartIndicatorsSettings;

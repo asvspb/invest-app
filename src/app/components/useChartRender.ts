@@ -21,7 +21,8 @@ import type { LiveQuote } from "@shared/quote-merge";
 import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, type CandleStyle, type ChartSeries, type LowerPaneKind, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
 import { calendarStepDays, computeFitLogicalRange } from "@shared/chart-drawings-projection";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
-import { extractIsoTime, applyLowerPaneData, createVolumeHandle, lowerPaneLevels, lowerPaneStyle, lowerSeriesCount, restoreVisibleRange, rsPaneLevels, seriesSignatureChanged, syncOverlays, syncPriceLines, type LowerPaneState, type VolumeHandle } from "./chart-render-panes";
+import { extractIsoTime, applyLowerPaneData, restoreVisibleRange, seriesSignatureChanged, syncOverlays, type LowerPaneState } from "./chart-render-panes";
+import { createVolumeHandle, lowerPaneLevels, lowerPaneStyle, lowerSeriesCount, rsPaneLevels, syncPriceLines, type VolumeHandle } from "./chart-pane-styles";
 import { createFutureAxis, type FutureAxisController } from "./chart-axis-future";
 
 const MAIN_STRETCH = 4, LOWER_STRETCH = 1;

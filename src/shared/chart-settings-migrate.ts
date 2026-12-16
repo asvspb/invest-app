@@ -5,6 +5,7 @@
  */
 
 import { isIsoDate } from "./bond-dates";
+import { sanitizeDisplay, DEFAULT_CHART_DISPLAY } from "./chart-settings-display";
 import {
   DEFAULT_CHART_SETTINGS, type ChartBacktestSettings, type ChartCandlesSettings,
   type ChartDrawingsSettings, type ChartIndicatorsSettings, type ChartMaSettings,
@@ -103,7 +104,7 @@ function sanitizeSignals(raw: Unknown): ChartSignalsSettings {
 }
 
 function sanitizeSettings(raw: Unknown): ChartSettings {
-  return {
+  const out: ChartSettings = {
     version: 1,
     candles: sanitizeCandles(asRecord(raw.candles)),
     ma: sanitizeMa(asRecord(raw.ma)),
@@ -112,6 +113,8 @@ function sanitizeSettings(raw: Unknown): ChartSettings {
     signals: sanitizeSignals(asRecord(raw.signals)),
     backtest: sanitizeBacktest(asRecord(raw.backtest)),
   };
+  out.display = sanitizeDisplay(asRecord(raw.display)); // absent → DEFAULT (мягкое заполнение)
+  return out;
 }
 
 function sanitizeIndicators(raw: Unknown): ChartIndicatorsSettings {
@@ -144,6 +147,7 @@ export function loadOrMigrateChartSettings(storage?: Storage): ChartSettings {
     drawings: base.drawings,
     signals: base.signals,
     backtest: legacy.backtest ? sanitizeBacktest(legacy.backtest) : base.backtest,
+    display: base.display ?? DEFAULT_CHART_DISPLAY,
   };
 }
 
@@ -174,6 +178,7 @@ const SECTION_SANITIZERS: Record<ChartSettingsSection, (raw: Unknown) => Unknown
   drawings: (raw) => sanitizeDrawings(raw) as unknown as Unknown,
   signals: (raw) => sanitizeSignals(raw) as unknown as Unknown,
   backtest: (raw) => sanitizeBacktest(raw) as unknown as Unknown,
+  display: (raw) => sanitizeDisplay(raw) as unknown as Unknown,
 };
 
 /** Частичный импорт: только известные секции из конверта; throws при чужом формате. */

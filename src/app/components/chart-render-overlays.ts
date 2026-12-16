@@ -6,7 +6,6 @@
 
 import { LineSeries, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
 import type { BollingerPoint, DonchianPoint, SupertrendPoint } from "@shared/chart-trend-indicators";
-import { readToken } from "./chart-theme";
 
 export interface Stage2OverlayData {
   supertrend: SupertrendPoint[] | null;
@@ -22,7 +21,7 @@ const DC_ENTRY = "--color-fetch";
 const DC_EXIT = "--color-warning";
 const BB_BAND = "--color-primary";
 
-function token(name: string): string { return readToken(name); }
+import { currentDisplay, displayColor, dashToLwcStyle } from "./chart-pane-styles";
 
 /** Создание серий один раз при первом включении; далее — только visible. */
 function ensure(chart: IChartApi, store: Line[], count: number): void {
@@ -58,9 +57,11 @@ export function createStage2Overlays(chart: IChartApi): Stage2Handle {
     st.forEach((s) => s.applyOptions({ visible: true }));
     if (points === lastSt && !dataChanged) return;
     lastSt = points;
-    const bull = token(ST_BULL), bear = token(ST_BEAR);
-    st[0]!.applyOptions({ color: bull, lineWidth: 2 });
-    st[1]!.applyOptions({ color: bear, lineWidth: 2 });
+    const display = currentDisplay();
+    const bull = displayColor(display.supertrend.bullColor, ST_BULL);
+    const bear = displayColor(display.supertrend.bearColor, ST_BEAR);
+    st[0]!.applyOptions({ color: bull, lineWidth: display.supertrend.lineWidth as 1 | 2 | 3 | 4 });
+    st[1]!.applyOptions({ color: bear, lineWidth: display.supertrend.lineWidth as 1 | 2 | 3 | 4 });
     st[0]!.setData(points.flatMap((p) => (p.value !== null && p.dir === 1 ? [{ time: p.date as Time, value: p.value }] : [{ time: p.date as Time }])));
     st[1]!.setData(points.flatMap((p) => (p.value !== null && p.dir === -1 ? [{ time: p.date as Time, value: p.value }] : [{ time: p.date as Time }])));
   }
@@ -75,10 +76,12 @@ export function createStage2Overlays(chart: IChartApi): Stage2Handle {
     dc.forEach((s) => s.applyOptions({ visible: true }));
     if (points === lastDc && !dataChanged) return;
     lastDc = points;
-    const entry = token(DC_ENTRY), exitCol = token(DC_EXIT);
-    dc[0]!.applyOptions({ color: entry, lineWidth: 1 });
-    dc[1]!.applyOptions({ color: entry, lineWidth: 1 });
-    dc[2]!.applyOptions({ color: exitCol, lineWidth: 1, lineStyle: 2 });
+    const display = currentDisplay();
+    const entry = displayColor(display.donchian.entryColor, DC_ENTRY);
+    const exitCol = displayColor(display.donchian.exitColor, DC_EXIT);
+    dc[0]!.applyOptions({ color: entry, lineWidth: display.donchian.lineWidth as 1 | 2 | 3 | 4 });
+    dc[1]!.applyOptions({ color: entry, lineWidth: display.donchian.lineWidth as 1 | 2 | 3 | 4 });
+    dc[2]!.applyOptions({ color: exitCol, lineWidth: display.donchian.lineWidth as 1 | 2 | 3 | 4, lineStyle: dashToLwcStyle(display.donchian.exitLineStyle) });
     dc[0]!.setData(points.flatMap((p) => (p.entryHigh !== null ? [{ time: p.date as Time, value: p.entryHigh }] : [{ time: p.date as Time }])));
     dc[1]!.setData(points.flatMap((p) => (p.entryLow !== null ? [{ time: p.date as Time, value: p.entryLow }] : [{ time: p.date as Time }])));
     // Выходная линия: exitLow в бычьем режиме, exitHigh в медвежьем (по последнему ST-dir).
@@ -98,9 +101,10 @@ export function createStage2Overlays(chart: IChartApi): Stage2Handle {
     bb.forEach((s) => s.applyOptions({ visible: true }));
     if (points === lastBb && !dataChanged) return;
     lastBb = points;
-    const color = token(BB_BAND);
-    bb[0]!.applyOptions({ color, lineWidth: 1 });
-    bb[1]!.applyOptions({ color, lineWidth: 1 });
+    const display = currentDisplay();
+    const color = displayColor(display.bb.lineColor, BB_BAND);
+    bb[0]!.applyOptions({ color, lineWidth: display.bb.lineWidth as 1 | 2 | 3 | 4 });
+    bb[1]!.applyOptions({ color, lineWidth: display.bb.lineWidth as 1 | 2 | 3 | 4 });
     bb[0]!.setData(points.flatMap((p) => (p.upper !== null ? [{ time: p.date as Time, value: p.upper }] : [{ time: p.date as Time }])));
     bb[1]!.setData(points.flatMap((p) => (p.lower !== null ? [{ time: p.date as Time, value: p.lower }] : [{ time: p.date as Time }])));
   }
