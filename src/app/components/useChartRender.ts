@@ -117,6 +117,16 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
           ? chart!.addSeries(HistogramSeries, { priceLineVisible: false }, paneIndex)
           : chart!.addSeries(LineSeries, lowerPaneStyle(kind, j), paneIndex)));
         if (kind === "obv-icalc") divMarkers.set(kind, createSeriesMarkers<Time>(series[0]!, []));
+        // RSI: уровни 30/70 должны быть в кадре — автоскейл LWC не учитывает priceLines.
+        if (kind === "rsi") {
+          const includeZones = (base: { priceRange?: { minValue: number; maxValue: number } } | null) => {
+            const min = Math.min(base?.priceRange?.minValue ?? 50, 30);
+            const max = Math.max(base?.priceRange?.maxValue ?? 50, 70);
+            return { priceRange: { minValue: min, maxValue: max } };
+          };
+          series[0]?.applyOptions({ autoscaleInfoProvider: includeZones });
+          series[1]?.applyOptions({ autoscaleInfoProvider: includeZones });
+        }
         chart.panes()[paneIndex]?.setStretchFactor(LOWER_STRETCH);
         chart.panes()[paneIndex]?.setVisible(false);
         slot = { kind, series, paneIndex, loaded: false, priceLines: [] };
