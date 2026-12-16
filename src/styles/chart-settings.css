@@ -1,0 +1,24 @@
+/* Центр настроек графика (spec-chart-settings-center Этап 2); chart-workspace.css не трогаем. */
+.chart-settings-backdrop { position: fixed; inset: 0; z-index: 90; background: rgb(0 0 0 / 45%);
+  display: flex; align-items: center; justify-content: center; }
+.chart-settings { width: min(560px, 94vw); max-height: 86vh; overflow: auto; padding: 1rem 1.25rem;
+  background: var(--color-surface); color: var(--color-text-primary); border: 1px solid var(--color-border);
+  border-radius: var(--radius-md); }
+.chart-settings-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
+.chart-settings-close { border: none; background: none; color: var(--color-text-muted); cursor: pointer; }
+.chart-settings-tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--color-divider); margin-bottom: 0.75rem; }
+.chart-settings-tab { border: none; background: none; padding: 0.35rem 0.6rem; cursor: pointer;
+  color: var(--color-text-muted); border-bottom: 2px solid transparent; }
+.chart-settings-tab.active { color: var(--color-text-primary); border-bottom-color: var(--color-primary); }
+.chart-settings-section h5 { margin: 0.6rem 0 0.35rem; font-size: 0.85rem; color: var(--color-text-secondary); }
+.chart-settings-row { display: flex; align-items: center; gap: 0.5rem; margin: 0.3rem 0; font-size: 0.85rem; }
+.chart-settings-row > span:first-child { min-width: 9rem; color: var(--color-text-secondary); }
+.chart-settings-color { width: 2.4rem; height: 1.6rem; padding: 0; border: 1px solid var(--color-border); background: none; }
+.chart-settings-width { width: 5.5rem; }
+.chart-settings-tool { margin-bottom: 0.5rem; padding-left: 0.5rem; border-left: 2px solid var(--color-divider); }
+.chart-settings-foot { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-top: 0.75rem;
+  border-top: 1px solid var(--color-divider); padding-top: 0.6rem; }
+.chart-settings-status { color: var(--color-success); font-size: 0.8rem; }
+.chart-settings-import summary { list-style: none; }
+.chart-settings-import-body { display: flex; gap: 0.4rem; margin-top: 0.4rem; }
+.chart-settings-obv-custom { color: var(--color-warning); }

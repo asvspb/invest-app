@@ -6,7 +6,9 @@ import ChartFloatingLegend, { type LegendIndicator } from "./ChartFloatingLegend
 import ChartToolbar, { type MaKey, type MaStyle } from "./ChartToolbar.vue";
 import ChartIndicatorsPopover from "./ChartIndicatorsPopover.vue";
 import ChartSignalPanel from "./ChartSignalPanel.vue";
-import ChartCandleStyleModal from "./ChartCandleStyleModal.vue";
+import ChartSettingsModal from "./ChartSettingsModal.vue";
+const settingsOpen = ref(false), settingsSection = ref<string | null>(null);
+function openSettings(section: string | null = null): void { settingsSection.value = section; settingsOpen.value = true; }
 import ChartCrosshairOverlay from "./ChartCrosshairOverlay.vue";
 import type { CandleStyle } from "./chart-theme";
 import ChartToolRail from "./ChartToolRail.vue";
@@ -177,6 +179,7 @@ function afterLayout(): void { requestAnimationFrame(() => { fit(); drawings.req
 function onFullscreenEscape(event: KeyboardEvent): void {
   if (event.key !== "Escape") return;
   if (btOpen.value) { closeBt(); return; }
+  if (settingsOpen.value) { settingsOpen.value = false; return; }
   if (signalsOpen.value) { signalsOpen.value = false; return; } else if (isFullscreen.value && !document.querySelector(".tv-popover")) isFullscreen.value = false;
 }
 
@@ -184,7 +187,7 @@ function onFullscreenEscape(event: KeyboardEvent): void {
 function onCanvasDoubleClick(event: MouseEvent): void {
   const paneH = api.value?.chart.panes()[0]?.getHeight() ?? 0;
   const top = chartEl.value?.getBoundingClientRect().top ?? 0;
-  if (seriesKind.value === "ohlc" && paneH > 0 && event.clientY - top <= paneH) candleModalOpen.value = true;
+  if (seriesKind.value === "ohlc" && paneH > 0 && event.clientY - top <= paneH) openSettings("candles");
 }
 
 const { nextPollAt, lane: quoteLane, barUpdatedAt } = useChartQuotes({
@@ -230,7 +233,7 @@ watch(chartInput, (input) => {
     <ChartToolbar v-model:ticker="ticker" v-model:tf="tf" v-model:provider="provider"
       v-model:series-kind="seriesKind"
       v-model:signals-open="signalsOpen" v-model:backtest-open="btOpen" :show-trade-markers="btShowMarkers"
-      :flags="flags" :verdict="signalVerdict"
+      :flags="flags" :verdict="signalVerdict" @open-settings="openSettings(null)"
       :ma-styles="maStyles" @update:ma-style="updateMaStyle" @patch="patch"
       v-model:custom-error="customError" :loading="loading" :source="source"
       :cached="cached" :stale="stale" :revalidating="revalidating" :lag-days="lagDays" :last-trade-date="lastBarDate" :next-poll-at="nextPollAt" :quote-lane="quoteLane" :bar-updated-at="barUpdatedAt"
@@ -251,8 +254,7 @@ watch(chartInput, (input) => {
           :show-markers="btShowMarkers" @close="closeBt" @patch="patchBt" @reset="resetBt"
           @update:show-markers="btShowMarkers = $event" @focus-date="(d) => scrollToDate(d, tradeDates)" />
         <ChartCrosshairOverlay :crosshair="crosshair" :unit="unit" />
-        <ChartCandleStyleModal v-if="candleModalOpen" :model-value="candleStyle"
-          @update:model-value="updateCandleStyle" @reset="resetCandleStyle" @close="candleModalOpen = false" />
+        <ChartSettingsModal :open="settingsOpen" :section="settingsSection" @close="settingsOpen = false" />
         <ChartDrawingStyleBar v-if="selectedId !== null && selectedTool !== 'fib'" :color="selectedColor" :opacity="selectedOpacity"
           :show-opacity="selectedTool === 'channel'"
           :auto-label="selectedTool === 'channel' ? 'Авто (тренд)' : 'Авто'"
