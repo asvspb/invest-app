@@ -92,11 +92,13 @@ watch(() => props.ticker, () => { infoOpen.value = false; });
 <template>
   <div class="tv-legend" data-testid="chart-legend">
     <div class="tv-legend-plate">
-      <button type="button" class="tv-legend-info" aria-label="Описание инструмента"
-        :aria-expanded="infoOpen" title="Описание инструмента"
-        @click="infoOpen = !infoOpen">i</button>
-      <button type="button" class="tv-legend-info" aria-label="Настройки графика"
-        title="Настройки графика" @click="emit('openSettings')">⚙</button>
+      <div class="tv-legend-btn-col">
+        <button type="button" class="tv-legend-info" aria-label="Описание инструмента"
+          :aria-expanded="infoOpen" title="Описание инструмента"
+          @click="infoOpen = !infoOpen">i</button>
+        <button type="button" class="tv-legend-info" aria-label="Настройки графика"
+          title="Настройки графика" @click="emit('openSettings')">⚙</button>
+      </div>
       <span class="tv-legend-ticker">{{ ticker }}</span>
       <span v-if="stale && !revalidating" class="tv-legend-cache"
         :title="`Показан кеш, последний бар ${lastTradeDate || 'нет данных'}; «Обновить» — синхронное обновление`">(кеш)</span>

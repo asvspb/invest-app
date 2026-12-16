@@ -257,3 +257,6 @@
 .tv-popover-right { left: auto; right: 0; min-width: 150px; }
 .tv-prov-item { background: none; border: none; text-align: left; width: 100%; cursor: pointer; }
 .tv-prov-active { font-weight: 600; color: var(--color-primary); }
+
+/* Колонка «i» + «⚙»: настройки строго ПОД описанием инструмента (решение владельца). */
+.tv-legend-btn-col { display: flex; flex-direction: column; gap: 3px; flex: none; align-self: flex-start; }
