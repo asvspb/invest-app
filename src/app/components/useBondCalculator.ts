@@ -69,9 +69,10 @@ export function useBondCalculator() {
     canGenerateCoupons(loadedBond.value, buyDate.value, sellDate.value));
   const estimatedCouponsActive = ref(false);
   const hasCustomCoupons = ref(false);
-  const pendingBondOverwrite = ref<BondIssDetails | null>(null);
-  // «Та же/другая бумага» фиксируется в момент выбора: selectBond уже сменил loadedBond.
-  const pendingSameSecid = ref(false);
+  interface PendingOverwrite { bond: BondIssDetails; stale: boolean }
+  const pendingBondOverwrite = ref<PendingOverwrite | null>(null);
+  const isSameSecidPending = computed((): boolean =>
+    pendingBondOverwrite.value !== null && loadedBond.value?.secid === pendingBondOverwrite.value.bond.secid);
 
   const warnings = computed<string[]>(() => buildBondWarnings({
     coupons: coupons.value,
@@ -99,7 +100,9 @@ export function useBondCalculator() {
     return bond.boardId === "TQOB" ? "ОФЗ" : "Корпоративная (RUB)";
   });
 
-  function applyBond(bond: BondIssDetails, replaceCoupons: boolean): void {
+  function applyBond(bond: BondIssDetails, stale: boolean, replaceCoupons: boolean): void {
+    loadedBond.value = bond;
+    isStale.value = stale;
     faceValue.value = formatNumber(bond.faceValue);
     if (bond.pricePercent !== null) buyPricePercent.value = String(bond.pricePercent);
     if (bond.matDate !== null && bond.matDate > buyDate.value) sellDate.value = bond.matDate;
@@ -115,36 +118,33 @@ export function useBondCalculator() {
   }
 
   async function loadBond(secid: string): Promise<void> {
-    // selectBond мутирует loadedBond до возврата — «та же бумага» фиксируем заранее.
-    const prevSecid = loadedBond.value?.secid ?? null;
-    const bond = await selectBond(secid);
-    if (bond === null) return;
     if (hasCustomCoupons.value) {
-      pendingSameSecid.value = prevSecid === bond.secid;
-      pendingBondOverwrite.value = bond;
+      // TD-60 P1: не мутируем loadedBond/isStale до решения пользователя (баннер решает).
+      const data = await selectBond(secid, false);
+      if (data !== null) pendingBondOverwrite.value = data;
       return;
     }
-    applyBond(bond, true);
+    const data = await selectBond(secid);
+    if (data !== null) applyBond(data.bond, data.stale, true);
   }
 
   function confirmOverwriteAll(): void {
     if (pendingBondOverwrite.value === null) return;
-    const bond = pendingBondOverwrite.value;
+    const data = pendingBondOverwrite.value;
     pendingBondOverwrite.value = null;
-    pendingSameSecid.value = false;
     hasCustomCoupons.value = false;
-    applyBond(bond, true);
+    applyBond(data.bond, data.stale, true);
   }
 
   /** «Обновить цену, оставить купоны» — только для той же бумаги (спека §1). */
   function confirmKeepCoupons(): void {
     if (pendingBondOverwrite.value === null) return;
-    applyBond(pendingBondOverwrite.value, false);
+    const data = pendingBondOverwrite.value;
+    applyBond(data.bond, data.stale, false);
     pendingBondOverwrite.value = null;
   }
 
   function cancelBondOverwrite(): void {
-    pendingSameSecid.value = false;
     pendingBondOverwrite.value = null;
   }
 
@@ -271,7 +271,6 @@ export function useBondCalculator() {
     hasCustomCoupons.value = false;
     estimatedCouponsActive.value = false;
     pendingBondOverwrite.value = null;
-    pendingSameSecid.value = false;
     clearAutoload();
   }
 
@@ -292,7 +291,7 @@ export function useBondCalculator() {
     onAmountInput, onDecimalInput, searchBonds, loadBond, clearAutoload,
     addCoupon, updateCoupon, removeCoupon, generateCoupons,
     canGenerate, estimatedCouponsActive, hasCustomCoupons, BOND_COUPON_UI_TEXT,
-    pendingBondOverwrite, isSameSecidPending: pendingSameSecid,
+    pendingBondOverwrite, isSameSecidPending,
     confirmOverwriteAll, confirmKeepCoupons, cancelBondOverwrite,
     isUnsupportedCurrency, assetClassLabel,
     calculate, recalculateSilent, openDetails, addToLadder, reset,

@@ -9,7 +9,7 @@ defineProps<{
   isLoadingDetails: boolean;
   autoloadError: string;
   loadedBond: BondIssDetails | null;
-  pendingOverwrite: BondIssDetails | null;
+  pendingOverwrite: { bond: BondIssDetails; stale: boolean } | null;
   isSameSecid: boolean;
 }>();
 

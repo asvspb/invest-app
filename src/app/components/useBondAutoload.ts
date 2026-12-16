@@ -68,7 +68,11 @@ export function useBondAutoload() {
     }
   }
 
-  async function selectBond(secid: string): Promise<BondIssDetails | null> {
+  /**
+   * TD-60 P1: commit=false — загрузить данные без смены loadedBond/isStale
+   * (режим pending-overwrite: форма не должна расходиться с заголовком до решения).
+   */
+  async function selectBond(secid: string, commit = true): Promise<{ bond: BondIssDetails; stale: boolean } | null> {
     const id = ++requestId;
     isLoadingDetails.value = true;
     autoloadError.value = "";
@@ -77,10 +81,12 @@ export function useBondAutoload() {
         `/api/bonds/${encodeURIComponent(secid)}`,
       );
       if (id !== requestId) return null;
-      loadedBond.value = data.bond;
-      isStale.value = data.stale;
+      if (commit) {
+        loadedBond.value = data.bond;
+        isStale.value = data.stale;
+      }
       candidates.value = [];
-      return data.bond;
+      return { bond: data.bond, stale: data.stale };
     } catch (err) {
       if (id !== requestId) return null;
       autoloadError.value = `Не удалось загрузить бумагу: ${(err as Error).message}`;

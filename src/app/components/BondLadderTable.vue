@@ -35,8 +35,9 @@ function startReplace(index: number): void {
 
 async function choose(secid: string): Promise<void> {
   if (replacingIndex.value === null) return;
-  const bond = await selectBond(secid);
-  if (bond === null) return;
+  const data = await selectBond(secid);
+  if (data === null) return;
+  const bond = data.bond;
   emit("replace", replacingIndex.value, bond);
   replacingIndex.value = null;
   clearAutoload();
