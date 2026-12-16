@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { CHART_SETTINGS_UI_TEXT } from "@shared/chart-settings-types";
+import { CHART_DISPLAY_UI_TEXT } from "@shared/chart-settings-display";
 import { useChartSettings } from "./useChartSettings";
 import ChartSettingsAppearance from "./ChartSettingsAppearance.vue";
 import ChartSettingsDrawings from "./ChartSettingsDrawings.vue";
 import ChartSettingsAnalysis from "./ChartSettingsAnalysis.vue";
+import ChartSettingsDisplay from "./ChartSettingsDisplay.vue";
 
 const props = defineProps<{ open: boolean; section: string | null }>();
 const emit = defineEmits<{ close: [] }>();
@@ -46,6 +48,7 @@ const tabs = computed(() => [
   { key: "candles", label: CHART_SETTINGS_UI_TEXT.SECTION_CANDLES },
   { key: "drawings", label: CHART_SETTINGS_UI_TEXT.SECTION_DRAWINGS },
   { key: "analysis", label: CHART_SETTINGS_UI_TEXT.SECTION_SIGNALS },
+  { key: "display", label: CHART_DISPLAY_UI_TEXT.SECTION_OVERLAYS + " · " + CHART_DISPLAY_UI_TEXT.SECTION_PANES },
 ]);
 const active = ref<string>(props.section ?? "candles");
 </script>
@@ -65,7 +68,8 @@ const active = ref<string>(props.section ?? "candles");
       <div class="chart-settings-body">
         <ChartSettingsAppearance v-if="active === 'candles'" />
         <ChartSettingsDrawings v-else-if="active === 'drawings'" />
-        <ChartSettingsAnalysis v-else />
+        <ChartSettingsAnalysis v-else-if="active === 'analysis'" />
+        <ChartSettingsDisplay v-else />
       </div>
       <div class="chart-settings-foot">
         <button type="button" class="btn btn-secondary btn-sm" @click="onResetSection">{{ CHART_SETTINGS_UI_TEXT.RESET_SECTION }}</button>
