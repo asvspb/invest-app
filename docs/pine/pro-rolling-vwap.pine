@@ -1,0 +1,293 @@
+//@version=6
+indicator("Pro Rolling VWAP [Invest-App Edition]", shorttitle = "Pro RVWAP", overlay = true, max_bars_back = 600)
+
+// ============================================================================
+// 1. НАСТРОЙКИ
+// ============================================================================
+const string G_WIN  = "1. Окно и источник"
+const string G_PRO  = "2. Защита от шума (Pro-фильтры)"
+const string G_BAND = "3. Полосы отклонения (±σ) и SMA 200"
+const string G_SIG  = "4. Контекст отката (без перерисовки)"
+const string G_UI   = "5. Инфо-панель и цвета"
+
+srcInput       = input.source(hlc3, "Цена расчёта", group = G_WIN,
+     tooltip = "hlc3 (типичная цена) — стандарт для VWAP; учитывает диапазон свечи, а не только закрытие.")
+winPresetInput = input.string("Квартал (63 бара)", "Окно расчёта",
+     options = ["Авто по ТФ", "Месяц (21 бар)", "Квартал (63 бара)", "Полгода (126 баров)", "Год (252 бара)", "Вручную"],
+     group = G_WIN,
+     tooltip = "Торговые бары вместо календарных дней: праздники (январь/май на MOEX) не сжимают выборку.\n• 21 бар ≈ объёмный аналог EMA 20\n• 63 бара ≈ скользящий квартал (лучший баланс для дневок)\n• 252 бара ≈ скользящий год")
+fixedBarsInput = input.int(63, "Длина окна вручную (баров)", minval = 5, maxval = 500, group = G_WIN,
+     active = winPresetInput == "Вручную")
+
+useVolCapInput = input.bool(true, "Фильтр объёмных спайков (Lag-1 Cap)", inline = "cap", group = G_PRO,
+     tooltip = "Режет разовые аномальные объёмы (дивгэп, ребалансировка индекса) по медиане ПРОШЛЫХ баров.\nЗащищает от перекоса линии и резкого скачка при выпадении спайка из окна.")
+capMultInput   = input.float(4.0, "× медиана", minval = 1.5, maxval = 20.0, step = 0.5, inline = "cap", group = G_PRO,
+     active = useVolCapInput)
+capLenInput    = input.int(20, "Окно медианы спайков", minval = 5, maxval = 100, group = G_PRO,
+     active = useVolCapInput)
+sigFloorInput  = input.float(0.25, "Пол дисперсии Sigma Floor (× ATR 14)", minval = 0.0, maxval = 2.0, step = 0.05, group = G_PRO,
+     tooltip = "Не даёт σ схлопнуться в ноль при узком сжатии — Z-score не взлетает в ложные экстремумы.")
+
+showBand1Input = input.bool(true, "Полоса 1 (±σ)", inline = "b1", group = G_BAND)
+mult1Input     = input.float(1.0, "", minval = 0.25, maxval = 5.0, step = 0.25, inline = "b1", group = G_BAND,
+     active = showBand1Input, tooltip = "±1.0σ — зона нормального рабочего диапазона и здоровых откатов.")
+showBand2Input = input.bool(true, "Полоса 2 (±σ)", inline = "b2", group = G_BAND)
+mult2Input     = input.float(2.0, "", minval = 0.5, maxval = 6.0, step = 0.25, inline = "b2", group = G_BAND,
+     active = showBand2Input, tooltip = "±2.0σ — статистический перегрев (догонять дорого) или перепроданность.")
+showFillInput  = input.bool(true, "Заливка зон", group = G_BAND)
+showSma200In   = input.bool(true, "Показать SMA 200 (макро-режим)", group = G_BAND,
+     tooltip = "SMA 200 задаёт глобальный режим тренда; Rolling VWAP — цену денег и точки отката внутри режима.")
+
+showMarksInput = input.bool(false, "Показывать маркеры отката к RVWAP", group = G_SIG,
+     tooltip = "Строго по закрытию бара (0 перерисовки). Включается, когда цена в тренде по SMA 200 откатывает к растущему RVWAP и удерживает его.")
+minAwayInput   = input.int(3, "Мин. баров вдали от RVWAP до ретеста", minval = 1, maxval = 30, group = G_SIG)
+touchTolInput  = input.float(0.25, "Допуск касания (× σ)", minval = 0.0, maxval = 1.5, step = 0.05, group = G_SIG)
+
+showPanelInput = input.bool(true, "Показывать инфо-панель", group = G_UI)
+panelPosInput  = input.string("Bottom Right", "Позиция панели",
+     options = ["Top Right", "Bottom Right", "Top Left", "Bottom Left"], group = G_UI, active = showPanelInput)
+colBullInput   = input.color(#22c55e, "Бычий", inline = "col", group = G_UI)
+colBearInput   = input.color(#ef4444, "Медвежий", inline = "col", group = G_UI)
+colNeutInput   = input.color(#f59e0b, "Нейтральный", inline = "col", group = G_UI)
+colSmaInput    = input.color(#64748b, "SMA 200", inline = "col", group = G_UI)
+
+// ============================================================================
+// 2. ОПРЕДЕЛЕНИЕ ДЛИНЫ ОКНА (В ТОРГОВЫХ БАРАХ)
+// ============================================================================
+autoBarsByTf() =>
+    int sec = timeframe.in_seconds()
+    switch
+        sec <= 60     => 60   // ≤ 1м: 1 час
+        sec <= 300    => 48   // ≤ 5м: 4 часа
+        sec <= 3600   => 24   // ≤ 1Ч: ~1–2 сессии
+        sec <= 14400  => 30   // ≤ 4Ч: ~1–2 недели
+        sec <= 86400  => 63   // 1Д: скользящий квартал (3 мес.)
+        sec <= 604800 => 26   // 1Н: полгода
+        =>               12   // 1М: год
+
+int targetBars = switch winPresetInput
+    "Месяц (21 бар)"      => 21
+    "Квартал (63 бара)"   => 63
+    "Полгода (126 баров)" => 126
+    "Год (252 бара)"      => 252
+    "Вручную"             => fixedBarsInput
+    =>                       autoBarsByTf()
+
+// Фактическое окно на старте истории не превышает число доступных баров.
+int win = math.min(targetBars, bar_index + 1)
+
+// ============================================================================
+// 3. LAG-1 MEDIAN SPIKE CAP ДЛЯ ОБЪЁМА (без самозаражения и zero-lockup)
+// ============================================================================
+// Почему Lag-1: текущий аномальный бар НЕ участвует в расчёте собственной медианы.
+// Защита от zero-lockup: если на неликвиде медиана = 0, падаем на среднее окна,
+// затем на накопленное среднее — объём не "залипает" навсегда в нуле.
+float rawVol = nz(volume, 0.0)
+
+var float cleanVol = na
+var float cumClean = 0.0
+var int   cleanCnt = 0
+
+float prevClean = nz(cleanVol[1], 0.0)
+float lagMed    = ta.median(prevClean, capLenInput)
+float lagMean   = ta.sma(prevClean, capLenInput)
+float baseVol   = not na(lagMed) and lagMed > 0 ? lagMed :
+                  not na(lagMean) and lagMean > 0 ? lagMean :
+                  cleanCnt > 0 ? cumClean / cleanCnt : 0.0
+
+bool isCapped = useVolCapInput and baseVol > 0 and rawVol > baseVol * capMultInput
+cleanVol := isCapped ? baseVol * capMultInput : rawVol
+
+if barstate.isconfirmed
+    cumClean += cleanVol
+    cleanCnt += 1
+
+// ============================================================================
+// 4. ЯДРО: ЧЕСТНЫЙ ROLLING VWAP (ИЛИ TWAP) + ТОЧНАЯ 2-ПРОХОДНАЯ ДИСПЕРСИЯ
+// ============================================================================
+// Проход 1: одновременно считаем:
+//   • объёмно-взвешенную сумму (для RVWAP),
+//   • равновесную сумму цен (для TWAP-фолбэка и измерения объёмного перекоса),
+//   • долю баров с ненулевым объёмом (порог ≥ 50% — защита от "битых" тикеров).
+float sumW   = 0.0
+float sumPW  = 0.0
+float sumP   = 0.0
+int   posVol = 0
+int   capCnt = 0
+
+for i = 0 to win - 1
+    float p_i = srcInput[i]
+    float w_i = nz(cleanVol[i], 0.0)
+    if rawVol[i] > 0
+        posVol += 1
+    if isCapped[i]
+        capCnt += 1
+    sumW  += w_i
+    sumPW += p_i * w_i
+    sumP  += p_i
+
+// Если ≥ 50% баров окна имеют объём — работаем в режиме RVWAP; иначе честный TWAP.
+bool  useVol = posVol * 2 >= win and sumW > 0
+float rvwap  = win > 0 ? (useVol ? sumPW / sumW : sumP / win) : na
+float smaEq  = win > 0 ? sumP / win : na
+
+// Проход 2: точная взвешенная дисперсия Σ w_i * (p_i - rvwap)^2 / Σ w_i.
+// Почему 2 прохода вместо E[X^2] - E[X]^2: нулевая потеря точности на дорогих
+// активах (BTC, IMOEX) и нулевой дрейф при выпадении старых баров из окна.
+float sumVar = 0.0
+if not na(rvwap)
+    for i = 0 to win - 1
+        float diff = srcInput[i] - rvwap
+        float w_i  = useVol ? nz(cleanVol[i], 0.0) : 1.0
+        sumVar += w_i * diff * diff
+
+float denVar = useVol ? sumW : float(win)
+float sdRaw  = denVar > 0 ? math.sqrt(sumVar / denVar) : 0.0
+
+// Sigma Floor: защищает полосы и Z-score от схлопывания в ноль при узком сжатии.
+float atr14  = nz(ta.atr(14), 0.0)
+float sdEff  = math.max(sdRaw, atr14 * sigFloorInput)
+
+// Дистанция цены от "цены денег" (в σ и в %) + объёмный перекос (RVWAP vs SMA того же окна).
+// Интерпретация перекоса:
+//   • RVWAP заметно ниже SMA  → основной объём прошёл внизу (накопление / опора снизу).
+//   • RVWAP заметно выше SMA  → основной объём прошёл наверху (навес / риск сопротивления).
+float zScore     = not na(rvwap) and sdEff > 0 ? (close - rvwap) / sdEff : 0.0
+float distPct    = not na(rvwap) and rvwap != 0 ? (close - rvwap) / rvwap * 100.0 : 0.0
+float volSkewSig = useVol and not na(rvwap) and not na(smaEq) and sdEff > 0 ? (rvwap - smaEq) / sdEff : 0.0
+
+// ============================================================================
+// 5. МАКРО-КОНТЕКСТ (SMA 200) И ЧЕСТНЫЙ ДЕТЕКТОР ОТКАТА (0 ПЕРЕРИСОВКИ)
+// ============================================================================
+float sma200   = ta.sma(close, 200)
+bool  hasSma   = not na(sma200)
+bool  macroUp  = hasSma ? close > sma200 : true
+bool  macroDn  = hasSma ? close < sma200 : false
+
+// Наклон RVWAP за 3 бара: фильтрует плоскую пилу.
+bool  vwapUp   = not na(rvwap) and not na(rvwap[3]) and rvwap > rvwap[3]
+bool  vwapDn   = not na(rvwap) and not na(rvwap[3]) and rvwap < rvwap[3]
+
+// Счётчики пребывания цены на своей стороне вне зоны касания (строго по предыдущему бару).
+float tolAbs    = sdEff * touchTolInput
+bool  strictUp  = not na(rvwap) and low  > rvwap + tolAbs
+bool  strictDn  = not na(rvwap) and high < rvwap - tolAbs
+
+var int barsAbove = 0
+var int barsBelow = 0
+
+bool touchLong  = not na(rvwap) and low  <= rvwap + tolAbs and close > rvwap
+bool touchShort = not na(rvwap) and high >= rvwap - tolAbs and close < rvwap
+
+// Сигнал формируется ТОЛЬКО на закрытом баре: цена была в тренде ≥ minAway баров,
+// откатила в зону цены денег и закрылась обратно на стороне тренда.
+bool pullbackLong  = barstate.isconfirmed and macroUp and vwapUp and nz(barsAbove[1], 0) >= minAwayInput and touchLong
+bool pullbackShort = barstate.isconfirmed and macroDn and vwapDn and nz(barsBelow[1], 0) >= minAwayInput and touchShort
+
+barsAbove := strictUp ? nz(barsAbove[1], 0) + 1 : 0
+barsBelow := strictDn ? nz(barsBelow[1], 0) + 1 : 0
+
+bool overheatedUp = barstate.isconfirmed and zScore >= mult2Input and nz(zScore[1], 0.0) < mult2Input
+bool oversoldDn   = barstate.isconfirmed and zScore <= -mult2Input and nz(zScore[1], 0.0) > -mult2Input
+
+// ============================================================================
+// 6. ОТРИСОВКА НА ГРАФИКЕ
+// ============================================================================
+// Цвет линии RVWAP отражает согласие цены и наклона средней цены денег:
+//   • зелёный — цена выше растущего RVWAP (покупатели в плюсе и защищают уровень),
+//   • красный — цена ниже падающего RVWAP (покупатели заперты в убытке → навес),
+//   • жёлтый  — переходная фаза / откат / флэт.
+color lineCol = close >= rvwap and vwapUp ? colBullInput :
+                close <= rvwap and vwapDn ? colBearInput : colNeutInput
+
+float up1 = showBand1Input and not na(rvwap) ? rvwap + sdEff * mult1Input : na
+float dn1 = showBand1Input and not na(rvwap) ? rvwap - sdEff * mult1Input : na
+float up2 = showBand2Input and not na(rvwap) ? rvwap + sdEff * mult2Input : na
+float dn2 = showBand2Input and not na(rvwap) ? rvwap - sdEff * mult2Input : na
+
+pVwap = plot(rvwap, "Pro Rolling VWAP", color = lineCol, linewidth = 2)
+pUp1  = plot(up1, "+1σ", color = color.new(lineCol, 55), linewidth = 1, style = plot.style_line)
+pDn1  = plot(dn1, "-1σ", color = color.new(lineCol, 55), linewidth = 1, style = plot.style_line)
+pUp2  = plot(up2, "+2σ (Перегрев)", color = color.new(colBearInput, 45), linewidth = 1, style = plot.style_circles)
+pDn2  = plot(dn2, "-2σ (Перепроданность)", color = color.new(colBullInput, 45), linewidth = 1, style = plot.style_circles)
+
+plot(showSma200In ? sma200 : na, "SMA 200", color = color.new(colSmaInput, 25), linewidth = 2)
+
+fill(pUp1, pDn1, color = showFillInput and showBand1Input ? color.new(lineCol, 92) : na, title = "Зона справедливой цены (±1σ)")
+fill(pUp2, pUp1, color = showFillInput and showBand2Input ? color.new(colBearInput, 93) : na, title = "Зона перегрева (+1σ..+2σ)")
+fill(pDn1, pDn2, color = showFillInput and showBand2Input ? color.new(colBullInput, 93) : na, title = "Зона скидки (-1σ..-2σ)")
+
+plotshape(showMarksInput and pullbackLong, "Откат к RVWAP (Long)", shape.triangleup, location.belowbar,
+     color = colBullInput, size = size.tiny, text = "RV", textcolor = colBullInput)
+plotshape(showMarksInput and pullbackShort, "Откат к RVWAP (Short)", shape.triangledown, location.abovebar,
+     color = colBearInput, size = size.tiny, text = "RV", textcolor = colBearInput)
+
+// ============================================================================
+// 7. КОМПАКТНАЯ ИНФО-ПАНЕЛЬ (обновляется только на последнем баре)
+// ============================================================================
+tblPos = switch panelPosInput
+    "Top Right"    => position.top_right
+    "Top Left"     => position.top_left
+    "Bottom Left"  => position.bottom_left
+    =>                position.bottom_right
+
+bool  isDark    = 0.299 * color.r(chart.bg_color) + 0.587 * color.g(chart.bg_color) + 0.114 * color.b(chart.bg_color) < 128
+color tblBg     = isDark ? color.new(#111827, 12) : color.new(#ffffff, 8)
+color tblBorder = isDark ? color.new(#334155, 20) : color.new(#cbd5e1, 10)
+color txtMain   = isDark ? #e2e8f0 : #0f172a
+color txtMuted  = isDark ? #94a3b8 : #475569
+
+var table infoTbl = table.new(tblPos, 2, 6, bgcolor = tblBg, border_width = 1, border_color = tblBorder)
+
+if barstate.islast
+    if not showPanelInput
+        table.clear(infoTbl, 0, 0, 1, 5)
+    else
+        string modeTxt  = (useVol ? "RVWAP" : "TWAP (нет объёма)") + " · " + str.tostring(win) + "б"
+        string macroTxt = not hasSma ? "Прогрев (<200б)" : close > sma200 ? "Выше SMA 200 ▲" : "Ниже SMA 200 ▼"
+        color  macroCol = not hasSma ? txtMuted : close > sma200 ? colBullInput : colBearInput
+
+        string zoneTxt  = zScore >= mult2Input ? "Перегрев (>+2σ)" :
+                          zScore <= -mult2Input ? "Скидка (<-2σ)" :
+                          math.abs(zScore) <= touchTolInput ? "У цены денег" :
+                          zScore > 0 ? "Выше справедливой" : "Ниже справедливой"
+        color  zoneCol  = zScore >= mult2Input ? colBearInput :
+                          zScore <= -mult2Input ? colBullInput :
+                          math.abs(zScore) <= touchTolInput ? colNeutInput : txtMain
+
+        string skewTxt  = not useVol ? "—" :
+                          volSkewSig <= -0.15 ? "Накопление снизу ▲" :
+                          volSkewSig >=  0.15 ? "Навес сверху ▼" : "Равномерный"
+        color  skewCol  = not useVol ? txtMuted :
+                          volSkewSig <= -0.15 ? colBullInput :
+                          volSkewSig >=  0.15 ? colBearInput : txtMuted
+
+        string distStr  = (zScore >= 0 ? "+" : "") + str.tostring(zScore, "#.##") + "σ (" +
+                          (distPct >= 0 ? "+" : "") + str.tostring(distPct, "#.##") + "%)"
+        string capStr   = useVol and useVolCapInput ? str.tostring(capCnt) + " / " + str.tostring(win) + " баров" : "выкл."
+
+        table.cell(infoTbl, 0, 0, "Режим", text_color = txtMuted, text_size = size.small, text_halign = text.align_left)
+        table.cell(infoTbl, 1, 0, modeTxt, text_color = lineCol, text_size = size.small, text_halign = text.align_right)
+
+        table.cell(infoTbl, 0, 1, "Макро", text_color = txtMuted, text_size = size.small, text_halign = text.align_left)
+        table.cell(infoTbl, 1, 1, macroTxt, text_color = macroCol, text_size = size.small, text_halign = text.align_right)
+
+        table.cell(infoTbl, 0, 2, "Отклонение", text_color = txtMuted, text_size = size.small, text_halign = text.align_left)
+        table.cell(infoTbl, 1, 2, distStr, text_color = txtMain, text_size = size.small, text_halign = text.align_right)
+
+        table.cell(infoTbl, 0, 3, "Зона", text_color = txtMuted, text_size = size.small, text_halign = text.align_left)
+        table.cell(infoTbl, 1, 3, zoneTxt, text_color = zoneCol, text_size = size.small, text_halign = text.align_right)
+
+        table.cell(infoTbl, 0, 4, "Объём (vs SMA)", text_color = txtMuted, text_size = size.small, text_halign = text.align_left)
+        table.cell(infoTbl, 1, 4, skewTxt, text_color = skewCol, text_size = size.small, text_halign = text.align_right)
+
+        table.cell(infoTbl, 0, 5, "Спайк-кап", text_color = txtMuted, text_size = size.small, text_halign = text.align_left)
+        table.cell(infoTbl, 1, 5, capStr, text_color = txtMuted, text_size = size.small, text_halign = text.align_right)
+
+// ============================================================================
+// 8. АЛЕРТЫ (только по закрытию бара, без перерисовки)
+// ============================================================================
+alertcondition(pullbackLong,  "Откат к RVWAP (Long)",  "Цена в бычьем тренде (выше SMA 200) протестировала и удержала растущий Rolling VWAP.")
+alertcondition(pullbackShort, "Откат к RVWAP (Short)", "Цена в медвежьем тренде (ниже SMA 200) протестировала снизу падающий Rolling VWAP.")
+alertcondition(overheatedUp,  "Перегрев (+2σ)",        "Цена вышла выше +2σ от Rolling VWAP — зона перегрева.")
+alertcondition(oversoldDn,    "Перепроданность (-2σ)", "Цена ушла ниже -2σ от Rolling VWAP — зона сильного отклонения вниз.")
