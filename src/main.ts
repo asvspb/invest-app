@@ -9,6 +9,7 @@ import "./styles/calculators.css";
 import "./styles/sector-traffic.css";
 import "./styles/modal.css";
 import "./styles/advisor.css";
+import "./styles/advisor-iis3.css";
 import "./styles/gates.css";
 import "./styles/portfolio.css";
 import "./styles/sandbox.css";

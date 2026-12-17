@@ -7,6 +7,7 @@ import AdvisorAudit from "./AdvisorAudit.vue";
 import AdvisorDeposit from "./AdvisorDeposit.vue";
 import AdvisorDonut from "./AdvisorDonut.vue";
 import AdvisorGatesPanel from "./AdvisorGatesPanel.vue";
+import AdvisorIis3Panel from "./AdvisorIis3Panel.vue";
 import AdvisorParamsPanel from "./AdvisorParamsPanel.vue";
 import AdvisorAllocationTable from "./AdvisorAllocationTable.vue";
 import AdvisorStopBinding from "./AdvisorStopBinding.vue";
@@ -37,7 +38,7 @@ const approveHint = computed(() => {
 });
 
 const policyLabel = ref("v2.2");
-const activeTab = ref<"gates" | "stress" | "tax">("gates");
+const activeTab = ref<"gates" | "stress" | "tax" | "iis3">("gates");
 
 /** Локальный UI-стейт активного пресета; сбрасывается при ручных правках долей. */
 const activePreset = ref<"v2" | "cautious" | "maxyield" | "minrisk" | null>("v2");
@@ -111,6 +112,7 @@ const TABS = computed(() => [
     ? `Гейты G1–G8 · ${canonicalReport.value.overallStatus}` : "Гейты G1–G8" },
   { id: "stress" as const, label: "Стресс и потолок" },
   { id: "tax" as const, label: "Налоги, вклады и отчёт" },
+  { id: "iis3" as const, label: "Сценарии ИИС-3" },
 ]);
 </script>
 
@@ -233,7 +235,7 @@ const TABS = computed(() => [
             </section>
           </template>
 
-          <template v-else>
+          <template v-else-if="activeTab === 'tax'">
             <section v-if="tax && inputs" class="adv-section">
               <div class="adv-section-head"><h3>Налоги (§10)</h3></div>
               <AdvisorTax :tax="tax" :horizon-years="inputs.horizonYears" />
@@ -254,6 +256,10 @@ const TABS = computed(() => [
                 <pre>{{ report }}</pre>
               </details>
             </section>
+          </template>
+
+          <template v-else-if="activeTab === 'iis3'">
+            <AdvisorIis3Panel />
           </template>
 
           <p class="adv-footnote">Методика: docs/prompts/wealth-advisor-v4.md</p>
