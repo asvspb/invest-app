@@ -76,7 +76,7 @@ const maStyles = computed<Record<MaKey, MaStyle>>(() => {
   return {
     ema20: { color: ma.ema20.color ?? "var(--color-primary)", lineWidth: ma.ema20.lineWidth },
     sma50: { color: ma.sma50.color ?? "var(--color-secondary)", lineWidth: ma.sma50.lineWidth },
-    sma200: { color: ma.sma200.color ?? "var(--color-warning)", lineWidth: ma.sma200.lineWidth },
+    sma200: { color: ma.sma200.color ?? "#9d9220", lineWidth: ma.sma200.lineWidth },
   };
 });
 function updateMaStyle(key: MaKey, patchStyle: Partial<MaStyle>): void {

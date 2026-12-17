@@ -109,7 +109,7 @@ export const DEFAULT_CHART_SETTINGS: ChartSettings = {
   ma: {
     ema20: { color: null, lineWidth: 2 },
     sma50: { color: null, lineWidth: 2 },
-    sma200: { color: null, lineWidth: 2 },
+    sma200: { color: "#9d9220", lineWidth: 2 },
   },
   indicators: { rsMode: "mansfield" },
   drawings: {

@@ -66,7 +66,7 @@ function sanitizeMa(raw: Unknown): ChartMaSettings {
     const item = asRecord(raw[key]);
     const width = clampInt(item.lineWidth, 1, 4, out[key].lineWidth);
     out[key] = {
-      color: sanitizeHex(item.color),
+      color: sanitizeHex(item.color) ?? out[key].color,
       lineWidth: (width === 1 || width === 2 || width === 3 || width === 4 ? width : 2) as 1 | 2 | 3 | 4,
     };
   }

@@ -16,7 +16,7 @@ const CANDLE_STORAGE_KEY = "chart-candle-style";
 const DEFAULT_MA_STYLES: Record<MaKey, MaStyle> = {
   ema20: { color: "#2962ff", lineWidth: 2 },
   sma50: { color: "#00acc1", lineWidth: 2 },
-  sma200: { color: "#ff9800", lineWidth: 2 },
+  sma200: { color: "#9d9220", lineWidth: 2 },
 };
 
 /** Старые ключи showEma20/… мигрируются на новые прозрачным чтением. */
