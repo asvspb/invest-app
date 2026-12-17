@@ -31,6 +31,9 @@ function setRsi(part: Record<string, unknown>): void {
 function setRs(part: Record<string, unknown>): void {
   updateSection("display", { rs: { ...settings.value.display?.rs, ...part } });
 }
+function setRvwap(part: Record<string, unknown>): void {
+  updateSection("display", { rvwap: { ...settings.value.display?.rvwap, ...part } });
+}
 
 const FALLBACK = "#888888";
 function colorValue(value: string | null | undefined): string {
@@ -101,6 +104,25 @@ function onDash(set: (part: Record<string, unknown>) => void, event: Event): voi
         <select class="form-control form-select chart-settings-width" :value="settings.display?.bb.lineWidth ?? 1"
           @change="onWidth(setBb, $event)"><option v-for="w in WIDTHS" :key="w" :value="w">{{ w }} px</option></select>
       </label>
+    </div>
+
+    <div class="chart-settings-tool">
+      <strong>{{ CHART_DISPLAY_UI_TEXT.RVWAP_LABEL }}</strong>
+      <label class="chart-settings-row"><span>{{ CHART_DISPLAY_UI_TEXT.LINE_COLOR }}</span>
+        <input type="color" class="chart-settings-color" :value="colorValue(settings.display?.rvwap.color)"
+          @input="onColor(setRvwap, 'color', $event)">
+        <button type="button" class="link-btn" @click="onAuto(setRvwap, 'color')">{{ CHART_DISPLAY_UI_TEXT.COLOR_AUTO }}</button>
+      </label>
+      <label class="chart-settings-row"><span>{{ CHART_DISPLAY_UI_TEXT.WIDTH_LABEL }}</span>
+        <select class="form-control form-select chart-settings-width" :value="settings.display?.rvwap.lineWidth ?? 2"
+          @change="onWidth(setRvwap, $event)"><option v-for="w in WIDTHS" :key="w" :value="w">{{ w }} px</option></select>
+      </label>
+      <label class="chart-settings-row"><span>{{ CHART_DISPLAY_UI_TEXT.SHOW_BAND_1 }}</span>
+        <input type="checkbox" :checked="settings.display?.rvwap.showBand1 ?? true"
+          @change="setRvwap({ showBand1: ($event.target as HTMLInputElement).checked })"></label>
+      <label class="chart-settings-row"><span>{{ CHART_DISPLAY_UI_TEXT.SHOW_BAND_2 }}</span>
+        <input type="checkbox" :checked="settings.display?.rvwap.showBand2 ?? true"
+          @change="setRvwap({ showBand2: ($event.target as HTMLInputElement).checked })"></label>
     </div>
 
     <h5>{{ CHART_DISPLAY_UI_TEXT.SECTION_PANES }}</h5>

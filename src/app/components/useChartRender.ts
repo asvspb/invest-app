@@ -14,16 +14,19 @@ type AnySeries = ISeriesApi<"Line"> | ISeriesApi<"Histogram">;
 import type { IndicatorPoint, RsPoint } from "@shared/indicators";
 import type { RsiProPoint, VolumeProPoint } from "@shared/indicators-pro";
 import type { BollingerPoint, DonchianPoint, SupertrendPoint } from "@shared/chart-trend-indicators";
+import type { RvwapPoint } from "@shared/chart-rvwap";
 import { createStage2Overlays, type Stage2Handle } from "./chart-render-overlays";
 import type { ObvICalcResult } from "@shared/obv-icalc";
 import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
 import type { LiveQuote } from "@shared/quote-merge";
 import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, type CandleStyle, type ChartSeries, type LowerPaneKind, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
-import { calendarStepDays, computeFitLogicalRange } from "@shared/chart-drawings-projection";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
-import { extractIsoTime, applyLowerPaneData, restoreVisibleRange, seriesSignatureChanged, syncOverlays, type LowerPaneState } from "./chart-render-panes";
+import { applyLowerPaneData, restoreVisibleRange, seriesSignatureChanged, syncOverlays, type LowerPaneState } from "./chart-render-panes";
 import { createVolumeHandle, currentDisplay, dashToLwcStyle, displayColor, lowerPaneLevels, lowerPaneStyle, lowerSeriesCount, rsPaneLevels, syncPriceLinesStyled, type VolumeHandle } from "./chart-pane-styles";
 import { createFutureAxis, type FutureAxisController } from "./chart-axis-future";
+import { createFitController } from "./chart-render-fit";
+import { crosshairStateOf, type CrosshairState } from "./chart-render-crosshair";
+export type { CrosshairState } from "./chart-render-crosshair";
 
 const MAIN_STRETCH = 4, LOWER_STRETCH = 1;
 
@@ -47,6 +50,7 @@ export interface ChartRenderInput {
   supertrend: SupertrendPoint[] | null; // оверлеи Этапа 2 (null = выключен)
   donchian: DonchianPoint[] | null;
   bb: BollingerPoint[] | null;
+  rvwap: RvwapPoint[] | null;
   seriesKind: ChartSeriesKind;
   unit: ChartUnit;
   tf: ChartTimeframe;
@@ -63,12 +67,6 @@ interface LowerSlot {
 
 export interface ChartRenderApi { chart: IChartApi; series: ChartSeries; }
 
-export interface CrosshairState {
-  x: number; y: number;
-  price: number | null; date: string | null;
-  priceScaleWidth: number; timeScaleHeight: number;
-}
-
 export function useChartRender(el: Ref<HTMLDivElement | null>) {
   const hoveredDate = ref<string | null>(null);
   const crosshair = ref<CrosshairState | null>(null);
@@ -78,7 +76,6 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   let lineSeries: ISeriesApi<"Line"> | null = null;
   let mainKind: ChartSeriesKind = "ohlc";
   let lastCandleStyle: CandleStyle | undefined, lastCandles: ChartRenderInput["candles"] | null = null;
-  let fitRaf: number | null = null;
   let lastICalc: ObvICalcResult | null = null, lastRsi: RsiProPoint[] | null = null;
   const overlaySlots = new Map<OverlayKey, OverlaySlot>();
   const lower: LowerSlot[] = [];
@@ -88,21 +85,15 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   let tradeMarkers: ISeriesMarkersPluginApi<Time> | null = null;
   let futureAxis: FutureAxisController | null = null;
   let lastStyleEpoch: number | undefined = undefined;
+  const fitter = createFitController(() => chart, () => lastCandles);
 
   function mainSeries(): ChartSeries | null { return mainKind === "line" ? lineSeries : candleSeries; }
 
   function onCrosshairMove(param: MouseEventParams<Time>): void {
     const series = mainSeries();
-    if (!param.point || !chart || !series) { hoveredDate.value = null; crosshair.value = null; return; }
-    const date = extractIsoTime(param.time);
-    hoveredDate.value = date;
-    const pane0Height = chart.panes()[0]?.getHeight() ?? 0;
-    const price = param.point.y <= pane0Height ? series.coordinateToPrice(param.point.y) : null;
-    crosshair.value = {
-      x: param.point.x, y: param.point.y,
-      price: price !== null && Number.isFinite(price) ? price : null, date,
-      priceScaleWidth: chart.priceScale("right").width(), timeScaleHeight: chart.timeScale().height(),
-    };
+    const hit = chart && series ? crosshairStateOf(param, chart, series) : null;
+    hoveredDate.value = hit?.date ?? null;
+    crosshair.value = hit?.state ?? null;
   }
 
   /** Нижние панели включаются/выключаются на месте; сами панели создаются один раз. */
@@ -212,9 +203,9 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     lastICalc = paneState.lastICalc;
     lastRsi = paneState.lastRsi;
     volume?.apply(input.volume, dataChanged || displayChanged);
-    stage2?.apply({ supertrend: input.supertrend, donchian: input.donchian, bb: input.bb }, dataChanged || displayChanged);
+    stage2?.apply({ supertrend: input.supertrend, donchian: input.donchian, bb: input.bb, rvwap: input.rvwap }, dataChanged || displayChanged);
     if (dataChanged && (!prevRange || seriesChanged)) {
-      fitWithMargin();
+      fitter.fitWithMargin();
     } else if (!seriesChanged && !kindChanged && prevRange) {
       // TD-56: setData/setData([])/ensureLower при toggle индикаторов не должны сдвигать окно.
       restoreVisibleRange(timeScale, prevRange);
@@ -261,25 +252,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     scale.setVisibleLogicalRange({ from: Math.max(0, fallback - 30), to: fallback + 30 });
   }
 
-  /** Идемпотентная подгонка: история + 25 % под проекции (TD-54/55); без fitContent/rightOffset. */
-  function fitWithMargin(): void {
-    if (fitRaf !== null) { cancelAnimationFrame(fitRaf); fitRaf = null; }
-    const applyFit = (): void => {
-      fitRaf = null;
-      const sc = chart?.timeScale();
-      if (!sc || !lastCandles || lastCandles.length === 0) return;
-      const width = sc.width();
-      if (width <= 0) { fitRaf = requestAnimationFrame(applyFit); return; }
-      const dates = lastCandles.map((c) => c.date);
-      const firstIdx = sc.timeToIndex(dates[0] as Time, true) ?? 0;
-      const lastIdx = sc.timeToIndex(dates[dates.length - 1] as Time, true) ?? lastCandles.length - 1;
-      const range = computeFitLogicalRange(firstIdx, lastIdx, width, calendarStepDays(dates));
-      if (range) sc.setVisibleLogicalRange(range);
-    };
-    applyFit();
-  }
-
-  function fit(): void { fitWithMargin(); }
+  function fit(): void { fitter.fitWithMargin(); }
   function resetPriceScale(): void { mainSeries()?.priceScale().applyOptions({ autoScale: true }); }
   function resetView(): void { resetPriceScale(); fit(); }
 
@@ -305,7 +278,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     volume = null;
     tradeMarkers = null;
     if (chart && stage2) { stage2.dispose(chart); stage2 = null; }
-    if (fitRaf !== null) { cancelAnimationFrame(fitRaf); fitRaf = null; }
+    fitter.cancel();
     lastCandles = null;
     lastICalc = null;
     lastRsi = null;

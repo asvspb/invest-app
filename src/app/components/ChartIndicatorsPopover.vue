@@ -4,6 +4,7 @@ import { INDICATOR_GUIDE, type IndicatorGuideCard } from "@shared/chart-indicato
 import type { ChartIndicatorFlags } from "./useChartIndicators";
 import { MANSFIELD_INTERPRETATION, RSI_INTERPRETATION, VOLUME_INTERPRETATION, type ValueInterpretation } from "@shared/indicator-interpretation";
 import type { MaKey, MaStyle } from "./ChartToolbar";
+import { RVWAP_WINDOW_PRESETS, type RvwapWindowPreset } from "@shared/chart-rvwap";
 
 const props = defineProps<{
   flags: ChartIndicatorFlags;
@@ -40,6 +41,7 @@ const ROWS: Row[] = [
   { flag: "sma50", label: "SMA 50", color: "--color-fetch", axis: "trend", plain: false, guide: guideById.get("sma50") },
   { flag: "sma200", label: "SMA 200", color: "--color-warning", axis: "trend", plain: false, guide: guideById.get("sma200") },
   { flag: "volume", label: "Volume (RVOL)", color: "--color-success", axis: "volume", plain: true, guide: guideById.get("volume") },
+  { flag: "rvwap", label: "Pro Rolling VWAP", color: "--color-primary", axis: "volume", plain: true, guide: guideById.get("rvwap") },
   { flag: "obv", label: "Pro Clean OBV", color: "--color-secondary", axis: "volume", plain: true, guide: guideById.get("obv") },
   { flag: "rsi", label: "RSI 14 + EMA 9", color: "--color-primary", axis: "momentum", plain: true, guide: guideById.get("rsi") },
   { flag: "atr", label: "ATR % + перцентиль", color: "--color-fetch", axis: "volatility", plain: true, guide: guideById.get("atr") },
@@ -73,6 +75,9 @@ const INTERPRETATION_BY_FLAG: Record<string, ValueInterpretation[]> = {
 
 const lowerPanes = computed(() => (props.flags.obv ? 1 : 0) + (props.flags.rsi ? 1 : 0) + (props.flags.rs ? 1 : 0));
 const tooManyPanes = computed(() => lowerPanes.value >= 3);
+const RVWAP_WINDOWS = RVWAP_WINDOW_PRESETS;
+const overlayLoad = computed(() => (props.flags.bb ? 1 : 0) + (props.flags.donchian ? 1 : 0) + (props.flags.rvwap ? 1 : 0));
+const overlayOverloaded = computed(() => overlayLoad.value >= 2);
 </script>
 
 <template>
@@ -117,6 +122,13 @@ const tooManyPanes = computed(() => lowerPanes.value >= 3);
             Пересечение нуля снизу вверх — смена фазы на опережение рынка.
           </span>
         </div>
+        <label v-if="row.flag === 'rvwap' && flags.rvwap" class="tv-popover-sub tv-popover-label">
+          Окно
+          <select class="tv-ma-width" :value="flags.rvwapWindow" aria-label="Окно Pro Rolling VWAP"
+            @change="emit('patch', { rvwapWindow: Number(($event.target as HTMLSelectElement).value) as RvwapWindowPreset })">
+            <option v-for="w in RVWAP_WINDOWS" :key="w" :value="w">{{ w }}б</option>
+          </select>
+        </label>
         <template v-if="row.flag === 'obv' && flags.obv">
           <label class="tv-popover-sub tv-popover-label">
             <input type="checkbox" :checked="flags.obvFlowPct" @change="emit('patch', { obvFlowPct: !flags.obvFlowPct })" />
@@ -141,7 +153,7 @@ const tooManyPanes = computed(() => lowerPanes.value >= 3);
       <input type="checkbox" :checked="flags.rsMode === 'mansfield'" @change="emit('patch', { rsMode: flags.rsMode === 'mansfield' ? 'classic' : 'mansfield' })" />
       RS: Mansfield % (иначе классика + SMA 50)
     </label>
-    <div v-if="flags.bb && flags.donchian" class="tv-ind-warn">Включены BB и Donchian — график свечей может быть перегружен.</div>
+    <div v-if="overlayOverloaded" class="tv-ind-warn">Включено {{ overlayLoad }} тяжёлых оверлея — график свечей может быть перегружен.</div>
     <div v-if="tooManyPanes" class="tv-ind-warn">Открыто {{ lowerPanes }} нижние панели — на узком экране им тесно.</div>
   </div>
 </template>

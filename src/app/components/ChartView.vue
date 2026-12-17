@@ -27,12 +27,13 @@ import ChartBacktestDrawer from "./ChartBacktestDrawer.vue";
 import { buildLegendIndicators, buildToasts, legendCandleOf, rsWindowsText as rsWindowsTextOf, type Toast } from "./chart-view-model";
 import { useChartSettings } from "./useChartSettings";
 import { resolveChartCandleColors } from "./chart-theme";
+import { getRvwapWindowForTf } from "@shared/chart-rvwap";
 
 const { ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, revalidating, lagDays, seriesKind, unit, splitAdjustments, refresh, rsPoints, benchCandles, ensureBenchmark } = useChartData();
 const isMoexShareNow = computed(() => /\.TQBR$/.test(ticker.value));
 const signalsOpen = ref(false);
-const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, supertrend, donchian, bb, mansfield, signalReport, signalVerdict } =
-  useChartIndicators(candles, rsPoints, computed(() => hasRsPane(ticker.value)), benchCandles, signalsOpen);
+const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict } =
+  useChartIndicators(candles, rsPoints, computed(() => hasRsPane(ticker.value)), benchCandles, signalsOpen, tf);
 const { config: btConfig, patch: patchBt, resetConfig: resetBt, isOpen: btOpen, open: openBt, close: closeBt,
   showMarkers: btShowMarkers, result: btResult } = useChartBacktest(candles, tf, computed(() => ({
     supertrend: supertrend.value, donchian: donchian.value, ema20: ema20.value, sma200: sma200.value,
@@ -112,6 +113,7 @@ const chartInput = computed(() => ({
   volume: flags.value.volume ? volume.value : null,
   supertrend: flags.value.supertrend ? supertrend.value : null, donchian: flags.value.donchian ? donchian.value : null,
   bb: flags.value.bb ? bb.value : null,
+  rvwap: rvwap.value,
   seriesKind: seriesKind.value,
   unit: unit.value,
   tf: tf.value,
@@ -137,6 +139,7 @@ const legendIndicators = computed((): LegendIndicator[] => {
     index,
     overlays: overlays.value.map(({ label, points, style }) => ({ label, points, color: style.color })),
     volume: volume.value, showVolume: flags.value.volume,
+    rvwap: rvwap.value, showRvwap: flags.value.rvwap, rvwapWindow: getRvwapWindowForTf(flags.value.rvwapWindow, tf.value),
     obvICalc: obvICalc.value, showObv: obvShown.value,
     rsi: rsi.value, showRsi: flags.value.rsi, rsiPoint: rsi.value[index],
     atr: atr.value, showAtr: flags.value.atr, atrPoint: atr.value[index],

@@ -54,6 +54,7 @@ export function currentDisplay(): ChartDisplaySettings {
     obv: { lineColor: null, maColor: null, bandColor: null, lineWidth: 2, showBands: true, showZones: true },
     rsi: { lineColor: null, signalColor: null, lineWidth: 2, showZones: true, zoneLineStyle: "dashed" },
     rs: { posColor: null, negColor: null, classicColor: null, smaColor: null, lineWidth: 2, showZeroLine: true },
+    rvwap: { color: null, lineWidth: 2, showBand1: true, showBand2: true },
   };
 }
 

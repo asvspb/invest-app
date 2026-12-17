@@ -6,11 +6,14 @@
 
 import { LineSeries, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
 import type { BollingerPoint, DonchianPoint, SupertrendPoint } from "@shared/chart-trend-indicators";
+import type { RvwapPoint } from "@shared/chart-rvwap";
+import { createRvwapOverlay, type RvwapHandle } from "./chart-render-rvwap";
 
 export interface Stage2OverlayData {
   supertrend: SupertrendPoint[] | null;
   donchian: DonchianPoint[] | null;
   bb: BollingerPoint[] | null;
+  rvwap: RvwapPoint[] | null;
 }
 
 type Line = ISeriesApi<"Line">;
@@ -44,6 +47,7 @@ export function createStage2Overlays(chart: IChartApi): Stage2Handle {
   let lastSt: SupertrendPoint[] | null = null;
   let lastDc: DonchianPoint[] | null = null;
   let lastBb: BollingerPoint[] | null = null;
+  let rvHandle: RvwapHandle | null = null;
 
   function applySupertrend(points: SupertrendPoint[] | null, dataChanged: boolean): void {
     if (points && st.length === 0) ensure(chart, st, 2);
@@ -114,6 +118,8 @@ export function createStage2Overlays(chart: IChartApi): Stage2Handle {
       applySupertrend(data.supertrend, dataChanged);
       applyDonchian(data.donchian, dataChanged);
       applyBb(data.bb, dataChanged);
+      if (!rvHandle && data.rvwap) rvHandle = createRvwapOverlay(chart);
+      rvHandle?.apply(data.rvwap, dataChanged);
     },
     applyTheme(): void {
       // Цвета переустанавливаются в apply*() при каждом render — на смену темы
@@ -124,6 +130,8 @@ export function createStage2Overlays(chart: IChartApi): Stage2Handle {
       st.length = 0;
       dc.length = 0;
       bb.length = 0;
+      rvHandle?.dispose(ch);
+      rvHandle = null;
     },
   };
 }

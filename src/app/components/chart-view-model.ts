@@ -10,6 +10,7 @@ import { lowerColor, overlayColorByKey, regimeColor } from "./chart-theme";
 import type { ObvICalcResult } from "@shared/obv-icalc";
 import { formatInterpretation, MANSFIELD_INTERPRETATION, RSI_INTERPRETATION } from "@shared/indicator-interpretation";
 import type { RsiProPoint, AtrProPoint, VolumeProPoint } from "@shared/indicators-pro";
+import type { RvwapPoint } from "@shared/chart-rvwap";
 
 const RS_SCANNER_DAYS = 214;
 /** Режим OBV-iCalc по-русски — метка в легенде (статус-панель Pine). */
@@ -20,6 +21,9 @@ export interface LegendArgs {
   overlays: Array<{ key: string; label: string; points: IndicatorPoint[]; color: string }>;
   volume: VolumeProPoint[];
   showVolume: boolean;
+  rvwap: RvwapPoint[] | null;
+  showRvwap: boolean;
+  rvwapWindow: number;
   obvICalc: ObvICalcResult | null;
   showObv: boolean;
   rsi: RsiProPoint[];
@@ -54,6 +58,19 @@ export function buildLegendIndicators(args: LegendArgs): LegendIndicator[] {
   if (args.showVolume && lastVolume) {
     const rvolText = lastVolume.rvol !== null ? ` (×${lastVolume.rvol.toFixed(1)})` : "";
     list.push({ label: `V${rvolText}`, value: lastVolume.volume, color: lowerColor("rs") });
+  }
+  const rvPoint = args.showRvwap ? args.rvwap?.[index] : undefined;
+  if (args.showRvwap && args.rvwap) {
+    if (!rvPoint || rvPoint.value === null) {
+      list.push({ label: `RVWAP(${args.rvwapWindow}) прогрев`, value: null, color: overlayColorByKey("ema20") });
+    } else {
+      const prefix = rvPoint.mode === "twap" ? "TWAP" : "RVWAP";
+      const z = rvPoint.zScore ?? 0;
+      const sig = `${z >= 0 ? "+" : "−"}${Math.abs(z).toFixed(1)}σ`;
+      const skew = rvPoint.volSkewTone === "accum_low" ? " · накоп.↓" : rvPoint.volSkewTone === "overhead_high" ? " · навес↑" : "";
+      const cap = rvPoint.isCapped ? " (CAP)" : "";
+      list.push({ label: `${prefix}(${args.rvwapWindow}) ${sig}${skew}${cap}`, value: rvPoint.value, color: overlayColorByKey("ema20") });
+    }
   }
   const obvPoint = args.showObv ? args.obvICalc?.points[index] : undefined;
   if (obvPoint) {

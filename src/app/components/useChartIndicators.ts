@@ -10,6 +10,8 @@ import { calculateObvICalc, OBV_ICALC_DEFAULTS, type ObvICalcResult } from "@sha
 import { buildSignalReport, type SignalReport } from "@shared/chart-signal-guide";
 import { useChartSettings } from "./useChartSettings";
 import { bollingerSqueezePro, donchianPro, mansfieldRs, supertrendPro, type BollingerPoint, type DonchianPoint, type MansfieldRsPoint, type SupertrendPoint } from "@shared/chart-trend-indicators";
+import { getRvwapWindowForTf, rollingVwapPro, RVWAP_WINDOW_PRESETS, type RvwapPoint, type RvwapWindowPreset } from "@shared/chart-rvwap";
+import type { ChartTimeframe } from "@shared/candles-aggregate";
 
 export interface ChartIndicatorFlags {
   ema20: boolean;
@@ -31,6 +33,8 @@ export interface ChartIndicatorFlags {
   supertrend: boolean;
   donchian: boolean;
   bb: boolean;
+  rvwap: boolean;
+  rvwapWindow: RvwapWindowPreset;
   /** Панель RS: Mansfield % (вокруг 0) или классический RS + SMA 50. */
   rsMode: "mansfield" | "classic";
 }
@@ -40,7 +44,8 @@ export const DEFAULT_FLAGS: ChartIndicatorFlags = {
   ema20: false, sma50: false, sma200: false,
   volume: true, obv: false, rsi: false, atr: true, rs: true,
   obvFlowPct: false, obvClassic: false, obvVolCap: true, obvInvert: false,
-  supertrend: false, donchian: false, bb: false, rsMode: "mansfield",
+  supertrend: false, donchian: false, bb: false,
+  rvwap: false, rvwapWindow: 63, rsMode: "mansfield",
 };
 
 const STORAGE_KEY = "invest.chart.indicators.v1";
@@ -53,8 +58,10 @@ function loadFlags(): ChartIndicatorFlags {
     const merged = { ...DEFAULT_FLAGS };
     for (const key of Object.keys(DEFAULT_FLAGS) as Array<keyof ChartIndicatorFlags>) {
       const value = parsed[key];
-      if (typeof value === "boolean" && key !== "rsMode") merged[key] = value as boolean;
+      if (typeof value === "boolean" && key !== "rsMode" && key !== "rvwapWindow") merged[key] = value as boolean;
       else if (key === "rsMode" && (value === "mansfield" || value === "classic")) merged.rsMode = value;
+      else if (key === "rvwapWindow" && typeof value === "number"
+        && (RVWAP_WINDOW_PRESETS as number[]).includes(value)) merged.rvwapWindow = value as RvwapWindowPreset;
     }
     return merged;
   } catch {
@@ -77,6 +84,7 @@ export interface ChartIndicatorsApi {
   supertrend: Ref<SupertrendPoint[]>;
   donchian: Ref<DonchianPoint[]>;
   bb: Ref<BollingerPoint[]>;
+  rvwap: Ref<RvwapPoint[] | null>;
   mansfield: Ref<MansfieldRsPoint[]>;
   /** Полный отчёт — синхронно только при открытой панели «Сигналов», иначе null. */
   signalReport: Ref<SignalReport | null>;
@@ -91,6 +99,7 @@ export function useChartIndicators(
   hasRsPeer: Ref<boolean>,
   benchCandles: Ref<Candle[]>,
   signalPanelOpen: Ref<boolean>,
+  tf: Ref<ChartTimeframe>,
 ): ChartIndicatorsApi {
   const chartSettings = useChartSettings();
   const flags = ref<ChartIndicatorFlags>(loadFlags());
@@ -126,6 +135,15 @@ export function useChartIndicators(
   const rsi = computed(() => rsiPro(candles.value));
   const atr = computed(() => atrPro(candles.value));
   const volume = computed(() => volumePro(candles.value));
+  // Лениво: 0 нагрузки, пока слой выключен; окно адаптируется к ТФ (D/W/M/Y).
+  const rvwap = computed<RvwapPoint[] | null>(() => {
+    if (!flags.value.rvwap) return null;
+    return rollingVwapPro(candles.value, {
+      windowBars: getRvwapWindowForTf(flags.value.rvwapWindow, tf.value),
+      atrSeries: atr.value,
+      sma200Series: sma200.value,
+    });
+  });
 
   const signalReport = computed<SignalReport | null>(() => {
     if (!signalPanelOpen.value) return null; // 0 нагрузки в кадре смены тикера
@@ -194,5 +212,5 @@ export function useChartIndicators(
     if (signalPanelOpen.value) signalVerdict.value = report?.verdict ?? null;
   });
 
-  return { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, supertrend, donchian, bb, mansfield, signalReport, signalVerdict };
+  return { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict };
 }

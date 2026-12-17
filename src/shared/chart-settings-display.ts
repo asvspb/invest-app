@@ -64,6 +64,13 @@ export interface ChartDisplayRs {
   showZeroLine: boolean;
 }
 
+export interface ChartDisplayRvwap {
+  color: string | null;
+  lineWidth: number;
+  showBand1: boolean;
+  showBand2: boolean;
+}
+
 export interface ChartDisplaySettings {
   supertrend: ChartDisplaySupertrend;
   donchian: ChartDisplayDonchian;
@@ -72,6 +79,7 @@ export interface ChartDisplaySettings {
   obv: ChartDisplayObv;
   rsi: ChartDisplayRsi;
   rs: ChartDisplayRs;
+  rvwap: ChartDisplayRvwap;
 }
 
 export const DEFAULT_CHART_DISPLAY: ChartDisplaySettings = {
@@ -82,6 +90,7 @@ export const DEFAULT_CHART_DISPLAY: ChartDisplaySettings = {
   obv: { lineColor: null, maColor: null, bandColor: null, lineWidth: 2, showBands: true, showZones: true },
   rsi: { lineColor: null, signalColor: null, lineWidth: 2, showZones: true, zoneLineStyle: "dashed" },
   rs: { posColor: null, negColor: null, classicColor: null, smaColor: null, lineWidth: 2, showZeroLine: true },
+  rvwap: { color: null, lineWidth: 2, showBand1: true, showBand2: true },
 };
 
 export const CHART_DISPLAY_UI_TEXT = {
@@ -96,6 +105,7 @@ export const CHART_DISPLAY_UI_TEXT = {
   OBV_LABEL: "OBV-iCalc",
   RSI_LABEL: "RSI 14",
   RS_LABEL: "RS / Mansfield",
+  RVWAP_LABEL: "Pro Rolling VWAP",
   LINE_COLOR: "Линия",
   SIGNAL_COLOR: "Сигнальная",
   MA_COLOR: "MA",
@@ -110,6 +120,8 @@ export const CHART_DISPLAY_UI_TEXT = {
   SHOW_ZONES: "Уровни",
   SHOW_BANDS: "Полосы",
   SHOW_ZERO: "Нулевая",
+  SHOW_BAND_1: "Полоса ±1σ",
+  SHOW_BAND_2: "Полоса ±2σ",
   WIDTH_LABEL: "Толщина",
   STYLE_LABEL: "Стиль",
   DASH_SOLID: "Сплошная",
@@ -146,6 +158,7 @@ export function sanitizeDisplay(raw: Record<string, unknown>): ChartDisplaySetti
   const obv = asRecordLike(raw.obv);
   const rsi = asRecordLike(raw.rsi);
   const rs = asRecordLike(raw.rs);
+  const rvw = asRecordLike(raw.rvwap);
   return {
     supertrend: { bullColor: hex(st.bullColor), bearColor: hex(st.bearColor), lineWidth: width(st.lineWidth, d.supertrend.lineWidth), lineStyle: dash(st.lineStyle, d.supertrend.lineStyle) },
     donchian: { entryColor: hex(dc.entryColor), exitColor: hex(dc.exitColor), lineWidth: width(dc.lineWidth, d.donchian.lineWidth), exitLineStyle: dash(dc.exitLineStyle, d.donchian.exitLineStyle) },
@@ -154,6 +167,7 @@ export function sanitizeDisplay(raw: Record<string, unknown>): ChartDisplaySetti
     obv: { lineColor: hex(obv.lineColor), maColor: hex(obv.maColor), bandColor: hex(obv.bandColor), lineWidth: width(obv.lineWidth, d.obv.lineWidth), showBands: bool(obv.showBands, d.obv.showBands), showZones: bool(obv.showZones, d.obv.showZones) },
     rsi: { lineColor: hex(rsi.lineColor), signalColor: hex(rsi.signalColor), lineWidth: width(rsi.lineWidth, d.rsi.lineWidth), showZones: bool(rsi.showZones, d.rsi.showZones), zoneLineStyle: dash(rsi.zoneLineStyle, d.rsi.zoneLineStyle) },
     rs: { posColor: hex(rs.posColor), negColor: hex(rs.negColor), classicColor: hex(rs.classicColor), smaColor: hex(rs.smaColor), lineWidth: width(rs.lineWidth, d.rs.lineWidth), showZeroLine: bool(rs.showZeroLine, d.rs.showZeroLine) },
+    rvwap: { color: hex(rvw.color), lineWidth: width(rvw.lineWidth, d.rvwap.lineWidth), showBand1: bool(rvw.showBand1, d.rvwap.showBand1), showBand2: bool(rvw.showBand2, d.rvwap.showBand2) },
   };
 }
 

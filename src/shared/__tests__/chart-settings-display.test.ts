@@ -27,6 +27,10 @@ describe("chart-settings-display: тест-замок схемы (0 период
     expect(DEFAULT_CHART_DISPLAY.supertrend.lineWidth).toBe(2);
     expect(DEFAULT_CHART_DISPLAY.donchian.exitLineStyle).toBe("dashed");
     expect(DEFAULT_CHART_DISPLAY.rsi.zoneLineStyle).toBe("dashed");
+    expect(DEFAULT_CHART_DISPLAY.rvwap.color).toBeNull();
+    expect(DEFAULT_CHART_DISPLAY.rvwap.lineWidth).toBe(2);
+    expect(DEFAULT_CHART_DISPLAY.rvwap.showBand1).toBe(true);
+    expect(DEFAULT_CHART_DISPLAY.rvwap.showBand2).toBe(true);
   });
 });
 
@@ -34,7 +38,7 @@ describe("chart-settings-display: санитайзер и импорт", () => {
   it("подброшенные периоды в display.* полностью отбрасываются", () => {
     const raw = JSON.stringify({
       schema: "invest.chart.settings", version: 1, exportedAt: "2026-12-16",
-      settings: { display: { rsi: { period: 7, lineColor: "#aabbcc" }, donchian: { entryLen: 10 }, bb: { mult: 1.5 }, __proto__: { x: 1 } } },
+      settings: { display: { rsi: { period: 7, lineColor: "#aabbcc" }, donchian: { entryLen: 10 }, bb: { mult: 1.5 }, rvwap: { window: 21, capMult: 4, color: "#112233", showBand1: false }, __proto__: { x: 1 } } },
     });
     const imported = parseChartSettingsImport(raw);
     const display = (imported.display ?? {}) as Record<string, Record<string, unknown> | undefined>;
@@ -42,6 +46,10 @@ describe("chart-settings-display: санитайзер и импорт", () => {
     expect(display.rsi?.lineColor).toBe("#aabbcc");
     expect(display.donchian?.entryLen).toBeUndefined();
     expect(display.bb?.mult).toBeUndefined();
+    expect(display.rvwap?.window).toBeUndefined();
+    expect(display.rvwap?.capMult).toBeUndefined();
+    expect(display.rvwap?.color).toBe("#112233");
+    expect(display.rvwap?.showBand1).toBe(false);
     expect(Object.prototype.hasOwnProperty.call(display, "__proto__")).toBe(false);
   });
 
