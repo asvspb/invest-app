@@ -7,8 +7,7 @@ import {
   type BpifCategory,
 } from "@shared/screener-bpif";
 import type { ScreenerItem } from "@shared/screener-types";
-import { activateTab } from "../../ui/tabs";
-import { CHART_OPEN_TICKER_EVENT } from "./useChartData";
+import { openChartTicker } from "./chart-initial-ticker";
 
 const props = defineProps<{
   items: ScreenerItem[];
@@ -118,15 +117,8 @@ function benchTitle(item: ScreenerItem): string {
 }
 const gradeTitle = (item: ScreenerItem): string =>
   item.passedGates ? `${item.grade} · ${item.score}/100` : `${item.grade} · ${item.score}/100\n${item.rejectReasonsRu.join("\n")}`;
-const CHART_TICKER_KEY = "chart-ticker";
-
 function openChart(secid: string): void {
-  const ticker = `${secid}.TQBR`;
-  // «График» монтируется лениво при первом открытии вкладки: кладём тикер в его
-  // хранилище до activateTab, а событие обновит уже смонтированный график.
-  try { localStorage.setItem(CHART_TICKER_KEY, ticker); } catch { /* localStorage недоступен */ }
-  document.dispatchEvent(new CustomEvent(CHART_OPEN_TICKER_EVENT, { detail: { ticker } }));
-  activateTab("chart");
+  openChartTicker(`${secid}.TQBR`);
 }
 </script>
 

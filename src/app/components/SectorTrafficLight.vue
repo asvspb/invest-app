@@ -9,7 +9,7 @@ import { formatBalance, formatSupertrend, proVerdictLabel } from "./sector-pro-f
 import SectorActionDrawer from "./SectorActionDrawer.vue";
 import SectorSignalBars from "./SectorSignalBars.vue";
 import SectorSignalGuideDrawer from "./SectorSignalGuideDrawer.vue";
-import { CHART_OPEN_TICKER_EVENT } from "./useChartData";
+import { openChartTicker } from "./chart-initial-ticker";
 import SkeletonBlock from "./ui/SkeletonBlock.vue";
 import { showToast } from "../../ui/toast";
 
@@ -27,9 +27,9 @@ const openDrawer = (mode: "margin" | "event"): void => { drawerMode.value = mode
 
 const sectorName = (key: string): string => SECTOR_LABELS_RU[key as keyof typeof SECTOR_LABELS_RU] ?? key;
 
-/** Чип вердикта — ссылка на график: событие задаёт тикер, href="#chart" переключает вкладку. */
+/** Чип вердикта — ссылка на график: единый openChartTicker задаёт тикер и переключает вкладку. */
 const openChart = (ticker: string): void => {
-  document.dispatchEvent(new CustomEvent(CHART_OPEN_TICKER_EVENT, { detail: { ticker } }));
+  openChartTicker(ticker);
 };
 
 /** «Причина» раскрывается по клику на название сектора — свёрнута по умолчанию. */

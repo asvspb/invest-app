@@ -12,6 +12,9 @@ import { hasRsPane, rsPeer } from "./chart-tickers";
 import type { SplitAdjustEvent } from "@shared/chart-split-adjust";
 import { hasCandlesChanged, REVALIDATE_DELAYS_MS, sessionCacheGet, sessionCacheSet } from "./chart-session-cache";
 import { fetchChart, loadImoexBenchmark, FETCH_TIMEOUT_MS, type ChartResponse } from "./chart-fetch";
+import {
+  CHART_SELECT_EVENT, isValidChartTicker, readStoredTicker, resolveInitialTicker, writeStoredTicker,
+} from "./chart-initial-ticker";
 
 /** Пауза перед тихим повтором: провайдер был недоступен, данные могли устареть. */
 const STALE_RETRY_DELAY_MS = 20_000;
@@ -21,17 +24,8 @@ export const ERROR_TEXT = {
   rs: "не удалось загрузить второй индекс для панели относительной силы",
 } as const;
 
-const TICKER_KEY = "chart-ticker";
-
-/** document-event: чип Pro-сигнала просит график открыть тикер (см. SectorTrafficLight). */
-export const CHART_OPEN_TICKER_EVENT = "chart:open-ticker";
-
 const TF_KEY = "chart-tf";
 const VALID_TFS = new Set<string>(["D", "W", "M", "Y"]);
-
-function loadSavedTicker(): string {
-  try { return localStorage.getItem(TICKER_KEY) || "IMOEX"; } catch { return "IMOEX"; }
-}
 
 function loadSavedTf(): ChartTimeframe {
   try {
@@ -41,7 +35,7 @@ function loadSavedTf(): ChartTimeframe {
 }
 
 export function useChartData() {
-  const ticker = ref(loadSavedTicker());
+  const ticker = ref(resolveInitialTicker(readStoredTicker(), isValidChartTicker));
   const tf = ref<ChartTimeframe>(loadSavedTf());
   const provider = ref<string>((() => { try { return localStorage.getItem("chart-provider") || "auto"; } catch { return "auto"; } })());
   const candles = ref<Candle[]>([]);
@@ -202,10 +196,8 @@ export function useChartData() {
   });
 
   watch([ticker, tf], ([t, frame], [prevTicker]) => {
-    try {
-      localStorage.setItem(TICKER_KEY, t);
-      localStorage.setItem(TF_KEY, frame);
-    } catch { /* ignore */ }
+    writeStoredTicker(t);
+    try { localStorage.setItem(TF_KEY, frame); } catch { /* ignore */ }
     staleRetryDone = false;
     if (staleRetryTimer) {
       clearTimeout(staleRetryTimer);
@@ -234,18 +226,18 @@ export function useChartData() {
     void refresh(false);
   });
   /** Cross-component deep link: another tab's chip asks the chart to open a ticker. */
-  const onOpenTicker = (event: Event): void => {
+  const onSelectTicker = (event: Event): void => {
     const detail = (event as CustomEvent<{ ticker?: unknown }>).detail;
-    if (typeof detail?.ticker === "string" && detail.ticker) ticker.value = detail.ticker;
+    if (typeof detail?.ticker === "string" && isValidChartTicker(detail.ticker)) ticker.value = detail.ticker;
   };
   onMounted(() => {
-    document.addEventListener(CHART_OPEN_TICKER_EVENT, onOpenTicker);
+    document.addEventListener(CHART_SELECT_EVENT, onSelectTicker);
     // Без принудительного обновления: сервер сам решает, отстают ли данные
     // (провайдеры лимитируют частоту запросов — лишний запрос = 429).
     void refresh();
   });
   onUnmounted(() => {
-    document.removeEventListener(CHART_OPEN_TICKER_EVENT, onOpenTicker);
+    document.removeEventListener(CHART_SELECT_EVENT, onSelectTicker);
     requestSeq += 1;
     controller?.abort();
     if (staleRetryTimer) clearTimeout(staleRetryTimer);
