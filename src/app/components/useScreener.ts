@@ -2,6 +2,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { apiRequestJson } from "../api-client";
 import type { ScreenerCounts, ScreenerGroup, ScreenerItem, ScreenerResponse, ScreenerStrategyMode } from "@shared/screener-types";
 import { netScenario, type NetScenarioResult, type ScreenerTaxMode } from "@shared/bond-net-scenarios";
+import type { BpifCategory } from "@shared/screener-bpif";
 
 export const SCREENER_GROUPS: ReadonlyArray<{ id: ScreenerGroup; label: string }> = [
   { id: "ofz", label: "ОФЗ" },
@@ -117,6 +118,8 @@ export function useScreener() {
   const horizonYears = ref(4);
   const showRejected = ref(false);
   const fundFilter = ref<string>("all");
+  const bpifCategory = ref<BpifCategory | "all">("all");
+  const bpifAnomaliesOnly = ref(false);
   const loading = ref(false);
   const errorText = ref("");
   const data = ref<ScreenerResponse | null>(null);
@@ -146,6 +149,18 @@ export function useScreener() {
   });
 
   const summaryCounts = computed<ScreenerCounts>(() => countGrades(scopedItems.value));
+  const bpifVisibleItems = computed<ScreenerItem[]>(() => {
+    const items = data.value?.items ?? [];
+    if (activeGroup.value !== "funds") return [];
+    let out = items;
+    if (bpifCategory.value !== "all") {
+      out = out.filter((item) => item.bpif?.category === bpifCategory.value);
+    }
+    if (bpifAnomaliesOnly.value) {
+      out = out.filter((item) => (item.bpif?.anomalies.length ?? 0) > 0);
+    }
+    return out;
+  });
   const visibleItems = computed<ScreenerItem[]>(() => {
     const items = showRejected.value
       ? scopedItems.value
@@ -228,6 +243,9 @@ export function useScreener() {
     horizonYears,
     showRejected,
     fundFilter,
+    bpifCategory,
+    bpifAnomaliesOnly,
+    bpifVisibleItems,
     loading,
     errorText,
     data,

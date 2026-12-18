@@ -4,10 +4,12 @@ import { activateTab } from "../../ui/tabs";
 import { showToast } from "../../ui/toast";
 import { useSandboxStore } from "../sandbox-store";
 import type { ScreenerItem } from "@shared/screener-types";
+import BpifFilterBar from "./BpifFilterBar.vue";
+import BpifMonitorTable from "./BpifMonitorTable.vue";
 import ScreenerRotationCard from "./ScreenerRotationCard.vue";
 import ScreenerScoreDrawer from "./ScreenerScoreDrawer.vue";
 import ScreenerTable from "./ScreenerTable.vue";
-import { BOND_SCREENER_GROUPS, FUND_SUBFILTERS, SCREENER_GROUPS, useScreener } from "./useScreener";
+import { BOND_SCREENER_GROUPS, SCREENER_GROUPS, useScreener } from "./useScreener";
 
 const {
   activeGroup,
@@ -16,7 +18,9 @@ const {
   netScenarios,
   horizonYears,
   showRejected,
-  fundFilter,
+  bpifCategory,
+  bpifAnomaliesOnly,
+  bpifVisibleItems,
   loading,
   errorText,
   data,
@@ -120,7 +124,7 @@ function openSandboxTab(): void {
           :value="horizonYears" @change="setHorizon(Number(($event.target as HTMLInputElement).value))">
       </label>
 
-      <label class="form-check">
+      <label v-if="activeGroup !== 'funds'" class="form-check">
         <input v-model="showRejected" type="checkbox" class="form-check-input">
         <span class="form-check-label">
           Показать отсеянные (REJECT: {{ summaryCounts.rejected }})
@@ -128,14 +132,11 @@ function openSandboxTab(): void {
       </label>
     </div>
 
-    <div v-if="activeGroup === 'funds'" class="adv-presets" role="group" aria-label="Категории фондов">
-      <button v-for="f in FUND_SUBFILTERS" :key="f.id" type="button" class="adv-preset"
-        :class="{ 'adv-preset-active': fundFilter === f.id }" @click="fundFilter = f.id">
-        {{ f.label }}
-      </button>
-    </div>
+    <BpifFilterBar v-if="activeGroup === 'funds' && data" :items="data.items"
+      :benchmarks="data.bpifBenchmarks"
+      v-model:category="bpifCategory" v-model:anomalies-only="bpifAnomaliesOnly" />
 
-    <div v-if="data" class="scr-summary-bar">
+    <div v-if="data && activeGroup !== 'funds'" class="scr-summary-bar">
       <span>Надёжных: <strong>{{ summaryCounts.gradeA + summaryCounts.gradeB + summaryCounts.gradeC }}</strong></span>
       <span>Грейд A: <strong>{{ summaryCounts.gradeA }}</strong></span>
       <span>Грейд B: <strong>{{ summaryCounts.gradeB }}</strong></span>
@@ -148,7 +149,9 @@ function openSandboxTab(): void {
     <ScreenerRotationCard v-if="activeGroup === 'indices' && data?.rotationSignals" :signals="data.rotationSignals" />
 
     <section class="data-section">
-      <ScreenerTable :items="visibleItems" :group="activeGroup" :sandbox-secids="sandboxSecids"
+      <BpifMonitorTable v-if="activeGroup === 'funds'" :items="bpifVisibleItems"
+        :category="bpifCategory" :benchmarks="data?.bpifBenchmarks" @inspect="openDetails" />
+      <ScreenerTable v-else :items="visibleItems" :group="activeGroup" :sandbox-secids="sandboxSecids"
         :selected-secid="selectedItem?.secid ?? null"
         :net-scenarios="netScenarios" :tax-mode="taxMode"
         :sort-key="sortKey" :sort-dir="sortDir"

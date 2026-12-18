@@ -33,7 +33,20 @@ export const BPIF_UI_TEXT = {
     spread: "Спред стакана",
     lag: "Отставание от бенчмарка за 1Г:",
   },
-  FILTER: { ALL: "Все", ANOMALIES: "Аномалии", BENCHMARK_PREFIX: "Ориентир", ON_DATE: "на" },
+  FILTER: {
+    ALL: "Все",
+    ANOMALIES: "Аномалии",
+    BENCHMARK_PREFIX: "Ориентир",
+    ON_DATE: "на",
+    CATEGORY_ARIA: "Категории фондов",
+  },
+  TITLE: {
+    FX_CONVERTED: "iNAV в валюте фонда, пересчёт по курсу ЦБ",
+    VOLUME_MLN: "Оборот, млн ₽",
+    CHART: "Открыть на графике",
+    GRADE: "Грейд и балл рейтинга (клик — расшифровка)",
+  },
+  EMPTY: "Нет фондов в выбранной категории.",
   COLUMN: {
     FUND: "Фонд",
     PRICE: "Цена, ₽",
