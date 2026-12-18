@@ -160,7 +160,7 @@ export function mergeBondBoardsBySecid(
   return Array.from(bySecid.values());
 }
 
-export function parseFundsFromIss(raw: unknown): RawFundCandidate[] {
+export function parseFundsFromIss(raw: unknown, sectype?: string): RawFundCandidate[] {
   const secTbl = readIssTable(raw, "securities");
   const mdTbl = readIssTable(raw, "marketdata");
   if (!secTbl || !mdTbl) return [];
@@ -169,10 +169,12 @@ export function parseFundsFromIss(raw: unknown): RawFundCandidate[] {
   for (const sec of secTbl.rows) {
     const secid = txt(cell(sec, secTbl.columns, "SECID"));
     if (!secid) continue;
+    if (sectype !== undefined && txt(cell(sec, secTbl.columns, "SECTYPE")) !== sectype) continue;
     const md = mdBySecid.get(secid) ?? [];
+    const prevPriceRub = num(cell(sec, secTbl.columns, "PREVPRICE"));
     const priceRub = num(cell(md, mdTbl.columns, "LAST"))
       ?? num(cell(md, mdTbl.columns, "MARKETPRICE"))
-      ?? num(cell(sec, secTbl.columns, "PREVPRICE"))
+      ?? prevPriceRub
       ?? 0;
     out.push({
       secid,
@@ -183,6 +185,7 @@ export function parseFundsFromIss(raw: unknown): RawFundCandidate[] {
       dailyVolumeRub: pickVolumeRub(md, mdTbl.columns),
       bid: num(cell(md, mdTbl.columns, "BID")),
       ask: num(cell(md, mdTbl.columns, "OFFER")),
+      prevPriceRub,
     });
   }
   const closed = isBoardClosed(out);

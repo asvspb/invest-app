@@ -110,9 +110,14 @@ export async function loadReplacementBoard(
 }
 
 export async function loadFundsBoard(refresh: boolean): Promise<LoadedBoard<RawFundCandidate[]>> {
-  return loadCached("board:TQTF", async () => {
-    const raw = await fetchIssJson("/engines/stock/markets/shares/boards/TQTF/securities.json?iss.meta=off&iss.only=securities,marketdata");
-    return parseFundsFromIss(raw);
+  return loadCached("board:FUNDS", async () => {
+    // 2026: БПИФ переехали с TQTF на TQBR (SECTYPE = "J"). Сначала TQBR,
+    // фолбэк на TQTF — только если на TQBR фондов нет (легаси-доска).
+    const tqbrRaw = await fetchIssJson("/engines/stock/markets/shares/boards/TQBR/securities.json?iss.meta=off&iss.only=securities,marketdata");
+    const tqbrFunds = parseFundsFromIss(tqbrRaw, "J");
+    if (tqbrFunds.length > 0) return tqbrFunds;
+    const tqtfRaw = await fetchIssJson("/engines/stock/markets/shares/boards/TQTF/securities.json?iss.meta=off&iss.only=securities,marketdata");
+    return parseFundsFromIss(tqtfRaw);
   }, refresh);
 }
 

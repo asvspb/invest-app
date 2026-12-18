@@ -3,6 +3,8 @@
  * Stage 1 covers ofz, funds, replacement, gold (Stage 2 extends with equities, indices, corp_bonds).
  */
 
+import type { BpifBenchmarkSummary, BpifRowMetrics } from "./screener-bpif";
+
 export type ScreenerGroup =
   | "ofz"
   | "corp_bonds"
@@ -63,6 +65,10 @@ export interface ScreenerItem {
   dividendYearsHit?: number | null;
   sma200Ratio?: number | null;
   regimeVerdictRu?: string | null;
+  /** Цена бумаги (₽) для таблицы мониторинга БПИФ. */
+  priceRub?: number | null;
+  /** Метрики мониторинга БПИФ (только group === "funds"). */
+  bpif?: BpifRowMetrics;
 }
 
 export interface ScreenerCounts {
@@ -82,6 +88,7 @@ export interface ScreenerResponse {
   counts: ScreenerCounts;
   items: ScreenerItem[];
   rotationSignals?: RotationSignalsResult;
+  bpifBenchmarks?: BpifBenchmarkSummary[];
 }
 
 export interface RawBondCandidate {
@@ -128,6 +135,8 @@ export interface RawFundCandidate {
   bid: number | null;
   ask: number | null;
   marketClosed?: boolean;
+  /** Closing price of the previous session (EOD basis for BPIF returns). */
+  prevPriceRub?: number | null;
 }
 
 export interface RawGoldSpot {

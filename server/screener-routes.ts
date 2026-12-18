@@ -5,6 +5,7 @@
 import type { Express, Request, Response } from "express";
 import { getCachedKeyRate } from "./key-rate-state";
 import { loadFundsBoard, loadGoldBoard, loadOfzBoard, loadReplacementBoard, loadTqcbBoard } from "./screener-iss";
+import { enrichFundsWithBpif } from "./screener-bpif-iss";
 import { loadEquitiesBoard, loadIndicesBoard } from "./screener-equities-iss";
 import { evaluateCorpRubCandidates, evaluateOfzCandidates, evaluateReplacementCandidates } from "../src/shared/screener-bonds";
 import { evaluateEquityCandidates } from "../src/shared/screener-equities";
@@ -59,7 +60,14 @@ export function registerScreenerRoutes(app: Express): void {
       }
       if (group === "funds") {
         const board = await loadFundsBoard(refresh);
-        res.json({ ...evaluateFundCandidates(board.data, ctx), stale: board.stale });
+        const evaluated = evaluateFundCandidates(board.data, ctx);
+        const enriched = await enrichFundsWithBpif(evaluated.items, board.data, refresh);
+        res.json({
+          ...evaluated,
+          items: enriched.rows,
+          bpifBenchmarks: enriched.bpifBenchmarks,
+          stale: board.stale,
+        });
         return;
       }
       if (group === "corp_bonds") {
