@@ -109,7 +109,6 @@ export const CHART_TICKER_GROUPS: ChartTickerGroup[] = [
       { value: "PHOR.TQBR", label: "ФосАгро (PHOR) · Химия" },
       { value: "AKRN.TQBR", label: "Акрон (AKRN) · Химия" },
       { value: "NKNCP.TQBR", label: "НКНХ ап (NKNCP) · Нефтехимия" },
-      { value: "URKA.TQBR", label: "Уралкалий (URKA) · Химия (удобрения)" },
     ],
   },
   {
