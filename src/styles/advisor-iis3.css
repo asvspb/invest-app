@@ -30,8 +30,12 @@
 
 .iis3-table-wrap { overflow-x: auto; max-width: 100%; }
 .iis3-legs, .iis3-rank-table, .iis3-scenario-table { width: 100%; }
+.iis3-rank-table { min-width: 1120px; }
+.iis3-scenario-table { min-width: 820px; }
 .iis3-rank-table th, .iis3-scenario-table th { white-space: nowrap; }
-.iis3-rank-table td:first-child, .iis3-scenario-table td:first-child { min-width: 140px; }
+.iis3-rank-table td:first-child, .iis3-scenario-table td:first-child { min-width: 150px; }
+.iis3-rank-table td:last-child { min-width: 260px; max-width: 360px; white-space: normal; }
+.iis3-rank-table .iis3-warn { display: block; }
 .iis3-amount { width: 8rem; text-align: right; font-variant-numeric: tabular-nums; }
 .iis3-issues { display: flex; flex-direction: column; gap: 0.3rem; }
 .iis3-error, .iis3-warn {

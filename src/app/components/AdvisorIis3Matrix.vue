@@ -67,8 +67,8 @@ function warningText(ev: Iis3PortfolioEvaluation): string | null {
   if (outcome.tax.warningRu) return outcome.tax.warningRu;
   const capOutcome = ev.outcomes.find((item) => item.tax.capExceeded);
   if (!capOutcome) return null;
-  return `Прибыль ${mln(capOutcome.tax.profitRub)} млн ₽ > 30 млн ₽: НДФЛ по 363-ФЗ с превышения`
-    + ` (${rub(capOutcome.tax.taxRub)} в сценарии «${capOutcome.labelRu}»).`;
+  return `Прибыль ${mln(capOutcome.tax.profitRub)} млн ₽ > 30 млн ₽ → НДФЛ с превышения`
+    + ` ${rub(capOutcome.tax.taxRub)} («${capOutcome.labelRu}»).`;
 }
 </script>
 
