@@ -29,15 +29,29 @@ export interface LoadedBoard<T> {
   stale: boolean;
 }
 
+function trimCache(currentKey: string, maxEntries: number): void {
+  if (maxEntries <= 0 || cache.size <= maxEntries) return;
+  for (const key of [...cache.keys()]) {
+    if (cache.size <= maxEntries) break;
+    if (key === currentKey) continue;
+    if (cache.get(key)?.inFlight) continue;
+    cache.delete(key);
+  }
+}
+
 export async function loadCached<T>(
   key: string,
   loader: () => Promise<T>,
   refresh: boolean,
   ttlMs = SCREENER_TTL_MS,
+  maxEntries = 0,
 ): Promise<LoadedBoard<T>> {
   const entry = cache.get(key) as BoardCache<T> | undefined;
   const fresh = entry !== undefined && Date.now() - entry.ts < ttlMs;
   if (!refresh && fresh && entry !== undefined) {
+    // Освежаем позицию ключа (LRU-порядок Map) для будущего вытеснения.
+    cache.delete(key);
+    cache.set(key, entry);
     return { data: entry.data, stale: false };
   }
   if (entry?.inFlight) {
@@ -52,13 +66,18 @@ export async function loadCached<T>(
 
   const promise = loader();
   cache.set(key, { data: entry?.data as T, ts: entry?.ts ?? 0, inFlight: promise });
+  trimCache(key, maxEntries);
   try {
     const data = await promise;
+    cache.delete(key);
     cache.set(key, { data, ts: Date.now() });
+    trimCache(key, maxEntries);
     return { data, stale: false };
   } catch (err) {
     if (entry !== undefined && entry.data !== undefined) {
+      cache.delete(key);
       cache.set(key, { data: entry.data, ts: entry.ts });
+      trimCache(key, maxEntries);
       return { data: entry.data, stale: true };
     }
     cache.delete(key);

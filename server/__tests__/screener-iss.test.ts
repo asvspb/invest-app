@@ -93,4 +93,20 @@ describe("screener-parse и screener-iss", () => {
     expect(staleRes.stale).toBe(true);
     expect(staleRes.data).toEqual({ ok: true });
   });
+
+  it("loadCached: maxEntries вытесняет самые старые ключи, свежие остаются", async () => {
+    const base = `test:cap:${Date.now()}:${Math.random()}`;
+    let calls = 0;
+    const loader = (value: number) => async () => { calls += 1; return value; };
+    await loadCached(`${base}:1`, loader(1), false, 60_000, 2);
+    await loadCached(`${base}:2`, loader(2), false, 60_000, 2);
+    await loadCached(`${base}:3`, loader(3), false, 60_000, 2);
+    const hit3 = await loadCached(`${base}:3`, loader(33), false, 60_000, 2);
+    expect(hit3.data).toBe(3);
+    expect(calls).toBe(3);
+    // Ключ :1 вытеснен — загрузка вызывается заново.
+    const reload1 = await loadCached(`${base}:1`, loader(11), false, 60_000, 2);
+    expect(reload1.data).toBe(11);
+    expect(calls).toBe(4);
+  });
 });

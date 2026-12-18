@@ -1,4 +1,6 @@
-/* Карточка «История цены и iNAV + бенчмарк» (BpifHistoryCard.vue). */
+/* Карточка «История цены и iNAV + бенчмарк» (BpifHistoryCard.vue).
+   Общие .bh-* (KPI/легенда/контролы/бейджи) живут в bond-history.css и
+   импортируются глобально в src/main.ts (не зависят от вкладки «Облигации»). */
 
 .bpif-history {
   padding: 0.65rem 0.9rem 0.5rem;

@@ -23,6 +23,7 @@ const HISTORY_FETCH_DAYS = DAYS_1Y + 20;
 const HISTORY_PAGE_LIMIT = 100;
 const HISTORY_MAX_PAGES = 6;
 const HISTORY_TTL_MS = 60 * 60 * 1000;
+const HISTORY_CACHE_MAX_ENTRIES = 40;
 const PRICE_COLUMNS = "TRADEDATE,CLOSE,LEGALCLOSEPRICE,WAPRICE";
 const INAV_COLUMNS = "TRADEDATE,CLOSE";
 const SECID_RE = /^[A-Z0-9]{1,12}$/;
@@ -185,6 +186,6 @@ export async function loadBpifHistory(
       inav: inav.points,
       benchmark,
     } satisfies BpifHistoryResponse;
-  }, refresh, HISTORY_TTL_MS);
+  }, refresh, HISTORY_TTL_MS, HISTORY_CACHE_MAX_ENTRIES);
   return { ...loaded.data, stale: loaded.stale };
 }
