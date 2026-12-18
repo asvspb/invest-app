@@ -219,9 +219,10 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     return false;
   }
 
-  /** Shape under the cursor (drawings only, never the preview). */
+  /** Shape under the cursor (drawings only, never the preview). Topmost first: last drawn wins. */
   hitShape(x: number, y: number): string | null {
-    for (const visual of this.visuals) {
+    for (let i = this.visuals.length - 1; i >= 0; i -= 1) {
+      const visual = this.visuals[i]!;
       if (visual.id === "") continue;
       if (this.hitsShape(visual, this.shapesList.find((s) => s.id === visual.id), x, y)) return visual.id;
     }
