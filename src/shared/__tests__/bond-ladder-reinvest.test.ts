@@ -12,6 +12,8 @@ function mkBond(secid: string, matDate: string, dates: string[], valueRub = 70):
     boardId: "TQOB",
     faceValue: 1000,
     bondType: null,
+    faceUnit: "RUB",
+    currencyId: "SUR",
     lotSize: 1,
     pricePercent: 100,
     priceSource: "LAST",

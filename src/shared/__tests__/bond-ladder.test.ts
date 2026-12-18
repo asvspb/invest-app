@@ -11,6 +11,8 @@ function bond(overrides: Partial<BondIssDetails> = {}): BondIssDetails {
     boardId: "TQOB",
     faceValue: 1000,
     bondType: "Облигация с фиксированным (известным) купоном",
+    faceUnit: "RUB",
+    currencyId: "SUR",
     lotSize: 1,
     pricePercent: 100,
     priceSource: "LAST",

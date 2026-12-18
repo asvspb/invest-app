@@ -200,3 +200,62 @@ describe("parseBondDetails TD-60: NEXTCOUPON/COUPONVALUE", () => {
     expect(details?.nextCouponValue).toBeNull();
   });
 });
+
+describe("parseBondDetails FX: FACEUNIT/CURRENCYID/valueFx (RU000A105JT4)", () => {
+  const FX_SEC_COLUMNS = [
+    "SECID", "SHORTNAME", "SECNAME", "ISIN", "FACEVALUE", "MATDATE", "BOARDID",
+    "PREVPRICE", "PREVWAPRICE", "COUPONPERCENT", "COUPONPERIOD", "NEXTCOUPON", "COUPONVALUE",
+    "FACEUNIT", "CURRENCYID", "ACCRUEDINT", "BONDTYPE",
+  ];
+  function fxSec(overrides: Partial<Record<string, unknown>> = {}): unknown {
+    const base: Record<string, unknown> = {
+      SECID: "RU000A105JT4", SHORTNAME: "ГазКЗ-31Д", SECNAME: "Газпром капитал ЗО31-1-Д",
+      ISIN: "RU000A105JT4", FACEVALUE: 1000, MATDATE: "2031-07-14", BOARDID: "TQCB",
+      PREVPRICE: 77.5047, PREVWAPRICE: 77.2, COUPONPERCENT: 3.5, COUPONPERIOD: 184,
+      NEXTCOUPON: "2027-01-14", COUPONVALUE: 17.5, FACEUNIT: "USD", CURRENCYID: "SUR",
+      ACCRUEDINT: 1270.932152, BONDTYPE: "Валютная облигация",
+    };
+    const merged = { ...base, ...overrides };
+    return {
+      securities: {
+        columns: FX_SEC_COLUMNS,
+        data: [FX_SEC_COLUMNS.map((key) => merged[key])],
+      },
+      marketdata: { columns: ["LAST", "MARKETPRICE", "YIELD", "UPDATETIME"], data: [[77.5001, 77.4, 9.81, "18:40:00"]] },
+    };
+  }
+  const fxBondization = {
+    coupons: {
+      columns: ["coupondate", "value", "value_rub"],
+      data: [["2027-01-14", 17.5, 1457.49], ["2027-07-14", 17.5, null], ["2031-07-14", null, 1000]],
+    },
+    amortizations: { columns: ["amortdate", "facevalue", "value_rub"], data: [["2031-07-14", 1000, 83285.2]] },
+  };
+
+  it("USD-бумага: faceUnit=USD, currencyId=SUR, купоны с valueFx и value_rub", () => {
+    const details = parseBondDetails(fxSec(), fxBondization);
+    expect(details?.faceUnit).toBe("USD");
+    expect(details?.currencyId).toBe("SUR");
+    expect(details?.coupons).toEqual([
+      { date: "2027-01-14", valueRub: 1457.49, valueFx: 17.5 },
+      { date: "2027-07-14", valueRub: 0, valueFx: 17.5 },
+    ]);
+    expect(details?.hasUnknownCoupons).toBe(true);
+    expect(details?.accruedInt).toBeCloseTo(1270.932152, 4);
+  });
+
+  it("рублёвая ОФЗ: FACEUNIT=SUR → faceUnit=RUB, valueFx не заполняется", () => {
+    const fx = fxSec({ SECID: "SU26238RMFS4", FACEUNIT: "SUR", CURRENCYID: "SUR", COUPONVALUE: 62.13 });
+    const details = parseBondDetails(fx, fxBondization);
+    expect(details?.faceUnit).toBe("RUB");
+    expect(details?.currencyId).toBe("SUR");
+    expect(details?.coupons.every((c) => c.valueFx === undefined)).toBe(true);
+  });
+
+  it("CNY-бумага RU000A10BU23: faceUnit=CNY (из FACEUNIT, не CURRENCYID=SUR)", () => {
+    const fx = fxSec({ SECID: "RU000A10BU23", FACEUNIT: "CNY", CURRENCYID: "SUR" });
+    const details = parseBondDetails(fx, fxBondization);
+    expect(details?.faceUnit).toBe("CNY");
+    expect(details?.currencyId).toBe("SUR");
+  });
+});

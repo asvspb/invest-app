@@ -16,6 +16,8 @@ function syntheticBond(params: BondParamsV2): BondIssDetails {
     boardId: null,
     faceValue: params.faceValue,
     bondType: null,
+    faceUnit: "RUB",
+    currencyId: "SUR",
     lotSize: 1,
     pricePercent: params.buyPricePercent,
     priceSource: null,
