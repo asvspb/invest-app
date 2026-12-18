@@ -12,9 +12,12 @@ export const CHART_TICKER_STORAGE_KEY = "chart-ticker";
 export const CHART_SELECT_EVENT = "chart:select-ticker";
 
 const KNOWN_TICKERS = new Set(CHART_TICKER_GROUPS.flatMap((group) => group.items.map((item) => item.value)));
+/** Снятые с торгов бумаги: не восстанавливать из sessionStorage и старых ссылок (URKA — 13.12.2022). */
+const REMOVED_TICKERS = new Set<string>(["URKA.TQBR"]);
 
-/** Валиден ли тикер: известный из реестра или кастомный `<SECID>.TQBR`. */
+/** Валиден ли тикер: известный из реестра или кастомный `<SECID>.TQBR`, кроме снятых с торгов. */
 export function isValidChartTicker(ticker: string): boolean {
+  if (REMOVED_TICKERS.has(ticker)) return false;
   return KNOWN_TICKERS.has(ticker) || normalizeCustomTicker(ticker) !== null;
 }
 

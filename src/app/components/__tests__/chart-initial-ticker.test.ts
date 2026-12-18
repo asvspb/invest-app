@@ -29,4 +29,9 @@ describe("chart-initial-ticker: стартовый тикер «Графика»
     expect(isValidChartTicker("bad")).toBe(false);
     expect(isValidChartTicker("SBER.XXXX")).toBe(false);
   });
+
+  it("снятый с торгов URKA.TQBR не восстанавливается из sessionStorage → xauusd", () => {
+    expect(isValidChartTicker("URKA.TQBR")).toBe(false);
+    expect(resolveInitialTicker("URKA.TQBR", isValidChartTicker)).toBe("xauusd");
+  });
 });
