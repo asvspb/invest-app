@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { formatDecimal, formatRate } from "@shared/format";
+import { formatImpliedWeekDelta, impliedDeltaClass } from "@shared/implied-money-rate";
 import { useMarketSnapshot } from "./useMarketSnapshot";
 import SectorTrafficLight from "./SectorTrafficLight.vue";
 import SkeletonBlock from "./ui/SkeletonBlock.vue";
@@ -51,6 +53,21 @@ const tenorWord = (years: number): string => {
 
 const numText = (value: number | null): string =>
   value === null ? "—" : formatDecimal(value) + " %";
+
+/** Сводка недельной динамики implied-ставки по короткому концу (1 год), ответ В2 = 2б. */
+const oneYearRow = computed(() => moneyMarket.data?.items.find((row) => row.tenorYears === 1) ?? null);
+const weekDelta = computed(() => oneYearRow.value?.deltaWeekPct ?? null);
+const weekDeltaText = computed(() => formatImpliedWeekDelta(weekDelta.value, "pct"));
+const weekDeltaClass = computed(() => impliedDeltaClass(weekDelta.value));
+const weekDeltaTitle = computed(() => {
+  const row = oneYearRow.value;
+  if (!row || row.deltaWeekPct === null) return "Нет данных за прошлую неделю";
+  const prev = row.prevImpliedPercent === null ? "—" : formatDecimal(row.prevImpliedPercent) + " %";
+  const curr = row.impliedPercent === null ? "—" : formatDecimal(row.impliedPercent) + " %";
+  const pp = formatImpliedWeekDelta(row.deltaWeekPp, "pp");
+  const pct = formatImpliedWeekDelta(row.deltaWeekPct, "pct");
+  return `1 год · с ${row.prevDate ?? "—"} к ${moneyMarket.data?.asOf ?? "—"}: ${prev} → ${curr} (${pp} · ${pct})`;
+});
 </script>
 
 <template>
@@ -134,10 +151,15 @@ const numText = (value: number | null): string =>
       </section>
     </div>
 
+    <SectorTrafficLight />
+
     <section class="data-section">
       <div class="data-section-head">
         <h3>Денежный рынок: implied-ставка из КБД</h3>
-        <span v-if="moneyMarket.date" class="data-section-sub">КБД ЦБ · на {{ moneyMarket.date }}</span>
+        <span v-if="moneyMarket.data" class="data-section-sub">
+          КБД ЦБ · на {{ moneyMarket.date || "—" }} · 1 г. за неделю:
+          <span :class="weekDeltaClass" :title="weekDeltaTitle">{{ weekDeltaText }}</span>
+        </span>
       </div>
       <p class="data-section-sub">
         Оценка средней ставки денежного рынка на горизонт N = доходность ОФЗ (КБД) − премия за срок
@@ -168,7 +190,5 @@ const numText = (value: number | null): string =>
         </table>
       </div>
     </section>
-
-    <SectorTrafficLight />
   </div>
 </template>
