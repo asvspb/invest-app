@@ -12,7 +12,8 @@ import {
   type BondHistoryChartType, type BondHistoryRange, type BondHistoryResponse, type BondHistoryUnit,
 } from "@shared/bond-history";
 
-const HISTORY_TIMEOUT_MS = 25_000;
+/** Холодный бэкфилл на сервере до 25 с (HISTORY_TOTAL_TIMEOUT_MS) — клиент ждёт дольше. */
+const HISTORY_TIMEOUT_MS = 28_000;
 const LRU_LIMIT = 20;
 
 interface CacheEntry { response: BondHistoryResponse; ts: number }
