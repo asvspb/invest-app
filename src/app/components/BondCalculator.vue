@@ -9,6 +9,7 @@ import BondCouponEditor from "./BondCouponEditor.vue";
 import BondReinvestPanel from "./BondReinvestPanel.vue";
 import BondResultPanel from "./BondResultPanel.vue";
 import BondPortfolioHandoff from "./BondPortfolioHandoff.vue";
+import BondPriceHistoryCard from "./BondPriceHistoryCard.vue";
 import DateInput from "./DateInput.vue";
 import AppModal from "./ui/AppModal.vue";
 
@@ -259,6 +260,8 @@ onUnmounted(() => {
       </div>
     </div>
 
+    <BondPriceHistoryCard v-if="loadedBond" :bond="loadedBond" />
+
     <AppModal :open="isModalOpen && detailEvents.length > 0"
       title="Детали вычислений" @close="isModalOpen = false">
       <div class="events-scroll">
@@ -289,10 +292,8 @@ onUnmounted(() => {
 
 <style scoped>
 .link-btn { border: none; background: none; color: var(--color-primary); cursor: pointer; text-decoration: underline; padding: 0; }
-.generate-btn { margin-top: 0.25rem; }
 .bond-warnings { margin: 0.75rem 0; padding-left: 1.1rem; color: var(--color-warning); font-size: 0.85rem; }
-.events-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-.events-scroll table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-.events-scroll th, .events-scroll td { padding: 0.4rem 0.5rem; text-align: right; border-bottom: 1px solid var(--color-divider); white-space: nowrap; }
-.events-scroll th:first-child, .events-scroll td:first-child, .events-scroll th:nth-child(2), .events-scroll td:nth-child(2) { text-align: left; }
+.generate-btn { margin-top: 0.25rem; }
+.events-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; } .events-scroll table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.events-scroll th, .events-scroll td { padding: 0.4rem 0.5rem; text-align: right; border-bottom: 1px solid var(--color-divider); white-space: nowrap; } .events-scroll td:first-child, .events-scroll th:nth-child(2), .events-scroll td:nth-child(2) { text-align: left; }
 </style>
