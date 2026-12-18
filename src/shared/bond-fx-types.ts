@@ -58,6 +58,20 @@ export const BOND_FX_UI_TEXT = {
   TAX_REVAL_COL: "НДФЛ (переоц.)",
   WARN_LDV_SHORT: "ЛДВ не применяется: срок владения меньше 3 полных календарных лет — расчёт по обычному НДФЛ.",
   WARN_IIS3_SHORT: "Срок бумаги меньше 5 лет — льгота ИИС-3 сохранится, если сам счёт ИИС-3 не закрывать раньше 5 лет.",
+  ERR_RATE_BUY: "Укажите курс покупки (₽ за единицу валюты)",
+  ERR_RATE_SELL: "Укажите прогноз курса продажи",
+  ERR_EMPTY: "Расчёт ещё не выполнен",
+  ERR_EMPTY_HINT: "Заполните параметры слева, чтобы увидеть расчёт.",
+  DETAILS_TITLE: "Детали вычислений",
+  COL_INDEX: "№",
+  COL_EVENT: "Событие",
+  COL_DATE: "Дата",
+  COL_RATE: "Курс",
+  COL_FX: "Валюта",
+  COL_AMOUNT_RUB: "Сумма, ₽",
+  COL_CUMULATIVE: "Накоплено, ₽",
+  DETAILS_OPEN: "Детали расчёта",
+  LADDER_DISABLED_TITLE: "Лестница поддерживает только рублёвые облигации",
 } as const;
 
 export type FxBondTaxMode = "regular" | "ldv" | "iis3" | "none";

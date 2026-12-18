@@ -1,20 +1,23 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { formatDecimal } from "@shared/format";
 import { activateTab } from "../../ui/tabs";
 import { showToast } from "../../ui/toast";
+import { BOND_FX_UI_TEXT } from "@shared/bond-fx";
 import { useBondCalculator } from "./useBondCalculator";
 import BondAutoloadBar from "./BondAutoloadBar.vue";
 import BondCouponEditor from "./BondCouponEditor.vue";
 import BondReinvestPanel from "./BondReinvestPanel.vue";
 import BondResultPanel from "./BondResultPanel.vue";
+import BondFxControls from "./BondFxControls.vue";
+import BondFxResultPanel from "./BondFxResultPanel.vue";
 import BondPortfolioHandoff from "./BondPortfolioHandoff.vue";
 import BondPriceHistoryCard from "./BondPriceHistoryCard.vue";
+import BondDetailsModal from "./BondDetailsModal.vue";
+import BondInfoCard from "./BondInfoCard.vue";
 import DateInput from "./DateInput.vue";
-import AppModal from "./ui/AppModal.vue";
+import { buildFxDetailRows, buildRubDetailRows } from "./bond-detail-rows";
 
 const DEBOUNCE_MS = 150;
-
 const {
   quantity, faceValue, buyPricePercent, sellPricePercent, buyDate, sellDate,
   coupons, couponRate, couponsPerYear, buyNkd, sellNkd, brokerCommissionPercent, noTax,
@@ -26,55 +29,40 @@ const {
   onAmountInput, onDecimalInput, searchBonds, loadBond, clearAutoload,
   addCoupon, removeCoupon, generateCoupons,
   isUnsupportedCurrency, assetClassLabel,
+  fx, isFxMode, currencyLabel, settlementLabel,
   calculate, recalculateSilent, openDetails, addToLadder, reset,
 } = useBondCalculator();
+const {
+  buyFxRate, sellFxRate, taxMode, fxRateDate, isLoadingFxRate, fxRateError, nkdNote,
+  fxResult, fxScenarios, cbrButton,
+} = fx;
 
 const ladderMessage = ref("");
+const unitLabel = computed(() => (isFxMode.value ? currencyLabel.value : "₽"));
 
-const offerTypeLabel = computed(() => {
-  const b = loadedBond.value;
-  if (!b) return "—";
-  if (b.offerDate) return `Оферта (${b.offerDate})`;
-  return "Нет";
-});
-
-const detailEvents = computed(() => {
-  const value = result.value;
-  if (!value) return [];
-  return value.reinvest && value.reinvest.events.length > 0 ? value.reinvest.events : value.events;
-});
+const detailRows = computed(() =>
+  (isFxMode.value ? buildFxDetailRows(fxResult.value) : buildRubDetailRows(result.value)));
 
 function onAddToLadder(): void {
   const status = addToLadder();
-  if (status === "added") {
-    ladderMessage.value = "Добавлено в лестницу";
-    showToast("Добавлено в лестницу", "success");
-  } else if (status === "updated") {
-    ladderMessage.value = "Позиция обновлена";
-    showToast("Позиция обновлена", "success");
-  }
+  if (status === "added") { ladderMessage.value = "Добавлено в лестницу"; showToast("Добавлено в лестницу", "success"); }
+  else if (status === "updated") { ladderMessage.value = "Позиция обновлена"; showToast("Позиция обновлена", "success"); }
 }
 
-/** A single search hit is almost always the intended bond — load it immediately. */
 async function onSearch(): Promise<void> {
   await searchBonds();
   const only = candidates.value[0];
-  if (candidates.value.length === 1 && only !== undefined) {
-    await loadBond(only.secid);
-  }
+  if (candidates.value.length === 1 && only !== undefined) await loadBond(only.secid);
 }
 
-function openLadder(): void {
-  activateTab("ladder");
-}
+function openLadder(): void { activateTab("ladder"); }
 
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-
 onMounted(() => {
   watch(
     [quantity, faceValue, buyPricePercent, sellPricePercent, buyDate, sellDate, coupons,
       couponRate, couponsPerYear, buyNkd, sellNkd, brokerCommissionPercent, noTax,
-      reinvestMode, reinvestRatePercent, yieldShiftPp],
+      reinvestMode, reinvestRatePercent, yieldShiftPp, buyFxRate, sellFxRate, taxMode],
     () => {
       if (debounceTimer !== null) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(recalculateSilent, DEBOUNCE_MS);
@@ -82,16 +70,12 @@ onMounted(() => {
     { deep: true },
   );
 });
-
-onUnmounted(() => {
-  if (debounceTimer !== null) clearTimeout(debounceTimer);
-});
+onUnmounted(() => { if (debounceTimer !== null) clearTimeout(debounceTimer); });
 </script>
 
 <template>
   <div class="calculator-container">
     <h2 class="calculator-title">Калькулятор облигаций</h2>
-
     <BondAutoloadBar
       :search-query="searchQuery" :candidates="candidates" :is-searching="isSearching"
       :is-loading-details="isLoadingDetails" :autoload-error="autoloadError" :loaded-bond="loadedBond"
@@ -100,7 +84,6 @@ onUnmounted(() => {
       @clear="clearAutoload" @confirm-overwrite="confirmOverwriteAll"
       @keep-coupons="confirmKeepCoupons" @cancel-overwrite="cancelBondOverwrite"
     />
-
     <div class="calc-layout">
       <div class="calc-form">
         <form @submit.prevent>
@@ -110,36 +93,30 @@ onUnmounted(() => {
               <div class="input-unit" data-unit="шт.">
                 <!-- v-model на number-инпуте приводит ref к числу (looseToNumber), а
                      парсеры ждут строку — пересчёт падал на str.replace (15.12.2026). -->
-                <input id="bond-quantity" type="number" class="form-control" min="1" step="1"
-                  :value="quantity" @input="quantity = String($event.target.value)">
+                <input id="bond-quantity" type="number" class="form-control" min="1" step="1" :value="quantity" @input="quantity = String($event.target.value)">
               </div>
             </div>
             <div class="form-group col-md-6">
               <label for="bond-face">Номинал</label>
-              <div class="input-unit" data-unit="₽">
-                <input id="bond-face" type="text" class="form-control" inputmode="numeric"
-                  :value="faceValue" @input="faceValue = onAmountInput($event)">
+              <div class="input-unit" :data-unit="unitLabel">
+                <input id="bond-face" type="text" class="form-control" inputmode="numeric" :value="faceValue" @input="faceValue = onAmountInput($event)">
               </div>
             </div>
           </div>
-
           <div class="form-row">
             <div class="form-group col-md-6">
               <label for="bond-buy-price">Цена покупки</label>
               <div class="input-unit" data-unit="% ном.">
-                <input id="bond-buy-price" type="text" class="form-control" inputmode="decimal"
-                  :value="buyPricePercent" @input="buyPricePercent = onDecimalInput($event)">
+                <input id="bond-buy-price" type="text" class="form-control" inputmode="decimal" :value="buyPricePercent" @input="buyPricePercent = onDecimalInput($event)">
               </div>
             </div>
             <div class="form-group col-md-6">
               <label for="bond-sell-price">Цена продажи</label>
               <div class="input-unit" data-unit="% ном.">
-                <input id="bond-sell-price" type="text" class="form-control" inputmode="decimal"
-                  :value="sellPricePercent" @input="sellPricePercent = onDecimalInput($event)">
+                <input id="bond-sell-price" type="text" class="form-control" inputmode="decimal" :value="sellPricePercent" @input="sellPricePercent = onDecimalInput($event)">
               </div>
             </div>
           </div>
-
           <div class="form-row">
             <div class="form-group col-md-6">
               <label for="bond-buy-date">Дата покупки</label>
@@ -150,13 +127,11 @@ onUnmounted(() => {
               <DateInput id="bond-sell-date" v-model="sellDate" />
             </div>
           </div>
-
           <div class="form-row">
             <div class="form-group col-md-6">
               <label for="bond-coupon">Ставка купона</label>
               <div class="input-unit" data-unit="%">
-                <input id="bond-coupon" type="text" class="form-control" inputmode="decimal"
-                  :value="couponRate" @input="couponRate = onDecimalInput($event)">
+                <input id="bond-coupon" type="text" class="form-control" inputmode="decimal" :value="couponRate" @input="couponRate = onDecimalInput($event)">
               </div>
             </div>
             <div class="form-group col-md-6">
@@ -169,29 +144,23 @@ onUnmounted(() => {
               </select>
             </div>
           </div>
-
-          <button type="button" class="btn btn-secondary generate-btn"
-            :disabled="!canGenerate" @click="generateCoupons">
+          <button type="button" class="btn btn-secondary generate-btn" :disabled="!canGenerate" @click="generateCoupons">
             Сгенерировать купоны по ставке
           </button>
           <p class="field-hint">{{ loadedBond === null ? "Ручной режим — график генерируется по ставке." : canGenerate ? BOND_COUPON_UI_TEXT.ISS_ESTIMATE_HINT : BOND_COUPON_UI_TEXT.ISS_LOCKED_HINT }}</p>
-
-          <BondCouponEditor v-model="coupons" :min-date="buyDate"
-            @add="addCoupon" @remove="removeCoupon" />
-
+          <BondCouponEditor v-model="coupons" :min-date="buyDate" :currency-label="isFxMode ? currencyLabel : undefined"
+            :use-fx-field="isFxMode" @add="addCoupon" @remove="removeCoupon" />
           <div class="form-row">
             <div class="form-group col-md-6">
-              <label for="bond-buy-nkd">НКД при покупке</label>
-              <div class="input-unit" data-unit="₽">
-                <input id="bond-buy-nkd" type="text" class="form-control" inputmode="decimal"
-                  :value="buyNkd" @input="buyNkd = onDecimalInput($event)">
+              <label for="bond-buy-nkd">НКД при покупке<template v-if="isFxMode">, {{ currencyLabel }}</template></label>
+              <div class="input-unit" :data-unit="unitLabel">
+                <input id="bond-buy-nkd" type="text" class="form-control" inputmode="decimal" :value="buyNkd" @input="buyNkd = onDecimalInput($event)">
               </div>
             </div>
             <div class="form-group col-md-6">
-              <label for="bond-sell-nkd">НКД при продаже</label>
-              <div class="input-unit" data-unit="₽">
-                <input id="bond-sell-nkd" type="text" class="form-control" inputmode="decimal"
-                  :value="sellNkd" @input="sellNkd = onDecimalInput($event)">
+              <label for="bond-sell-nkd">НКД при продаже<template v-if="isFxMode">, {{ currencyLabel }}</template></label>
+              <div class="input-unit" :data-unit="unitLabel">
+                <input id="bond-sell-nkd" type="text" class="form-control" inputmode="decimal" :value="sellNkd" @input="sellNkd = onDecimalInput($event)">
               </div>
             </div>
           </div>
@@ -200,40 +169,39 @@ onUnmounted(() => {
             <label for="bond-commission">Комиссия брокера</label>
             <div class="input-unit" data-unit="%">
               <input id="bond-commission" type="text" class="form-control" inputmode="decimal"
-                :value="brokerCommissionPercent"
-                @input="brokerCommissionPercent = onDecimalInput($event)">
+                :value="brokerCommissionPercent" @input="brokerCommissionPercent = onDecimalInput($event)">
             </div>
           </div>
 
-          <div class="calc-checks">
-            <div class="form-check">
-              <input id="bond-no-tax" type="checkbox" class="form-check-input" v-model="noTax">
-              <label class="form-check-label" for="bond-no-tax">Без налога (НДФЛ)</label>
-            </div>
-          </div>
+          <BondFxControls v-if="isFxMode" :currency-label="currencyLabel" :settlement-label="settlementLabel"
+            :buy-fx-rate="buyFxRate" :sell-fx-rate="sellFxRate" :tax-mode="taxMode" :rate-date="fxRateDate"
+            :loading-rate="isLoadingFxRate" :rate-error="fxRateError" :nkd-note="nkdNote"
+            @update:buy-fx-rate="buyFxRate = $event" @update:sell-fx-rate="sellFxRate = $event"
+            @update:tax-mode="taxMode = $event" @load-cbr="cbrButton" />
 
-          <BondReinvestPanel
-            variant="bond"
-            :mode="reinvestMode"
-            :rate-percent="reinvestRatePercent"
-            :yield-shift-pp="yieldShiftPp"
-            :no-tax="noTax"
-            @update:mode="reinvestMode = $event"
-            @update:rate-percent="reinvestRatePercent = $event"
-            @update:yield-shift-pp="yieldShiftPp = $event"
-            @preset-shift="setYieldShiftPreset"
-          />
+          <template v-if="!isFxMode">
+            <div class="calc-checks">
+              <div class="form-check">
+                <input id="bond-no-tax" type="checkbox" class="form-check-input" v-model="noTax">
+                <label class="form-check-label" for="bond-no-tax">Без налога (НДФЛ)</label>
+              </div>
+            </div>
+            <BondReinvestPanel variant="bond" :mode="reinvestMode" :rate-percent="reinvestRatePercent"
+              :yield-shift-pp="yieldShiftPp" :no-tax="noTax" @update:mode="reinvestMode = $event"
+              @update:rate-percent="reinvestRatePercent = $event" @update:yield-shift-pp="yieldShiftPp = $event"
+              @preset-shift="setYieldShiftPreset" />
+          </template>
 
           <ul v-if="warnings.length > 0" class="bond-warnings">
             <li v-for="warning in warnings" :key="warning">{{ warning }}</li>
           </ul>
 
-          <p v-if="reinvestError" class="form-error" role="alert">{{ reinvestError }}</p>
+          <p v-if="reinvestError && !isFxMode" class="form-error" role="alert">{{ reinvestError }}</p>
           <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>
 
           <div class="button-group">
             <button type="button" class="btn btn-primary" :disabled="isUnsupportedCurrency" @click="calculate">Рассчитать</button>
-            <button type="button" class="btn btn-secondary" @click="onAddToLadder">
+            <button type="button" class="btn btn-secondary" :disabled="isUnsupportedCurrency || isFxMode" :title="isFxMode ? BOND_FX_UI_TEXT.LADDER_DISABLED_TITLE : undefined" @click="onAddToLadder">
               Добавить в лестницу
             </button>
             <button type="button" class="btn btn-secondary" @click="reset">Очистить</button>
@@ -243,50 +211,19 @@ onUnmounted(() => {
       </div>
 
       <div class="calc-result">
-        <div v-if="loadedBond" class="card" style="padding: 0.75rem 1rem; margin-bottom: 0.75rem; font-size: 0.85rem;">
-          <div><strong>Имя облигации:</strong> {{ loadedBond.name || loadedBond.shortName }}</div>
-          <div><strong>Кредитный рейтинг:</strong> —</div>
-          <div><strong>Тип облигации:</strong> {{ loadedBond.bondType ?? "—" }}</div>
-          <div><strong>Сектор:</strong> {{ assetClassLabel || "—" }}</div>
-          <div><strong>Тип оферты:</strong> {{ offerTypeLabel }}</div>
-          <p v-if="isUnsupportedCurrency" class="form-error" role="alert" style="margin-top: 0.4rem;">
-            Замещающая / валютная облигация: расчёт в рублёвом калькуляторе недоступен.
-          </p>
-        </div>
-        <BondResultPanel :result="result" @open-details="openDetails" />
-        <BondPortfolioHandoff v-if="loadedBond && result" :bond="loadedBond"
-          :quantity="Number(quantity)" :price-percent="Number(buyPricePercent)"
-          :buy-date="buyDate" />
+        <BondInfoCard v-if="loadedBond" :bond="loadedBond" :asset-class-label="assetClassLabel"
+          :unsupported="isUnsupportedCurrency" />
+        <BondFxResultPanel v-if="isFxMode" :result="fxResult" :scenarios="fxScenarios" @open-details="openDetails" />
+        <BondResultPanel v-else :result="result" @open-details="openDetails" />
+        <BondPortfolioHandoff v-if="loadedBond && result && !isFxMode" :bond="loadedBond"
+          :quantity="Number(quantity)" :price-percent="Number(buyPricePercent)" :buy-date="buyDate" />
       </div>
     </div>
 
     <BondPriceHistoryCard v-if="loadedBond" :bond="loadedBond" />
 
-    <AppModal :open="isModalOpen && detailEvents.length > 0"
-      title="Детали вычислений" @close="isModalOpen = false">
-      <div class="events-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>№</th>
-              <th>Событие</th>
-              <th>Дата</th>
-              <th>Сумма, ₽</th>
-              <th>Накоплено, ₽</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="event in detailEvents" :key="event.index">
-              <td>{{ event.index }}</td>
-              <td>{{ event.label }}</td>
-              <td>{{ event.date }}</td>
-              <td>{{ formatDecimal(event.amount) }}</td>
-              <td>{{ formatDecimal(event.cumulativeCashflow) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </AppModal>
+    <BondDetailsModal :open="isModalOpen" :rows="detailRows" :is-fx="isFxMode"
+      :currency-label="currencyLabel" @close="isModalOpen = false" />
   </div>
 </template>
 
@@ -294,6 +231,4 @@ onUnmounted(() => {
 .link-btn { border: none; background: none; color: var(--color-primary); cursor: pointer; text-decoration: underline; padding: 0; }
 .bond-warnings { margin: 0.75rem 0; padding-left: 1.1rem; color: var(--color-warning); font-size: 0.85rem; }
 .generate-btn { margin-top: 0.25rem; }
-.events-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; } .events-scroll table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-.events-scroll th, .events-scroll td { padding: 0.4rem 0.5rem; text-align: right; border-bottom: 1px solid var(--color-divider); white-space: nowrap; } .events-scroll td:first-child, .events-scroll th:nth-child(2), .events-scroll td:nth-child(2) { text-align: left; }
 </style>

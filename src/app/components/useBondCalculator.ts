@@ -11,45 +11,31 @@ import {
   generateCouponSchedule, generateEstimatedCoupons,
 } from "@shared/bond-schedule";
 import { validateBondForm } from "@shared/bond-form-validate";
-import { addYearsIso } from "@shared/bond-dates";
+import { addYearsIso, parseDecimalInput } from "@shared/bond-dates";
 import type { BondCouponItem, BondIssDetails } from "@shared/types";
 import { couponsPerYearFromPeriod } from "@shared/bond-moex";
-import { formatInputNumber, formatNumber, parseFormattedNumber } from "@shared/format";
-import { parseDecimalInput } from "@shared/bond-dates";
+import { formatNumber, parseFormattedNumber } from "@shared/format";
+import { isFxBond, isRubSettlementCurrency } from "@shared/bond-fx";
 import { useBondAutoload } from "./useBondAutoload";
 import { useBondReinvestForm } from "./useBondReinvestForm";
 import { useBondLadderStore } from "../bond-ladder-store";
 import { buildManualRungDraft } from "./bond-manual-draft";
-
-const DEFAULTS = {
-  quantity: "10000",
-  faceValue: "1 000",
-  buyPricePercent: "100",
-  sellPricePercent: "100",
-  couponRate: "16",
-  couponsPerYear: 2,
-  buyNkd: "0",
-  sellNkd: "0",
-  brokerCommissionPercent: "0.3",
-} as const;
-
-function todayIso(): string {
-  return new Date().toLocaleDateString("sv-SE");
-}
+import { BOND_FORM_DEFAULTS, onAmountInput, onDecimalInput, todayIso } from "./bond-form-inputs";
+import { useBondFxState } from "./useBondFxState";
 
 export function useBondCalculator() {
-  const quantity = ref<string>(DEFAULTS.quantity);
-  const faceValue = ref<string>(DEFAULTS.faceValue);
-  const buyPricePercent = ref<string>(DEFAULTS.buyPricePercent);
-  const sellPricePercent = ref<string>(DEFAULTS.sellPricePercent);
+  const quantity = ref<string>(BOND_FORM_DEFAULTS.quantity);
+  const faceValue = ref<string>(BOND_FORM_DEFAULTS.faceValue);
+  const buyPricePercent = ref<string>(BOND_FORM_DEFAULTS.buyPricePercent);
+  const sellPricePercent = ref<string>(BOND_FORM_DEFAULTS.sellPricePercent);
   const buyDate = ref<string>(todayIso());
   const sellDate = ref<string>(addYearsIso(todayIso(), 1));
   const coupons = ref<BondCouponItem[]>([]);
-  const couponRate = ref<string>(DEFAULTS.couponRate);
-  const couponsPerYear = ref<number>(DEFAULTS.couponsPerYear);
-  const buyNkd = ref<string>(DEFAULTS.buyNkd);
-  const sellNkd = ref<string>(DEFAULTS.sellNkd);
-  const brokerCommissionPercent = ref<string>(DEFAULTS.brokerCommissionPercent);
+  const couponRate = ref<string>(BOND_FORM_DEFAULTS.couponRate);
+  const couponsPerYear = ref<number>(BOND_FORM_DEFAULTS.couponsPerYear);
+  const buyNkd = ref<string>(BOND_FORM_DEFAULTS.buyNkd);
+  const sellNkd = ref<string>(BOND_FORM_DEFAULTS.sellNkd);
+  const brokerCommissionPercent = ref<string>(BOND_FORM_DEFAULTS.brokerCommissionPercent);
   const noTax = ref(false);
 
   const errorMessage = ref("");
@@ -64,6 +50,11 @@ export function useBondCalculator() {
   } = useBondReinvestForm("bond");
   const { searchQuery, candidates, isSearching, isLoadingDetails, autoloadError, loadedBond,
     isStale, searchBonds, selectBond, clearAutoload } = autoload;
+  const fx = useBondFxState({
+    quantity, faceValue, buyPricePercent, sellPricePercent, buyDate, sellDate,
+    buyNkd, sellNkd, brokerCommissionPercent, coupons, loadedBond,
+  });
+  const { isFxMode, currencyLabel, settlementLabel } = fx;
 
   const canGenerate = computed((): boolean =>
     canGenerateCoupons(loadedBond.value, buyDate.value, sellDate.value));
@@ -86,17 +77,12 @@ export function useBondCalculator() {
     canGenerate: canGenerate.value,
   }));
 
-  const isUnsupportedCurrency = computed(() => {
-    const bond = loadedBond.value;
-    if (!bond) return false;
-    if (bond.boardId === "TQOY") return true;
-    return !!bond.faceUnit && bond.faceUnit !== "SUR" && bond.faceUnit !== "RUB";
-  });
+  const isUnsupportedCurrency = computed(() => loadedBond.value?.boardId === "TQOY");
 
   const assetClassLabel = computed(() => {
     const bond = loadedBond.value;
     if (!bond) return "";
-    if (isUnsupportedCurrency.value) return `Замещающая (${bond.faceUnit ?? "валюта"})`;
+    if (isFxBond(bond.faceUnit)) return `Замещающая (${bond.faceUnit})`;
     return bond.boardId === "TQOB" ? "ОФЗ" : "Корпоративная (RUB)";
   });
 
@@ -106,7 +92,11 @@ export function useBondCalculator() {
     faceValue.value = formatNumber(bond.faceValue);
     if (bond.pricePercent !== null) buyPricePercent.value = String(bond.pricePercent);
     if (bond.matDate !== null && bond.matDate > buyDate.value) sellDate.value = bond.matDate;
-    if (bond.accruedInt > 0 && buyDate.value === todayIso()) buyNkd.value = String(bond.accruedInt);
+    const isToday = buyDate.value === todayIso();
+    if (bond.accruedInt > 0 && isToday) {
+      const rawRub = isFxBond(bond.faceUnit) && isRubSettlementCurrency(bond.currencyId);
+      buyNkd.value = rawRub ? "0" : String(bond.accruedInt);
+    }
     if (bond.couponPercent !== null && bond.couponPercent > 0) couponRate.value = String(bond.couponPercent);
     const perYear = couponsPerYearFromPeriod(bond.couponPeriodDays);
     if (perYear !== null) couponsPerYear.value = perYear;
@@ -115,6 +105,7 @@ export function useBondCalculator() {
       estimatedCouponsActive.value = false;
       hasCustomCoupons.value = false;
     }
+    fx.onBondApplied(bond, isToday);
   }
 
   async function loadBond(secid: string): Promise<void> {
@@ -148,21 +139,6 @@ export function useBondCalculator() {
     pendingBondOverwrite.value = null;
   }
 
-  function onAmountInput(event: Event): string {
-    const input = event.target as HTMLInputElement;
-    formatInputNumber(input);
-    return input.value;
-  }
-
-  function onDecimalInput(event: Event): string {
-    const input = event.target as HTMLInputElement;
-    let value = input.value.replace(",", ".").replace(/[^\d.]/g, "");
-    const parts = value.split(".");
-    if (parts.length > 2) value = parts[0] + "." + parts.slice(1).join("");
-    input.value = value;
-    return value;
-  }
-
   function addCoupon(): void {
     coupons.value = [...coupons.value, { date: sellDate.value, valueRub: 0 }];
     hasCustomCoupons.value = true;
@@ -182,14 +158,14 @@ export function useBondCalculator() {
   function generateCoupons(): void {
     if (!canGenerate.value) return;
     const bond = loadedBond.value;
-    if (bond === null) {
-      coupons.value = generateCouponSchedule(
-        parseFormattedNumber(faceValue.value),
-        parseDecimalInput(couponRate.value),
-        Number(couponsPerYear.value),
-        buyDate.value,
-        sellDate.value,
+    if (bond === null || isFxMode.value) {
+      const schedule = generateCouponSchedule(
+        parseFormattedNumber(faceValue.value), parseDecimalInput(couponRate.value),
+        Number(couponsPerYear.value), buyDate.value, sellDate.value,
       );
+      coupons.value = isFxMode.value
+        ? schedule.map((coupon) => ({ ...coupon, valueFx: coupon.valueRub })) : schedule;
+      if (isFxMode.value) { hasCustomCoupons.value = true; estimatedCouponsActive.value = false; }
       return;
     }
     // TD-60: база — неизменяемый график ISS; расчётные купоны достраиваются после факта.
@@ -226,6 +202,12 @@ export function useBondCalculator() {
   }
 
   function calculate(): void {
+    if (isFxMode.value) {
+      const error = fx.calculateFxFromForm();
+      errorMessage.value = error ?? "";
+      result.value = null;
+      return;
+    }
     const params = validate(true);
     if (params === null) return;
     errorMessage.value = "";
@@ -234,35 +216,43 @@ export function useBondCalculator() {
 
   /** Тихий автопересчёт при вводе: валидно → результат, иначе без красной ошибки. */
   function recalculateSilent(): void {
+    if (isFxMode.value) {
+      if (fx.calculateFxFromForm() === null) errorMessage.value = "";
+      result.value = null;
+      return;
+    }
     const params = validate(false);
     result.value = params === null ? null : calculateBondV2(params);
     if (params !== null) errorMessage.value = "";
   }
 
   function openDetails(): void {
-    isModalOpen.value = result.value !== null && result.value.events.length > 0;
+    isModalOpen.value = isFxMode.value
+      ? fx.fxResult.value !== null && fx.fxResult.value.events.length > 0
+      : result.value !== null && result.value.events.length > 0;
   }
 
   /** Hand the current position to the ladder tab via the shared store. */
   function addToLadder(): "added" | "updated" | null {
+    if (isFxMode.value) return null;
     const params = validate(true);
     if (params === null) return null;
     return upsertManualRung(buildManualRungDraft(loadedBond.value, params));
   }
 
   function reset(): void {
-    quantity.value = DEFAULTS.quantity;
-    faceValue.value = DEFAULTS.faceValue;
-    buyPricePercent.value = DEFAULTS.buyPricePercent;
-    sellPricePercent.value = DEFAULTS.sellPricePercent;
+    quantity.value = BOND_FORM_DEFAULTS.quantity;
+    faceValue.value = BOND_FORM_DEFAULTS.faceValue;
+    buyPricePercent.value = BOND_FORM_DEFAULTS.buyPricePercent;
+    sellPricePercent.value = BOND_FORM_DEFAULTS.sellPricePercent;
     buyDate.value = todayIso();
     sellDate.value = addYearsIso(todayIso(), 1);
     coupons.value = [];
-    couponRate.value = DEFAULTS.couponRate;
-    couponsPerYear.value = DEFAULTS.couponsPerYear;
-    buyNkd.value = DEFAULTS.buyNkd;
-    sellNkd.value = DEFAULTS.sellNkd;
-    brokerCommissionPercent.value = DEFAULTS.brokerCommissionPercent;
+    couponRate.value = BOND_FORM_DEFAULTS.couponRate;
+    couponsPerYear.value = BOND_FORM_DEFAULTS.couponsPerYear;
+    buyNkd.value = BOND_FORM_DEFAULTS.buyNkd;
+    sellNkd.value = BOND_FORM_DEFAULTS.sellNkd;
+    brokerCommissionPercent.value = BOND_FORM_DEFAULTS.brokerCommissionPercent;
     noTax.value = false;
     resetReinvest();
     errorMessage.value = "";
@@ -271,6 +261,7 @@ export function useBondCalculator() {
     hasCustomCoupons.value = false;
     estimatedCouponsActive.value = false;
     pendingBondOverwrite.value = null;
+    fx.resetFx();
     clearAutoload();
   }
 
@@ -281,7 +272,6 @@ export function useBondCalculator() {
 
   onMounted(() => window.addEventListener("bond:open", onOpenBondEvent));
   onUnmounted(() => window.removeEventListener("bond:open", onOpenBondEvent));
-
   return {
     quantity, faceValue, buyPricePercent, sellPricePercent, buyDate, sellDate,
     coupons, couponRate, couponsPerYear, buyNkd, sellNkd, brokerCommissionPercent, noTax,
@@ -293,7 +283,7 @@ export function useBondCalculator() {
     canGenerate, estimatedCouponsActive, hasCustomCoupons, BOND_COUPON_UI_TEXT,
     pendingBondOverwrite, isSameSecidPending,
     confirmOverwriteAll, confirmKeepCoupons, cancelBondOverwrite,
-    isUnsupportedCurrency, assetClassLabel,
+    isUnsupportedCurrency, assetClassLabel, fx, isFxMode, currencyLabel, settlementLabel,
     calculate, recalculateSilent, openDetails, addToLadder, reset,
   };
 }

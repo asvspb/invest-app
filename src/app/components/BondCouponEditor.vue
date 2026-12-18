@@ -8,6 +8,10 @@ const props = defineProps<{
   modelValue: BondCouponItem[];
   /** Hide coupons before this ISO date unless "show past" is enabled. */
   minDate?: string;
+  /** Currency label for the FX coupon field (₽ / USD / CNY). */
+  currencyLabel?: string;
+  /** FX bonds edit coupon.valueFx instead of coupon.valueRub. */
+  useFxField?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -37,14 +41,15 @@ function update(index: number, patch: Partial<BondCouponItem>): void {
 
 function onValue(index: number, event: Event): void {
   const value = Number((event.target as HTMLInputElement).value);
-  update(index, { valueRub: Number.isFinite(value) ? value : 0 });
+  const amount = Number.isFinite(value) ? value : 0;
+  update(index, props.useFxField ? { valueFx: amount } : { valueRub: amount });
 }
 </script>
 
 <template>
   <div class="coupon-editor">
     <div class="coupon-head">
-      <span>График купонов ({{ rows.length }} из {{ modelValue.length }})</span>
+      <span>График купонов ({{ rows.length }} из {{ modelValue.length }}<template v-if="props.currencyLabel">, {{ props.currencyLabel }}</template>)</span>
       <button type="button" class="coupon-btn" @click="$emit('add')">+ Купон</button>
     </div>
 
@@ -61,7 +66,8 @@ function onValue(index: number, event: Event): void {
       <DateInput :model-value="row.coupon.date"
         @update:model-value="update(row.index, { date: $event })" />
       <input type="number" class="form-control" step="0.01" min="0"
-        :value="row.coupon.valueRub" @input="onValue(row.index, $event)">
+        :value="props.useFxField ? (row.coupon.valueFx ?? 0) : row.coupon.valueRub"
+        @input="onValue(row.index, $event)">
       <button type="button" class="coupon-btn" @click="$emit('remove', row.index)">×</button>
     </div>
   </div>
