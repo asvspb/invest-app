@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { applyChartSchema } from "./chart-schema";
 import { applyPortfolioSchema } from "./portfolio-schema";
+import { applyBondHistorySchema } from "./bond-history-schema";
 
 const DATA_DIR = process.env.DATA_DIR ?? "data";
 const DB_PATH = path.join(DATA_DIR, "invest.db");
@@ -76,6 +77,7 @@ export function initDb(): void {
   db.exec(DDL);
   applyChartSchema(db);
   applyPortfolioSchema(db);
+  applyBondHistorySchema(db);
   console.info(`Forecast book DB ready: ${DB_PATH}`);
 }
 

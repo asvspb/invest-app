@@ -9,14 +9,14 @@
 |---|---|
 | Вкладки | 13 |
 | Корни `*-root` | 14 |
-| Модули `src/shared` | 120 |
-| Модули `server` | 73 |
+| Модули `src/shared` | 122 |
+| Модули `server` | 75 |
 | Vue SFC | 77 |
 | Композаблы | 33 |
 | CSS-файлы | 25 |
-| Таблицы SQLite | 15 |
-| API-маршруты | 53 |
-| Тест-файлы | 129 (shared 84, server 36, app 9) |
+| Таблицы SQLite | 16 |
+| API-маршруты | 54 |
+| Тест-файлы | 131 (shared 85, server 37, app 9) |
 
 ## Вкладки
 
@@ -38,6 +38,7 @@
 
 ## Таблицы SQLite
 
+- `bond_history_daily`
 - `chart_candles_daily`
 - `chart_dividends`
 - `chart_drawings`
@@ -63,6 +64,7 @@
 - `DELETE /api/sector/event`
 - `GET /api/auth/session`
 - `GET /api/bonds/:secid`
+- `GET /api/bonds/:secid/history`
 - `GET /api/bonds/board`
 - `GET /api/bonds/search`
 - `GET /api/cbr-key-rate`

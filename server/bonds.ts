@@ -5,6 +5,8 @@
 
 import type { Express, Request, Response } from "express";
 import { fetchWithTimeout, isRecord } from "./http";
+import { getDb } from "./db";
+import { BondHistoryUnavailableError, loadBondHistory } from "./bond-history";
 import { mergeBondizationPages, parseBondDetails, parseBondSearch } from "../src/shared/bond-moex";
 import { parseBondBoard, type BondBoardCandidate } from "../src/shared/bond-board";
 
@@ -18,6 +20,7 @@ const BOARD_TTL_MS = 15 * 60_000;
 const MIN_QUERY_LENGTH = 2;
 const MAX_QUERY_LENGTH = 100;
 const SECID_PATTERN = /^[A-Z0-9_-]{3,20}$/i;
+const BOARD_PATTERN = /^[A-Z0-9]{2,8}$/;
 const DEFAULT_MIN_LIQUIDITY = 1_000_000;
 const OFZ_MAX_LIST_LEVEL = 3;
 const CORP_MAX_LIST_LEVEL = 2;
@@ -190,6 +193,33 @@ export function registerBondRoutes(app: Express): void {
     } catch (err) {
       console.error("Bond search failed:", (err as Error).message);
       res.status(502).json({ error: "MOEX search unavailable" });
+    }
+  });
+
+  // Literal /history path must stay before /:secid (Express matches by length order too).
+  app.get("/api/bonds/:secid/history", async (req: Request, res: Response) => {
+    const secid = String(req.params.secid ?? "").toUpperCase();
+    if (!SECID_PATTERN.test(secid)) {
+      res.status(400).json({ error: "invalid secid" });
+      return;
+    }
+    const boardRaw = req.query.board;
+    const board = typeof boardRaw === "string" && boardRaw.trim() !== "" ? boardRaw.trim().toUpperCase() : null;
+    if (board !== null && !BOARD_PATTERN.test(board)) {
+      res.status(400).json({ error: "invalid board" });
+      return;
+    }
+    try {
+      const response = await loadBondHistory(getDb(), secid, board, req.query.refresh === "true");
+      res.json(response);
+    } catch (err) {
+      if (err instanceof BondHistoryUnavailableError) {
+        console.error(`Bond history unavailable (${secid}):`, err.message);
+        res.status(503).json({ error: "MOEX bond history unavailable", unavailable: true });
+        return;
+      }
+      console.error(`Bond history failed (${secid}):`, (err as Error).message);
+      res.status(503).json({ error: "MOEX bond history unavailable", unavailable: true });
     }
   });
 
