@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from "vue";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
-import {
-  CHART_TICKER_GROUPS,
-  CHART_TIMEFRAME_OPTIONS,
-  normalizeCustomTicker,
-} from "./chart-tickers";
+import { CHART_TIMEFRAME_OPTIONS, normalizeCustomTicker } from "./chart-tickers";
 import { liveQuoteSource } from "./chart-live-source";
 import ChartIndicatorsPopover from "./ChartIndicatorsPopover.vue";
+import ChartTickerSelect from "./ChartTickerSelect.vue";
 import type { SignalVerdict } from "./useChartIndicators";
 import type { ChartIndicatorFlags } from "./useChartIndicators";
 
@@ -154,14 +151,7 @@ const timerFace = computed((): { offset: number; handX: number; handY: number; f
 <template>
   <div class="tv-topbar">
     <div class="tv-left">
-      <select class="form-select tv-ticker" :value="ticker" aria-label="Инструмент"
-        @change="emit('update:ticker', ($event.target as HTMLSelectElement).value)">
-        <optgroup v-for="group in CHART_TICKER_GROUPS" :key="group.label" :label="group.label">
-          <option v-for="item in group.items" :key="item.value" :value="item.value">{{ item.label }}</option>
-        </optgroup>
-        <option v-if="!CHART_TICKER_GROUPS.some((g) => g.items.some((i) => i.value === ticker))"
-          :value="ticker">{{ ticker }}</option>
-      </select>
+      <ChartTickerSelect :model-value="ticker" @update:model-value="emit('update:ticker', $event)" />
       <form class="tv-custom" @submit.prevent="submitCustom">
         <input class="form-control tv-custom-input" v-model="custom" spellcheck="false" placeholder="SBER.TQBR"
           aria-label="Своя акция MOEX" @input="emit('update:customError', '')" />
