@@ -154,7 +154,9 @@ async function loadWithCache(
   const maxDate = cached[cached.length - 1]?.rateDate ?? null;
   const neededFrom = addDaysIso(fromDate, -CBR_FX_LOOKBACK_DAYS);
   const till = mskTodayIso(nowMs);
-  const needBackfill = minDate === null || minDate > neededFrom;
+  // Покрытие проверяем по fromDate: ЦБ не публикует курсы на выходные/праздники,
+  // поэтому minDate может быть > neededFrom даже при полном кеше (иначе пробивали TTL).
+  const needBackfill = minDate === null || minDate > fromDate;
   const fetchedAt = lastFetchedAt(db, currency);
   const stale = fetchedAt === null || nowMs - Date.parse(fetchedAt) >= CBR_FX_TTL_MS;
   const needIncremental = !needBackfill && maxDate !== null && maxDate < till && (refresh || stale);

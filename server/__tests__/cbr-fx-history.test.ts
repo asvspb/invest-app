@@ -14,8 +14,9 @@ function xml(...records: string[]): string {
   return `<Valute ID="R01235"><ValCurs>${records.join("")}</ValCurs></Valute>`;
 }
 
+// neededFrom = 17.11.2026 (выходной/праздник без записи) → первая запись ЦБ 19.11 ≤ fromDate 01.12.
 const MAIN_XML = xml(
-  record("17", "11", "2026", "1", "82,0000"),
+  record("19", "11", "2026", "1", "82,0000"),
   record("17", "12", "2026", "1", "83,2900"),
   record("16", "12", "2026", "10", "832,9000"),
   record("15", "12", "2026", "100", "8329,0000"),
@@ -44,7 +45,7 @@ beforeEach(() => {
 describe("cbr-fx-history: парсер XML_dynamic", () => {
   it("1. Nominal 1/10/100 → rate = Value/Nominal; сортировка по дате", () => {
     const rows = parseCbrDynamicXml(MAIN_XML);
-    expect(rows.map((r) => r.rateDate)).toEqual(["2026-11-17", "2026-12-15", "2026-12-16", "2026-12-17"]);
+    expect(rows.map((r) => r.rateDate)).toEqual(["2026-11-19", "2026-12-15", "2026-12-16", "2026-12-17"]);
     expect(rows[1]?.rate).toBeCloseTo(83.29, 6);
     expect(rows[1]?.rate).toBeCloseTo(83.29, 6);
     expect(rows[2]?.rate).toBeCloseTo(83.29, 6);
@@ -63,14 +64,14 @@ describe("cbr-fx-history: парсер XML_dynamic", () => {
 });
 
 describe("cbr-fx-history: SQLite-кеш", () => {
-  it("3. Первый прогрев: запрос XML_dynamic, запись строк; повтор — без сети", async () => {
+  it("3. Первый прогрев: запрос XML_dynamic, запись строк; повтор — без сети (даже если minDate > neededFrom)", async () => {
     const log: string[] = [];
     const rows = await loadCbrFxHistory(db, "USD", "2026-12-01", false, fakeFetch(MAIN_XML, log), () => NOW);
     expect(log).toHaveLength(1);
     expect(log[0]).toContain("date_req1=17/11/2026");
     expect(log[0]).toContain("date_req2=18/12/2026");
     expect(log[0]).toContain("VAL_NM_RQ=R01235");
-    expect(rows.map((r) => r.rateDate)).toEqual(["2026-11-17", "2026-12-15", "2026-12-16", "2026-12-17"]);
+    expect(rows.map((r) => r.rateDate)).toEqual(["2026-11-19", "2026-12-15", "2026-12-16", "2026-12-17"]);
     expect(rows[1]?.rate).toBeCloseTo(83.29, 6);
 
     const again = await loadCbrFxHistory(db, "USD", "2026-12-01", false, fakeFetch(MAIN_XML, log), () => NOW);
@@ -95,7 +96,7 @@ describe("cbr-fx-history: SQLite-кеш", () => {
     expect(log).toHaveLength(2);
     expect(log[1]).toContain("date_req1=18/12/2026");
     expect(log[1]).toContain("date_req2=19/12/2026");
-    expect(rows.map((r) => r.rateDate)).toEqual(["2026-11-17", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"]);
+    expect(rows.map((r) => r.rateDate)).toEqual(["2026-11-19", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"]);
   });
 
   it("6. Ошибка сети/HTTP: с кешем → кеш, без кеша → []", async () => {
