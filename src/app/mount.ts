@@ -1,8 +1,7 @@
 import { createApp } from "vue";
 import ToastHost from "./components/ui/ToastHost.vue";
 import BankCalculator from "./components/BankCalculator.vue";
-import BondCalculator from "./components/BondCalculator.vue";
-import BondLadder from "./components/BondLadder.vue";
+import BondsWorkspace from "./components/BondsWorkspace.vue";
 import RetailCalculator from "./components/RetailCalculator.vue";
 import CurrencyCalculator from "./components/CurrencyCalculator.vue";
 import MetalsCalculator from "./components/MetalsCalculator.vue";
@@ -20,18 +19,11 @@ export function mountBankCalculator(): void {
   createApp(BankCalculator).mount(el);
 }
 
-/** Bond calculator is fully Vue-owned inside its tab panel. */
+/** Bonds tab: calculator and ladder share one workspace (sub-tabs). */
 export function mountBondsCalculator(): void {
   const el = document.getElementById("bonds-root");
   if (!el) throw new Error("[vue] missing #bonds-root");
-  createApp(BondCalculator).mount(el);
-}
-
-/** Bond ladder constructor is fully Vue-owned inside its tab panel. */
-export function mountBondLadder(): void {
-  const el = document.getElementById("ladder-root");
-  if (!el) throw new Error("[vue] missing #ladder-root");
-  createApp(BondLadder).mount(el);
+  createApp(BondsWorkspace).mount(el);
 }
 
 /** Stage 3: retail calculator is fully Vue-owned inside its tab panel. */

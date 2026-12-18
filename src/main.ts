@@ -26,7 +26,6 @@ import "./styles/ui-polish.css";
 import {
   mountAdvisorCalculator,
   mountBankCalculator,
-  mountBondLadder,
   mountBondsCalculator,
   mountCurrencyCalculator,
   mountChartView,
@@ -51,7 +50,6 @@ function bootstrap(): void {
   initTabs();
   mountBankCalculator();
   mountBondsCalculator();
-  mountBondLadder();
   mountRetailCalculator();
   mountCurrencyCalculator();
   mountMetalsCalculator();

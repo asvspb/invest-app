@@ -7,34 +7,33 @@
 
 | Показатель | Значение |
 |---|---|
-| Вкладки | 13 |
-| Корни `*-root` | 14 |
+| Вкладки | 12 |
+| Корни `*-root` | 13 |
 | Модули `src/shared` | 131 |
 | Модули `server` | 80 |
-| Vue SFC | 86 |
+| Vue SFC | 87 |
 | Композаблы | 38 |
 | CSS-файлы | 27 |
 | Таблицы SQLite | 17 |
 | API-маршруты | 55 |
-| Тест-файлы | 137 (shared 88, server 40, app 9) |
+| Тест-файлы | 138 (shared 88, server 40, app 9, other 1) |
 
 ## Вкладки
 
 | # | id | Подпись | Корень |
 |---|---|---|---|
-| 1 | `portfolio` | Портфель | `#portfolio-root` |
-| 2 | `advisor` | Советник | `#advisor-root` |
-| 3 | `bonds` | Облигации | `#bonds-root` |
-| 4 | `ladder` | Лестница | `#ladder-root` |
-| 5 | `market` | Рынок | `#market-root` |
-| 6 | `screener` | Рейтинг | `#screener-root` |
-| 7 | `chart` | График | `#chart-root` |
-| 8 | `book` | Книга прогнозов | `#book-root` |
-| 9 | `bank` | Банковский | `#bank-root` |
-| 10 | `retail` | Ретейл | `#retail-root` |
-| 11 | `currency` | Валюта | `#currency-root` |
-| 12 | `metals` | Драгметаллы | `#metals-root` |
-| 13 | `realestate` | Недвижимость | `#realestate-root` |
+| 1 | `chart` | График | `#chart-root` |
+| 2 | `market` | Рынок | `#market-root` |
+| 3 | `screener` | Рейтинг | `#screener-root` |
+| 4 | `book` | Книга прогнозов | `#book-root` |
+| 5 | `portfolio` | Портфель | `#portfolio-root` |
+| 6 | `advisor` | Советник | `#advisor-root` |
+| 7 | `bank` | Банковский | `#bank-root` |
+| 8 | `retail` | Ретейл | `#retail-root` |
+| 9 | `currency` | Валюта | `#currency-root` |
+| 10 | `metals` | Драгметаллы | `#metals-root` |
+| 11 | `realestate` | Недвижимость | `#realestate-root` |
+| 12 | `bonds` | Облигации | `#bonds-root` |
 
 ## Таблицы SQLite
 

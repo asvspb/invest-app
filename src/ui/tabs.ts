@@ -1,8 +1,28 @@
+import { resolveHashTarget } from "./tab-hash";
+
 const STORAGE_COLLAPSED_KEY = "icalc:sidebar-collapsed";
 const DESKTOP_MEDIA = "(min-width: 1024px)";
+const FALLBACK_DEFAULT_TAB = "chart";
 
 let currentTab = "";
-let defaultTab = "bank";
+let defaultTab = FALLBACK_DEFAULT_TAB;
+let pendingSubtab: { tab: string; subtab: string } | null = null;
+
+function collectValidTabs(): Set<string> {
+  const tabs = new Set<string>();
+  document.querySelectorAll<HTMLElement>(".nav-item").forEach((el) => {
+    if (el.dataset.tab) tabs.add(el.dataset.tab);
+  });
+  return tabs;
+}
+
+/** Под-вкладка для следующего маунта (например, «Лестница» внутри «Облигаций»). */
+export function consumeTabSubtab(tabId: string): string | null {
+  if (pendingSubtab?.tab !== tabId) return null;
+  const subtab = pendingSubtab.subtab;
+  pendingSubtab = null;
+  return subtab;
+}
 
 function findNavItem(tabId: string): HTMLElement | null {
   const items = document.querySelectorAll<HTMLElement>(".nav-item");
@@ -18,9 +38,10 @@ function updateBreadcrumb(target: HTMLElement | null): void {
   }
 }
 
-function setActiveTab(tabId: string, syncHash = false): void {
+function setActiveTab(tabId: string, syncHash = false, subtab?: string): void {
   const target = findNavItem(tabId);
   if (!target) return;
+  if (subtab) pendingSubtab = { tab: tabId, subtab };
   document.querySelectorAll<HTMLElement>(".nav-item").forEach((item) => {
     const isActive = item.dataset.tab === tabId;
     item.classList.toggle("active", isActive);
@@ -33,29 +54,31 @@ function setActiveTab(tabId: string, syncHash = false): void {
     panel.hidden = !isActive;
   });
   updateBreadcrumb(target);
-  if (currentTab !== tabId) {
+  if (currentTab !== tabId || Boolean(subtab)) {
     currentTab = tabId;
-    document.dispatchEvent(new CustomEvent("tab:changed", { detail: { tab: tabId } }));
+    document.dispatchEvent(new CustomEvent("tab:changed", { detail: { tab: tabId, subtab } }));
   }
   if (syncHash && window.location.hash !== `#${tabId}`) {
     window.location.hash = tabId;
   }
 }
 
-/** Programmatic tab switch (used by the calculator-to-ladder handoff). */
+/** Programmatic tab switch; алиасы вроде #ladder → bonds/ladder. */
 export function activateTab(tabId: string): void {
-  setActiveTab(tabId, true);
+  const resolved = resolveHashTarget(tabId, collectValidTabs());
+  if (!resolved) return;
+  setActiveTab(resolved.tab, true, resolved.subtab);
 }
 
-/** Read the URL hash and match it against nav items by dataset (no selector injection). */
-function resolveHashTab(): string | null {
-  const raw = window.location.hash.replace(/^#/, "");
-  if (!raw) return null;
-  return findNavItem(raw) ? raw : null;
-}
-
-function onHashChange(): void {
-  const next = resolveHashTab() ?? defaultTab;
+/** Разрешить hash (включая алиасы) и применить вкладку; редирект мягко нормализует URL. */
+function applyHash(rawHash: string): void {
+  const resolved = resolveHashTarget(rawHash, collectValidTabs());
+  if (resolved?.redirected) {
+    setActiveTab(resolved.tab, false, resolved.subtab);
+    window.history.replaceState(null, "", `#${resolved.tab}`);
+    return;
+  }
+  const next = resolved?.tab ?? defaultTab;
   if (next !== currentTab) setActiveTab(next, false);
 }
 
@@ -164,9 +187,9 @@ export function initTabs(): void {
 
   document.querySelector(".sidebar-nav")?.addEventListener("keydown", onNavKeydown);
 
-  defaultTab = document.querySelector<HTMLElement>(".nav-item.active")?.dataset.tab ?? "bank";
-  setActiveTab(resolveHashTab() ?? defaultTab, false);
-  window.addEventListener("hashchange", onHashChange);
+  defaultTab = document.querySelector<HTMLElement>(".nav-item.active")?.dataset.tab ?? FALLBACK_DEFAULT_TAB;
+  applyHash(window.location.hash);
+  window.addEventListener("hashchange", () => applyHash(window.location.hash));
 
   initCollapse();
   initDrawer();

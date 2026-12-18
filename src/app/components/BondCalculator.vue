@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { activateTab } from "../../ui/tabs";
 import { showToast } from "../../ui/toast";
 import { BOND_FX_UI_TEXT } from "@shared/bond-fx";
 import { useBondCalculator } from "./useBondCalculator";
@@ -17,6 +16,7 @@ import BondInfoCard from "./BondInfoCard.vue";
 import DateInput from "./DateInput.vue";
 import { buildFxDetailRows, buildRubDetailRows } from "./bond-detail-rows";
 
+const emit = defineEmits<{ "open-ladder": [] }>();
 const DEBOUNCE_MS = 150;
 const {
   quantity, faceValue, buyPricePercent, sellPricePercent, buyDate, sellDate,
@@ -55,7 +55,7 @@ async function onSearch(): Promise<void> {
   if (candidates.value.length === 1 && only !== undefined) await loadBond(only.secid);
 }
 
-function openLadder(): void { activateTab("ladder"); }
+function openLadder(): void { emit("open-ladder"); }
 
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 onMounted(() => {
