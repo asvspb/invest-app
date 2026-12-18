@@ -1,5 +1,5 @@
 /**
- * @fileoverview Singleton store shared by the #bonds-root and #ladder-root Vue apps.
+ * @fileoverview Singleton store shared by the BondCalculator and BondLadder components in #bonds-root.
  * In-memory only: stale prices and schedules must not survive a reload.
  */
 
