@@ -62,7 +62,13 @@ function taxBadge(ev: Iis3PortfolioEvaluation): string {
     : "Досрочное закрытие — НДФЛ по 363-ФЗ";
 }
 function warningText(ev: Iis3PortfolioEvaluation): string | null {
-  return worstOutcome(ev)?.tax.warningRu ?? null;
+  const outcome = worstOutcome(ev);
+  if (!outcome) return null;
+  if (outcome.tax.warningRu) return outcome.tax.warningRu;
+  const capOutcome = ev.outcomes.find((item) => item.tax.capExceeded);
+  if (!capOutcome) return null;
+  return `Прибыль ${mln(capOutcome.tax.profitRub)} млн ₽ > 30 млн ₽: НДФЛ по 363-ФЗ с превышения`
+    + ` (${rub(capOutcome.tax.taxRub)} в сценарии «${capOutcome.labelRu}»).`;
 }
 </script>
 

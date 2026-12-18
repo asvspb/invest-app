@@ -260,6 +260,7 @@ export function useAdvisorIis3() {
     portfolios.value = fresh.portfolios;
     activePortfolioId.value = fresh.portfolios[0]?.id ?? "";
     errorText.value = "";
+    searchItems.value = [];
     clearIis3State();
   }
 

@@ -20,7 +20,8 @@ function readNumber(event: Event): number {
 }
 
 function onCapital(event: Event): void {
-  setCapital(Number.isFinite(readNumber(event)) ? readNumber(event) : 0);
+  const value = readNumber(event);
+  setCapital(Number.isFinite(value) ? value : 0);
 }
 function onHorizon(event: Event): void {
   const value = Math.round(readNumber(event));

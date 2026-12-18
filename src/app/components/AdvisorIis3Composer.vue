@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { formatNumber } from "@shared/format";
 import { IIS3_GOLD_ETF_ALTERNATIVES } from "@shared/advisor-iis3-types";
 import type { useAdvisorIis3 } from "./useAdvisorIis3";
@@ -13,11 +13,16 @@ const {
 
 const query = ref("");
 const selectedSecid = ref("");
+const MAX_VISIBLE_CANDIDATES = 80;
+watch(() => props.api.portfolios.value.map((p) => p.id).join("|"), () => {
+  query.value = "";
+  selectedSecid.value = "";
+});
 const activePortfolio = computed(() =>
   portfolios.value.find((p) => p.id === activePortfolioId.value) ?? portfolios.value[0] ?? null);
 const legsSum = computed(() =>
   activePortfolio.value?.legs.reduce((sum, leg) => sum + leg.amountRub, 0) ?? 0);
-const visibleCandidates = computed(() => candidates.value.slice(0, 150));
+const visibleCandidates = computed(() => candidates.value.slice(0, MAX_VISIBLE_CANDIDATES));
 
 function kindLabel(kind: string): string {
   if (kind === "rub_bond") return "Рублёвая облигация";
