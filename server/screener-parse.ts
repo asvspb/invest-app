@@ -180,6 +180,7 @@ export function parseFundsFromIss(raw: unknown, sectype?: string): RawFundCandid
       secid,
       isin: txt(cell(sec, secTbl.columns, "ISIN")),
       shortName: txt(cell(sec, secTbl.columns, "SHORTNAME")) ?? secid,
+      secName: txt(cell(sec, secTbl.columns, "SECNAME")),
       priceRub,
       lotSize: num(cell(sec, secTbl.columns, "LOTSIZE")) ?? 1,
       dailyVolumeRub: pickVolumeRub(md, mdTbl.columns),

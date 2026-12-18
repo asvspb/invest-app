@@ -6,6 +6,7 @@ import {
   parseInavFromIss,
   summarizeBenchmark,
 } from "../screener-bpif-iss";
+import { parseFundsFromIss } from "../screener-parse";
 import type { RawFundCandidate, ScreenerItem } from "../../src/shared/screener-types";
 
 const dbMocks = vi.hoisted(() => ({
@@ -168,5 +169,41 @@ describe("screener-bpif-iss: graceful degradation", () => {
     expect(res.rows[0]?.bpif?.inavRub).toBeNull();
     expect(res.rows[0]?.bpif?.premiumPct).toBeNull();
     expect(res.rows[0]?.bpif?.category).toBe("money_market");
+  });
+
+  it("11. SECNAME из TQBR классифицирует фонд (флоатеры → bonds/RUCBITR1Y)", async () => {
+    globalThis.fetch = vi.fn(async () => new Response("down", { status: 500 })) as typeof fetch;
+    const raw: RawFundCandidate = {
+      secid: "XFLT", isin: null, shortName: "XFLT ETF",
+      secName: "БПИФ Первая Облигации флоатеры",
+      priceRub: 100, lotSize: 1, dailyVolumeRub: 5_000_000, bid: 99.9, ask: 100.1, prevPriceRub: 100,
+    };
+    const res = await enrichFundsWithBpif([makeItem("XFLT")], [raw], false);
+    expect(res.rows[0]?.bpif?.category).toBe("bonds");
+    expect(res.rows[0]?.bpif?.benchmarkId).toBe("RUCBITR1Y");
+  });
+
+  it("12. parseFundsFromIss переносит SECNAME и фильтрует SECTYPE", () => {
+    const raw = {
+      securities: {
+        columns: ["SECID", "SHORTNAME", "SECNAME", "SECTYPE", "PREVPRICE", "LOTSIZE", "ISIN"],
+        data: [
+          ["SBER", "Сбербанк", "Сбербанк ао", "1", 270, 1, null],
+          ["AKMM", "AKMM ETF", "БПИФ Альфа Денежный рынок", "J", 183.73, 1, "RU000A101NC7"],
+        ],
+      },
+      marketdata: {
+        columns: ["SECID", "LAST", "VALTODAY_RUR", "BID", "OFFER"],
+        data: [
+          ["SBER", 271, 1_000_000, 270.9, 271.1],
+          ["AKMM", 183.92, 5_000_000, 183.92, 183.93],
+        ],
+      },
+    };
+    const funds = parseFundsFromIss(raw, "J");
+    expect(funds).toHaveLength(1);
+    expect(funds[0]?.secid).toBe("AKMM");
+    expect(funds[0]?.secName).toBe("БПИФ Альфа Денежный рынок");
+    expect(funds[0]?.prevPriceRub).toBe(183.73);
   });
 });

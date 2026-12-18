@@ -53,6 +53,12 @@ describe("screener-bpif: категории и бенчмарки", () => {
     });
     expect(classifyBpifCategory("CCCC", "Индекс Мосбиржи")).toEqual({ category: "equities", benchmarkId: "MCFTR" });
     expect(classifyBpifCategory("DDDD", "Непонятный фонд")).toEqual({ category: "mixed", benchmarkId: null });
+    expect(classifyBpifCategory("XFLT", "БПИФ Первая Облигации флоатеры")).toEqual({
+      category: "bonds", benchmarkId: "RUCBITR1Y",
+    });
+    expect(classifyBpifCategory("XMM", "БПИФ Альфа Денежный рынок")).toEqual({
+      category: "money_market", benchmarkId: "RUSFARIND",
+    });
   });
 });
 

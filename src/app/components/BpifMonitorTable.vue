@@ -183,7 +183,7 @@ function openChart(secid: string): void {
                       :class="`bpif-anom-${a.severity}`" :title="a.detail">{{ a.label }}</span>
                   </span>
                 </div>
-                <div class="scr-secid">{{ item.shortName }}</div>
+                <div class="scr-secid" :title="item.secName ?? item.shortName">{{ item.shortName }}</div>
               </div>
             </td>
             <td class="num">{{ fmtPrice(item.priceRub) }}</td>

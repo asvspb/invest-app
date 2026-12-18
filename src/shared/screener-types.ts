@@ -67,6 +67,8 @@ export interface ScreenerItem {
   regimeVerdictRu?: string | null;
   /** Цена бумаги (₽) для таблицы мониторинга БПИФ. */
   priceRub?: number | null;
+  /** Полное название из ISS SECNAME (для классификации БПИФ и тултипа). */
+  secName?: string | null;
   /** Метрики мониторинга БПИФ (только group === "funds"). */
   bpif?: BpifRowMetrics;
 }
@@ -137,6 +139,8 @@ export interface RawFundCandidate {
   marketClosed?: boolean;
   /** Closing price of the previous session (EOD basis for BPIF returns). */
   prevPriceRub?: number | null;
+  /** ISS SECNAME — полное название фонда (TQBR SHORTNAME = "XXXX ETF"). */
+  secName?: string | null;
 }
 
 export interface RawGoldSpot {

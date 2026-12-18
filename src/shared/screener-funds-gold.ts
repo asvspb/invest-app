@@ -63,7 +63,7 @@ function evaluateSingleFund(row: RawFundCandidate): ScreenerItem {
       yieldOrTerPercent: passport?.terPercent ?? null, durationYears: null, maturityDate: null,
       lotCostRub, dailyVolumeRub: row.dailyVolumeRub, spreadBps, currency: "RUB",
       iis3Eligible: true, ldvEligible: passport?.ldvEligible ?? false, breakdown: [],
-      priceRub: row.priceRub,
+      priceRub: row.priceRub, secName: row.secName ?? null,
     };
   }
 
@@ -89,7 +89,7 @@ function evaluateSingleFund(row: RawFundCandidate): ScreenerItem {
     rejectReasonsRu: [], yieldOrTerPercent: passport.terPercent, durationYears: null,
     maturityDate: null, lotCostRub, dailyVolumeRub: row.dailyVolumeRub, spreadBps,
     currency: "RUB", iis3Eligible: true, ldvEligible: passport.ldvEligible, breakdown,
-    priceRub: row.priceRub,
+    priceRub: row.priceRub, secName: row.secName ?? null,
   };
 }
 

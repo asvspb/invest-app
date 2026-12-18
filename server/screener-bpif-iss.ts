@@ -218,9 +218,10 @@ export async function enrichFundsWithBpif(
     anchors: { d1m: a1m.data, d3m: a3m.data, d1y: a1y.data },
   };
   const rawBySecid = new Map(rawRows.map((row) => [row.secid, row]));
-  const rows = items.map((item) => ({
-    ...item,
-    bpif: buildRowMetrics(item.secid, item.shortName, rawBySecid.get(item.secid), ctx),
-  }));
+  const rows = items.map((item) => {
+    const raw = rawBySecid.get(item.secid);
+    const name = raw?.secName ?? item.secName ?? item.shortName;
+    return { ...item, bpif: buildRowMetrics(item.secid, name, raw, ctx) };
+  });
   return { rows, bpifBenchmarks: benchmarks };
 }
