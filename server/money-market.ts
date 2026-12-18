@@ -8,7 +8,12 @@ import type Database from "better-sqlite3";
 import type { Express, Request, Response } from "express";
 import { getDb } from "./db";
 import { readDailyCandles } from "./chart-store";
-import { computeImpliedMoneyRates, type MoneyMarketPayload } from "../src/shared/implied-money-rate";
+import {
+  computeImpliedMoneyRatesWithDelta,
+  pickWeekBasePoint,
+  type DailyYieldPoint,
+  type MoneyMarketPayload,
+} from "../src/shared/implied-money-rate";
 
 /** Горизонт (лет) → тикер КБД в хранилище. */
 const TENOR_TICKERS: ReadonlyArray<{ tenorYears: number; ticker: string }> = [
@@ -19,21 +24,32 @@ const TENOR_TICKERS: ReadonlyArray<{ tenorYears: number; ticker: string }> = [
   { tenorYears: 10, ticker: "RU10Y" },
 ];
 
-/** Последние доходности КБД по горизонтам из кеша БД. */
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Последние доходности КБД по горизонтам + недельная динамика из истории БД. */
 export function readMoneyMarket(db: Database.Database): MoneyMarketPayload {
-  const ytmByTenor: Record<number, number | null> = {};
+  const currentByTenor: Record<number, DailyYieldPoint | null> = {};
+  const prevByTenor: Record<number, DailyYieldPoint | null> = {};
   let asOf: string | null = null;
+  let prevAsOf: string | null = null;
   for (const { tenorYears, ticker } of TENOR_TICKERS) {
-    const candles = readDailyCandles(db, ticker);
-    const last = candles[candles.length - 1];
+    const points: DailyYieldPoint[] = readDailyCandles(db, ticker)
+      .filter((c) => ISO_DATE_RE.test(c.date) && Number.isFinite(c.close))
+      .map((c) => ({ date: c.date, ytm: c.close }));
+    const last = points[points.length - 1];
     if (!last) {
-      ytmByTenor[tenorYears] = null;
+      currentByTenor[tenorYears] = null;
+      prevByTenor[tenorYears] = null;
       continue;
     }
-    ytmByTenor[tenorYears] = last.close;
+    currentByTenor[tenorYears] = last;
     if (asOf === null || last.date > asOf) asOf = last.date;
+    const base = pickWeekBasePoint(points, last.date);
+    prevByTenor[tenorYears] = base;
+    if (base && (prevAsOf === null || base.date > prevAsOf)) prevAsOf = base.date;
   }
-  return { asOf, items: computeImpliedMoneyRates(ytmByTenor) };
+  if (asOf === null) return { asOf: null, prevAsOf: null, items: [] };
+  return { asOf, prevAsOf, items: computeImpliedMoneyRatesWithDelta(currentByTenor, prevByTenor) };
 }
 
 export function registerMoneyMarketRoutes(app: Express, db?: Database.Database): void {
