@@ -93,6 +93,25 @@ function readDbBenchSeries(): Map<string, SeriesPoint[]> {
   return out;
 }
 
+/** Ряд бенчмарка для карточки истории (1Г-окно, тот же источник, что у сводки). */
+export async function loadBenchmarkHistorySeries(
+  id: BpifBenchmarkId,
+  fromDate: string,
+  refresh = false,
+): Promise<SeriesPoint[]> {
+  const seriesId = BENCH_DB_SERIES[id];
+  if (seriesId) {
+    return (readDbBenchSeries().get(seriesId) ?? []).filter((point) => point.date >= fromDate);
+  }
+  try {
+    const map = await loadIssBenchPoints(fromDate, mskToday(), refresh);
+    return map.get(id) ?? [];
+  } catch (err) {
+    console.warn(`bpif: history benchmark ${id} failed`, (err as Error).message);
+    return [];
+  }
+}
+
 export async function loadBenchmarkSummaries(
   d1m: string,
   d3m: string,

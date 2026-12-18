@@ -14,8 +14,12 @@ const props = defineProps<{
   items: ScreenerItem[];
   category: BpifCategory | "all";
   benchmarks?: BpifBenchmarkSummary[];
+  selectedSecid?: string | null;
 }>();
-const emit = defineEmits<{ inspect: [item: ScreenerItem] }>();
+const emit = defineEmits<{
+  inspect: [item: ScreenerItem];
+  select: [item: ScreenerItem];
+}>();
 const UI = BPIF_UI_TEXT;
 
 type SortKey = "fund" | "price" | "inav" | "premium" | "spread" | "volume" | "r1m" | "r3m" | "r1y" | "td" | "grade";
@@ -172,11 +176,13 @@ function openChart(secid: string): void {
           <tr v-if="sortedItems.length === 0">
             <td colspan="12" class="data-empty">{{ UI.EMPTY }}</td>
           </tr>
-          <tr v-for="item in sortedItems" :key="item.secid" :class="{ 'scr-row-reject': !item.passedGates }">
+          <tr v-for="item in sortedItems" :key="item.secid"
+            :class="{ 'scr-row-reject': !item.passedGates, 'scr-row-selected': item.secid === props.selectedSecid }">
             <td>
               <div class="bpif-fund">
                 <div class="bpif-fund-head">
-                  <span class="bpif-secid">{{ item.secid }}</span>
+                  <button type="button" class="bpif-secid bpif-secid-btn" :title="UI.TITLE.HISTORY"
+                    :aria-pressed="item.secid === props.selectedSecid" @click="emit('select', item)">{{ item.secid }}</button>
                   <span v-if="item.bpif" class="bpif-cat">{{ UI.CATEGORY_LABEL[item.bpif.category] }}</span>
                   <span v-if="item.bpif?.anomalies.length" class="bpif-anoms">
                     <span v-for="a in item.bpif.anomalies" :key="a.kind" class="bpif-anom"

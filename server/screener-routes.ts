@@ -6,6 +6,7 @@ import type { Express, Request, Response } from "express";
 import { getCachedKeyRate } from "./key-rate-state";
 import { loadFundsBoard, loadGoldBoard, loadOfzBoard, loadReplacementBoard, loadTqcbBoard } from "./screener-iss";
 import { enrichFundsWithBpif } from "./screener-bpif-iss";
+import { loadBpifHistory, parseBpifHistoryQuery } from "./screener-bpif-history";
 import { loadEquitiesBoard, loadIndicesBoard } from "./screener-equities-iss";
 import { evaluateCorpRubCandidates, evaluateOfzCandidates, evaluateReplacementCandidates } from "../src/shared/screener-bonds";
 import { evaluateEquityCandidates } from "../src/shared/screener-equities";
@@ -105,6 +106,21 @@ export function registerScreenerRoutes(app: Express): void {
     } catch (err) {
       console.error(`Screener error (${group}):`, (err as Error).message);
       res.status(503).json({ error: "MOEX ISS временно недоступен" });
+    }
+  });
+
+  app.get("/api/screener/bpif-history", async (req: Request, res: Response) => {
+    const query = parseBpifHistoryQuery(req.query as Record<string, unknown>);
+    if (query === null) {
+      res.status(400).json({ error: "Неверные параметры: secid, inavId, inavCurrency, benchmarkId" });
+      return;
+    }
+    const refresh = req.query.refresh === "1" || req.query.refresh === "true";
+    try {
+      res.json(await loadBpifHistory(query, refresh));
+    } catch (err) {
+      console.error(`BPIF history error (${query.secid}):`, (err as Error).message);
+      res.status(503).json({ error: "История MOEX ISS временно недоступна", unavailable: true });
     }
   });
 }

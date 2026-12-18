@@ -17,11 +17,11 @@
 |---|---|
 | Вкладки | **13** — Портфель, Советник, Облигации, Лестница, Рынок, Рейтинг, График, Книга прогнозов, Банковский, Ретейл, Валюта, Драгметаллы, Недвижимость |
 | Корни `*-root` | **14** |
-| Модули `src/shared` / `server` | **130** / **79** |
-| Vue SFC / композаблы | **85** / **36** |
-| Тест-файлы | **135** (shared 87 / server 39 / app 9) |
+| Модули `src/shared` / `server` | **131** / **80** |
+| Vue SFC / композаблы | **86** / **38** |
+| Тест-файлы | **137** (shared 88 / server 40 / app 9) |
 | Таблицы SQLite | **17** |
-| API-маршруты | **54** (перечень — `docs/project-state.md`) |
+| API-маршруты | **55** (перечень — `docs/project-state.md`) |
 | Скрипты `package.json` | `build`, `db:backup`, `dev`, `dev:client`, `dev:server`, `docs:check`, `docs:sync`, `start`, `test`, `test:watch`, `typecheck`, `typecheck:node` |
 <!-- docs:auto:end agents -->
 

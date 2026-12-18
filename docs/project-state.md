@@ -9,14 +9,14 @@
 |---|---|
 | Вкладки | 13 |
 | Корни `*-root` | 14 |
-| Модули `src/shared` | 130 |
-| Модули `server` | 79 |
-| Vue SFC | 85 |
-| Композаблы | 36 |
-| CSS-файлы | 26 |
+| Модули `src/shared` | 131 |
+| Модули `server` | 80 |
+| Vue SFC | 86 |
+| Композаблы | 38 |
+| CSS-файлы | 27 |
 | Таблицы SQLite | 17 |
-| API-маршруты | 54 |
-| Тест-файлы | 135 (shared 87, server 39, app 9) |
+| API-маршруты | 55 |
+| Тест-файлы | 137 (shared 88, server 40, app 9) |
 
 ## Вкладки
 
@@ -96,6 +96,7 @@
 - `GET /api/sandbox/resolve`
 - `GET /api/sandbox/search`
 - `GET /api/screener`
+- `GET /api/screener/bpif-history`
 - `GET /api/sector/history`
 - `GET /api/sector/traffic-light`
 - `PATCH /api/chart/drawings/:id`

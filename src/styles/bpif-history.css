@@ -1,0 +1,62 @@
+/* Карточка «История цены и iNAV + бенчмарк» (BpifHistoryCard.vue). */
+
+.bpif-history {
+  padding: 0.65rem 0.9rem 0.5rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+.bpif-history-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+.bpif-history-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.bpif-history-title strong { font-size: 0.95rem; color: var(--color-text-primary); }
+.bpif-history-chart { width: 100%; min-height: 300px; }
+.bpif-history-hint {
+  margin: 0.4rem 0 0;
+  font-size: 0.72rem;
+  color: var(--color-text-muted);
+}
+.bpif-history-collapsed .bpif-history-head { margin-bottom: 0; }
+.bpif-toggle-on { border-color: var(--color-primary); color: var(--color-primary); }
+
+/* Кликабельный тикер в таблице мониторинга БПИФ */
+.bpif-secid-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+.bpif-secid-btn:hover,
+.bpif-secid-btn[aria-pressed="true"] { color: var(--color-primary); }
+
+/* Цвета рядов в легенде (совпадают с линиями графика) */
+.bpif-leg-price { color: var(--color-primary); }
+.bpif-leg-inav { color: var(--color-success); }
+.bpif-leg-prem { color: var(--color-warning); }
+.bpif-leg-bench { color: var(--color-text-secondary); }
+.bpif-leg-price,
+.bpif-leg-inav,
+.bpif-leg-prem,
+.bpif-leg-bench { white-space: nowrap; }
+.bpif-history .bh-legend-hint {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}

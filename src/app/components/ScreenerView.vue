@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { activateTab } from "../../ui/tabs";
 import { showToast } from "../../ui/toast";
 import { useSandboxStore } from "../sandbox-store";
 import type { ScreenerItem } from "@shared/screener-types";
 import BpifFilterBar from "./BpifFilterBar.vue";
+import BpifHistoryCard from "./BpifHistoryCard.vue";
 import BpifMonitorTable from "./BpifMonitorTable.vue";
 import ScreenerRotationCard from "./ScreenerRotationCard.vue";
 import ScreenerScoreDrawer from "./ScreenerScoreDrawer.vue";
@@ -41,6 +42,21 @@ const {
 
 const { draft: sandboxDraft, secidSet, addTicker, removeTicker, setPortfolioMode } = useSandboxStore();
 const sandboxSecids = computed(() => sandboxDraft.value.rows.map((r) => r.secid));
+
+const bpifHistorySecid = ref<string | null>(null);
+const bpifHistoryItem = computed<ScreenerItem | null>(() => {
+  if (bpifHistorySecid.value === null || activeGroup.value !== "funds") return null;
+  return data.value?.items.find((item) => item.secid === bpifHistorySecid.value) ?? null;
+});
+function selectBpifHistory(item: ScreenerItem): void {
+  bpifHistorySecid.value = item.secid;
+}
+watch(activeGroup, () => { bpifHistorySecid.value = null; });
+watch(bpifVisibleItems, (items) => {
+  if (bpifHistorySecid.value !== null && !items.some((item) => item.secid === bpifHistorySecid.value)) {
+    bpifHistorySecid.value = null;
+  }
+});
 
 function onRemoveSandbox(item: ScreenerItem): void {
   removeTicker(item.secid);
@@ -136,6 +152,8 @@ function openSandboxTab(): void {
       :benchmarks="data.bpifBenchmarks"
       v-model:category="bpifCategory" v-model:anomalies-only="bpifAnomaliesOnly" />
 
+    <BpifHistoryCard v-if="bpifHistoryItem" :item="bpifHistoryItem" @close="bpifHistorySecid = null" />
+
     <div v-if="data && activeGroup !== 'funds'" class="scr-summary-bar">
       <span>Надёжных: <strong>{{ summaryCounts.gradeA + summaryCounts.gradeB + summaryCounts.gradeC }}</strong></span>
       <span>Грейд A: <strong>{{ summaryCounts.gradeA }}</strong></span>
@@ -150,7 +168,9 @@ function openSandboxTab(): void {
 
     <section class="data-section">
       <BpifMonitorTable v-if="activeGroup === 'funds'" :items="bpifVisibleItems"
-        :category="bpifCategory" :benchmarks="data?.bpifBenchmarks" @inspect="openDetails" />
+        :category="bpifCategory" :benchmarks="data?.bpifBenchmarks"
+        :selected-secid="bpifHistorySecid"
+        @inspect="openDetails" @select="selectBpifHistory" />
       <ScreenerTable v-else :items="visibleItems" :group="activeGroup" :sandbox-secids="sandboxSecids"
         :selected-secid="selectedItem?.secid ?? null"
         :net-scenarios="netScenarios" :tax-mode="taxMode"

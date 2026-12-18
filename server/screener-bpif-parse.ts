@@ -89,6 +89,7 @@ export function parseIssHistoryPoints(raw: unknown): SeriesPoint[] {
     const close = firstPositive(
       num(cell(row, tbl.columns, "CLOSE")),
       num(cell(row, tbl.columns, "LEGALCLOSEPRICE")),
+      num(cell(row, tbl.columns, "WAPRICE")),
     );
     if (date && close !== null) out.push({ date, close });
   }
