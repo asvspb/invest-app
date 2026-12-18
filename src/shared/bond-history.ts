@@ -13,7 +13,7 @@ import {
   TRADING_SESSION_MAIN,
 } from "./bond-history-series";
 
-export type BondHistoryUnit = "pct" | "currency";
+export type BondHistoryUnit = "pct" | "currency" | "rub";
 export type BondHistoryChartType = "candles" | "line";
 export type BondHistoryRange = "all" | "3y" | "1y" | "6m";
 
@@ -28,6 +28,8 @@ export interface BondHistoryPoint {
   ytm: number | null;
   volume: number | null;
   valueRub: number | null;
+  /** Курс ЦБ валюты номинала к рублю на дату (только для валютных бумаг). */
+  fxRate?: number | null;
 }
 
 export interface BondHistoryResponse {
@@ -60,6 +62,9 @@ export interface BondHistorySummary {
   hasYtm: boolean;
   ytmCoveragePct: number;
   currencyLabel: string;
+  isFx: boolean;
+  hasRubFx: boolean;
+  lastFxRate: number | null;
 }
 
 export const BOND_HISTORY_UI_TEXT = {
@@ -68,6 +73,10 @@ export const BOND_HISTORY_UI_TEXT = {
   CHART_LINE: "Линия",
   UNIT_PCT: "% от номинала",
   UNIT_CURRENCY: "в валюте номинала",
+  UNIT_RUB: "₽ (ЦБ)",
+  UNIT_RUB_DISABLED_TITLE: "Нет курсов ЦБ за период",
+  LEGEND_CBR: "ЦБ",
+  LEGEND_NOMINAL: "Номинал",
   YTM: "YTM",
   YTM_DISABLED: "Нет данных YTM за период",
   RANGE_ALL: "С выпуска",
@@ -98,7 +107,7 @@ export {
   formatFaceUnit, normalizeFaceUnit, isValidYtm,
   toBondPriceSeries, toBondYtmSeries, toBondParSeries,
   computeBondHistorySummary, computeRangeFromDate,
-  type BondPriceCandle, type BondLinePoint, type BondWhitespacePoint, type BondYtmPoint,
+  type BondPriceCandle, type BondLinePoint, type BondWhitespacePoint, type BondPriceLinePoint, type BondYtmPoint,
 } from "./bond-history-series";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;

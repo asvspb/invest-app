@@ -11,6 +11,7 @@ import {
   type Time, type WhitespaceData,
 } from "lightweight-charts";
 import { BOND_HISTORY_UI_TEXT, type BondHistoryPoint } from "@shared/bond-history";
+import { formatDecimal } from "@shared/format";
 import { readToken } from "./chart-theme";
 import type { useBondHistory } from "./useBondHistory";
 
@@ -42,7 +43,11 @@ export function useBondHistoryChart(history: BondHistoryState): BondHistoryChart
 
   const priceFormat = computed<PriceFormat>(() => ({
     type: "custom", minMove: 0.01,
-    formatter: (value: number) => `${value.toFixed(2)} ${unitMode.value === "pct" ? "%" : summary.value?.currencyLabel ?? "₽"}`,
+    formatter: (value: number) => {
+      if (unitMode.value === "rub") return `${formatDecimal(value)} ₽`;
+      const suffix = unitMode.value === "pct" ? "%" : summary.value?.currencyLabel ?? "₽";
+      return `${value.toFixed(2)} ${suffix}`;
+    },
   }));
 
   function themeColors(): Record<"text" | "grid" | "border" | "up" | "down" | "ytm" | "par", string> {
@@ -121,7 +126,8 @@ export function useBondHistoryChart(history: BondHistoryState): BondHistoryChart
     const inWindow = <T extends { time: string }>(items: T[]): T[] => items.filter((item) => visibleDates.has(item.time));
     syncPriceFormat();
     candle.setData(chartType.value === "candles" ? inWindow(candles) as CandlestickData<Time>[] : []);
-    line.setData(chartType.value === "line" ? inWindow(lineData) as LineData<Time>[] : []);
+    line.setData(chartType.value === "line"
+      ? inWindow(lineData) as Array<LineData<Time> | WhitespaceData<Time>> : []);
     ytm.setData(effectiveShowYtm.value ? inWindow(ytmSeries.value) as Array<LineData<Time> | WhitespaceData<Time>> : []);
     par.setData(showParSeries.value ? inWindow(parSeries.value) as LineData<Time>[] : []);
     chart.value?.priceScale("left").applyOptions({ visible: effectiveShowYtm.value });

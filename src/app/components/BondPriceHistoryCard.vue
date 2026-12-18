@@ -6,12 +6,13 @@
 import { computed } from "vue";
 import { formatDecimal, formatNumber } from "@shared/format";
 import type { BondIssDetails } from "@shared/bond-moex";
-import { BOND_HISTORY_UI_TEXT } from "@shared/bond-history";
+import { BOND_HISTORY_UI_TEXT, formatFaceUnit } from "@shared/bond-history";
 import { useBondHistory } from "./useBondHistory";
 import { useBondHistoryChart } from "./useBondHistoryChart";
 
 const props = defineProps<{ bond: BondIssDetails }>();
 const ui = BOND_HISTORY_UI_TEXT;
+const faceLabel = computed(() => formatFaceUnit(props.bond.faceUnit));
 const history = useBondHistory(computed(() => props.bond));
 const {
   loading, errorText, unitMode, chartType, showYtm, rangePreset, isCollapsed,
@@ -30,17 +31,21 @@ function signed(value: number): string {
 const legend = computed(() => {
   const point = crosshair.value.point;
   if (point === null) return null;
+  const fx = unitMode.value === "rub" && typeof point.fxRate === "number" && point.fxRate > 0
+    ? point.fxRate : null;
   return {
     date: point.date,
     open: point.open, high: point.high, low: point.low, close: point.close,
     face: point.faceValue, unit: point.faceUnit, ytm: point.ytm,
+    fxLine: fx === null ? null : `${ui.LEGEND_CBR}: ${formatDecimal(fx)} ₽`,
+    nominalRub: fx === null ? null : `${ui.LEGEND_NOMINAL}: ${formatDecimal(point.faceValue * fx)} ₽`,
   };
 });
 
 const kpi = computed(() => {
   const s = summary.value;
   if (s === null) return null;
-  const currency = unitMode.value === "currency" ? s.currencyLabel : "%";
+  const currency = unitMode.value === "pct" ? "%" : unitMode.value === "rub" ? "₽" : s.currencyLabel;
   return {
     start: `${formatDecimal(s.startPrice)} → ${formatDecimal(s.lastPrice)} ${currency}`,
     change: `${signed(s.changeAbs)} ${currency} (${signed(s.changePct)} %)`,
@@ -77,8 +82,12 @@ const kpi = computed(() => {
             @click="setUnitMode('pct')">{{ ui.UNIT_PCT }}</button>
           <button type="button" class="data-seg-btn" :class="{ 'data-seg-active': unitMode === 'currency' }"
             @click="setUnitMode('currency')">
-            {{ summary?.currencyLabel ?? "₽" }}
+            {{ faceLabel }}
           </button>
+          <button v-if="summary?.isFx" type="button" class="data-seg-btn"
+            :class="{ 'data-seg-active': unitMode === 'rub' }" :disabled="summary?.hasRubFx !== true"
+            :title="summary?.hasRubFx === true ? '' : ui.UNIT_RUB_DISABLED_TITLE"
+            @click="setUnitMode('rub')">{{ ui.UNIT_RUB }}</button>
         </div>
         <div class="data-seg-group" role="group" aria-label="Окно">
           <button type="button" class="data-seg-btn" :class="{ 'data-seg-active': rangePreset === 'all' }"
@@ -125,9 +134,11 @@ const kpi = computed(() => {
           <span>L {{ formatDecimal(legend.low) }}</span>
           <span>C {{ formatDecimal(legend.close) }}</span>
           <span v-if="summary?.faceValueChanged">· {{ ui.FACE_UNIT_PREFIX }} {{ formatDecimal(legend.face) }} {{ legend.unit }}</span>
+          <span v-if="legend.fxLine">· {{ legend.fxLine }}</span>
+          <span v-if="legend.nominalRub">· {{ legend.nominalRub }}</span>
           <span v-if="legend.ytm !== null" class="bh-legend-ytm">· YTM {{ pct(legend.ytm) }}</span>
         </template>
-        <span v-else class="bh-legend-hint">{{ unitMode === "pct" ? "% от номинала" : summary?.currencyLabel }} · {{ chartType === "candles" ? ui.CHART_CANDLES : ui.CHART_LINE }}</span>
+        <span v-else class="bh-legend-hint">{{ unitMode === "pct" ? "% от номинала" : unitMode === "rub" ? ui.UNIT_RUB : faceLabel }} · {{ chartType === "candles" ? ui.CHART_CANDLES : ui.CHART_LINE }}</span>
       </div>
 
       <div ref="container" class="bh-chart" @mouseleave="clearCrosshair"></div>

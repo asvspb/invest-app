@@ -55,7 +55,7 @@ export function useBondHistory(bond: Ref<BondIssDetails | null>) {
   const points = computed(() => response.value?.points ?? []);
   const priceSeries = computed(() => toBondPriceSeries(points.value, unitMode.value));
   const ytmSeries = computed(() => toBondYtmSeries(points.value));
-  const parSeries = computed(() => toBondParSeries(points.value));
+  const parSeries = computed(() => toBondParSeries(points.value, unitMode.value === "rub" ? "rub" : "currency"));
   const summary = computed(() => computeBondHistorySummary(points.value, unitMode.value));
   const rangeFrom = computed(() => computeRangeFromDate(
     summary.value?.lastDate ?? "", rangePreset.value,
@@ -65,7 +65,8 @@ export function useBondHistory(bond: Ref<BondIssDetails | null>) {
     for (const point of points.value) map.set(point.date, point);
     return map;
   });
-  const showParSeries = computed(() => unitMode.value === "currency" && summary.value?.faceValueChanged === true);
+  const showParSeries = computed(() => (unitMode.value === "rub" && summary.value?.hasRubFx === true)
+    || (unitMode.value === "currency" && summary.value?.faceValueChanged === true));
   const effectiveShowYtm = computed(() => showYtm.value && summary.value?.hasYtm === true);
   const isStale = computed(() => response.value?.stale === true);
 
@@ -109,6 +110,10 @@ export function useBondHistory(bond: Ref<BondIssDetails | null>) {
   }
 
   watch(secid, () => void load(false), { immediate: true });
+  // Режим ₽ (ЦБ) доступен только валютной бумаге с курсами; иначе откат к %.
+  watch(summary, (value) => {
+    if (unitMode.value === "rub" && (value === null || !value.hasRubFx)) unitMode.value = "pct";
+  });
 
   function refresh(): void {
     void load(true);

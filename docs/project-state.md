@@ -10,13 +10,13 @@
 | Вкладки | 13 |
 | Корни `*-root` | 14 |
 | Модули `src/shared` | 127 |
-| Модули `server` | 75 |
+| Модули `server` | 76 |
 | Vue SFC | 82 |
 | Композаблы | 36 |
 | CSS-файлы | 26 |
-| Таблицы SQLite | 16 |
+| Таблицы SQLite | 17 |
 | API-маршруты | 54 |
-| Тест-файлы | 132 (shared 86, server 37, app 9) |
+| Тест-файлы | 133 (shared 86, server 38, app 9) |
 
 ## Вкладки
 
@@ -39,6 +39,7 @@
 ## Таблицы SQLite
 
 - `bond_history_daily`
+- `cbr_fx_history_daily`
 - `chart_candles_daily`
 - `chart_dividends`
 - `chart_drawings`

@@ -7,7 +7,10 @@
 import type Database from "better-sqlite3";
 import { fetchWithTimeout, isHostCoolingDown, isRecord } from "./http";
 import { parseIsoDate, toIsoDate } from "../src/shared/bond-dates";
-import { parseBondHistoryPage, type BondHistoryPoint, type BondHistoryResponse } from "../src/shared/bond-history";
+import {
+  normalizeFaceUnit, parseBondHistoryPage, type BondHistoryPoint, type BondHistoryResponse,
+} from "../src/shared/bond-history";
+import { attachFxRates, loadCbrFxHistory } from "./cbr-fx-history";
 import {
   lastBondHistoryFetch, readBondHistory, touchBondHistoryFetch, writeBondHistory,
   type BondHistoryStored,
@@ -168,6 +171,23 @@ function storedToResponse(
   };
 }
 
+/** Валютная бумага: присоединить курс ЦБ к точкам; сбой ЦБ не валит ответ. */
+async function withFxRates(
+  db: Database.Database,
+  response: BondHistoryResponse,
+  refresh: boolean,
+): Promise<BondHistoryResponse> {
+  const first = response.points[0];
+  if (normalizeFaceUnit(response.faceUnit) === "RUB" || first === undefined) return response;
+  try {
+    const fxRows = await loadCbrFxHistory(db, response.faceUnit, first.date, refresh);
+    return { ...response, points: attachFxRates(response.points, fxRows) };
+  } catch (err) {
+    console.warn(`CBR FX history attach failed (${response.secid}):`, (err as Error).message);
+    return response;
+  }
+}
+
 /** Загрузка истории с кешем: свежий кеш → инкремент → полный бэкфилл → stale. */
 export async function loadBondHistory(
   db: Database.Database,
@@ -200,7 +220,7 @@ async function loadWithCache(
   const fetchedAt = lastBondHistoryFetch(db, secid, boardId);
   const fresh = fetchedAt !== null && Date.now() - Date.parse(fetchedAt) < HISTORY_TTL_MS;
   if (cachedRows.length > 0 && !refresh && fresh) {
-    return storedToResponse(secid, boardId, cachedRows, true, false);
+    return withFxRates(db, storedToResponse(secid, boardId, cachedRows, true, false), refresh);
   }
   if (cachedRows.length === 0 && isHostCoolingDown(ISS_ROOT)) {
     throw new BondHistoryUnavailableError("MOEX host cooling down, no cache");
@@ -216,9 +236,11 @@ async function loadWithCache(
     const rows = readBondHistory(db, secid, boardId);
     const response = storedToResponse(secid, boardId, rows, false, false);
     if (outcome.truncated) response.truncated = true;
-    return response;
+    return withFxRates(db, response, refresh);
   } catch (err) {
-    if (cachedRows.length > 0) return storedToResponse(secid, boardId, cachedRows, true, true);
+    if (cachedRows.length > 0) {
+      return withFxRates(db, storedToResponse(secid, boardId, cachedRows, true, true), refresh);
+    }
     throw err instanceof BondHistoryUnavailableError
       ? err : new BondHistoryUnavailableError((err as Error).message);
   }

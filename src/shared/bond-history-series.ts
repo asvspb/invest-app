@@ -1,6 +1,6 @@
 /**
  * @fileoverview Серии и сводка «Динамика тела облигации»: % от номинала /
- * валюта номинала, YTM с честными разрывами, пунктир номинала, KPI.
+ * валюта номинала / ₽ по курсу ЦБ, YTM с честными разрывами, пунктир номинала, KPI.
  * Чистые функции; константы и нормализация единиц живут здесь же.
  */
 
@@ -23,6 +23,7 @@ const RANGE_MONTHS: Record<Exclude<BondHistoryRange, "all">, number> = { "3y": 3
 export interface BondPriceCandle { time: string; open: number; high: number; low: number; close: number }
 export interface BondLinePoint { time: string; value: number }
 export interface BondWhitespacePoint { time: string }
+export type BondPriceLinePoint = BondLinePoint | BondWhitespacePoint;
 export type BondYtmPoint = BondLinePoint | BondWhitespacePoint;
 
 const numOrNull = (v: unknown): number | null => {
@@ -49,26 +50,44 @@ export function isValidYtm(v: unknown): number | null {
   return n > YTM_MIN_VALID && n <= YTM_MAX_VALID ? n : null;
 }
 
-function priceFor(point: BondHistoryPoint, unit: BondHistoryUnit): number {
-  if (unit === "pct") return point.close;
-  const precision = point.faceValue < SMALL_FACE_VALUE ? SMALL_FACE_PRECISION : CURRENCY_PRECISION;
-  const raw = (point.close * point.faceValue) / PERCENT_PAR;
+function roundTo(value: number, precision: number): number {
   const factor = Math.pow(10, precision);
-  return Math.round(raw * factor) / factor;
+  return Math.round(value * factor) / factor;
+}
+
+function validFx(point: BondHistoryPoint): number | null {
+  const fx = point.fxRate;
+  return typeof fx === "number" && Number.isFinite(fx) && fx > 0 ? fx : null;
+}
+
+/** Цена в выбранной единице; null — для "rub" без валидного курса ЦБ. */
+function priceAt(value: number, point: BondHistoryPoint, unit: BondHistoryUnit): number | null {
+  if (unit === "pct") return value;
+  if (unit === "rub") {
+    const fx = validFx(point);
+    if (fx === null) return null;
+    return roundTo((value * point.faceValue * fx) / PERCENT_PAR, CURRENCY_PRECISION);
+  }
+  const precision = point.faceValue < SMALL_FACE_VALUE ? SMALL_FACE_PRECISION : CURRENCY_PRECISION;
+  return roundTo((value * point.faceValue) / PERCENT_PAR, precision);
 }
 
 /** Свечная и линейная серии цены в выбранной единице. */
 export function toBondPriceSeries(
   points: BondHistoryPoint[],
   unit: BondHistoryUnit,
-): { candles: BondPriceCandle[]; line: BondLinePoint[] } {
+): { candles: BondPriceCandle[]; line: BondPriceLinePoint[] } {
   const candles: BondPriceCandle[] = [];
-  const line: BondLinePoint[] = [];
+  const line: BondPriceLinePoint[] = [];
   for (const point of points) {
-    const open = unit === "pct" ? point.open : priceFor({ ...point, close: point.open }, unit);
-    const high = unit === "pct" ? point.high : priceFor({ ...point, close: point.high }, unit);
-    const low = unit === "pct" ? point.low : priceFor({ ...point, close: point.low }, unit);
-    const close = priceFor(point, unit);
+    const open = priceAt(point.open, point, unit);
+    const high = priceAt(point.high, point, unit);
+    const low = priceAt(point.low, point, unit);
+    const close = priceAt(point.close, point, unit);
+    if (open === null || high === null || low === null || close === null) {
+      line.push({ time: point.date });
+      continue;
+    }
     candles.push({
       time: point.date,
       open,
@@ -89,8 +108,19 @@ export function toBondYtmSeries(points: BondHistoryPoint[]): BondYtmPoint[] {
   });
 }
 
-/** Пунктир номинала во времени (для ОФЗ-ИН и амортизаций в режиме валюты). */
-export function toBondParSeries(points: BondHistoryPoint[]): BondLinePoint[] {
+/** Пунктир номинала во времени; в "rub" — номинал × курс ЦБ (без курса точка пропускается). */
+export function toBondParSeries(
+  points: BondHistoryPoint[],
+  unit: BondHistoryUnit = "currency",
+): BondLinePoint[] {
+  if (unit === "rub") {
+    const series: BondLinePoint[] = [];
+    for (const point of points) {
+      const fx = validFx(point);
+      if (fx !== null) series.push({ time: point.date, value: roundTo(point.faceValue * fx, CURRENCY_PRECISION) });
+    }
+    return series;
+  }
   return points.map((point) => ({ time: point.date, value: point.faceValue }));
 }
 
@@ -99,26 +129,37 @@ export function computeBondHistorySummary(
   points: BondHistoryPoint[],
   unit: BondHistoryUnit,
 ): BondHistorySummary | null {
-  const first = points[0];
-  const last = points[points.length - 1];
+  const first = points[0], last = points[points.length - 1];
   if (!first || !last) return null;
-  let minPrice = Infinity, maxPrice = -Infinity, minDate = last.date, maxDate = last.date;
-  let minFace = Infinity, maxFace = -Infinity, ytmCount = 0;
+  const priced = unit === "rub" ? points.filter((point) => validFx(point) !== null) : points;
+  const firstPriced = priced[0];
+  const lastPriced = priced[priced.length - 1];
+  if (!firstPriced || !lastPriced) return null;
+  let minPrice = Infinity, maxPrice = -Infinity, minDate = lastPriced.date, maxDate = lastPriced.date;
+  let minFace = Infinity, maxFace = -Infinity, ytmCount = 0, lastFxRate: number | null = null;
   for (const point of points) {
-    const price = priceFor(point, unit);
+    const fx = validFx(point);
+    if (fx !== null) lastFxRate = fx;
+    if (isValidYtm(point.ytm) !== null) ytmCount += 1;
+  }
+  for (const point of priced) {
+    const price = priceAt(point.close, point, unit);
+    if (price === null) continue;
     if (price < minPrice) { minPrice = price; minDate = point.date; }
     if (price > maxPrice) { maxPrice = price; maxDate = point.date; }
     minFace = Math.min(minFace, point.faceValue);
     maxFace = Math.max(maxFace, point.faceValue);
-    if (isValidYtm(point.ytm) !== null) ytmCount += 1;
   }
-  const startPrice = priceFor(first, unit);
-  const lastPrice = priceFor(last, unit);
+  const startPrice = priceAt(firstPriced.close, firstPriced, unit) ?? 0;
+  const lastPrice = priceAt(lastPriced.close, lastPriced, unit) ?? 0;
   let lastYtm: number | null = null;
   for (let i = points.length - 1; i >= Math.max(0, points.length - YTM_LOOKBACK_DAYS); i -= 1) {
     const candidate = isValidYtm(points[i]?.ytm);
     if (candidate !== null) { lastYtm = candidate; break; }
   }
+  const isRub = unit === "rub";
+  const firstFx = isRub ? validFx(firstPriced) ?? 1 : 1;
+  const lastFx = isRub ? validFx(lastPriced) ?? 1 : 1;
   return {
     firstDate: first.date,
     lastDate: last.date,
@@ -131,14 +172,17 @@ export function computeBondHistorySummary(
     minDate,
     maxPrice,
     maxDate,
-    distanceFromParPp: last.close - PERCENT_PAR,
-    firstFaceValue: first.faceValue,
-    lastFaceValue: last.faceValue,
+    distanceFromParPp: lastPriced.close - PERCENT_PAR,
+    firstFaceValue: isRub ? roundTo(firstPriced.faceValue * firstFx, CURRENCY_PRECISION) : firstPriced.faceValue,
+    lastFaceValue: isRub ? roundTo(lastPriced.faceValue * lastFx, CURRENCY_PRECISION) : lastPriced.faceValue,
     faceValueChanged: Math.abs(maxFace - minFace) > FACE_CHANGE_EPS,
     lastYtm,
     hasYtm: lastYtm !== null,
     ytmCoveragePct: points.length > 0 ? (ytmCount / points.length) * PERCENT_PAR : 0,
-    currencyLabel: formatFaceUnit(last.faceUnit),
+    currencyLabel: isRub ? "₽" : formatFaceUnit(last.faceUnit),
+    isFx: normalizeFaceUnit(last.faceUnit) !== "RUB",
+    hasRubFx: lastFxRate !== null,
+    lastFxRate,
   };
 }
 

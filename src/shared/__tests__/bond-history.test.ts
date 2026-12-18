@@ -159,7 +159,7 @@ describe("bond-history: YTM и сводка", () => {
     expect(toBondParSeries(parsed.points)).toEqual([{ time: "2026-12-17", value: 1000 }]);
     const { candles, line } = toBondPriceSeries(parsed.points, "currency");
     expect(candles[0]?.close).toBe(1000);
-    expect(line[0]?.value).toBe(1000);
+    expect(line[0]).toEqual({ time: "2026-12-17", value: 1000 });
   });
 
   it("8c. computeRangeFromDate: all → null, 3y/1y/6m отсчитываются назад", () => {
@@ -175,5 +175,64 @@ describe("bond-history: YTM и сводка", () => {
     expect(BOND_HISTORY_UI_TEXT.UNIT_PCT).toBe("% от номинала");
     expect(BOND_HISTORY_UI_TEXT.CHART_CANDLES).toBe("Свечи");
     expect(BOND_HISTORY_UI_TEXT.RANGE_ALL).toBe("С выпуска");
+    expect(BOND_HISTORY_UI_TEXT.UNIT_RUB).toBe("₽ (ЦБ)");
+  });
+});
+
+describe("bond-history: режим ₽ (ЦБ) для валютных облигаций", () => {
+  const fxPoints = (): BondHistoryPoint[] => [
+    point({ date: "2026-12-15", open: 89, high: 91, low: 88, close: 90, faceUnit: "USD", fxRate: 80 }),
+    point({ date: "2026-12-16", open: 92, high: 96, low: 91, close: 95, faceUnit: "USD", fxRate: 85 }),
+    point({ date: "2026-12-17", open: 94, high: 95, low: 93, close: 94, faceUnit: "USD", fxRate: null }),
+  ];
+
+  it("9. toBondPriceSeries('rub'): O/H/L/C × номинал/100 × курс ЦБ до 2 знаков; без курса — whitespace", () => {
+    const { candles, line } = toBondPriceSeries(fxPoints(), "rub");
+    expect(candles).toHaveLength(2);
+    expect(candles[0]).toEqual({ time: "2026-12-15", open: 71200, high: 72800, low: 70400, close: 72000 });
+    expect(candles[1]).toEqual({ time: "2026-12-16", open: 78200, high: 81600, low: 77350, close: 80750 });
+    expect(line).toEqual([
+      { time: "2026-12-15", value: 72000 },
+      { time: "2026-12-16", value: 80750 },
+      { time: "2026-12-17" },
+    ]);
+    expect("value" in (line[2] as object)).toBe(false);
+  });
+
+  it("10. toBondParSeries('rub'): номинал × курс ЦБ, точки без курса отбрасываются", () => {
+    expect(toBondParSeries(fxPoints(), "rub")).toEqual([
+      { time: "2026-12-15", value: 80000 },
+      { time: "2026-12-16", value: 85000 },
+    ]);
+    expect(toBondParSeries(fxPoints())).toHaveLength(3);
+  });
+
+  it("11. Сводка в 'rub': цены/номинал в ₽, isFx, hasRubFx, lastFxRate", () => {
+    const summary = computeBondHistorySummary(fxPoints(), "rub");
+    if (!summary) throw new Error("summary missing");
+    expect(summary.currencyLabel).toBe("₽");
+    expect(summary.startPrice).toBe(72000);
+    expect(summary.lastPrice).toBe(80750);
+    expect(summary.changeAbs).toBe(8750);
+    expect(summary.changePct).toBeCloseTo(12.1528, 3);
+    expect(summary.minPrice).toBe(72000);
+    expect(summary.maxPrice).toBe(80750);
+    expect(summary.firstFaceValue).toBe(80000);
+    expect(summary.lastFaceValue).toBe(85000);
+    expect(summary.isFx).toBe(true);
+    expect(summary.hasRubFx).toBe(true);
+    expect(summary.lastFxRate).toBe(85);
+  });
+
+  it("12. Рублёвая бумага: isFx=false, hasRubFx=false; без курсов rub-сводка → null", () => {
+    const rub = computeBondHistorySummary([point()], "currency");
+    if (!rub) throw new Error("summary missing");
+    expect(rub.isFx).toBe(false);
+    expect(rub.hasRubFx).toBe(false);
+    expect(computeBondHistorySummary(fxPoints(), "rub")?.hasRubFx).toBe(true);
+    const noFx = [point({ faceUnit: "USD", fxRate: null })];
+    expect(computeBondHistorySummary(noFx, "rub")).toBeNull();
+    expect(computeBondHistorySummary(noFx, "currency")?.hasRubFx).toBe(false);
+    expect(computeBondHistorySummary(noFx, "currency")?.lastFxRate).toBeNull();
   });
 });
