@@ -12,6 +12,7 @@ import {
   normalizeBreakdown,
   resolveIssuerTier,
 } from "./screener-registry";
+import { isFloaterBondType } from "./floater-model";
 import { htmCreditBreakdown, htmEffectiveMaturity, htmGateReasons, htmOfzBreakdown, isHtm } from "./screener-htm";
 import { couponFields } from "./screener-registry";
 import type {
@@ -24,12 +25,16 @@ import type {
 } from "./screener-types";
 
 export const FIXED_COUPON = "Облигация с фиксированным (известным) купоном";
+const NOT_FIXED_COUPON_REASON = "Плавающий/индексируемый купон или амортизация (не ОФЗ-ПД)";
+/** ОФЗ-ПК остаются REJECT: YTM/дюрация ISS для них ложны — моделировать в конструкторах. */
+const FLOATER_REJECT_REASON = "Флоатер (ОФЗ-ПК): YTM/дюрация ISS ненадёжны — моделируйте "
+  + "в «Модельном конструкторе»/«Сценариях ИИС-3»";
 /** Подкатегория ОФЗ по типу бумаги: ПД / ПК / ИН / прочее (не ПД). */
 function ofzSubCategoryRu(row: RawBondCandidate): string {
   const btRaw = row.bondType ?? "";
   if (btRaw === FIXED_COUPON) return "ОФЗ-ПД";
+  if (isFloaterBondType(btRaw)) return "ОФЗ-ПК (флоатер)";
   const bt = btRaw.toLowerCase();
-  if (bt.includes("плавающим") || bt.includes("плавающей") || bt.includes("переменным")) return "ОФЗ-ПК (флоатер)";
   if (bt.includes("индексируемым")) return "ОФЗ-ИН (линкер)";
   if (bt.includes("амортизир")) return "ОФЗ-АД (амортизация)";
   return bt === "" ? "ОФЗ" : "ОФЗ (прочий тип)";
@@ -51,7 +56,7 @@ function evaluateSingleOfz(row: RawBondCandidate, ctx: ScreenerEvalContext): Scr
   const htm = isHtm(ctx);
   if (row.pricePercent <= 0 || row.faceValue <= 0) reasons.push("Нет рыночной котировки");
   if (row.bondType !== FIXED_COUPON) {
-    reasons.push("Плавающий/индексируемый купон или амортизация (не ОФЗ-ПД)");
+    reasons.push(isFloaterBondType(row.bondType) ? FLOATER_REJECT_REASON : NOT_FIXED_COUPON_REASON);
   }
   if (htm) {
     reasons.push(...htmGateReasons(row, ctx));

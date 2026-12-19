@@ -96,6 +96,9 @@ describe("screener-stage1: ОФЗ и Замещающие облигации", (
       expect(item.score).toBe(0);
       expect(item.rejectReasonsRu.length).toBeGreaterThanOrEqual(1);
     }
+    // ОФЗ-ПК — отдельный текст причины (моделировать в конструкторах), оферта — прежний.
+    expect(res.items[0]!.rejectReasonsRu.some((r) => r.startsWith("Флоатер (ОФЗ-ПК)"))).toBe(true);
+    expect(res.items[1]!.rejectReasonsRu).toContain("Наличие оферты");
   });
 
   it("3. ОФЗ неликвид с широким спредом получает обе причины отказа", () => {
