@@ -4,9 +4,9 @@
  * Хранит только пресет и 3 точки; живая КС ЦБ не персистится.
  */
 
-import { ref, watch } from "vue";
+import { ref } from "vue";
 import {
-  DEFAULT_KEY_RATE_POINTS, normalizeKeyRatePoints,
+  DEFAULT_KEY_RATE_POINTS, KEY_RATE_POINT_COUNT, normalizeKeyRatePoints,
   type KeyRateForecastPoint, type KeyRatePresetId,
 } from "@shared/key-rate-curve";
 
@@ -30,7 +30,9 @@ function sanitize(parsed: unknown): KeyRateForecastState | null {
   if (!parsed || typeof parsed !== "object") return null;
   const raw = parsed as Partial<KeyRateForecastState>;
   if (!isPresetId(raw.preset) || !Array.isArray(raw.points)) return null;
-  return { preset: raw.preset, points: normalizeKeyRatePoints(raw.points) };
+  const norm = normalizeKeyRatePoints(raw.points);
+  if (norm.length !== KEY_RATE_POINT_COUNT) return null;
+  return { preset: raw.preset, points: norm };
 }
 
 function loadState(): KeyRateForecastState {
@@ -63,14 +65,13 @@ export function seedKeyRateForecastIfEmpty(fallback: KeyRateForecastState): void
 
 /** Единая точка записи (песочница и облигации пишут через неё). */
 export function setKeyRateForecast(next: Partial<KeyRateForecastState>): void {
+  const norm = next.points !== undefined ? normalizeKeyRatePoints(next.points) : state.value.points;
   state.value = {
     preset: isPresetId(next.preset) ? next.preset : state.value.preset,
-    points: next.points !== undefined ? normalizeKeyRatePoints(next.points) : state.value.points,
+    points: norm.length === KEY_RATE_POINT_COUNT ? norm : state.value.points,
   };
   persist();
 }
-
-watch(state, persist);
 
 export function useKeyRateForecastStore() {
   return state;

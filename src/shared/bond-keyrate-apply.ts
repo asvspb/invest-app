@@ -74,16 +74,16 @@ function round2(value: number): number {
 }
 
 /** Шаг купонной даты: точный период ISS (91 дн. у ОФЗ-ПК) или календарный 12/n мес. */
-function advanceCouponDate(ms: number, periodDays: number | null, couponsPerYear: number): number {
+function shiftCouponDate(ms: number, periodDays: number | null, couponsPerYear: number, dir: 1 | -1): number {
   if (periodDays !== null && Number.isInteger(periodDays) && periodDays > 0) {
-    return ms + periodDays * DAY_MS;
+    return ms + dir * periodDays * DAY_MS;
   }
   const start = new Date(ms);
-  const stepMonths = couponsPerYear > 0 ? 12 / couponsPerYear : MONTHS_PER_YEAR;
+  const stepMonths = couponsPerYear > 0 ? MONTHS_PER_YEAR / couponsPerYear : MONTHS_PER_YEAR;
   let year = start.getUTCFullYear();
-  let month = start.getUTCMonth() + stepMonths;
-  year += Math.floor(month / 12);
-  month %= 12;
+  let month = start.getUTCMonth() + dir * stepMonths;
+  if (month < 0) { year -= 1; month += MONTHS_PER_YEAR; }
+  if (month >= MONTHS_PER_YEAR) { year += 1; month -= MONTHS_PER_YEAR; }
   const day = start.getUTCDate();
   const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   return Date.UTC(year, month, Math.min(day, lastDay));
@@ -117,18 +117,22 @@ export function generateFloaterCouponsByCurve(params: FloaterCouponsByCurveParam
     && Number.isInteger(params.couponPeriodDays) && params.couponPeriodDays > 0
     ? params.couponPeriodDays : null;
 
+  const anchorInside = nextAnchorMs !== null && nextAnchorMs > buyMs && nextAnchorMs <= sellMs;
   let nextDateMs: number;
+  let prevMs = buyMs;
   if (futurePreserved.length > 0) {
-    nextDateMs = advanceCouponDate(parseIsoDate(futurePreserved.at(-1)!.date) ?? buyMs, periodStep, params.couponsPerYear);
-  } else if (nextAnchorMs !== null && nextAnchorMs > buyMs && nextAnchorMs <= sellMs) {
+    const lastFutureMs = parseIsoDate(futurePreserved.at(-1)!.date) ?? buyMs;
+    nextDateMs = shiftCouponDate(lastFutureMs, periodStep, params.couponsPerYear, 1);
+    prevMs = lastFutureMs;
+  } else if (anchorInside) {
     nextDateMs = nextAnchorMs;
+    prevMs = shiftCouponDate(nextAnchorMs, periodStep, params.couponsPerYear, -1);
   } else {
-    nextDateMs = advanceCouponDate(buyMs, periodStep, params.couponsPerYear);
+    nextDateMs = shiftCouponDate(buyMs, periodStep, params.couponsPerYear, 1);
   }
 
   const yearsAt = (ms: number): number => Math.max(0, (ms - buyMs) / (DAYS_PER_YEAR * DAY_MS));
   const estimated: BondCouponItem[] = [];
-  let prevMs = buyMs;
   let weightedRateSum = 0;
   let weightedDaysSum = 0;
   for (let i = 0; i < MAX_SCHEDULE_PAYMENTS && nextDateMs <= sellMs; i += 1) {
@@ -142,7 +146,7 @@ export function generateFloaterCouponsByCurve(params: FloaterCouponsByCurveParam
       weightedRateSum += avgRatePct * days;
     }
     prevMs = nextDateMs;
-    nextDateMs = advanceCouponDate(nextDateMs, periodStep, params.couponsPerYear);
+    nextDateMs = shiftCouponDate(nextDateMs, periodStep, params.couponsPerYear, 1);
   }
 
   const averageRatePercent = weightedDaysSum > 0 ? weightedRateSum / weightedDaysSum : 0;
@@ -197,9 +201,9 @@ export function estimateEarlySaleByCurve(params: EarlySaleByCurveParams): EarlyS
   if (sellMs <= buyMs || sellMs >= matMs || !(params.faceValue > 0)) return null;
 
   const tExitYears = (sellMs - buyMs) / (DAYS_PER_YEAR * DAY_MS);
-  const exitKeyRatePercent = keyRateAtPercent(params.curve, tExitYears);
+  const exitKeyRatePercent = clampRate(keyRateAtPercent(params.curve, tExitYears));
   const spread = Number.isFinite(params.exitSpreadPp) ? params.exitSpreadPp : 0;
-  const exitYtmPercent = Math.max(0, exitKeyRatePercent + spread);
+  const exitYtmPercent = clampRate(exitKeyRatePercent + spread);
 
   const future = params.coupons.filter(
     (c) => c.date > params.sellDate && c.date <= params.matDate && c.valueRub > 0,
@@ -208,8 +212,7 @@ export function estimateEarlySaleByCurve(params: EarlySaleByCurveParams): EarlyS
   const sellNkdRub = computeAccruedNkdAtDate(params.coupons, params.sellDate, params.couponPeriodDays ?? null);
   const cleanPriceRub = Math.max(0, dirtyPriceRub - sellNkdRub);
   return {
-    exitKeyRatePercent: clampRate(exitKeyRatePercent),
-    exitYtmPercent: clampRate(exitYtmPercent),
+    exitKeyRatePercent, exitYtmPercent,
     dirtyPriceRub: round2(dirtyPriceRub),
     sellNkdRub,
     cleanPriceRub: round2(cleanPriceRub),

@@ -104,7 +104,9 @@ const exitPreview = computed<EarlySaleEstimate | null>(() => {
 const floaterSum = computed((): string => {
   const preview = floaterPreview.value;
   if (preview === null) return "0";
-  const sum = preview.coupons.reduce((s, c) => s + c.valueRub, 0);
+  const sum = preview.coupons
+    .filter((c) => c.date > props.buyDate && c.date <= props.sellDate)
+    .reduce((s, c) => s + c.valueRub, 0);
   return sum.toFixed(2);
 });
 
@@ -137,7 +139,7 @@ function onSpreadChange(event: Event): void {
       <KeyRateForecastEditor
         :spot-percent="spotPercent"
         :preset="forecast.preset"
-        :points="forecast.points"
+        :points="curve.points"
         :horizon-years="horizonYears"
         :allow-spot-edit="true"
         @update:preset="setKeyRateForecast({ preset: $event })"

@@ -7,7 +7,7 @@
 import { computed, ref, watch } from "vue";
 import type { Allocation } from "@shared/advisor-types";
 import {
-  DEFAULT_KEY_RATE_POINTS, normalizeKeyRatePoints,
+  DEFAULT_KEY_RATE_POINTS, KEY_RATE_POINT_COUNT, normalizeKeyRatePoints,
   type KeyRateForecastPoint, type KeyRatePresetId,
 } from "@shared/key-rate-curve";
 import type {
@@ -187,6 +187,7 @@ const portfolioMode = ref<"live" | "sandbox">("live");
 seedKeyRateForecastIfEmpty({ preset: draft.value.keyRatePreset, points: draft.value.customKeyRatePoints });
 let syncingForecastFromShared = false;
 watch(useKeyRateForecastStore(), (forecast) => {
+  if (forecast.points.length !== KEY_RATE_POINT_COUNT) return;
   syncingForecastFromShared = true;
   draft.value = {
     ...draft.value,
@@ -195,7 +196,7 @@ watch(useKeyRateForecastStore(), (forecast) => {
   };
   saveDraft();
   syncingForecastFromShared = false;
-});
+}, { immediate: true });
 
 function saveDraft(): void {
   try {

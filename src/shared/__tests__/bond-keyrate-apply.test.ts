@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BondCouponItem } from "../types";
 import {
   computeAccruedNkdAtDate,
@@ -71,6 +71,19 @@ describe("generateFloaterCouponsByCurve (T9)", () => {
     expect(res.preservedFutureCount).toBe(1);
     expect(res.estimatedCount).toBe(3);
     expect(res.coupons).toHaveLength(4);
+    expect(res.coupons.map((c) => c.valueRub)).toEqual([35, 33.04, 31.8, 30.55]);
+  });
+
+  it("покупка за 4 дня до выплаты: 1-й купон — полный 91-дневный период (34.90 ₽)", () => {
+    const res = generateFloaterCouponsByCurve(floaterParams({
+      buyDate: "2026-12-19",
+      sellDate: "2027-09-22",
+      nextCouponDate: "2026-12-23",
+      nextCouponValue: null,
+      curve: { kind: "points", spotPercent: 14, points: [] },
+    }));
+    expect(res.estimatedCount).toBe(4);
+    expect(res.coupons.map((c) => c.valueRub)).toEqual([34.9, 34.9, 34.9, 34.9]);
   });
 
   it("спред п.п. сдвигает купонную ставку на всех расчётных купонах", () => {
@@ -138,5 +151,38 @@ describe("estimateEarlySaleByCurve (T10)", () => {
     expect(estimateEarlySaleByCurve({ ...params, sellDate: "2026-12-19" })).toBeNull();
     expect(estimateEarlySaleByCurve({ ...params, sellDate: "oops" })).toBeNull();
     expect(estimateEarlySaleByCurve({ ...params, sellDate: "2028-12-19", faceValue: 0 })).toBeNull();
+  });
+});
+
+describe("синк key-rate-forecast-store → sandbox-store", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("холодный старт с invest.keyRateForecast.v1 (preset tight) подтягивает прогноз в Песочницу", async () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => { storage.set(key, value); },
+      removeItem: (key: string) => { storage.delete(key); },
+    });
+    storage.set("invest.keyRateForecast.v1", JSON.stringify({
+      preset: "tight",
+      points: [
+        { months: 12, ratePercent: 16 },
+        { months: 24, ratePercent: 14 },
+        { months: 36, ratePercent: 12 },
+      ],
+    }));
+    vi.resetModules();
+    const mod = await import("../../app/sandbox-store");
+    const draft = mod.useSandboxStore().draft.value;
+    expect(draft.keyRatePreset).toBe("tight");
+    expect(draft.customKeyRatePoints).toEqual([
+      { months: 12, ratePercent: 16 },
+      { months: 24, ratePercent: 14 },
+      { months: 36, ratePercent: 12 },
+    ]);
   });
 });
