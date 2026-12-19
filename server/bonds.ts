@@ -8,6 +8,8 @@ import { fetchWithTimeout, isRecord } from "./http";
 import { getDb } from "./db";
 import { BondHistoryUnavailableError, loadBondHistory } from "./bond-history";
 import { mergeBondizationPages, parseBondDetails, parseBondSearch } from "../src/shared/bond-moex";
+import { parseIssFloaterFormula } from "../src/shared/floater-benchmark";
+import { isFloaterBondType, isModelableOfzFloater } from "../src/shared/floater-model";
 import { parseBondBoard, type BondBoardCandidate } from "../src/shared/bond-board";
 
 const ISS_ROOT = "http://iss.moex.com/iss";
@@ -17,6 +19,7 @@ const BONDIZATION_TTL_MS = 60 * 60_000;
 const BONDIZATION_PAGE_SIZE = 100;
 const BONDIZATION_MAX_PAGES = 10;
 const BOARD_TTL_MS = 15 * 60_000;
+const DESCRIPTION_TTL_MS = 24 * 60 * 60_000;
 const MIN_QUERY_LENGTH = 2;
 const MAX_QUERY_LENGTH = 100;
 const SECID_PATTERN = /^[A-Z0-9_-]{3,20}$/i;
@@ -35,6 +38,7 @@ interface CacheEntry {
 const searchCache = new Map<string, CacheEntry>();
 const quoteCache = new Map<string, CacheEntry>();
 const bondizationCache = new Map<string, CacheEntry>();
+const descriptionCache = new Map<string, CacheEntry>();
 const boardCache = new Map<BoardId, { data: BondBoardCandidate[]; ts: number }>();
 
 async function loadIss(
@@ -141,6 +145,32 @@ async function loadBoardCandidates(
   }
 }
 
+/** Формула флоатера из description ISS (суточный кеш); при сбое сети — null
+ * (кроме старых ОФЗ-ПК 85–95 дн., там fallback RUONIA + 0 как в «Песочнице»). */
+async function loadFloaterFormula(
+  secid: string, refresh: boolean,
+): Promise<ReturnType<typeof parseIssFloaterFormula>> {
+  const encoded = encodeURIComponent(secid);
+  try {
+    const result = await loadIss(
+      `${ISS_ROOT}/securities/${encoded}.json?iss.meta=off&iss.only=description`,
+      descriptionCache, secid, DESCRIPTION_TTL_MS, refresh,
+    );
+    return parseIssFloaterFormula(result.raw);
+  } catch (err) {
+    console.warn(`Floater description failed (${secid}):`, (err as Error).message);
+    return null;
+  }
+}
+
+async function loadFloaterFormulaWithFallback(
+  secid: string, bondType: string | null, periodDays: number | null, refresh: boolean,
+): Promise<ReturnType<typeof parseIssFloaterFormula>> {
+  const formula = await loadFloaterFormula(secid, refresh);
+  if (formula !== null) return formula;
+  return isModelableOfzFloater(secid, bondType, periodDays) ? { benchmark: "RUONIA", spreadPp: 0 } : null;
+}
+
 export function registerBondRoutes(app: Express): void {
   app.get("/api/bonds/board", async (req: Request, res: Response) => {
     const risk = String(req.query.risk ?? "ofz");
@@ -245,6 +275,13 @@ export function registerBondRoutes(app: Express): void {
       if (!bond) {
         res.status(404).json({ error: "bond not found" });
         return;
+      }
+      if (isFloaterBondType(bond.bondType)) {
+        const formula = await loadFloaterFormulaWithFallback(
+          secid, bond.bondType, bond.couponPeriodDays, refresh,
+        );
+        bond.floaterBenchmark = formula?.benchmark ?? null;
+        bond.floaterSpreadPp = formula?.spreadPp ?? null;
       }
       res.json({ bond, stale: quote.stale || bondization.stale });
     } catch (err) {

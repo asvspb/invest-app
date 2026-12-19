@@ -236,22 +236,22 @@ describe("advisor-iis3: ОФЗ-ПК (флоатер)", () => {
     const exitPct = floaterExitPricePercent(
       { faceValue: 1000, matDate: LONG_MAT, periodDays: 91, nextCouponDate: null, knownCouponDates: [],
         accruedKnown: 0, pricePercent: 100 },
-      BUY_DATE, END_DATE, 0.08, FLOATER_DM_STRESS_PP,
+      BUY_DATE, END_DATE, 0.0785, FLOATER_DM_STRESS_PP,
     );
-    expect(Math.abs(exitPct - 84.48)).toBeLessThanOrEqual(0.06);
+    expect(Math.abs(exitPct - 84.38)).toBeLessThanOrEqual(0.06);
     expect(terminal(long, stress) - terminal(long, low)).toBeCloseTo(exitPct / 100 - 1, 10);
     const discounted = floater({ matDate: LONG_MAT, pricePercent: 92.6 });
     const exitDiscount = floaterExitPricePercent(
       { faceValue: 1000, matDate: LONG_MAT, periodDays: 91, nextCouponDate: null, knownCouponDates: [],
         accruedKnown: 0, pricePercent: 92.6 },
-      BUY_DATE, END_DATE, 0.08, FLOATER_DM_STRESS_PP,
+      BUY_DATE, END_DATE, 0.0785, FLOATER_DM_STRESS_PP,
     );
-    expect(Math.abs(exitDiscount - 78.37)).toBeLessThanOrEqual(0.06);
-    // В обычной сетке выход = 100 − DM·A (F5: 93,89 при КС 8), в стрессе — 78,37.
+    expect(Math.abs(exitDiscount - 78.28)).toBeLessThanOrEqual(0.06);
+    // В обычной сетке выход = 100 − DM·A (F5: 93,89 при КС 8), в стрессе — 78,28.
     const exitLow = floaterExitPricePercent(
       { faceValue: 1000, matDate: LONG_MAT, periodDays: 91, nextCouponDate: null, knownCouponDates: [],
         accruedKnown: 0, pricePercent: 92.6 },
-      BUY_DATE, END_DATE, 0.08,
+      BUY_DATE, END_DATE, 0.0785,
     );
     expect(terminal(discounted, stress) - terminal(discounted, low))
       .toBeCloseTo((1000 / 926) * (exitDiscount - exitLow) / 100, 10);

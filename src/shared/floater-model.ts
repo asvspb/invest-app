@@ -2,6 +2,7 @@
  * ISS → назад от погашения, цена выхода — постоянная дисконтная маржа. Pure functions. */
 
 import { parseIsoDate, toIsoDate } from "./bond-dates";
+import { floaterEffectiveOffsetPp, type FloaterBenchmark } from "./floater-benchmark";
 
 // shortcut: RUONIA ≈ КС − 0,15 п.п. константой вместо ряда RUONIA → docs/tech-debt.md TD-63
 export const FLOATER_RUONIA_BASIS_PP = 0.15;
@@ -32,6 +33,10 @@ export interface FloaterSpec {
   pricePercent: number;
   /** Будущие купоны с известной суммой (ISS). */
   knownCoupons?: FloaterCoupon[];
+  /** Бенчмарк из ISS description (RREFKEYR → KEY_RATE, RUONIA/RUONIA3M → RUONIA). */
+  benchmark?: FloaterBenchmark | null;
+  /** COUPON_BENCHMARK_SPREAD, п.п. (null — старое сохранение / нет description). */
+  spreadPp?: number | null;
 }
 
 /** Средняя эффективная годовая опорная ставка (КС) на отрезке [fromYears, toYears], доля. */
@@ -128,10 +133,11 @@ export function projectFloaterCoupons(
 ): FloaterCoupon[] {
   if (!(spec.faceValue > 0)) return [];
   const known = new Map((spec.knownCoupons ?? []).map((c) => [c.date, c.value]));
+  const offsetPp = floaterEffectiveOffsetPp(spec.benchmark, spec.spreadPp, basisPp);
   return buildFloaterSchedule(spec, buyDate, endDate).map((period, idx) => {
     const fact = known.get(period.date);
     if (fact !== undefined && fact > 0) return { date: period.date, value: fact };
-    const rho = Math.max(0, refAvg(period.periodStartYears, period.periodEndYears) - basisPp / PERCENT);
+    const rho = Math.max(0, refAvg(period.periodStartYears, period.periodEndYears) + offsetPp / PERCENT);
     const modelPart = spec.faceValue * rho * (period.days / DAYS_PER_YEAR);
     const accrued = idx === 0 ? Math.max(0, spec.accruedKnown) : 0;
     return { date: period.date, value: Number.isFinite(modelPart) ? modelPart + accrued : 0 };
@@ -168,6 +174,7 @@ export function floaterAccruedAtExit(
   basisPp: number = FLOATER_RUONIA_BASIS_PP,
 ): number {
   if (!(spec.faceValue > 0) || spec.matDate === null || spec.matDate <= endDate || endDate <= buyDate) return 0;
+  const offsetPp = floaterEffectiveOffsetPp(spec.benchmark, spec.spreadPp, basisPp);
   const dates = fullCouponDates(spec, buyDate);
   let prevDate: string | undefined;
   let nextDate: string | undefined;
@@ -182,7 +189,7 @@ export function floaterAccruedAtExit(
   if (prevDate !== undefined) {
     const periodDays = daysBetween(prevDate, nextDate);
     if (fact !== undefined && periodDays > 0) return fact * (daysBetween(prevDate, endDate) / periodDays);
-    const rho = Math.max(0, refAvg(tPrev, tEnd) - basisPp / PERCENT);
+    const rho = Math.max(0, refAvg(tPrev, tEnd) + offsetPp / PERCENT);
     return spec.faceValue * rho * (daysBetween(prevDate, endDate) / DAYS_PER_YEAR);
   }
   const accrued = Math.max(0, spec.accruedKnown);
@@ -190,7 +197,7 @@ export function floaterAccruedAtExit(
   if (fact !== undefined && firstPeriodDays > 0) {
     return Math.max(0, accrued + (fact - accrued) * (daysBetween(buyDate, endDate) / firstPeriodDays));
   }
-  const rho = Math.max(0, refAvg(0, tEnd) - basisPp / PERCENT);
+  const rho = Math.max(0, refAvg(0, tEnd) + offsetPp / PERCENT);
   return accrued + spec.faceValue * rho * (daysBetween(buyDate, endDate) / DAYS_PER_YEAR);
 }
 

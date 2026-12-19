@@ -6,6 +6,7 @@
 
 import type { BondCouponItem } from "./bond-moex";
 import type { Iis3TermStatus } from "./advisor-types";
+import type { FloaterBenchmark } from "./floater-benchmark";
 import { DEFAULT_KEY_RATE_POINTS, type KeyRateCurve, type KeyRateForecastPoint } from "./key-rate-curve";
 
 export type Iis3AssetKind = "rub_bond" | "fx_bond" | "gold_etf" | "gold_spot" | "fx_spot";
@@ -35,6 +36,10 @@ export interface Iis3InstrumentInput {
   nextCouponDate?: string | null;
   /** Даты всех купонов ISS (включая неизвестные суммы) — календарь флоатера по фактам. */
   couponDates?: string[];
+  /** Бенчмарк флоатера из ISS description (KEY_RATE = КС ЦБ, RUONIA). */
+  floaterBenchmark?: FloaterBenchmark | null;
+  /** ISS COUPON_BENCHMARK_SPREAD, п.п. (null — старое сохранение / не флоатер). */
+  floaterSpreadPp?: number | null;
 }
 
 export interface Iis3Leg extends Iis3InstrumentInput {

@@ -28,10 +28,13 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-function mockIss(secRow: unknown[], couponRows: unknown[], couponColumns: string[]): void {
+function mockIss(secRow: unknown[], couponRows: unknown[], couponColumns: string[], description: unknown = null): void {
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     const json = (payload: unknown) => new Response(JSON.stringify(payload), { status: 200 });
+    if (url.includes("iss.only=description")) {
+      return json(description ?? {});
+    }
     if (url.includes("/bonds/securities/SU29032RMFS8.json")) {
       return json({
         securities: { columns: COLS, data: [secRow] },
@@ -48,8 +51,10 @@ function mockIss(secRow: unknown[], couponRows: unknown[], couponColumns: string
   }) as typeof fetch;
 }
 
-async function resolvedFloater(secRow: unknown[], couponRows: unknown[], couponColumns: string[]): Promise<SandboxSecuritySpec> {
-  mockIss(secRow, couponRows, couponColumns);
+async function resolvedFloater(
+  secRow: unknown[], couponRows: unknown[], couponColumns: string[], description: unknown = null,
+): Promise<SandboxSecuritySpec> {
+  mockIss(secRow, couponRows, couponColumns, description);
   const { spec } = await resolveSandboxBond("SU29032RMFS8", {}, 10_000, true);
   if (!spec) throw new Error("spec missing");
   return spec;
@@ -103,5 +108,68 @@ describe("sandbox-bond-iss: модель купона ОФЗ-ПК", () => {
     const coupons = floaterCouponsForSpec(spec, "2026-12-18", "2043-12-09", MACRO_14);
     expect(coupons.map((c) => c.date)).toEqual(ISS_29032_DATES);
     expect(coupons.every((c) => c.value > 0)).toBe(true);
+  });
+
+  const DESC_TABLE = (benchmark: string, spread: number | string): unknown => ({
+    description: {
+      columns: ["name", "title", "value", "type", "category"],
+      data: [
+        ["COUPON_BENCHMARK", "Бенчмарк", benchmark, "string", "general"],
+        ["COUPON_BENCHMARK_SPREAD", "Спред", spread, "number", "general"],
+      ],
+    },
+  });
+
+  it("description ISS (fallback ОФЗ-ПК при сбое и живая формула): benchmark/spreadPp в spec", async () => {
+    // Сбой сети (fetch кидает) → fallback isModelableOfzFloater → RUONIA + 0.
+    globalThis.fetch = vi.fn(async () => new Response("{}", { status: 503 })) as typeof fetch;
+    const fallback = await resolvedFloater(
+      row("SU29032RMFS8", "Облигация с плавающим купоном", 91, "2027-03-09"),
+      [], ["coupondate", "value"],
+    );
+    expect(fallback.couponModel).toBe("floating");
+    expect(fallback.floaterBenchmark).toBe("RUONIA");
+    expect(fallback.floaterSpreadPp).toBe(0);
+
+    // Живая формула RREFKEYR + 2,80 (кейс RU000A10FA64): floating, без RUONIA-базиса.
+    const keyed = await resolvedFloater(
+      row("SU29032RMFS8", "Облигация с плавающим купоном", 30, null),
+      [], ["coupondate", "value"],
+      DESC_TABLE("RREFKEYR", 2.8),
+    );
+    expect(keyed.couponModel).toBe("floating");
+    expect(keyed.floaterBenchmark).toBe("KEY_RATE");
+    expect(keyed.floaterSpreadPp).toBe(2.8);
+  });
+
+  it("RU000A0ZYAP9-кейс: амортизация при любой формуле → floating_unsupported", async () => {
+    const secRow = row("SU29032RMFS8", "Облигация с плавающим купоном", 182, null);
+    const amortCols = ["amortdate", "value"];
+    const amortRows = [["2027-06-09", 100], ["2028-06-09", 100]];
+    // Отдельный прогон с амортизацией: 2 строки амортизации → unsupported.
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const json = (payload: unknown) => new Response(JSON.stringify(payload), { status: 200 });
+      if (url.includes("iss.only=description")) {
+        return json(DESC_TABLE("RREFKEYR", 2.8));
+      }
+      if (url.includes("/bonds/securities/SU29032RMFS8.json")) {
+        return json({
+          securities: { columns: COLS, data: [secRow] },
+          marketdata: { columns: ["BOARDID", "LAST", "YIELD"], data: [["TQOB", 100.5, null]] },
+        });
+      }
+      if (url.includes("bondization.json")) {
+        return json({
+          coupons: { columns: ["coupondate", "value"], data: [["2027-03-09", 77.84]] },
+          amortizations: { columns: amortCols, data: amortRows },
+        });
+      }
+      return json({});
+    }) as typeof fetch;
+    const amortized = await resolveSandboxBond("SU29032RMFS8", {}, 10_000, true);
+    expect(amortized.spec?.couponModel).toBe("floating_unsupported");
+    expect(amortized.spec?.floaterBenchmark).toBe("KEY_RATE");
+    expect(amortized.spec?.floaterSpreadPp).toBe(2.8);
   });
 });

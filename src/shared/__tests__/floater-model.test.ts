@@ -206,4 +206,40 @@ describe("floater-model: купон ОФЗ-ПК (простая конвенци
     expect(isModelableOfzFloater("SU26243RMFS3", "Облигация с фиксированным (известным) купоном", 182)).toBe(false);
     expect(isModelableOfzFloater("SU29032RMFS8", "Облигация с плавающим купоном", null)).toBe(false);
   });
+
+  // Golden-кейсы Варианта 1 (ТЗ 20.12.2026): формула из ISS description.
+  const BUY2 = "2026-12-18";
+
+  it("F11. RU000A10FA64 (KEY_RATE + 2,80 %, 30 дн.): плоская КС 14 % → купон ровно 16,80 % = 13,8082 ₽", () => {
+    const mat = addDaysIso(BUY2, 360);
+    const floaterSpec = spec({ matDate: mat, periodDays: 30, benchmark: "KEY_RATE", spreadPp: 2.8 });
+    const coupons = projectFloaterCoupons(floaterSpec, BUY2, mat, flat(0.14));
+    const first = coupons[0]!;
+    expect(first.value).toBeCloseTo(1000 * 0.168 * 30 / 365, 4); // 13,8082 ₽, без вычета 0,15 п.п.
+    expect(first.value).toBeGreaterThan(1000 * (0.14 - 0.0015) * 30 / 365);
+    // НКД в середине первого периода — по ставке 16,80 %.
+    expect(floaterAccruedAtExit(floaterSpec, BUY2, addDaysIso(BUY2, 15), flat(0.14)))
+      .toBeCloseTo(1000 * 0.168 * 15 / 365, 4);
+  });
+
+  it("F12. SU29010RMFS4 (RUONIA + 1,60 %, 182 дн.): факт 77,84 ₽, далее по кривой; выход тянется 102,715 → 100", () => {
+    const floaterSpec = spec({
+      matDate: "2034-12-06", periodDays: 182, nextCouponDate: "2027-06-16",
+      pricePercent: 102.715, benchmark: "RUONIA", spreadPp: 1.6,
+      knownCoupons: [{ date: "2027-06-16", value: 77.84 }],
+    });
+    const coupons = projectFloaterCoupons(floaterSpec, BUY2, "2034-12-06", flat(0.24));
+    expect(coupons[0]).toEqual({ date: "2027-06-16", value: 77.84 });
+    expect(coupons[1]!.value).toBeGreaterThan(77.84); // 24 % + 1,45 % → строго больше факта
+    const low = projectFloaterCoupons(floaterSpec, BUY2, "2034-12-06", flat(0.14));
+    expect(low[1]!.value).toBeLessThan(77.84); // 14 % + 1,45 % → меньше факта
+    const days = Math.round(
+      (Date.parse(low[1]!.date) - Date.parse("2027-06-16")) / 86_400_000,
+    );
+    expect(low[1]!.value).toBeCloseTo(1000 * 0.1545 * days / 365, 4);
+    // Чистая цена выхода до погашения — строго между 100 и 102,715 %.
+    const exit = floaterExitPricePercent(floaterSpec, BUY2, "2033-06-06", 0.14);
+    expect(exit).toBeGreaterThan(100);
+    expect(exit).toBeLessThan(102.715);
+  });
 });

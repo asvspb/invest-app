@@ -11,6 +11,7 @@ import {
   FLOATER_DM_STRESS_PP, FLOATER_RUONIA_BASIS_PP, floaterAccruedAtExit, floaterExitPricePercent,
   projectFloaterCoupons, type FloaterSpec,
 } from "./floater-model";
+import { floaterEffectiveOffsetPp, pickFixedFloaterKnownCoupons } from "./floater-benchmark";
 import { scenarioAverageFraction, scenarioRateAtFraction } from "./advisor-iis3-forecast";
 import type { Iis3Leg, Iis3Scenario } from "./advisor-iis3-types";
 
@@ -45,7 +46,7 @@ function daysBetween(fromIso: string, toIso: string): number {
   return from === null || to === null ? 0 : (to - from) / DAY_MS;
 }
 
-function toFloaterSpec(leg: Iis3Leg, pricePct: number): FloaterSpec {
+function toFloaterSpec(leg: Iis3Leg, pricePct: number, buyDate: string): FloaterSpec {
   const known = (leg.coupons ?? []).filter((c) => c.valueRub > 0);
   return {
     faceValue: leg.faceValue,
@@ -55,7 +56,11 @@ function toFloaterSpec(leg: Iis3Leg, pricePct: number): FloaterSpec {
     knownCouponDates: leg.couponDates && leg.couponDates.length > 0 ? leg.couponDates : known.map((c) => c.date),
     accruedKnown: Math.max(0, leg.accruedIntRub),
     pricePercent: pricePct,
-    knownCoupons: known.map((c) => ({ date: c.date, value: c.valueRub })),
+    knownCoupons: pickFixedFloaterKnownCoupons(
+      known.map((c) => ({ date: c.date, value: c.valueRub })), buyDate, leg.nextCouponDate ?? null,
+    ),
+    benchmark: leg.floaterBenchmark ?? null,
+    spreadPp: leg.floaterSpreadPp ?? null,
   };
 }
 
@@ -73,7 +78,8 @@ export function simulateFloaterLeg(
   const pricePct = leg.pricePercent > 0 ? leg.pricePercent : PERCENT;
   const dirty0 = face * (pricePct / PERCENT) + Math.max(0, leg.accruedIntRub);
   if (dirty0 <= 0) return amount;
-  const spec = toFloaterSpec(leg, pricePct);
+  const spec = toFloaterSpec(leg, pricePct, buyDate);
+  const offsetPp = floaterEffectiveOffsetPp(spec.benchmark, spec.spreadPp, basisPp);
   const mat = leg.matDate ?? endDate;
   const endYears = Math.max(0, daysBetween(buyDate, endDate) / DAYS_PER_YEAR);
   const lastCouponDate = mat <= endDate ? mat : endDate;
@@ -93,7 +99,8 @@ export function simulateFloaterLeg(
     // Шок маржи +2 п.п. — только в стресс-ветке, где кривая отвязалась вверх (выход > КС).
     const stress = scenario.isStress && scenario.exitYtmPct > scenario.cbrRatePct ? FLOATER_DM_STRESS_PP : 0;
     perBond += face * floaterExitPricePercent(
-      spec, buyDate, endDate, scenarioRateAtFraction(scenario, endYears), stress,
+      spec, buyDate, endDate,
+      Math.max(0, scenarioRateAtFraction(scenario, endYears) + offsetPp / PERCENT), stress,
     ) / PERCENT;
     perBond += floaterAccruedAtExit(spec, buyDate, endDate, refAvg, basisPp);
   }

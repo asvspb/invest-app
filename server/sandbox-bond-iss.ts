@@ -6,6 +6,7 @@ import { fetchWithTimeout } from "./http";
 import { loadCached } from "./screener-iss";
 import { cell, iso, num, readIssTable, txt, type IssTable } from "./screener-parse";
 import { mergeBondizationPages } from "../src/shared/bond-moex";
+import { classifyFloaterCouponModel, parseIssFloaterFormula } from "../src/shared/floater-benchmark";
 import { isFloaterBondType, isModelableOfzFloater } from "../src/shared/floater-model";
 import type {
   SandboxDatedFlowNative, SandboxInstrumentKind, SandboxSecuritySpec,
@@ -15,6 +16,7 @@ import type { AssetClassId } from "../src/shared/advisor-types";
 const ISS_ROOT = "http://iss.moex.com/iss";
 const QUOTE_TTL_MS = 15 * 60_000;
 const BONDIZATION_TTL_MS = 60 * 60_000;
+const DESCRIPTION_TTL_MS = 24 * 60 * 60_000;
 const BONDIZATION_PAGE_SIZE = 100;
 const BONDIZATION_MAX_PAGES = 10;
 const PREFERRED_BOND_BOARDS = ["TQOB", "TQCB", "TQOY", "TQIR"];
@@ -136,6 +138,19 @@ async function loadBondizationFlows(secid: string, fxToRub: number, refresh: boo
   };
 }
 
+/** Формула флоатера из description ISS (суточный кеш); при сбое сети — null (fallback по ОФЗ-ПК). */
+async function loadFloaterFormula(secid: string, refresh: boolean): Promise<ReturnType<typeof parseIssFloaterFormula>> {
+  try {
+    const { data } = await loadCached(`sbx:desc:${encodeURIComponent(secid)}`, () => fetchIssJson(
+      `/securities/${encodeURIComponent(secid)}.json?iss.meta=off&iss.only=description`,
+    ), refresh, DESCRIPTION_TTL_MS);
+    return parseIssFloaterFormula(data);
+  } catch (err) {
+    console.warn(`Floater description failed (${secid}):`, (err as Error).message);
+    return null;
+  }
+}
+
 export async function resolveSandboxBond(
   secid: string,
   fxRates: Record<string, number>,
@@ -189,6 +204,18 @@ export async function resolveSandboxBond(
     .sort()[0] ?? null;
   const flows = await loadBondizationFlows(secid, fxToRub, refresh);
   const floaterFields = pickCouponModel(picked.sec, secTbl.columns);
+  const bondType = txt(cell(picked.sec, secTbl.columns, "BONDTYPE"));
+  const matDate = iso(cell(picked.sec, secTbl.columns, "MATDATE"));
+  const hasAmortization = flows.amortizations.length > 1
+    || flows.amortizations.some((a) => matDate !== null && a.date < matDate);
+  let formula: ReturnType<typeof parseIssFloaterFormula> = null;
+  if (isFloaterBondType(bondType)) {
+    formula = await loadFloaterFormula(secid, refresh)
+      ?? (isModelableOfzFloater(secid, bondType, floaterFields.couponPeriodDays ?? null)
+        ? { benchmark: "RUONIA" as const, spreadPp: 0 }
+        : null);
+  }
+  const couponModel = classifyFloaterCouponModel({ bondType, currency, hasAmortization, formula });
 
   return {
     stale: loaded.stale || flows.stale,
@@ -199,11 +226,15 @@ export async function resolveSandboxBond(
       kind, assetClass, boardId: picked.boardId, lotSize, currency, fxToRub,
       cleanPriceRub, accruedIntRub, dirtyLotCostRub: lotSize * (cleanPriceRub + accruedIntRub),
       faceValueNative: faceVal,
-      matDate: iso(cell(picked.sec, secTbl.columns, "MATDATE")),
+      matDate,
       offerDate,
       // YTM ISS для флоатера считается «как фиксированный купон» — ненадёжен, не отдаём.
       ytmPercent: floaterFields.couponModel !== "fixed" || !(ytm !== null && ytm > 0) ? null : ytm,
-      ...floaterFields,
+      couponModel,
+      couponPeriodDays: floaterFields.couponPeriodDays,
+      nextCouponDate: floaterFields.nextCouponDate,
+      floaterBenchmark: formula?.benchmark ?? null,
+      floaterSpreadPp: formula?.spreadPp ?? null,
       couponsNative: flows.coupons,
       couponDates: flows.couponDates,
       amortizationsNative: flows.amortizations,

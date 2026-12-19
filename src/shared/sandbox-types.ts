@@ -4,6 +4,7 @@
  */
 
 import type { AssetClassId, Iis3TermStatus } from "./advisor-types";
+import type { FloaterBenchmark } from "./floater-benchmark";
 import type { KeyRateForecastPoint } from "./key-rate-curve";
 
 export type { KeyRatePresetId } from "./key-rate-curve";
@@ -87,6 +88,10 @@ export interface SandboxSecuritySpec {
   nextCouponDate?: string | null;
   /** Даты всех купонов ISS (включая неизвестные суммы) — календарь флоатера по фактам. */
   couponDates?: string[];
+  /** Бенчмарк флоатера из ISS description (KEY_RATE = КС ЦБ, RUONIA). */
+  floaterBenchmark?: FloaterBenchmark | null;
+  /** ISS COUPON_BENCHMARK_SPREAD, п.п. (null — старый снимок / не флоатер). */
+  floaterSpreadPp?: number | null;
   terPercent: number;
   dividendYieldPercent: number;
   expectedTotalReturnPercent: number | null;

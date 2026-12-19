@@ -7,6 +7,7 @@ import {
   cell, normalizeFaceUnit, readTable,
   toIsoDate, toNumber, toText, type IssTable,
 } from "./bond-moex-raw";
+import type { FloaterBenchmark } from "./floater-benchmark";
 
 export { mergeBondizationPages, normalizeFaceUnit } from "./bond-moex-raw";
 export { parseBondSearch } from "./bond-moex-search";
@@ -58,6 +59,10 @@ export interface BondIssDetails {
   nextCouponDate?: string | null;
   /** ISS COUPONVALUE ближайшего купона (null — не зафиксирован). */
   nextCouponValue?: number | null;
+  /** Бенчмарк флоатера из ISS description (RREFKEYR → KEY_RATE, RUONIA/RUONIA3M → RUONIA). */
+  floaterBenchmark?: FloaterBenchmark | null;
+  /** ISS COUPON_BENCHMARK_SPREAD, п.п. (null — не флоатер / нет description). */
+  floaterSpreadPp?: number | null;
 }
 
 export interface BondDetailsResponse {

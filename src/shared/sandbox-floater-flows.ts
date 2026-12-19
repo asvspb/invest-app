@@ -4,6 +4,9 @@
  */
 
 import { floaterAccruedAtExit, floaterExitPricePercent, projectFloaterCoupons, type FloaterSpec } from "./floater-model";
+import {
+  floaterEffectiveOffsetPp, formatFloaterFormulaRu, pickFixedFloaterKnownCoupons,
+} from "./floater-benchmark";
 import { keyRateAtFraction, keyRateAverageFraction, resolveSandboxKeyRateCurve } from "./key-rate-curve";
 import type { SandboxDatedFlowNative, SandboxMacroConfig, SandboxSecuritySpec } from "./sandbox-types";
 
@@ -15,7 +18,7 @@ const FLOATER_TEXT = {
     + "над ФДМ завышено на ≈ 0,3–0,5 п.п. в год (TD-65).",
   notModeled: "ОФЗ-ПК: модель купона не применена (нет даты погашения или валюта ≠ RUB) — "
     + "купоны только по известным суммам ISS.",
-  unsupported: "Флоатер не моделируется (корпоративный выпуск или период купона вне 85–95 дн.) — "
+  unsupported: "Флоатер не моделируется (бенчмарк не КС/RUONIA, валютный выпуск или амортизация) — "
     + "учтены только известные купоны ISS.",
 };
 
@@ -28,7 +31,17 @@ export function isModeledFloater(spec: SandboxSecuritySpec): boolean {
 export function floaterWarningRu(spec: SandboxSecuritySpec): string | null {
   if (spec.couponModel === "floating_unsupported") return FLOATER_TEXT.unsupported;
   if (spec.couponModel !== "floating") return null;
-  return isModeledFloater(spec) ? `${FLOATER_TEXT.modeled} ${FLOATER_TEXT.convention}` : FLOATER_TEXT.notModeled;
+  if (!isModeledFloater(spec)) return FLOATER_TEXT.notModeled;
+  if (spec.floaterBenchmark == null || spec.floaterSpreadPp == null) {
+    return `${FLOATER_TEXT.modeled} ${FLOATER_TEXT.convention}`;
+  }
+  const formula = formatFloaterFormulaRu(spec.floaterBenchmark, spec.floaterSpreadPp);
+  const detail = spec.floaterBenchmark === "KEY_RATE"
+    ? `купон ≈ ${formula} (оценка)`
+    : `купон ≈ ${formula} (${formatFloaterFormulaRu(
+      "KEY_RATE", floaterEffectiveOffsetPp(spec.floaterBenchmark, spec.floaterSpreadPp),
+    )}, оценка)`;
+  return `Флоатер: ${detail}, YTM ISS не используется. ${FLOATER_TEXT.convention}`;
 }
 
 function toFloaterSpec(spec: SandboxSecuritySpec, asOfDate: string): FloaterSpec | null {
@@ -45,7 +58,11 @@ function toFloaterSpec(spec: SandboxSecuritySpec, asOfDate: string): FloaterSpec
     knownCouponDates: allDates.filter((d) => d > asOfDate && d <= matDate),
     accruedKnown: spec.accruedIntRub / spec.fxToRub,
     pricePercent: (spec.cleanPriceRub / spec.fxToRub / spec.faceValueNative) * PERCENT,
-    knownCoupons: spec.couponsNative.filter((c) => c.value > 0 && c.date > asOfDate),
+    knownCoupons: pickFixedFloaterKnownCoupons(
+      spec.couponsNative.filter((c) => c.value > 0), asOfDate, spec.nextCouponDate ?? null,
+    ),
+    benchmark: spec.floaterBenchmark ?? null,
+    spreadPp: spec.floaterSpreadPp ?? null,
   };
 }
 
@@ -78,6 +95,8 @@ export function floaterExitPriceNative(
   const model = toFloaterSpec(spec, asOfDate);
   if (model === null) return spec.fxToRub > 0 ? spec.cleanPriceRub / spec.fxToRub : spec.cleanPriceRub;
   const yExit = keyRateAtFraction(resolveSandboxKeyRateCurve(macro), horizonYears);
-  const clean = (floaterExitPricePercent(model, asOfDate, endDate, yExit) / PERCENT) * spec.faceValueNative;
+  const offsetPp = floaterEffectiveOffsetPp(model.benchmark, model.spreadPp);
+  const yCoupon = Math.max(0, yExit + offsetPp / PERCENT);
+  const clean = (floaterExitPricePercent(model, asOfDate, endDate, yCoupon) / PERCENT) * spec.faceValueNative;
   return clean + floaterAccruedAtExit(model, asOfDate, endDate, refAvgFor(macro));
 }

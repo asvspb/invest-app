@@ -155,8 +155,10 @@ describe("sandbox-floater: ОФЗ-ПК в «Модельном конструк�
       accruedKnown: 0, pricePercent: 94, knownCoupons: [],
     };
     const refAvg = (a: number, b: number) => keyRateAverageFraction(curve, a, b);
+    // floaterExitPriceNative дисконтирует по r(H) + эффективный сдвиг (RUONIA-базис −0,15 п.п.).
+    const yDiscount = Math.max(0, keyRateAtFraction(curve, horizonYears) - 0.0015);
     const clean = (floaterExitPricePercent(
-      model, AS_OF, endDate, keyRateAtFraction(curve, horizonYears), 0,
+      model, AS_OF, endDate, yDiscount, 0,
     ) / 100) * 1000;
     const accrued = floaterAccruedAtExit(model, AS_OF, endDate, refAvg);
     expect(actual).toBeCloseTo(clean + accrued, 8);
@@ -210,8 +212,7 @@ describe("sandbox-floater: ОФЗ-ПК в «Модельном конструк�
     expect(floaterWarningRu(floater({ couponModel: "fixed" }))).toBeNull();
   });
 
-  it("S13. floating_unsupported: тело выхода = чистая цена + НКД (SU29010RMFS4), без переоценки по YTM", () => {
-    const endDate = "2031-12-19";
+  it("S13. floating_unsupported: тело выхода = чистая цена + НКД (SU29010RMFS4), без переоценки по YTM", () => {    const endDate = "2031-12-19";
     const spec = floater({
       secid: "SU29010RMFS4", cleanPriceRub: 1027.15, faceValueNative: 1000,
       couponPeriodDays: 182, matDate: "2034-12-06", ytmPercent: null,
@@ -225,6 +226,40 @@ describe("sandbox-floater: ОФЗ-ПК в «Модельном конструк�
     // Без купонов — ровно текущая чистая цена; при амортизации — пропорция остатка номинала.
     expect(priceLongBondAtEnd({ ...spec, couponsNative: [] }, 1000, endDate, 5, macro(8))).toBe(1027.15);
     expect(priceLongBondAtEnd({ ...spec, couponsNative: [] }, 500, endDate, 5, macro(8))).toBe(513.575);
+  });
+
+  // Golden-кейс Варианта 1 (ТЗ 20.12.2026): SU29010RMFS4 по формуле ISS RUONIA + 1,60 %.
+  const STUBS_29010 = Array.from({ length: 16 }, (_, i) => ({
+    date: addDaysIso("2027-06-16", i * 182),
+    value: 77.84,
+  }));
+  const spec29010 = floater({
+    secid: "SU29010RMFS4", cleanPriceRub: 1027.15, faceValueNative: 1000,
+    couponPeriodDays: 182, matDate: "2034-12-06", ytmPercent: null,
+    nextCouponDate: "2027-06-16", couponModel: "floating",
+    couponsNative: STUBS_29010, floaterBenchmark: "RUONIA", floaterSpreadPp: 1.6,
+  });
+
+  it("S14. SU29010RMFS4 моделируемый: факт 77,84 ₽ на 2027-06-16, далее купоны реагируют на КС", () => {
+    const couponsHigh = floaterCouponsForSpec(spec29010, AS_OF, "2034-12-06", macro(24));
+    expect(couponsHigh[0]).toEqual({ date: "2027-06-16", value: 77.84 });
+    expect(couponsHigh[1]!.value).toBeGreaterThan(77.84); // 24 % + 1,45 % → строго больше заглушки
+    const couponsMid = floaterCouponsForSpec(spec29010, AS_OF, "2034-12-06", macro(14));
+    expect(couponsMid[1]!.value).toBeLessThan(77.84); // 14 % + 1,45 % → меньше заглушки
+    expect(couponsMid[1]!.value).not.toBeCloseTo(couponsHigh[1]!.value, 1);
+    // Фейковые заглушки ISS обрезаны: известен только ближайший купон, второй уже расчётный.
+    const nearCoupons = floaterCouponsForSpec(spec29010, AS_OF, "2027-12-16", macro(14));
+    expect(nearCoupons.map((c) => c.date)).toEqual(["2027-06-16", "2027-12-15"]);
+    expect(nearCoupons[0]!.value).toBe(77.84);
+    expect(nearCoupons[1]!.value).toBeCloseTo(77.0384, 3);
+  });
+
+  it("S15. SU29010RMFS4: точное предупреждение по формуле RUONIA + 1,60 % (КС + 1,45 %)", () => {
+    const warning = floaterWarningRu(spec29010);
+    expect(warning).toContain("RUONIA + 1,60%");
+    expect(warning).toContain("КС + 1,45%");
+    expect(warning).toContain("YTM ISS не используется");
+    expect(warning).toContain("TD-65");
   });
 });
 
