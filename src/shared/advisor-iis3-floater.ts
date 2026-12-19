@@ -6,6 +6,7 @@
 
 import { parseIsoDate } from "./bond-dates";
 import { FLOATER_DM_STRESS_PP, FLOATER_RUONIA_BASIS_PP, floaterExitPricePercent, projectFloaterCoupons, type FloaterSpec } from "./floater-model";
+import { scenarioAverageFraction, scenarioRateAtFraction } from "./advisor-iis3-forecast";
 import type { Iis3Leg, Iis3Scenario } from "./advisor-iis3-types";
 
 const DAYS_PER_YEAR = 365;
@@ -58,19 +59,26 @@ export function simulateFloaterLeg(
   if (dirty0 <= 0) return amount;
   const spec = toFloaterSpec(leg, pricePct);
   const mat = leg.matDate ?? endDate;
-  const cbr = scenario.cbrRatePct / PERCENT;
+  const endYears = Math.max(0, daysBetween(buyDate, endDate) / DAYS_PER_YEAR);
   const lastCouponDate = mat <= endDate ? mat : endDate;
-  const coupons = projectFloaterCoupons(spec, buyDate, lastCouponDate, () => cbr, basisPp);
+  const refAvg = (fromYears: number, toYears: number): number =>
+    scenarioAverageFraction(scenario, fromYears, toYears);
+  const coupons = projectFloaterCoupons(spec, buyDate, lastCouponDate, refAvg, basisPp);
   let perBond = 0;
   for (const coupon of coupons) {
-    perBond += coupon.value * growth(cbr, daysBetween(coupon.date, endDate));
+    const couponYears = Math.max(0, daysBetween(buyDate, coupon.date) / DAYS_PER_YEAR);
+    const rate = scenarioAverageFraction(scenario, couponYears, endYears);
+    perBond += coupon.value * growth(rate, daysBetween(coupon.date, endDate));
   }
   if (mat <= endDate) {
-    perBond += face * growth(cbr, daysBetween(mat, endDate));
+    const matYears = Math.max(0, daysBetween(buyDate, mat) / DAYS_PER_YEAR);
+    perBond += face * growth(scenarioAverageFraction(scenario, matYears, endYears), daysBetween(mat, endDate));
   } else {
     // Шок маржи +2 п.п. — только в стресс-ветке, где кривая отвязалась вверх (выход > КС).
     const stress = scenario.isStress && scenario.exitYtmPct > scenario.cbrRatePct ? FLOATER_DM_STRESS_PP : 0;
-    perBond += face * floaterExitPricePercent(spec, buyDate, endDate, cbr, stress) / PERCENT;
+    perBond += face * floaterExitPricePercent(
+      spec, buyDate, endDate, scenarioRateAtFraction(scenario, endYears), stress,
+    ) / PERCENT;
   }
   return (amount / dirty0) * perBond;
 }

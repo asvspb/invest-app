@@ -6,6 +6,7 @@
 
 import type { BondCouponItem } from "./bond-moex";
 import type { Iis3TermStatus } from "./advisor-types";
+import { DEFAULT_KEY_RATE_POINTS, type KeyRateCurve, type KeyRateForecastPoint } from "./key-rate-curve";
 
 export type Iis3AssetKind = "rub_bond" | "fx_bond" | "gold_etf" | "gold_spot" | "fx_spot";
 export type Iis3Currency = "RUB" | "USD" | "CNY" | "EUR";
@@ -64,6 +65,16 @@ export interface Iis3MacroParams {
   fxSpotEurRub: number;
 }
 
+/** Опциональная ветка «Прогноз КС» (Этап 3): не заменяет стресс-сетку 8%/18%. */
+export interface Iis3ForecastBranch {
+  enabled: boolean;
+  /** Спред выхода к точечной КС на горизонте, п.п. */
+  spreadPp: number;
+  points: readonly KeyRateForecastPoint[];
+  /** Стартовая КС ЦБ (t=0), %; не задано — дефолт ветки прогноза. */
+  spotPercent?: number;
+}
+
 export interface Iis3ScenarioConfig {
   capitalRub: number;
   horizonYears: number;
@@ -76,6 +87,7 @@ export interface Iis3ScenarioConfig {
   stressBranch: Iis3StressBranch;
   includeStressInStats: boolean;
   macro: Iis3MacroParams;
+  forecastBranch?: Iis3ForecastBranch;
 }
 
 export interface Iis3Scenario {
@@ -86,6 +98,8 @@ export interface Iis3Scenario {
   exitYtmPct: number;
   isStress: boolean;
   isLowRate: boolean;
+  /** Кривая прогноза КС (только для столбца «Прогноз КС»). */
+  forecastCurve?: KeyRateCurve;
 }
 
 export interface Iis3GoldEtfAlternative {
@@ -210,6 +224,11 @@ export const DEFAULT_IIS3_SCENARIO_CONFIG: Iis3ScenarioConfig = {
     fxSpotUsdRub: 95,
     fxSpotCnyRub: 13,
     fxSpotEurRub: 102,
+  },
+  forecastBranch: {
+    enabled: false,
+    spreadPp: 0,
+    points: DEFAULT_KEY_RATE_POINTS,
   },
 };
 

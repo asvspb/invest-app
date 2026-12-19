@@ -8,6 +8,7 @@ import { parseIsoDate, toIsoDate } from "./bond-dates";
 import { priceBondByYield } from "./bond-xirr";
 import type { BondCouponItem } from "./bond-moex";
 import { isModeledFloaterLeg, simulateFloaterLeg } from "./advisor-iis3-floater";
+import { buildForecastScenario, scenarioAverageFraction } from "./advisor-iis3-forecast";
 import type {
   Iis3Currency,
   Iis3InstrumentInput,
@@ -99,7 +100,20 @@ export function buildScenarioGrid(config: Iis3ScenarioConfig): Iis3Scenario[] {
       isLowRate: false,
     });
   }
+  const forecast = buildForecastScenario(config);
+  if (forecast) out.push(forecast);
   return out;
+}
+
+function yearsBetween(fromIso: string, toIso: string): number {
+  return daysBetween(fromIso, toIso) / DAYS_PER_YEAR;
+}
+
+/** Средняя ставка на интервале [fromYears, toYears] как доля; плоский сценарий — константа. */
+function intervalRateOver(scenario: Iis3Scenario): (fromYears: number, toYears: number) => number {
+  const flat = rateFraction(scenario.cbrRatePct);
+  if (!scenario.forecastCurve) return () => flat;
+  return (fromYears, toYears) => scenarioAverageFraction(scenario, fromYears, toYears);
 }
 
 function coversMaturity(coupons: BondCouponItem[], matDate: string): boolean {
@@ -139,14 +153,16 @@ function sumGrownCoupons(
   coupons: BondCouponItem[],
   buyDate: string,
   untilDate: string,
-  cbrFraction: number,
+  rateOver: (fromYears: number, toYears: number) => number,
   endDate: string,
 ): number {
   let total = 0;
+  const tEnd = yearsBetween(buyDate, endDate);
   for (const coupon of coupons) {
     if (coupon.valueRub <= 0) continue;
     if (coupon.date <= buyDate || coupon.date > untilDate) continue;
-    total += coupon.valueRub * growthFactor(cbrFraction, daysBetween(coupon.date, endDate));
+    const tCoupon = yearsBetween(buyDate, coupon.date);
+    total += coupon.valueRub * growthFactor(rateOver(tCoupon, tEnd), daysBetween(coupon.date, endDate));
   }
   return total;
 }
@@ -166,15 +182,16 @@ export function simulateRubBondLeg(
   if (dirty0 <= 0) return amount;
   const qty = amount / dirty0;
   const coupons = resolveCoupons(leg, buyDate);
-  const cbr = rateFraction(scenario.cbrRatePct);
+  const rateOver = intervalRateOver(scenario);
+  const tEnd = yearsBetween(buyDate, endDate);
   const mat = leg.matDate;
   let perBond = 0;
   if (mat !== null && mat <= endDate) {
-    perBond += sumGrownCoupons(coupons, buyDate, mat, cbr, endDate);
-    perBond += face * growthFactor(cbr, daysBetween(mat, endDate));
+    perBond += sumGrownCoupons(coupons, buyDate, mat, rateOver, endDate);
+    perBond += face * growthFactor(rateOver(yearsBetween(buyDate, mat), tEnd), daysBetween(mat, endDate));
   } else {
     const effectiveMat = mat ?? endDate;
-    perBond += sumGrownCoupons(coupons, buyDate, endDate, cbr, endDate);
+    perBond += sumGrownCoupons(coupons, buyDate, endDate, rateOver, endDate);
     perBond += priceBondByYield(coupons, face, endDate, scenario.exitYtmPct, effectiveMat);
   }
   return qty * perBond;
@@ -206,7 +223,8 @@ export function simulateFxBondLeg(
   const qty = calcFxBondQty(leg, macro);
   if (qty <= 0) return amount;
   const coupons = resolveCoupons(leg, buyDate);
-  const cbr = rateFraction(scenario.cbrRatePct);
+  const rateOver = intervalRateOver(scenario);
+  const tEnd = yearsBetween(buyDate, endDate);
   const fxCagr = fxCagrFor(leg.currency, macro);
   const fxAt = (date: string): number => fx0 * growthFactor(fxCagr, daysBetween(buyDate, date));
   const mat = leg.matDate;
@@ -214,14 +232,17 @@ export function simulateFxBondLeg(
   if (mat !== null && mat <= endDate) {
     for (const coupon of coupons) {
       if (coupon.valueRub <= 0 || coupon.date <= buyDate || coupon.date > mat) continue;
-      perBond += coupon.valueRub * fxAt(coupon.date) * growthFactor(cbr, daysBetween(coupon.date, endDate));
+      perBond += coupon.valueRub * fxAt(coupon.date)
+        * growthFactor(rateOver(yearsBetween(buyDate, coupon.date), tEnd), daysBetween(coupon.date, endDate));
     }
-    perBond += face * fxAt(mat) * growthFactor(cbr, daysBetween(mat, endDate));
+    perBond += face * fxAt(mat)
+      * growthFactor(rateOver(yearsBetween(buyDate, mat), tEnd), daysBetween(mat, endDate));
   } else {
     const effectiveMat = mat ?? endDate;
     for (const coupon of coupons) {
       if (coupon.valueRub <= 0 || coupon.date <= buyDate || coupon.date > endDate) continue;
-      perBond += coupon.valueRub * fxAt(coupon.date) * growthFactor(cbr, daysBetween(coupon.date, endDate));
+      perBond += coupon.valueRub * fxAt(coupon.date)
+        * growthFactor(rateOver(yearsBetween(buyDate, coupon.date), tEnd), daysBetween(coupon.date, endDate));
     }
     const baseYtm = leg.currentYtmPercent ?? leg.couponPercent ?? DEFAULT_FALLBACK_YTM_PERCENT;
     const spread = Math.min(FX_SPREAD_CLAMP_PP, Math.max(-FX_SPREAD_CLAMP_PP, finiteOrZero(scenario.spreadPp)));

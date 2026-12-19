@@ -1,8 +1,19 @@
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { calcIis3MinYears } from "@shared/advisor-tax";
+import type { Iis3ForecastBranch } from "@shared/advisor-iis3-types";
+import type { KeyRateForecastPoint, KeyRatePresetId } from "@shared/key-rate-curve";
+import { resolveSandboxKeyRatePoints } from "@shared/sandbox-macro";
+import { apiRequestJson } from "../api-client";
+import { setKeyRateForecast, useKeyRateForecastStore } from "../key-rate-forecast-store";
 import AdvisorIis3Composer from "./AdvisorIis3Composer.vue";
 import AdvisorIis3Matrix from "./AdvisorIis3Matrix.vue";
+import KeyRateForecastEditor from "./KeyRateForecastEditor.vue";
+import { IIS3_API_TIMEOUT_MS } from "./advisor-iis3-data";
+import {
+  IIS3_FORECAST_DEFAULT_SPOT_PERCENT, IIS3_FORECAST_UI_TEXT,
+  MAX_FORECAST_SPREAD_PP, MIN_FORECAST_SPREAD_PP,
+} from "@shared/advisor-iis3-forecast";
 import { useAdvisorIis3 } from "./useAdvisorIis3";
 
 const api = useAdvisorIis3();
@@ -63,10 +74,79 @@ function onSpreads(event: Event): void {
   config.value = { ...config.value, terminalSpreadsPp: parsed.length > 0 ? parsed.slice(0, 8) : [0] };
 }
 
+const forecastStore = useKeyRateForecastStore();
+const liveSpot = ref<number | null>(null);
+const forecastSpotError = ref("");
+const forecastEnabled = computed(() => config.value.forecastBranch?.enabled === true);
+const forecastSpread = computed(() => config.value.forecastBranch?.spreadPp ?? 0);
+const forecastSpot = computed(() => {
+  if (liveSpot.value !== null) return liveSpot.value;
+  const saved = config.value.forecastBranch?.spotPercent;
+  return typeof saved === "number" && Number.isFinite(saved) && saved >= 0
+    ? Math.min(50, saved)
+    : IIS3_FORECAST_DEFAULT_SPOT_PERCENT;
+});
+const forecastPoints = computed(() => resolveSandboxKeyRatePoints(
+  forecastSpot.value, forecastStore.value.preset, forecastStore.value.points,
+));
+
+function updateForecastBranch(patch: Partial<Iis3ForecastBranch>): void {
+  const current: Iis3ForecastBranch = config.value.forecastBranch ?? {
+    enabled: false, spreadPp: 0, points: forecastPoints.value, spotPercent: forecastSpot.value,
+  };
+  config.value = { ...config.value, forecastBranch: { ...current, ...patch } };
+}
+
+function syncForecastPoints(): void {
+  if (!forecastEnabled.value) return;
+  updateForecastBranch({ points: forecastPoints.value, spotPercent: forecastSpot.value });
+}
+
+function onForecastEnabled(event: Event): void {
+  const enabled = (event.target as HTMLInputElement).checked;
+  updateForecastBranch({
+    enabled, spreadPp: forecastSpread.value,
+    points: forecastPoints.value, spotPercent: forecastSpot.value,
+  });
+}
+function onForecastSpread(event: Event): void {
+  const raw = Number((event.target as HTMLInputElement).value);
+  if (!Number.isFinite(raw)) return;
+  updateForecastBranch({ spreadPp: Math.min(MAX_FORECAST_SPREAD_PP, Math.max(MIN_FORECAST_SPREAD_PP, raw)) });
+}
+function onForecastPreset(value: KeyRatePresetId): void {
+  setKeyRateForecast({ preset: value });
+  syncForecastPoints();
+}
+function onForecastPoints(points: KeyRateForecastPoint[]): void {
+  setKeyRateForecast({ points, preset: "custom" });
+  syncForecastPoints();
+}
+
+async function loadForecastSpot(): Promise<void> {
+  try {
+    const data = await apiRequestJson<{ rate: number }>("/api/cbr-key-rate", { timeoutMs: IIS3_API_TIMEOUT_MS });
+    if (typeof data.rate === "number" && data.rate > 0) {
+      liveSpot.value = data.rate;
+      forecastSpotError.value = "";
+      syncForecastPoints();
+    } else {
+      forecastSpotError.value = IIS3_FORECAST_UI_TEXT.spotFallback(IIS3_FORECAST_DEFAULT_SPOT_PERCENT);
+    }
+  } catch {
+    forecastSpotError.value = IIS3_FORECAST_UI_TEXT.spotFallback(IIS3_FORECAST_DEFAULT_SPOT_PERCENT);
+  }
+}
+
+watch(forecastStore, () => syncForecastPoints(), { deep: true });
+
 const minYears = computed(() => calcIis3MinYears(config.value.iisOpenYear));
 const unlockYear = computed(() => config.value.iisOpenYear + minYears.value);
 
-onMounted(() => void loadData());
+onMounted(() => {
+  void loadData();
+  void loadForecastSpot();
+});
 </script>
 
 <template>
@@ -119,6 +199,29 @@ onMounted(() => void loadData());
         <input type="checkbox" class="form-check-input" :checked="config.includeStressInStats" @change="onIncludeStress" />
         <span class="form-check-label">Учитывать стресс в статистике</span>
       </label>
+    </div>
+
+    <div class="iis3-stress-row iis3-forecast-row">
+      <label class="form-check">
+        <input type="checkbox" class="form-check-input" :checked="forecastEnabled" @change="onForecastEnabled" />
+        <span class="form-check-label">{{ IIS3_FORECAST_UI_TEXT.toggleLabel }}</span>
+      </label>
+      <label class="iis3-inline"><span>{{ IIS3_FORECAST_UI_TEXT.spreadLabel }}</span>
+        <input type="number" class="form-control" :min="MIN_FORECAST_SPREAD_PP" :max="MAX_FORECAST_SPREAD_PP"
+          step="0.25" :value="forecastSpread" @change="onForecastSpread" />
+      </label>
+    </div>
+    <div v-if="forecastEnabled" class="iis3-forecast-editor">
+      <KeyRateForecastEditor
+        :spot-percent="forecastSpot"
+        :preset="forecastStore.preset"
+        :points="forecastPoints"
+        :horizon-years="config.horizonYears"
+        :allow-spot-edit="false"
+        @update:preset="onForecastPreset"
+        @update:points="onForecastPoints"
+      />
+      <p v-if="forecastSpotError" class="field-hint">{{ forecastSpotError }}</p>
     </div>
 
     <div class="iis3-params">

@@ -4,6 +4,7 @@
  */
 
 import { parseIsoDate } from "@shared/bond-dates";
+import { parseForecastBranch } from "@shared/advisor-iis3-forecast";
 import {
   DEFAULT_IIS3_PORTFOLIOS, DEFAULT_IIS3_SCENARIO_CONFIG,
   type Iis3AssetKind, type Iis3Currency, type Iis3InstrumentInput, type Iis3Leg,
@@ -137,6 +138,7 @@ function parseConfig(raw: unknown): Iis3ScenarioConfig {
       fxSpotCnyRub: numOr(macro.fxSpotCnyRub, d.macro.fxSpotCnyRub, 0.1, 1000),
       fxSpotEurRub: numOr(macro.fxSpotEurRub, d.macro.fxSpotEurRub, 1, 1000),
     },
+    forecastBranch: parseForecastBranch(raw.forecastBranch),
   };
 }
 
