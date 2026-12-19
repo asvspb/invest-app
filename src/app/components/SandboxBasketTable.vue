@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from "vue";
 import { formatNumber } from "@shared/format";
+import { formatFloaterFormulaRu } from "@shared/floater-benchmark";
 import { activateTab } from "../../ui/tabs";
 import type {
   SandboxAccount,
@@ -47,11 +48,18 @@ function pickSearchItem(item: SandboxSearchItem): void {
 }
 
 const UI_TEXT = {
-  floaterBadge: "флоатер · RUONIA",
+  floaterBadge: "флоатер",
   unsupportedFloaterBadge: "флоатер · не моделируется по КС",
-  unsupportedFloaterTitle: "Старая серия ОФЗ-ПК (182 дн.) или корпоративный флоатер: купоны берутся из ISS как есть без пересчёта по кривой КС; тело на выходе — текущая чистая цена + НКД.",
+  unsupportedFloaterTitle: "Бенчмарк купона не КС/RUONIA (CPI/OTHER), валютный выпуск или амортизация: "
+    + "купоны берутся из ISS как есть без пересчёта по кривой КС; тело на выходе — текущая чистая цена + НКД.",
 };
 const isFloaterRow = (secid: string): boolean => props.specs[secid]?.couponModel === "floating";
+const floaterBadgeText = (secid: string): string => {
+  const spec = props.specs[secid];
+  return spec?.floaterBenchmark != null && spec.floaterSpreadPp != null
+    ? `флоатер (${formatFloaterFormulaRu(spec.floaterBenchmark, spec.floaterSpreadPp)})`
+    : UI_TEXT.floaterBadge;
+};
 const isUnsupportedFloaterRow = (secid: string): boolean =>
   props.specs[secid]?.couponModel === "floating_unsupported";
 
@@ -218,7 +226,7 @@ onUnmounted(() => {
                 {{ row.secid }}
                 <template v-if="props.specs[row.secid]?.ytmPercent"> · YTM {{ props.specs[row.secid]!.ytmPercent!.toFixed(1) }}%</template>
                 <template v-else-if="props.specs[row.secid]?.terPercent"> · TER {{ props.specs[row.secid]!.terPercent.toFixed(2) }}%</template>
-                <template v-if="isFloaterRow(row.secid)"> · {{ UI_TEXT.floaterBadge }}</template>
+                <template v-if="isFloaterRow(row.secid)"> · {{ floaterBadgeText(row.secid) }}</template>
                 <span v-else-if="isUnsupportedFloaterRow(row.secid)" class="sbx-warn-badge"
                   :title="UI_TEXT.unsupportedFloaterTitle"> · {{ UI_TEXT.unsupportedFloaterBadge }}</span>
               </div>

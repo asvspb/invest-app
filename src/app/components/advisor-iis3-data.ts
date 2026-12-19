@@ -11,7 +11,7 @@ import type {
 } from "@shared/bond-moex";
 import type { ScreenerResponse } from "@shared/screener-types";
 import { buildEqualLadderPreset, checkIis3Eligibility } from "@shared/advisor-iis3-compare";
-import { isFloaterBondType, isModelableOfzFloater } from "@shared/floater-model";
+import { classifyFloaterCouponModel, type FloaterFormula } from "@shared/floater-benchmark";
 import {
   IIS3_GOLD_ETF_ALTERNATIVES,
   type Iis3Currency, type Iis3InstrumentInput, type Iis3Leg, type Iis3Portfolio,
@@ -106,6 +106,13 @@ export function bondToInstrument(bond: BondIssDetails, spots: Iis3CurrencySpots)
   const currency: Iis3Currency = unit === "CNY" ? "CNY" : unit === "USD" ? "USD" : unit === "EUR" ? "EUR" : "RUB";
   const nkdInFx = currency !== "RUB" && (bond.currencyId ?? "").toUpperCase() === unit;
   const rate = currency === "RUB" ? 1 : spots[currency];
+  // Формула из ISS description (сервер отдаёт floaterBenchmark/floaterSpreadPp для флоатеров).
+  const formula: FloaterFormula | null = bond.floaterBenchmark != null && bond.floaterSpreadPp != null
+    ? { benchmark: bond.floaterBenchmark, spreadPp: bond.floaterSpreadPp }
+    : null;
+  const couponModel = classifyFloaterCouponModel({
+    bondType: bond.bondType, currency, hasAmortization: bond.hasAmortization, formula,
+  });
   return {
     id: bond.secid,
     name: bond.shortName,
@@ -122,21 +129,22 @@ export function bondToInstrument(bond: BondIssDetails, spots: Iis3CurrencySpots)
     coupons: bond.coupons,
     hasAmortization: bond.hasAmortization,
     hasUnknownCoupons: bond.hasUnknownCoupons,
-    // ОФЗ-ПК (SU29*, квартальный купон): купон моделируется по КС, YTM ISS не используется.
-    // Прочие флоатеры (корпораты, старые ОФЗ-ПК) не моделируются — предупреждение в UI.
-    couponModel: isModelableOfzFloater(bond.secid, bond.bondType, bond.couponPeriodDays)
-      ? "floating"
-      : isFloaterBondType(bond.bondType) ? "floating_unsupported" : "fixed",
+    // Флоатер с формулой КС/RUONIA из ISS: купон моделируется по кривой, YTM ISS не используется.
+    // CPI/OTHER, валютные и амортизируемые флоатеры не моделируются — предупреждение в UI.
+    couponModel,
     nextCouponDate: bond.nextCouponDate ?? null,
     couponDates: bond.couponDates,
+    floaterBenchmark: formula?.benchmark ?? null,
+    floaterSpreadPp: formula?.spreadPp ?? null,
   };
 }
 
 export const IIS3_FLOATER_TEXT = {
   badge: "флоатер",
-  note: "ОФЗ-ПК: купон = простая RUONIA ≈ КС − 0,15 п.п. (оценка). Экспозиция к КС, а не к выходной YTM — "
-    + "колонка «выход» на этой позиции не влияет; в стрессе «Кривая не следует» учтено расширение маржи +2 п.п.",
-  unsupported: "Флоатер не моделируется (корпоративный выпуск или период купона вне 85–95 дн.) — "
+  note: "Флоатер с привязкой к КС/RUONIA (формула ISS): купон = бенчмарк + спред (оценка по кривой КС). "
+    + "Экспозиция к КС, а не к выходной YTM — колонка «выход» на этой позиции не влияет; "
+    + "в стрессе «Кривая не следует» учтено расширение маржи +2 п.п.",
+  unsupported: "Флоатер не моделируется (бенчмарк не КС/RUONIA, валютный выпуск или амортизация) — "
     + "учтены только известные купоны ISS.",
 };
 

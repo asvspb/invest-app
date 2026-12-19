@@ -16,6 +16,7 @@ import BondDetailsModal from "./BondDetailsModal.vue";
 import BondInfoCard from "./BondInfoCard.vue";
 import DateInput from "./DateInput.vue";
 import { parseFormattedNumber } from "@shared/format";
+import { isFloaterBondType } from "@shared/floater-model";
 import { buildFxDetailRows, buildRubDetailRows } from "./bond-detail-rows";
 
 const emit = defineEmits<{ "open-ladder": [] }>();
@@ -161,6 +162,10 @@ onUnmounted(() => { if (debounceTimer !== null) clearTimeout(debounceTimer); });
             :base-coupons="loadedBond?.coupons ?? []" :coupons="coupons"
             :next-coupon-date="loadedBond?.nextCouponDate ?? null"
             :next-coupon-value="loadedBond?.nextCouponValue ?? null"
+            :bond-secid="loadedBond?.secid ?? null"
+            :is-floater="isFloaterBondType(loadedBond?.bondType ?? null)"
+            :floater-benchmark="loadedBond?.floaterBenchmark ?? null"
+            :floater-spread-pp="loadedBond?.floaterSpreadPp ?? null"
             @apply-coupons="applyKeyRateCoupons" @apply-exit="applyKeyRateExitPrice"
           />
           <div class="form-row">

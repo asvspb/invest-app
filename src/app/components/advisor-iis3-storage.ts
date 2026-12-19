@@ -6,6 +6,9 @@
 import { parseIsoDate } from "@shared/bond-dates";
 import { parseForecastBranch } from "@shared/advisor-iis3-forecast";
 import {
+  FLOATER_SPREAD_MAX_PP, FLOATER_SPREAD_MIN_PP, type FloaterBenchmark,
+} from "@shared/floater-benchmark";
+import {
   DEFAULT_IIS3_PORTFOLIOS, DEFAULT_IIS3_SCENARIO_CONFIG,
   type Iis3AssetKind, type Iis3Currency, type Iis3InstrumentInput, type Iis3Leg,
   type Iis3Portfolio, type Iis3ScenarioConfig,
@@ -88,6 +91,12 @@ function parseLeg(raw: unknown): Iis3Leg | null {
       : raw.couponModel === "floating_unsupported" ? "floating_unsupported" : "fixed",
     nextCouponDate: dateOrNull(raw.nextCouponDate),
     couponDates: parseCouponDates(raw.couponDates),
+    floaterBenchmark: raw.floaterBenchmark === "KEY_RATE" || raw.floaterBenchmark === "RUONIA"
+      ? raw.floaterBenchmark as FloaterBenchmark
+      : null,
+    floaterSpreadPp: isNum(raw.floaterSpreadPp)
+      ? Math.min(FLOATER_SPREAD_MAX_PP, Math.max(FLOATER_SPREAD_MIN_PP, raw.floaterSpreadPp))
+      : null,
   };
   return { ...inst, amountRub: numOr(raw.amountRub, 0, 0, MAX_RUB) };
 }

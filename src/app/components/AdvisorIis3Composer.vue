@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { formatNumber } from "@shared/format";
-import { IIS3_GOLD_ETF_ALTERNATIVES } from "@shared/advisor-iis3-types";
+import { formatFloaterFormulaRu } from "@shared/floater-benchmark";
+import { IIS3_GOLD_ETF_ALTERNATIVES, type Iis3Leg } from "@shared/advisor-iis3-types";
+import { IIS3_FLOATER_TEXT } from "./advisor-iis3-data";
 import type { useAdvisorIis3 } from "./useAdvisorIis3";
 
 const props = defineProps<{ api: ReturnType<typeof useAdvisorIis3> }>();
@@ -12,6 +14,11 @@ const {
 } = props.api;
 
 const UI_TEXT = { floaterBadge: "· флоатер", unsupportedFloaterBadge: "· не моделируется по КС" };
+function floaterBadgeText(leg: Iis3Leg): string {
+  return leg.floaterBenchmark != null && leg.floaterSpreadPp != null
+    ? `· флоатер · ${formatFloaterFormulaRu(leg.floaterBenchmark, leg.floaterSpreadPp)}`
+    : UI_TEXT.floaterBadge;
+}
 const query = ref("");
 const selectedSecid = ref("");
 const MAX_VISIBLE_CANDIDATES = 80;
@@ -98,8 +105,9 @@ function selectPortfolio(id: string): void {
               <td><strong>{{ leg.name }}</strong><br><small class="iis3-hint">{{ leg.id }}</small></td>
               <td>
                 {{ kindLabel(leg.kind) }}
-                <span v-if="leg.couponModel === 'floating'">{{ UI_TEXT.floaterBadge }}</span>
-                <span v-else-if="leg.couponModel === 'floating_unsupported'" class="iis3-warn">{{ UI_TEXT.unsupportedFloaterBadge }}</span>
+                <span v-if="leg.couponModel === 'floating'">{{ floaterBadgeText(leg) }}</span>
+                <span v-else-if="leg.couponModel === 'floating_unsupported'" class="iis3-warn"
+                  :title="IIS3_FLOATER_TEXT.unsupported">{{ UI_TEXT.unsupportedFloaterBadge }}</span>
               </td>
               <td><input type="number" class="form-control iis3-amount" min="0" step="100000"
                 :value="Math.round(leg.amountRub)" @change="onAmount(leg.id, $event)" /></td>

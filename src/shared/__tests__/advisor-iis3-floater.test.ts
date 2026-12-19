@@ -107,7 +107,33 @@ describe("advisor-iis3-floater: couponDates — даты купонов ISS с �
     expect(bondToInstrument(corp, NO_SPOTS).couponModel).toBe("floating_unsupported");
     const oldOfz = bond({ secid: "SU29007RMFS5", bondType: "Облигация с плавающим купоном", couponPeriodDays: 182 });
     expect(bondToInstrument(oldOfz, NO_SPOTS).couponModel).toBe("floating_unsupported");
-    expect(bondToInstrument(bond(), NO_SPOTS).couponModel).toBe("floating");
+    // Формула RUONIA + 0 (fallback сервера для старых ОФЗ-ПК) → floating.
+    expect(bondToInstrument(bond({ floaterBenchmark: "RUONIA", floaterSpreadPp: 0 }), NO_SPOTS).couponModel)
+      .toBe("floating");
+    // Флоатер без формулы ISS (старый снимок / CPI) → floating_unsupported.
+    expect(bondToInstrument(bond(), NO_SPOTS).couponModel).toBe("floating_unsupported");
+  });
+
+  it("C9. bondToInstrument пробрасывает формулу ISS: KEY_RATE + 2,80 → floating", () => {
+    const keyed = bondToInstrument(bond({ floaterBenchmark: "KEY_RATE", floaterSpreadPp: 2.8 }), NO_SPOTS);
+    expect(keyed.floaterBenchmark).toBe("KEY_RATE");
+    expect(keyed.floaterSpreadPp).toBe(2.8);
+    expect(keyed.couponModel).toBe("floating");
+    const cpi = bond({ floaterBenchmark: null, floaterSpreadPp: null });
+    expect(bondToInstrument(cpi, NO_SPOTS).floaterBenchmark).toBeNull();
+    expect(bondToInstrument(cpi, NO_SPOTS).floaterSpreadPp).toBeNull();
+  });
+
+  it("C8. хранилище: allowlist floaterBenchmark и clamp floaterSpreadPp (round-trip)", () => {
+    const kept = storedLeg({ floaterBenchmark: "KEY_RATE", floaterSpreadPp: 2.8 });
+    expect(kept?.floaterBenchmark).toBe("KEY_RATE");
+    expect(kept?.floaterSpreadPp).toBe(2.8);
+    // Невалидный бенчмарк ("CPI") отбрасывается, спред вне диапазона зажимается.
+    expect(storedLeg({ floaterBenchmark: "CPI", floaterSpreadPp: 2.8 })?.floaterBenchmark).toBeNull();
+    expect(storedLeg({ floaterBenchmark: "RUONIA", floaterSpreadPp: 99 })?.floaterSpreadPp).toBe(25);
+    expect(storedLeg({ floaterBenchmark: "RUONIA", floaterSpreadPp: -99 })?.floaterSpreadPp).toBe(-10);
+    expect(storedLeg({ floaterBenchmark: "RUONIA", floaterSpreadPp: "2,8" })?.floaterSpreadPp).toBeNull();
+    expect(storedLeg({})?.floaterBenchmark).toBeNull();
   });
 
   it("C6. floating_unsupported не попадает в «Лестницу ОФЗ»; пустой couponDates → fallback на known", () => {
