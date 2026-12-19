@@ -68,6 +68,7 @@ export function activateTab(tabId: string): void {
   const resolved = resolveHashTarget(tabId, collectValidTabs());
   if (!resolved) return;
   setActiveTab(resolved.tab, true, resolved.subtab);
+  closeDrawer(false);
 }
 
 /** Разрешить hash (включая алиасы) и применить вкладку; редирект мягко нормализует URL. */

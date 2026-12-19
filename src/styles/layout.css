@@ -101,12 +101,29 @@
 /* ---------- Brand (inside the sidebar header) ---------- */
 
 .app-brand {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 0.5rem;
   white-space: nowrap;
-  cursor: default;
   min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius-sm, 6px);
+}
+
+.app-brand:hover .app-title {
+  color: var(--color-primary);
+}
+
+.app-brand:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .brand-mark {

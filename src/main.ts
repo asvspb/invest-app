@@ -41,6 +41,14 @@ import {
 } from "./app/mount";
 import { initTabs } from "./ui/tabs";
 import { initTheme } from "./ui/theme";
+import { DEFAULT_CHART_TICKER, openChartTicker } from "./app/components/chart-initial-ticker";
+
+/** Клик по бренду iCalc: главная страница — «График» с золотом. */
+function initBrandHome(): void {
+  document.querySelector('[data-shell="brand"]')?.addEventListener("click", () => {
+    openChartTicker(DEFAULT_CHART_TICKER);
+  });
+}
 
 function bootstrap(): void {
   mountToastHost();
@@ -48,6 +56,7 @@ function bootstrap(): void {
   // `.tab-panel.active`, а не только по событию `tab:changed` — прямой вход по
   // /#chart не должен зависеть от порядка регистрации слушателей (TD-54).
   initTabs();
+  initBrandHome();
   mountBankCalculator();
   mountBondsCalculator();
   mountRetailCalculator();
