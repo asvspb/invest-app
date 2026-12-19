@@ -61,7 +61,9 @@ Thumbs.db
 
 # IDE and editor files
 .qodo
-.zcode
+# .zcode: локальные планы не в git, профили агентов проекта (.zcode/agents) — в git
+.zcode/*
+!/.zcode/agents/
 docs/kb/
 
 *_cookies.txt
