@@ -21,16 +21,32 @@ export interface CrosshairHit {
   state: CrosshairState | null;
 }
 
+/** Значение линейного ряда на дату под курсором (КС, КБД, курс) из seriesData, а не из Y-координаты. */
+function lineValueAt(param: MouseEventParams<Time>, series: ChartSeries): number | null {
+  const item = param.seriesData?.get(series);
+  if (item === undefined || !("value" in item)) return null;
+  const value = item.value;
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
 export function crosshairStateOf(param: MouseEventParams<Time>, chart: IChartApi, series: ChartSeries): CrosshairHit {
   if (!param.point) return { date: null, state: null };
   const date = extractIsoTime(param.time);
   const pane0Height = chart.panes()[0]?.getHeight() ?? 0;
-  const price = param.point.y <= pane0Height ? series.coordinateToPrice(param.point.y) : null;
+  let price: number | null = null;
+  if (param.point.y <= pane0Height) {
+    // Правая метка: у линии — значение ряда на дату курсора (Y с линией не связан),
+    // у свечей — прежняя цена уровня курсора.
+    price = series.seriesType() === "Line"
+      ? lineValueAt(param, series)
+      : series.coordinateToPrice(param.point.y);
+    if (price !== null && !Number.isFinite(price)) price = null;
+  }
   return {
     date,
     state: {
       x: param.point.x, y: param.point.y, date,
-      price: price !== null && Number.isFinite(price) ? price : null,
+      price,
       priceScaleWidth: chart.priceScale("right").width(), timeScaleHeight: chart.timeScale().height(),
     },
   };
