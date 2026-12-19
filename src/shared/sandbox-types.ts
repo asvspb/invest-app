@@ -72,6 +72,10 @@ export interface SandboxSecuritySpec {
   ytmPercent: number | null;
   couponsNative: SandboxDatedFlowNative[];
   amortizationsNative: SandboxDatedFlowNative[];
+  /** Модель купона; отсутствие = фиксированный купон по `couponsNative`. */
+  couponModel?: "fixed" | "floating";
+  couponPeriodDays?: number | null;
+  nextCouponDate?: string | null;
   terPercent: number;
   dividendYieldPercent: number;
   expectedTotalReturnPercent: number | null;

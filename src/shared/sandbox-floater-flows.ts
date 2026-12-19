@@ -1,0 +1,77 @@
+/**
+ * @fileoverview Адаптер модели ОФЗ-ПК (floater-model) в потоки «Модельного конструктора»:
+ * опорная ставка — та же кривая КС, что у реинвеста и ФДМ (forwardAverage). Pure functions.
+ */
+
+import { floaterExitPricePercent, projectFloaterCoupons, type FloaterSpec } from "./floater-model";
+import { forwardAverage } from "./portfolio-bond-mu";
+import type { SandboxDatedFlowNative, SandboxMacroConfig, SandboxSecuritySpec } from "./sandbox-types";
+
+const PERCENT = 100;
+const FLOATER_TEXT = {
+  modeled: "ОФЗ-ПК: купон = простая RUONIA ≈ КС − 0,15 п.п. (оценка), YTM ISS не используется.",
+  // shortcut: TD-65 — ФДМ и реинвест считают КС эффективной ставкой, купон флоатера — простой
+  convention: "ФДМ и реинвест в проекте считают КС эффективной ставкой — преимущество флоатера "
+    + "над ФДМ завышено на ≈ 0,3–0,5 п.п. в год (TD-65).",
+  notModeled: "ОФЗ-ПК: модель купона не применена (нет даты погашения или валюта ≠ RUB) — "
+    + "купоны только по известным суммам ISS.",
+};
+
+/** Модель применяется только к рублёвой бумаге с известной датой погашения. */
+export function isModeledFloater(spec: SandboxSecuritySpec): boolean {
+  return spec.couponModel === "floating" && spec.currency === "RUB"
+    && spec.matDate !== null && spec.faceValueNative > 0;
+}
+
+export function floaterWarningRu(spec: SandboxSecuritySpec): string | null {
+  if (spec.couponModel !== "floating") return null;
+  return isModeledFloater(spec) ? `${FLOATER_TEXT.modeled} ${FLOATER_TEXT.convention}` : FLOATER_TEXT.notModeled;
+}
+
+function toFloaterSpec(spec: SandboxSecuritySpec, asOfDate: string): FloaterSpec | null {
+  if (!isModeledFloater(spec) || !(spec.fxToRub > 0)) return null;
+  const matDate = spec.matDate ?? asOfDate;
+  return {
+    faceValue: spec.faceValueNative,
+    matDate,
+    periodDays: spec.couponPeriodDays ?? null,
+    nextCouponDate: spec.nextCouponDate ?? null,
+    knownCouponDates: spec.couponsNative.map((c) => c.date).filter((d) => d > asOfDate && d <= matDate),
+    accruedKnown: spec.accruedIntRub / spec.fxToRub,
+    pricePercent: (spec.cleanPriceRub / spec.fxToRub / spec.faceValueNative) * PERCENT,
+    knownCoupons: spec.couponsNative.filter((c) => c.value > 0 && c.date > asOfDate),
+  };
+}
+
+function refAvgFor(macro: SandboxMacroConfig) {
+  const spot = macro.spotKeyRatePercent / PERCENT;
+  const terminal = macro.terminalKeyRatePercent / PERCENT;
+  return (fromYears: number, toYears: number): number =>
+    forwardAverage(spot, terminal, macro.rateHalfLifeYears, fromYears, toYears);
+}
+
+/** Купоны флоатера до endDate (на 1 бумагу, в валюте номинала). */
+export function floaterCouponsForSpec(
+  spec: SandboxSecuritySpec,
+  asOfDate: string,
+  endDate: string,
+  macro: SandboxMacroConfig,
+): SandboxDatedFlowNative[] {
+  const model = toFloaterSpec(spec, asOfDate);
+  if (model === null) return [];
+  return projectFloaterCoupons(model, asOfDate, endDate, refAvgFor(macro));
+}
+
+/** Цена выхода флоатера на 1 бумагу (номинал − DM·A остатка), в валюте номинала. */
+export function floaterExitPriceNative(
+  spec: SandboxSecuritySpec,
+  asOfDate: string,
+  endDate: string,
+  macro: SandboxMacroConfig,
+  horizonYears: number,
+): number {
+  const model = toFloaterSpec(spec, asOfDate);
+  if (model === null) return spec.fxToRub > 0 ? spec.cleanPriceRub / spec.fxToRub : spec.cleanPriceRub;
+  const yAvg = refAvgFor(macro)(0, horizonYears);
+  return (floaterExitPricePercent(model, asOfDate, endDate, yAvg) / PERCENT) * spec.faceValueNative;
+}

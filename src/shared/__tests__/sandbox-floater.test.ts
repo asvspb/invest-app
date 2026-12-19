@@ -1,0 +1,144 @@
+import { describe, expect, it } from "vitest";
+import { addDaysIso, computeInstrumentFlows, type InstrumentFlowOutput } from "../sandbox-instrument-flows";
+import { projectFloaterCoupons } from "../floater-model";
+import { forwardAverage } from "../portfolio-bond-mu";
+import { simulateSandboxPortfolio } from "../sandbox-sim";
+import type { SandboxMacroConfig, SandboxReinvestMode, SandboxSecuritySpec, SandboxSimInput } from "../sandbox-types";
+
+const AS_OF = "2026-12-18";
+const HORIZON = 1820 / 365; // погашение = конец горизонта
+const CAPITAL = 1_000_000;
+const MAT = addDaysIso(AS_OF, 1820);
+
+function macro(terminalKeyRatePercent: number): SandboxMacroConfig {
+  return {
+    preset: "custom", spotUsdRub: 80, spotGoldRubPerGram: 10_000,
+    spotKeyRatePercent: 14, terminalKeyRatePercent, rateHalfLifeYears: 2, inflationRubPercent: 4.4,
+  };
+}
+
+function floater(overrides: Partial<SandboxSecuritySpec> = {}): SandboxSecuritySpec {
+  return {
+    secid: "SU29032RMFS8", isin: null, shortName: "ОФЗ 29032", kind: "ofz", assetClass: "ofz_pd_ladder",
+    boardId: "TQOB", lotSize: 1, currency: "RUB", fxToRub: 1, cleanPriceRub: 1000,
+    accruedIntRub: 0, dirtyLotCostRub: 1000, faceValueNative: 1000, matDate: MAT,
+    offerDate: null, ytmPercent: null, couponsNative: [], amortizationsNative: [],
+    couponModel: "floating", couponPeriodDays: 91, nextCouponDate: null,
+    terPercent: 0, dividendYieldPercent: 0, expectedTotalReturnPercent: null,
+    ldvEligible: true, spotGoldArt217Exempt: false, iis3BrokerWarningRu: null,
+    ...overrides,
+  };
+}
+
+function input(specs: Record<string, SandboxSecuritySpec>, overrides: Partial<SandboxSimInput> = {}): SandboxSimInput {
+  return {
+    asOfDate: AS_OF, horizonYears: HORIZON, capitalRub: CAPITAL, iisOpenYear: 2026,
+    reinvestMode: "fdm_curve", taxScaleMode: "2026_13_15", macro: macro(14), rows: [], specs, ...overrides,
+  };
+}
+
+function floaterOnly(specs: Record<string, SandboxSecuritySpec>, overrides: Partial<SandboxSimInput> = {}) {
+  return simulateSandboxPortfolio(
+    input(specs, { rows: [{ secid: Object.keys(specs)[0] ?? "", weightPercent: 100, account: "iis3" }], ...overrides }),
+  );
+}
+
+function perRub(spec: SandboxSecuritySpec, overrides: Partial<SandboxSimInput> = {}): number {
+  return floaterOnly({ [spec.secid]: spec }, overrides).rows[0]!.grossTotalEndRub / CAPITAL;
+}
+
+function fdmPerRub(terminal: number): number {
+  const fund: SandboxSecuritySpec = {
+    ...floater({ secid: "LQDT", kind: "fund_mm", assetClass: "money_market", boardId: "TQTF",
+      faceValueNative: 0, matDate: null, couponModel: "fixed" }),
+  };
+  return floaterOnly({ LQDT: fund }, { macro: macro(terminal) }).rows[0]!.grossTotalEndRub / CAPITAL;
+}
+
+describe("sandbox-floater: ОФЗ-ПК в «Модельном конструкторе»", () => {
+  it.each([
+    [14, 1.95870, 690.60, 1.92196],
+    [8, 1.68933, 533.80, 1.67174],
+    [18, 2.15755, 795.14, 2.10478],
+  ])("S1–S3. флотёр basis 0,15 при КС 14 → %s: терминал на 1 ₽ и сумма купонов", (terminal, expected, coupons, fdm) => {
+    const spec = floater();
+    const gross = perRub(spec, { macro: macro(terminal) });
+    expect(gross).toBeCloseTo(expected, 4);
+    const flows = floaterOnly({ [spec.secid]: spec }, { macro: macro(terminal) });
+    // Сумма купонов на 1000 ₽ номинала (1000 шт.): доп. 0,5 ₽ (округление до рублей).
+    expect(flows.rows[0]!.couponsAndDivsGrossRub / 1000).toBeCloseTo(coupons, 0);
+    expect(fdmPerRub(terminal)).toBeCloseTo(fdm, 4);
+    // Предупреждение о конвенции ФДМ (TD-65) обязательно.
+    expect(flows.warningsRu.some((w) => w.includes("TD-65") && w.includes("RUONIA"))).toBe(true);
+  });
+
+  it("S4. флоатер обгоняет ФДМ проекта: 1,01911 (basis 0,15) и 1,02452 (basis 0)", () => {
+    const basis015 = perRub(floater()) / fdmPerRub(14);
+    expect(basis015).toBeCloseTo(1.01911, 2);
+    // basis 0 в песочнице подаётся тем же потоком как фиксированные купоны (ledger идентичен).
+    const basis0 = floater({
+      couponModel: "fixed",
+      couponsNative: projectedCoupons(0).map((c) => ({ date: c.date, value: c.value })),
+    });
+    expect(perRub(basis0)).toBeCloseTo(1.96909, 4);
+    expect(perRub(basis0) / fdmPerRub(14)).toBeCloseTo(1.02452, 2);
+  });
+
+  it("S5. reinvestMode none: купоны кэшем, XIRR ≈ 14,50 %", () => {
+    const res = floaterOnly({ F: floater() }, { reinvestMode: "none" });
+    expect(res.rows[0]!.reinvestGainGrossRub).toBe(0);
+    expect(res.xirrNetPercent).not.toBeNull();
+    expect(Math.abs((res.xirrNetPercent ?? 0) - 14.50)).toBeLessThanOrEqual(0.15);
+  });
+
+  it("S6. couponModel fixed (или поле отсутствует) — как раньше: купонов нет, exit = цена покупки", () => {
+    const fixed = floater({ couponModel: "fixed" });
+    const legacy = { ...fixed, couponModel: undefined } as Partial<SandboxSecuritySpec>;
+    const resFixed = floaterOnly({ F: fixed });
+    const resLegacy = floaterOnly({ F: legacy as SandboxSecuritySpec });
+    expect(resFixed.rows[0]!.couponsAndDivsGrossRub).toBe(0);
+    expect(resFixed.grossFinalRub).toBe(resLegacy.grossFinalRub);
+    expect(resFixed.warningsRu.some((w) => w.includes("ОФЗ-ПК"))).toBe(false);
+  });
+
+  it("S7. БС: НДФЛ с купонов флоатера = НДФЛ того же потока как фиксированных купонов", () => {
+    const spec = floater();
+    const coupons = flowsOutput(spec, "none", "bs").events
+      .filter((e) => e.kind === "coupon")
+      .map((e) => ({ date: e.date, value: e.amountRub / 1000 }));
+    const asFixed = floater({ couponModel: "fixed", couponsNative: coupons });
+    const onBs = { reinvestMode: "none" as SandboxReinvestMode, rows: [{ secid: "F", weightPercent: 100, account: "bs" as const }] };
+    const floatTax = floaterOnly({ F: spec }, onBs);
+    const fixedTax = floaterOnly({ F: asFixed }, onBs);
+    expect(floatTax.totalTaxRub).toBeGreaterThan(0);
+    expect(floatTax.totalTaxRub).toBe(fixedTax.totalTaxRub);
+  });
+
+  it.each([
+    [8, 938.9],
+    [14, 934.3],
+    [18, 932.1],
+  ])("S8. экспозиция: P₀ = 92,6, mat 2043-12-09, КС %s → цена выхода на бумагу", (rate, expected) => {
+    const spec = floater({ matDate: "2043-12-09", cleanPriceRub: 926, dirtyLotCostRub: 926 });
+    const res = simulateSandboxPortfolio(input({ F: spec }, {
+      horizonYears: 5,
+      macro: { ...macro(rate), spotKeyRatePercent: rate },
+      rows: [{ secid: "F", weightPercent: 100, account: "iis3" }],
+    }));
+    const exit = res.rows[0]!.terminalProceedsGrossRub / res.rows[0]!.quantity;
+    expect(Math.abs(exit - expected)).toBeLessThanOrEqual(0.6);
+  });
+});
+
+function projectedCoupons(basisPp: number): Array<{ date: string; value: number }> {
+  return projectFloaterCoupons(
+    { faceValue: 1000, matDate: MAT, periodDays: 91, nextCouponDate: null, knownCouponDates: [],
+      accruedKnown: 0, pricePercent: 100 },
+    AS_OF, MAT, (a, b) => forwardAverage(0.14, 0.14, 2, a, b), basisPp,
+  );
+}
+
+function flowsOutput(spec: SandboxSecuritySpec, reinvest: SandboxReinvestMode, account: "iis3" | "bs"): InstrumentFlowOutput {
+  return computeInstrumentFlows(0, { secid: spec.secid, weightPercent: 100, account }, spec, CAPITAL,
+    AS_OF, MAT, HORIZON, macro(14), reinvest);
+}

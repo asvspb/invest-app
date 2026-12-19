@@ -6,10 +6,12 @@
 import { parseIsoDate, toIsoDate } from "./bond-dates";
 import { effectiveCorporateMu, effectiveOfzLadderMu, forwardAverage } from "./portfolio-bond-mu";
 import { fxAtYears, priceLongBondAtEnd } from "./sandbox-bond-exit";
+import { floaterCouponsForSpec, floaterExitPriceNative, floaterWarningRu, isModeledFloater } from "./sandbox-floater-flows";
 import { DEFAULT_MU_INPUTS } from "./portfolio-mu";
 import { goldRubMultiplierAt, resolveMacroRates } from "./sandbox-macro";
 import type {
   SandboxAccount,
+  SandboxDatedFlowNative,
   SandboxDraftRow,
   SandboxMacroConfig,
   SandboxReinvestMode,
@@ -54,10 +56,7 @@ export interface InstrumentFlowOutput {
   warningRu: string | null;
 }
 
-type FlowMetrics = Pick<
-  InstrumentFlowOutput,
-  "couponsAndDivsGrossRub" | "principalPaidInsideRub" | "exitMarketValueRub" | "terminalProceedsGrossRub" | "capitalGainRub" | "heldYearsForLdv" | "events"
->;
+type FlowMetrics = Pick<InstrumentFlowOutput, "couponsAndDivsGrossRub" | "principalPaidInsideRub" | "exitMarketValueRub" | "terminalProceedsGrossRub" | "capitalGainRub" | "heldYearsForLdv" | "events">;
 
 export function addDaysIso(iso: string, days: number): string {
   const ms = parseIsoDate(iso);
@@ -78,6 +77,24 @@ function isBondKind(kind: SandboxSecuritySpec["kind"]): boolean {
   return kind === "ofz" || kind === "corp_bond" || kind === "replacement_bond";
 }
 
+type CouponContext = { rowIndex: number; row: SandboxDraftRow; spec: SandboxSecuritySpec; quantity: number; asOfDate: string; endDate: string; totalYears: number; macro: SandboxMacroConfig };
+/** Купоны (факт ISS или модель флоатера) → events для ledger; возвращает валовую сумму. */
+function collectCouponEvents(ctx: CouponContext, coupons: SandboxDatedFlowNative[], events: SandboxCashEvent[]): number {
+  const { rowIndex, row, spec, quantity, asOfDate, endDate, totalYears, macro } = ctx;
+  let total = 0;
+  for (const coupon of coupons) {
+    if (coupon.date <= asOfDate || coupon.date > endDate || coupon.value <= 0) continue;
+    const tYears = daysBetweenIso(asOfDate, coupon.date) / DAYS_PER_YEAR;
+    const amountRub = quantity * coupon.value * fxAtYears(spec, macro, tYears);
+    total += amountRub;
+    events.push({
+      rowIndex, secid: spec.secid, account: row.account, date: coupon.date,
+      yearIndex: yearIndexForDate(asOfDate, coupon.date, totalYears), tYears, kind: "coupon", amountRub,
+    });
+  }
+  return total;
+}
+
 function buildBondFlows(
   rowIndex: number,
   row: SandboxDraftRow,
@@ -89,20 +106,16 @@ function buildBondFlows(
   horizonYears: number,
   totalYears: number,
   macro: SandboxMacroConfig,
+  floating: boolean,
 ): FlowMetrics {
   const events: SandboxCashEvent[] = [];
-  let couponsAndDivsGrossRub = 0;
 
-  for (const coupon of spec.couponsNative) {
-    if (coupon.date <= asOfDate || coupon.date > endDate || coupon.value <= 0) continue;
-    const tYears = daysBetweenIso(asOfDate, coupon.date) / DAYS_PER_YEAR;
-    const amountRub = quantity * coupon.value * fxAtYears(spec, macro, tYears);
-    couponsAndDivsGrossRub += amountRub;
-    events.push({
-      rowIndex, secid: spec.secid, account: row.account, date: coupon.date,
-      yearIndex: yearIndexForDate(asOfDate, coupon.date, totalYears), tYears, kind: "coupon", amountRub,
-    });
-  }
+  const couponList: SandboxDatedFlowNative[] = floating
+    ? floaterCouponsForSpec(spec, asOfDate, endDate, macro)
+    : spec.couponsNative;
+  const couponsAndDivsGrossRub = collectCouponEvents(
+    { rowIndex, row, spec, quantity, asOfDate, endDate, totalYears, macro }, couponList, events,
+  );
 
   let amortizedNative = 0;
   let principalCashRub = 0;
@@ -141,7 +154,11 @@ function buildBondFlows(
     };
   }
 
-  const terminalRub = quantity * priceLongBondAtEnd(spec, remainingFace, endDate, horizonYears, macro);
+  // Флоатер: цена выхода = номинал − DM·A(остатка до погашения), без выходной YTM.
+  const exitNative = floating
+    ? floaterExitPriceNative(spec, asOfDate, endDate, macro, horizonYears) * remainingFace / spec.faceValueNative
+    : priceLongBondAtEnd(spec, remainingFace, endDate, horizonYears, macro);
+  const terminalRub = quantity * exitNative;
   return {
     couponsAndDivsGrossRub,
     principalPaidInsideRub: principalCashRub,
@@ -238,7 +255,11 @@ export function computeInstrumentFlows(
   const investedRub = lots * lotCost;
   const uninvestedCashRub = Math.max(0, targetRub - investedRub);
   const totalYears = Math.max(1, Math.ceil(horizonYears));
-  const warningRu = row.account === "iis3" && spec.iis3BrokerWarningRu ? spec.iis3BrokerWarningRu : null;
+  const floating = isBondKind(spec.kind) && isModeledFloater(spec);
+  const warningRu = [
+    row.account === "iis3" ? spec.iis3BrokerWarningRu : null,
+    isBondKind(spec.kind) ? floaterWarningRu(spec) : null,
+  ].filter((w): w is string => !!w).join(" ") || null;
 
   if (lots === 0 || horizonYears <= 0) {
     return {
@@ -252,7 +273,7 @@ export function computeInstrumentFlows(
   }
 
   const flowRes = isBondKind(spec.kind)
-    ? buildBondFlows(rowIndex, row, spec, quantity, investedRub, asOfDate, endDate, horizonYears, totalYears, macro)
+    ? buildBondFlows(rowIndex, row, spec, quantity, investedRub, asOfDate, endDate, horizonYears, totalYears, macro, floating)
     : buildNonBondFlows(rowIndex, row, spec, investedRub, asOfDate, horizonYears, totalYears, macro, reinvestMode);
 
   return {

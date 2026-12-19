@@ -46,6 +46,9 @@ function pickSearchItem(item: SandboxSearchItem): void {
   showDropdown.value = false;
 }
 
+const UI_TEXT = { floaterBadge: "флоатер · RUONIA" };
+const isFloaterRow = (secid: string): boolean => props.specs[secid]?.couponModel === "floating";
+
 const BOND_CALC_CLASSES = new Set(["ofz_pd", "ofz_floater", "ofz_in", "corporate_bonds"]);
 const canOpenBondCalc = (secid: string): boolean => {
   const spec = props.specs[secid];
@@ -209,6 +212,7 @@ onUnmounted(() => {
                 {{ row.secid }}
                 <template v-if="props.specs[row.secid]?.ytmPercent"> · YTM {{ props.specs[row.secid]!.ytmPercent!.toFixed(1) }}%</template>
                 <template v-else-if="props.specs[row.secid]?.terPercent"> · TER {{ props.specs[row.secid]!.terPercent.toFixed(2) }}%</template>
+                <template v-if="isFloaterRow(row.secid)"> · {{ UI_TEXT.floaterBadge }}</template>
               </div>
             </td>
             <td>

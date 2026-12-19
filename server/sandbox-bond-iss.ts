@@ -6,7 +6,10 @@ import { fetchWithTimeout } from "./http";
 import { loadCached } from "./screener-iss";
 import { cell, iso, num, readIssTable, txt, type IssTable } from "./screener-parse";
 import { mergeBondizationPages } from "../src/shared/bond-moex";
-import type { SandboxDatedFlowNative, SandboxInstrumentKind, SandboxSecuritySpec } from "../src/shared/sandbox-types";
+import { isModelableOfzFloater } from "../src/shared/floater-model";
+import type {
+  SandboxDatedFlowNative, SandboxInstrumentKind, SandboxSecuritySpec,
+} from "../src/shared/sandbox-types";
 import type { AssetClassId } from "../src/shared/advisor-types";
 
 const ISS_ROOT = "http://iss.moex.com/iss";
@@ -28,6 +31,20 @@ export function pickIssPrice(sec: unknown[], secCols: string[], md: unknown[], m
     ?? num(cell(sec, secCols, "PREVPRICE"))
     ?? num(cell(sec, secCols, "PREVWAPRICE"));
   return val !== null && val > 0 ? val : null;
+}
+
+/** Модель купона из строки `securities`: "floating" только для ОФЗ-ПК с квартальным купоном. */
+export function pickCouponModel(
+  sec: unknown[],
+  cols: string[],
+): Pick<SandboxSecuritySpec, "couponModel" | "couponPeriodDays" | "nextCouponDate"> {
+  const periodDays = num(cell(sec, cols, "COUPONPERIOD"));
+  const couponModel = isModelableOfzFloater(
+    txt(cell(sec, cols, "SECID")) ?? "", txt(cell(sec, cols, "BONDTYPE")), periodDays,
+  )
+    ? "floating"
+    : "fixed";
+  return { couponModel, couponPeriodDays: periodDays, nextCouponDate: iso(cell(sec, cols, "NEXTCOUPON")) };
 }
 
 export function pickBoardRow(
@@ -154,6 +171,7 @@ export async function resolveSandboxBond(
     .filter((d): d is string => d !== null)
     .sort()[0] ?? null;
   const flows = await loadBondizationFlows(secid, fxToRub, refresh);
+  const floaterFields = pickCouponModel(picked.sec, secTbl.columns);
 
   return {
     stale: loaded.stale || flows.stale,
@@ -166,7 +184,9 @@ export async function resolveSandboxBond(
       faceValueNative: faceVal,
       matDate: iso(cell(picked.sec, secTbl.columns, "MATDATE")),
       offerDate,
-      ytmPercent: ytm !== null && ytm > 0 ? ytm : null,
+      // YTM ISS для ОФЗ-ПК считается «как фиксированный купон» — ненадёжен, не отдаём.
+      ytmPercent: floaterFields.couponModel === "floating" || !(ytm !== null && ytm > 0) ? null : ytm,
+      ...floaterFields,
       couponsNative: flows.coupons,
       amortizationsNative: flows.amortizations,
       terPercent: 0, dividendYieldPercent: 0, expectedTotalReturnPercent: null,
