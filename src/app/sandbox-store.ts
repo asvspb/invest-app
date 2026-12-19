@@ -4,7 +4,7 @@
  * live prices and coupon schedules are always fetched fresh from /api/sandbox/resolve.
  */
 
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import type { Allocation } from "@shared/advisor-types";
 import {
   DEFAULT_KEY_RATE_POINTS, normalizeKeyRatePoints,
@@ -17,6 +17,9 @@ import type {
   SandboxReinvestMode,
   SandboxTaxScaleMode,
 } from "@shared/sandbox-types";
+import {
+  seedKeyRateForecastIfEmpty, setKeyRateForecast, useKeyRateForecastStore,
+} from "./key-rate-forecast-store";
 
 export const SANDBOX_STORAGE_KEY = "invest_sandbox_draft_v2";
 export const MAX_SANDBOX_ROWS = 25;
@@ -179,6 +182,21 @@ function loadDraft(): SandboxDraftState {
 const draft = ref<SandboxDraftState>(loadDraft());
 const portfolioMode = ref<"live" | "sandbox">("live");
 
+// Этап 2: общий стор прогноза КС («Песочница» ↔ «Облигации»). Только пресет и
+// точки — USD/золото (В3) и customKeyRatePercent не трогаются.
+seedKeyRateForecastIfEmpty({ preset: draft.value.keyRatePreset, points: draft.value.customKeyRatePoints });
+let syncingForecastFromShared = false;
+watch(useKeyRateForecastStore(), (forecast) => {
+  syncingForecastFromShared = true;
+  draft.value = {
+    ...draft.value,
+    keyRatePreset: forecast.preset,
+    customKeyRatePoints: forecast.points.map((p) => ({ ...p })),
+  };
+  saveDraft();
+  syncingForecastFromShared = false;
+});
+
 function saveDraft(): void {
   try {
     if (typeof localStorage !== "undefined") localStorage.setItem(SANDBOX_STORAGE_KEY, JSON.stringify(draft.value));
@@ -191,6 +209,9 @@ export function useSandboxStore() {
   const updateParams = (patch: Partial<Omit<SandboxDraftState, "rows">>): void => {
     draft.value = { ...draft.value, ...patch };
     saveDraft();
+    if (!syncingForecastFromShared && (patch.keyRatePreset !== undefined || patch.customKeyRatePoints !== undefined)) {
+      setKeyRateForecast({ preset: draft.value.keyRatePreset, points: draft.value.customKeyRatePoints });
+    }
   };
 
   function addTicker(secidRaw: string, preferredAccount?: SandboxAccount): "added" | "exists" | "limit" {

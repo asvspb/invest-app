@@ -22,6 +22,7 @@ import { useBondLadderStore } from "../bond-ladder-store";
 import { buildManualRungDraft } from "./bond-manual-draft";
 import { BOND_FORM_DEFAULTS, onAmountInput, onDecimalInput, todayIso } from "./bond-form-inputs";
 import { useBondFxState } from "./useBondFxState";
+import { createBondKeyRateActions } from "./bond-keyrate-actions";
 
 export function useBondCalculator() {
   const quantity = ref<string>(BOND_FORM_DEFAULTS.quantity);
@@ -240,6 +241,11 @@ export function useBondCalculator() {
     return upsertManualRung(buildManualRungDraft(loadedBond.value, params));
   }
 
+  /** Этап 2: применение прогноза КС — только по явным кнопкам панели (см. BondKeyRatePanel). */
+  const { applyKeyRateCoupons, applyKeyRateExitPrice } = createBondKeyRateActions({
+    coupons, hasCustomCoupons, estimatedCouponsActive, sellPricePercent, sellNkd,
+  });
+
   function reset(): void {
     quantity.value = BOND_FORM_DEFAULTS.quantity;
     faceValue.value = BOND_FORM_DEFAULTS.faceValue;
@@ -281,6 +287,7 @@ export function useBondCalculator() {
     onAmountInput, onDecimalInput, searchBonds, loadBond, clearAutoload,
     addCoupon, updateCoupon, removeCoupon, generateCoupons,
     canGenerate, estimatedCouponsActive, hasCustomCoupons, BOND_COUPON_UI_TEXT,
+    applyKeyRateCoupons, applyKeyRateExitPrice,
     pendingBondOverwrite, isSameSecidPending,
     confirmOverwriteAll, confirmKeepCoupons, cancelBondOverwrite,
     isUnsupportedCurrency, assetClassLabel, fx, isFxMode, currencyLabel, settlementLabel,

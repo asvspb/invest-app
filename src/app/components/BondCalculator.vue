@@ -5,6 +5,7 @@ import { BOND_FX_UI_TEXT } from "@shared/bond-fx";
 import { useBondCalculator } from "./useBondCalculator";
 import BondAutoloadBar from "./BondAutoloadBar.vue";
 import BondCouponEditor from "./BondCouponEditor.vue";
+import BondKeyRatePanel from "./BondKeyRatePanel.vue";
 import BondReinvestPanel from "./BondReinvestPanel.vue";
 import BondResultPanel from "./BondResultPanel.vue";
 import BondFxControls from "./BondFxControls.vue";
@@ -14,6 +15,7 @@ import BondPriceHistoryCard from "./BondPriceHistoryCard.vue";
 import BondDetailsModal from "./BondDetailsModal.vue";
 import BondInfoCard from "./BondInfoCard.vue";
 import DateInput from "./DateInput.vue";
+import { parseFormattedNumber } from "@shared/format";
 import { buildFxDetailRows, buildRubDetailRows } from "./bond-detail-rows";
 
 const emit = defineEmits<{ "open-ladder": [] }>();
@@ -26,6 +28,7 @@ const {
   searchQuery, candidates, isSearching, isLoadingDetails, autoloadError, loadedBond, warnings,
   canGenerate, BOND_COUPON_UI_TEXT, pendingBondOverwrite, isSameSecidPending,
   confirmOverwriteAll, confirmKeepCoupons, cancelBondOverwrite,
+  applyKeyRateCoupons, applyKeyRateExitPrice,
   onAmountInput, onDecimalInput, searchBonds, loadBond, clearAutoload,
   addCoupon, removeCoupon, generateCoupons,
   isUnsupportedCurrency, assetClassLabel,
@@ -39,6 +42,7 @@ const {
 
 const ladderMessage = ref("");
 const unitLabel = computed(() => (isFxMode.value ? currencyLabel.value : "₽"));
+const faceValueNum = computed(() => parseFormattedNumber(faceValue.value));
 
 const detailRows = computed(() =>
   (isFxMode.value ? buildFxDetailRows(fxResult.value) : buildRubDetailRows(result.value)));
@@ -150,6 +154,15 @@ onUnmounted(() => { if (debounceTimer !== null) clearTimeout(debounceTimer); });
           <p class="field-hint">{{ loadedBond === null ? "Ручной режим — график генерируется по ставке." : canGenerate ? BOND_COUPON_UI_TEXT.ISS_ESTIMATE_HINT : BOND_COUPON_UI_TEXT.ISS_LOCKED_HINT }}</p>
           <BondCouponEditor v-model="coupons" :min-date="buyDate" :currency-label="isFxMode ? currencyLabel : undefined"
             :use-fx-field="isFxMode" @add="addCoupon" @remove="removeCoupon" />
+          <BondKeyRatePanel v-if="!isFxMode"
+            :buy-date="buyDate" :sell-date="sellDate" :mat-date="loadedBond?.matDate ?? null"
+            :face-value="faceValueNum" :coupons-per-year="Number(couponsPerYear)"
+            :coupon-period-days="loadedBond?.couponPeriodDays ?? null"
+            :base-coupons="loadedBond?.coupons ?? []" :coupons="coupons"
+            :next-coupon-date="loadedBond?.nextCouponDate ?? null"
+            :next-coupon-value="loadedBond?.nextCouponValue ?? null"
+            @apply-coupons="applyKeyRateCoupons" @apply-exit="applyKeyRateExitPrice"
+          />
           <div class="form-row">
             <div class="form-group col-md-6">
               <label for="bond-buy-nkd">НКД при покупке<template v-if="isFxMode">, {{ currencyLabel }}</template></label>
