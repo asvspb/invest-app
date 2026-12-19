@@ -6,6 +6,10 @@
 
 import { computed, ref } from "vue";
 import type { Allocation } from "@shared/advisor-types";
+import {
+  DEFAULT_KEY_RATE_POINTS, normalizeKeyRatePoints,
+  type KeyRateForecastPoint, type KeyRatePresetId,
+} from "@shared/key-rate-curve";
 import type {
   MacroPresetId,
   SandboxAccount,
@@ -24,6 +28,8 @@ export interface SandboxDraftState {
   reinvestMode: SandboxReinvestMode;
   taxScaleMode: SandboxTaxScaleMode;
   customKeyRatePercent: number | null;
+  keyRatePreset: KeyRatePresetId;
+  customKeyRatePoints: KeyRateForecastPoint[];
   macroPreset: MacroPresetId;
   customFxCagrPercent: number;
   customXauUsdCagrPercent: number;
@@ -47,6 +53,8 @@ export function defaultSandboxState(): SandboxDraftState {
     reinvestMode: "fdm_curve",
     taxScaleMode: "2026_13_15",
     customKeyRatePercent: null,
+    keyRatePreset: "base",
+    customKeyRatePoints: DEFAULT_KEY_RATE_POINTS.map((p) => ({ ...p })),
     macroPreset: "hist_10y",
     customFxCagrPercent: 2.52,
     customXauUsdCagrPercent: 12.31,
@@ -126,13 +134,33 @@ function loadDraft(): SandboxDraftState {
     if (!raw) return def;
     const parsed = JSON.parse(raw) as Partial<SandboxDraftState>;
     if (!Array.isArray(parsed.rows)) return def;
+    const legacyRate = typeof parsed.customKeyRatePercent === "number"
+      && Number.isFinite(parsed.customKeyRatePercent)
+      && parsed.customKeyRatePercent >= 0 && parsed.customKeyRatePercent <= 50
+      ? parsed.customKeyRatePercent : null;
+    const normPoints = Array.isArray(parsed.customKeyRatePoints)
+      ? normalizeKeyRatePoints(parsed.customKeyRatePoints) : null;
+    let points = normPoints && normPoints.length === 3 ? normPoints : null;
+    let preset: KeyRatePresetId | null = parsed.keyRatePreset === "base" || parsed.keyRatePreset === "flat"
+      || parsed.keyRatePreset === "tight" || parsed.keyRatePreset === "fast_cut"
+      || parsed.keyRatePreset === "custom" ? parsed.keyRatePreset : null;
+    if (!points && legacyRate !== null) {
+      points = [12, 24, 36].map((months) => ({ months, ratePercent: legacyRate }));
+      preset = "custom";
+    }
+    if (!points) points = DEFAULT_KEY_RATE_POINTS.map((p) => ({ ...p }));
+    if (!preset) preset = "base";
+    const legacyKeyRatePercent = !normPoints && legacyRate !== null
+      ? null : (typeof parsed.customKeyRatePercent === "number" ? parsed.customKeyRatePercent : null);
     return {
       capitalRub: typeof parsed.capitalRub === "number" && parsed.capitalRub >= 0 ? parsed.capitalRub : def.capitalRub,
       horizonYears: typeof parsed.horizonYears === "number" && parsed.horizonYears >= 1 ? parsed.horizonYears : def.horizonYears,
       iisOpenYear: typeof parsed.iisOpenYear === "number" ? parsed.iisOpenYear : def.iisOpenYear,
       reinvestMode: parsed.reinvestMode === "none" || parsed.reinvestMode === "target_roll" ? parsed.reinvestMode : "fdm_curve",
       taxScaleMode: parsed.taxScaleMode === "2027_363fz" ? "2027_363fz" : "2026_13_15",
-      customKeyRatePercent: typeof parsed.customKeyRatePercent === "number" ? parsed.customKeyRatePercent : null,
+      customKeyRatePercent: legacyKeyRatePercent,
+      keyRatePreset: preset,
+      customKeyRatePoints: points,
       macroPreset: parsed.macroPreset ?? "hist_10y",
       customFxCagrPercent: typeof parsed.customFxCagrPercent === "number" ? parsed.customFxCagrPercent : def.customFxCagrPercent,
       customXauUsdCagrPercent: typeof parsed.customXauUsdCagrPercent === "number" ? parsed.customXauUsdCagrPercent : def.customXauUsdCagrPercent,

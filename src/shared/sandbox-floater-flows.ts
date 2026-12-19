@@ -1,10 +1,10 @@
 /**
  * @fileoverview Адаптер модели ОФЗ-ПК (floater-model) в потоки «Модельного конструктора»:
- * опорная ставка — та же кривая КС, что у реинвеста и ФДМ (forwardAverage). Pure functions.
+ * опорная ставка — та же кривая КС, что у реинвеста и ФДМ (интегральная средняя КС). Pure functions.
  */
 
 import { floaterExitPricePercent, projectFloaterCoupons, type FloaterSpec } from "./floater-model";
-import { forwardAverage } from "./portfolio-bond-mu";
+import { keyRateAverageFraction, resolveSandboxKeyRateCurve } from "./key-rate-curve";
 import type { SandboxDatedFlowNative, SandboxMacroConfig, SandboxSecuritySpec } from "./sandbox-types";
 
 const PERCENT = 100;
@@ -50,10 +50,9 @@ function toFloaterSpec(spec: SandboxSecuritySpec, asOfDate: string): FloaterSpec
 }
 
 function refAvgFor(macro: SandboxMacroConfig) {
-  const spot = macro.spotKeyRatePercent / PERCENT;
-  const terminal = macro.terminalKeyRatePercent / PERCENT;
+  const rateCurve = resolveSandboxKeyRateCurve(macro);
   return (fromYears: number, toYears: number): number =>
-    forwardAverage(spot, terminal, macro.rateHalfLifeYears, fromYears, toYears);
+    keyRateAverageFraction(rateCurve, fromYears, toYears);
 }
 
 /** Купоны флоатера до endDate (на 1 бумагу, в валюте номинала). */

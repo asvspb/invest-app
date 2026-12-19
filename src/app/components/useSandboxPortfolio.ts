@@ -7,6 +7,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { apiRequestJson } from "../api-client";
 import { SANDBOX_STORAGE_KEY, useSandboxStore, type SandboxDraftState } from "../sandbox-store";
 import { simulateSandboxPortfolio } from "@shared/sandbox-sim";
+import { resolveSandboxKeyRatePoints } from "@shared/sandbox-macro";
 import type {
   SandboxResolveResponse,
   SandboxSearchItem,
@@ -51,6 +52,8 @@ function buildSandboxInput(
   effectiveKeyRate: number,
   specs: Record<string, SandboxSecuritySpec>,
 ): SandboxSimInput {
+  const points = resolveSandboxKeyRatePoints(effectiveKeyRate, d.keyRatePreset, d.customKeyRatePoints);
+  const terminalKeyRatePercent = points[points.length - 1]?.ratePercent ?? 8.0;
   return {
     asOfDate,
     horizonYears: d.horizonYears,
@@ -65,8 +68,9 @@ function buildSandboxInput(
       spotUsdRub,
       spotGoldRubPerGram,
       spotKeyRatePercent: effectiveKeyRate,
-      terminalKeyRatePercent: 8.0,
+      terminalKeyRatePercent,
       rateHalfLifeYears: 2.0,
+      keyRatePoints: points,
       inflationRubPercent: 4.4,
     },
     rows: d.rows,

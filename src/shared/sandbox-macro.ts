@@ -4,6 +4,10 @@
  * // shortcut: TD-46 — исторические CAGR пресеты зафиксированы по срезу 2005–2026 без автопересчёта из БД → docs/tech-debt.md
  */
 
+import {
+  buildKeyRateSummary, buildPresetKeyRatePoints, KEY_RATE_POINT_COUNT, normalizeKeyRatePoints,
+  resolveSandboxKeyRateCurve, type KeyRateForecastPoint, type KeyRatePresetId,
+} from "./key-rate-curve";
 import type { MacroPresetId, SandboxMacroConfig, SandboxMacroSummary } from "./sandbox-types";
 
 export const TROY_OUNCE_GRAMS = 31.1034768;
@@ -44,21 +48,53 @@ function clampCagr(value: number | undefined, fallback: number): number {
   return Math.min(MAX_CUSTOM_CAGR, Math.max(MIN_CUSTOM_CAGR, value));
 }
 
-export function resolveMacroRates(config: SandboxMacroConfig): {
+export interface ResolvedMacroRates {
   labelRu: string;
   fxCagrPercent: number;
   xauUsdCagrPercent: number;
   goldRubCagrPercent: number;
-} {
-  if (config.preset === "custom") {
-    const fxCagrPercent = clampCagr(config.customFxCagrPercent, 2.52);
-    const xauUsdCagrPercent = clampCagr(config.customXauUsdCagrPercent, 5.0);
-    const goldRubCagrPercent = ((1 + fxCagrPercent / 100) * (1 + xauUsdCagrPercent / 100) - 1) * 100;
-    return { labelRu: "Свой прогноз (% годовых)", fxCagrPercent, xauUsdCagrPercent, goldRubCagrPercent };
+  keyRatePoints?: readonly KeyRateForecastPoint[];
+  terminalKeyRatePercent?: number;
+}
+
+export function resolveSandboxKeyRatePoints(
+  spotPercent: number,
+  preset: KeyRatePresetId,
+  customKeyRatePoints: readonly KeyRateForecastPoint[],
+): KeyRateForecastPoint[] {
+  if (preset === "custom") {
+    const norm = normalizeKeyRatePoints(customKeyRatePoints);
+    return norm.length === KEY_RATE_POINT_COUNT ? norm : buildPresetKeyRatePoints("base", spotPercent);
   }
-  const def = SANDBOX_MACRO_PRESETS[config.preset];
-  const goldRubCagrPercent = ((1 + def.fxCagrPercent / 100) * (1 + def.xauUsdCagrPercent / 100) - 1) * 100;
-  return { ...def, goldRubCagrPercent };
+  return buildPresetKeyRatePoints(preset, spotPercent);
+}
+
+export function resolveMacroRates(
+  config: SandboxMacroConfig,
+  keyRatePreset?: KeyRatePresetId,
+  customKeyRatePoints?: readonly KeyRateForecastPoint[],
+): ResolvedMacroRates {
+  const base: ResolvedMacroRates = config.preset === "custom"
+    ? (() => {
+        const fxCagrPercent = clampCagr(config.customFxCagrPercent, 2.52);
+        const xauUsdCagrPercent = clampCagr(config.customXauUsdCagrPercent, 5.0);
+        const goldRubCagrPercent = ((1 + fxCagrPercent / 100) * (1 + xauUsdCagrPercent / 100) - 1) * 100;
+        return { labelRu: "Свой прогноз (% годовых)", fxCagrPercent, xauUsdCagrPercent, goldRubCagrPercent };
+      })()
+    : (() => {
+        const def = SANDBOX_MACRO_PRESETS[config.preset];
+        const goldRubCagrPercent = ((1 + def.fxCagrPercent / 100) * (1 + def.xauUsdCagrPercent / 100) - 1) * 100;
+        return { ...def, goldRubCagrPercent };
+      })();
+  const points = keyRatePreset !== undefined
+    ? resolveSandboxKeyRatePoints(config.spotKeyRatePercent, keyRatePreset, customKeyRatePoints ?? [])
+    : normalizeKeyRatePoints(config.keyRatePoints ?? []);
+  if (points.length === 0) return base;
+  return {
+    ...base,
+    keyRatePoints: points,
+    terminalKeyRatePercent: points[points.length - 1]!.ratePercent,
+  };
 }
 
 export function fxMultiplierAt(config: SandboxMacroConfig, years: number): number {
@@ -80,6 +116,7 @@ export function buildMacroSummary(config: SandboxMacroConfig, horizonYears: numb
   const endGoldRubPerGram = safeGold * goldRubMultiplierAt(config, safeH);
   const spotXauUsdPerOz = (safeGold / safeUsd) * TROY_OUNCE_GRAMS;
   const endXauUsdPerOz = spotXauUsdPerOz * Math.pow(1 + rates.xauUsdCagrPercent / 100, safeH);
+  const keySummary = buildKeyRateSummary(resolveSandboxKeyRateCurve(config), safeH);
   return {
     preset: config.preset,
     labelRu: rates.labelRu,
@@ -90,5 +127,8 @@ export function buildMacroSummary(config: SandboxMacroConfig, horizonYears: numb
     endGoldRubPerGram: Number(endGoldRubPerGram.toFixed(2)),
     spotXauUsdPerOz: Number(spotXauUsdPerOz.toFixed(2)),
     endXauUsdPerOz: Number(endXauUsdPerOz.toFixed(2)),
+    keyRateAveragePercent: Number(keySummary.averagePercent.toFixed(2)),
+    keyRateEndPercent: Number(keySummary.endPercent.toFixed(2)),
+    keyRateTerminalPercent: Number(keySummary.terminalPercent.toFixed(2)),
   };
 }

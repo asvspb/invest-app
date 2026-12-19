@@ -1,5 +1,11 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { formatNumber } from "@shared/format";
+import {
+  buildPresetKeyRatePoints, DEFAULT_KEY_RATE_POINTS,
+  type KeyRateForecastPoint, type KeyRatePresetId,
+} from "@shared/key-rate-curve";
+import KeyRateForecastEditor from "./KeyRateForecastEditor.vue";
 import type { SandboxDraftState } from "../sandbox-store";
 import type { MacroPresetId, SandboxMacroSummary, SandboxReinvestMode, SandboxTaxScaleMode } from "@shared/sandbox-types";
 
@@ -28,6 +34,36 @@ const numVal = (e: Event, fallback: number): number => {
   const n = Number((e.target as HTMLInputElement).value);
   return Number.isFinite(n) ? n : fallback;
 };
+
+const displayPoints = computed<readonly KeyRateForecastPoint[]>(() => {
+  if (props.draft.keyRatePreset === "custom") return props.draft.customKeyRatePoints;
+  return buildPresetKeyRatePoints(props.draft.keyRatePreset, props.effectiveKeyRate);
+});
+const terminalRate = computed(() => {
+  const last = displayPoints.value[displayPoints.value.length - 1];
+  return last ? last.ratePercent : 8;
+});
+
+function onMacroPresetChange(e: Event): void {
+  const macroPreset = (e.target as HTMLSelectElement).value as MacroPresetId;
+  emit("patch", {
+    macroPreset,
+    keyRatePreset: "base",
+    customKeyRatePoints: DEFAULT_KEY_RATE_POINTS.map((p) => ({ ...p })),
+  });
+}
+
+function onRatePreset(preset: KeyRatePresetId): void {
+  emit("patch", { keyRatePreset: preset });
+}
+
+function onRatePoints(points: KeyRateForecastPoint[]): void {
+  emit("patch", { keyRatePreset: "custom", customKeyRatePoints: points });
+}
+
+function onRateSpot(percent: number): void {
+  emit("patch", { customKeyRatePercent: percent });
+}
 </script>
 
 <template>
@@ -58,23 +94,10 @@ const numVal = (e: Event, fallback: number): number => {
         <span>Реинвест купонов</span>
         <select class="form-control form-select" :value="props.draft.reinvestMode"
           @change="emit('patch', { reinvestMode: ($event.target as HTMLSelectElement).value as SandboxReinvestMode })">
-          <option value="fdm_curve">В ФДМ по кривой КС ({{ props.effectiveKeyRate }}% → 8%)</option>
+          <option value="fdm_curve">В ФДМ по кривой КС ({{ props.effectiveKeyRate }}% → {{ terminalRate }}%)</option>
           <option value="target_roll">Ролловер в облигации (+1,0 / +1,5 п.п. к КС)</option>
           <option value="none">Без реинвеста (вывод / 0%)</option>
         </select>
-      </label>
-
-      <label class="sbx-field">
-        <span>Ключевая ставка КС, %</span>
-        <div class="input-with-btn">
-          <input type="number" class="form-control tabular-nums" min="1" max="40" step="0.25"
-            :value="props.effectiveKeyRate"
-            @change="emit('patch', { customKeyRatePercent: Math.min(40, Math.max(1, numVal($event, props.spotKeyRatePercent))) })">
-          <button v-if="props.draft.customKeyRatePercent !== null" type="button" class="btn btn-secondary btn-sm"
-            title="Сбросить к живой КС ЦБ" @click="emit('patch', { customKeyRatePercent: null })">
-            ЦБ ({{ props.spotKeyRatePercent }}%)
-          </button>
-        </div>
       </label>
 
       <label class="sbx-field">
@@ -87,11 +110,31 @@ const numVal = (e: Event, fallback: number): number => {
       </label>
     </div>
 
+    <div class="sbx-keyrate-block">
+      <div class="sbx-keyrate-head">
+        <span>Прогноз ключевой ставки ЦБ (текущая КС + 3 точки)</span>
+        <button v-if="props.draft.customKeyRatePercent !== null" type="button" class="btn btn-secondary btn-sm"
+          title="Сбросить стартовую КС к живой КС ЦБ" @click="emit('patch', { customKeyRatePercent: null })">
+          ЦБ ({{ props.spotKeyRatePercent }}%)
+        </button>
+      </div>
+      <KeyRateForecastEditor
+        :spot-percent="props.effectiveKeyRate"
+        :preset="props.draft.keyRatePreset"
+        :points="displayPoints"
+        :horizon-years="props.draft.horizonYears"
+        :allow-spot-edit="true"
+        @update:preset="onRatePreset"
+        @update:points="onRatePoints"
+        @update:spot-percent="onRateSpot"
+      />
+    </div>
+
     <div class="sbx-macro-row">
       <label class="sbx-field sbx-macro-select">
         <span>Прогноз динамики рубля (USD/RUB) и золота (XAU/USD)</span>
         <select class="form-control form-select" :value="props.draft.macroPreset"
-          @change="emit('patch', { macroPreset: ($event.target as HTMLSelectElement).value as MacroPresetId })">
+          @change="onMacroPresetChange">
           <option v-for="opt in MACRO_OPTIONS" :key="opt.id" :value="opt.id">{{ opt.label }}</option>
         </select>
       </label>

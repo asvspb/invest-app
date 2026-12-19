@@ -4,7 +4,8 @@
  */
 
 import { parseIsoDate, toIsoDate } from "./bond-dates";
-import { effectiveCorporateMu, effectiveOfzLadderMu, forwardAverage } from "./portfolio-bond-mu";
+import { effectiveCorporateMu, effectiveOfzLadderMu } from "./portfolio-bond-mu";
+import { keyRateAverageFraction, resolveSandboxKeyRateCurve } from "./key-rate-curve";
 import { fxAtYears, priceLongBondAtEnd } from "./sandbox-bond-exit";
 import { floaterCouponsForSpec, floaterExitPriceNative, floaterWarningRu, isModeledFloater } from "./sandbox-floater-flows";
 import { DEFAULT_MU_INPUTS } from "./portfolio-mu";
@@ -195,7 +196,7 @@ function buildNonBondFlows(
     return { couponsAndDivsGrossRub: 0, principalPaidInsideRub: 0, exitMarketValueRub: terminal, terminalProceedsGrossRub: terminal, capitalGainRub: terminal - investedRub, heldYearsForLdv: horizonYears, events: [] };
   }
   if (spec.kind === "fund_mm") {
-    const avgRf = forwardAverage(spotKey, termKey, macro.rateHalfLifeYears, 0, horizonYears);
+    const avgRf = keyRateAverageFraction(resolveSandboxKeyRateCurve(macro), 0, horizonYears);
     const rNet = Math.max(0, avgRf - spec.terPercent / 100);
     const terminal = investedRub * Math.pow(1 + rNet, horizonYears);
     return { couponsAndDivsGrossRub: 0, principalPaidInsideRub: 0, exitMarketValueRub: terminal, terminalProceedsGrossRub: terminal, capitalGainRub: terminal - investedRub, heldYearsForLdv: horizonYears, events: [] };

@@ -14,6 +14,7 @@ import "./styles/bond-history.css";
 import "./styles/gates.css";
 import "./styles/portfolio.css";
 import "./styles/sandbox.css";
+import "./styles/key-rate-forecast.css";
 import "./styles/screener.css";
 import "./styles/bpif-history.css";
 import "./styles/chart-workspace.css";

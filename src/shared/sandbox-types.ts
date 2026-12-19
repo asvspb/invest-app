@@ -4,6 +4,9 @@
  */
 
 import type { AssetClassId, Iis3TermStatus } from "./advisor-types";
+import type { KeyRateForecastPoint } from "./key-rate-curve";
+
+export type { KeyRatePresetId } from "./key-rate-curve";
 
 export type SandboxInstrumentKind =
   | "ofz"
@@ -30,6 +33,8 @@ export interface SandboxMacroConfig {
   spotKeyRatePercent: number;
   terminalKeyRatePercent: number;
   rateHalfLifeYears: number;
+  /** Опциональная 3-точечная траектория КС; при наличии заменяет exp-кривую. */
+  keyRatePoints?: readonly KeyRateForecastPoint[];
   inflationRubPercent: number;
 }
 
@@ -43,6 +48,9 @@ export interface SandboxMacroSummary {
   endGoldRubPerGram: number;
   spotXauUsdPerOz: number;
   endXauUsdPerOz: number;
+  keyRateAveragePercent: number;
+  keyRateEndPercent: number;
+  keyRateTerminalPercent: number;
 }
 
 export interface SandboxDatedFlowNative {

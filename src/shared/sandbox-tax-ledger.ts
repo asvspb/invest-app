@@ -7,7 +7,10 @@
  */
 
 import { calcIis3TermStatus, IIS3_PROFIT_EXEMPTION_MAX_RUB, LDV_ANNUAL_EXEMPTION_RUB } from "./advisor-tax";
-import { CORP_TARGET_SPREAD, forwardAverage, forwardRateAt, OFZ_TARGET_SPREAD } from "./portfolio-bond-mu";
+import {
+  keyRateAtFraction, keyRateAverageFraction, resolveSandboxKeyRateCurve, type KeyRateCurve,
+} from "./key-rate-curve";
+import { CORP_TARGET_SPREAD, OFZ_TARGET_SPREAD } from "./portfolio-bond-mu";
 import { DEFAULT_MU_INPUTS } from "./portfolio-mu";
 import { applyProgressiveTax, applyProgressiveTax2027 } from "./tax";
 import type { InstrumentFlowOutput, SandboxCashEvent } from "./sandbox-instrument-flows";
@@ -66,20 +69,18 @@ function reinvestRateForEvent(
   tYears: number,
   horizonYears: number,
   reinvestMode: SandboxReinvestMode,
-  macro: SandboxMacroConfig,
+  rateCurve: KeyRateCurve,
 ): number {
   const dt = Math.max(0, horizonYears - tYears);
   if (dt <= 0 || reinvestMode === "none") return 0;
-  const spotKey = macro.spotKeyRatePercent / 100;
-  const termKey = macro.terminalKeyRatePercent / 100;
   if (reinvestMode === "target_roll") {
-    const rAt = forwardRateAt(spotKey, termKey, macro.rateHalfLifeYears, tYears);
+    const rAt = keyRateAtFraction(rateCurve, tYears);
     if (kind === "ofz") return Math.max(0, rAt + OFZ_TARGET_SPREAD);
     if (kind === "corp_bond") {
       return Math.max(0, rAt + CORP_TARGET_SPREAD - DEFAULT_MU_INPUTS.corpPdAnnual * DEFAULT_MU_INPUTS.lgd);
     }
   }
-  return forwardAverage(spotKey, termKey, macro.rateHalfLifeYears, tYears, horizonYears);
+  return keyRateAverageFraction(rateCurve, tYears, horizonYears);
 }
 
 function processAnnualReinvest(
@@ -98,6 +99,7 @@ function processAnnualReinvest(
   let reinvestIisProfit = 0;
   let reinvestBalanceAccum = 0;
   let hasIisDividends = false;
+  const rateCurve = resolveSandboxKeyRateCurve(macro);
 
   for (let idx = 0; idx < buckets.length; idx += 1) {
     const b = buckets[idx]!;
@@ -112,7 +114,7 @@ function processAnnualReinvest(
       const netAmt = taxedAtSource ? ev.amountRub * (1 - ratio) : ev.amountRub;
       if (reinvestMode !== "none") {
         const dt = Math.max(0, horizonYears - ev.tYears);
-        const fwd = reinvestRateForEvent(kindByRow[ev.rowIndex], ev.tYears, horizonYears, reinvestMode, macro);
+        const fwd = reinvestRateForEvent(kindByRow[ev.rowIndex], ev.tYears, horizonYears, reinvestMode, rateCurve);
         const growth = netAmt * (Math.pow(1 + fwd, dt) - 1);
         reinvestGainByRow[ev.rowIndex] = (reinvestGainByRow[ev.rowIndex] ?? 0) + growth;
         if (ev.account === "bs") reinvestBsProfit += growth;

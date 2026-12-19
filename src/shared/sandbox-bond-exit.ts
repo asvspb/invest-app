@@ -4,7 +4,7 @@
  */
 
 import { priceBondByYield } from "./bond-xirr";
-import { forwardRateAt } from "./portfolio-bond-mu";
+import { keyRateAtFraction, resolveSandboxKeyRateCurve } from "./key-rate-curve";
 import { fxMultiplierAt, goldRubMultiplierAt } from "./sandbox-macro";
 import type { SandboxMacroConfig, SandboxSecuritySpec } from "./sandbox-types";
 import type { BondCouponItem } from "./types";
@@ -27,10 +27,10 @@ export function priceLongBondAtEnd(
     const futureCoupons: BondCouponItem[] = spec.couponsNative
       .filter((c) => c.date > endDate && c.value > 0)
       .map((c) => ({ date: c.date, valueRub: c.value }));
+    const rateCurve = resolveSandboxKeyRateCurve(macro);
     const spotKey = macro.spotKeyRatePercent / 100;
-    const termKey = macro.terminalKeyRatePercent / 100;
     const shiftPct = spec.currency === "RUB"
-      ? (forwardRateAt(spotKey, termKey, macro.rateHalfLifeYears, horizonYears) - spotKey) * 100
+      ? (keyRateAtFraction(rateCurve, horizonYears) - spotKey) * 100
       : 0;
     const baseYtm = spec.ytmPercent ?? (spec.currency === "RUB" ? 14 : 7);
     const exitYtm = Math.max(0.5, baseYtm + shiftPct);

@@ -1,0 +1,54 @@
+/* Редактор прогноза КС: пресеты, 3 точки, спарклайн. Токены — tokens.css. */
+.kf-editor { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.kf-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 14px; }
+.kf-preset-field, .kf-spot-field {
+  display: flex; flex-direction: column; gap: 4px; font-size: 12px;
+  color: var(--color-text-muted); min-width: 0;
+}
+.kf-preset-field { flex: 1 1 220px; }
+.kf-spot-field { flex: 0 1 170px; }
+.kf-spot-input { width: 96px; }
+.kf-anchor { color: var(--color-text-primary); font-size: 14px; }
+.kf-points { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.kf-point {
+  display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; min-width: 0;
+  border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+}
+.kf-point-title { font-size: 12px; font-weight: 600; color: var(--color-text-secondary); }
+.kf-field {
+  display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  font-size: 11px; color: var(--color-text-muted);
+}
+.kf-field input { width: 100%; min-width: 0; }
+.kf-hint { font-size: 11px; color: var(--color-text-muted); }
+.kf-terminal-note { margin: 0; font-size: 12px; color: var(--color-text-muted); }
+.kf-summary {
+  display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 6px 10px;
+  border-radius: var(--radius-sm); background: var(--color-surface-subtle);
+  font-size: 12px; color: var(--color-text-secondary);
+}
+.kf-summary strong { color: var(--color-text-primary); }
+.kf-spark { width: 100%; max-width: 260px; height: 64px; display: block; }
+.kf-spark-line {
+  fill: none; stroke: var(--color-accent, var(--color-primary)); stroke-width: 2;
+  stroke-linejoin: round; stroke-linecap: round;
+}
+.kf-spark-shelf { stroke: var(--color-text-muted); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.kf-spark-avg { stroke: var(--color-text-muted); stroke-width: 1; stroke-dasharray: 2 3; }
+.kf-spark-dot { fill: var(--color-accent, var(--color-primary)); }
+.kf-errors { margin: 0; padding-left: 18px; font-size: 12px; }
+.kf-error { margin: 0; font-size: 12px; }
+.sbx-keyrate-block {
+  display: flex; flex-direction: column; gap: 8px; margin-top: 12px; min-width: 0;
+  padding: 10px 12px; border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md); background: var(--color-surface);
+}
+.sbx-keyrate-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px; font-size: 12px; font-weight: 600; color: var(--color-text-secondary);
+}
+@media (max-width: 520px) {
+  .kf-points { grid-template-columns: 1fr; }
+  .kf-spot-input { width: 100%; }
+}
