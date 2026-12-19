@@ -21,7 +21,7 @@ function isCleanLadderCandidate(candidate: Iis3InstrumentInput, buyDate: string)
   if (candidate.kind !== "rub_bond") return false;
   if (!(candidate.pricePercent > 0)) return false;
   if (candidate.hasAmortization) return false;
-  if (candidate.couponModel === "floating") return false; // ОФЗ-ПК — не ступень лестницы ОФЗ-ПД
+  if (candidate.couponModel && candidate.couponModel !== "fixed") return false; // ОФЗ-ПК (в т.ч. немоделируемые) — не ступень лестницы ОФЗ-ПД
   if (candidate.offerDate && candidate.matDate && candidate.offerDate < candidate.matDate) return false;
   return candidate.matDate !== null && candidate.matDate > buyDate;
 }

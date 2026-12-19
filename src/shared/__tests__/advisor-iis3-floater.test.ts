@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { addYearsIso } from "@shared/bond-dates";
 import type { BondIssDetails } from "@shared/bond-moex";
 import type { Iis3Leg, Iis3Scenario } from "@shared/advisor-iis3-types";
+import { buildEqualLadderPreset } from "@shared/advisor-iis3-compare";
 import { simulateFloaterLeg } from "@shared/advisor-iis3-floater";
 import { bondToInstrument } from "../../app/components/advisor-iis3-data";
 import { loadIis3State } from "../../app/components/advisor-iis3-storage";
@@ -106,5 +107,20 @@ describe("advisor-iis3-floater: couponDates — даты купонов ISS с �
     const oldOfz = bond({ secid: "SU29007RMFS5", bondType: "Облигация с плавающим купоном", couponPeriodDays: 182 });
     expect(bondToInstrument(oldOfz, NO_SPOTS).couponModel).toBe("floating_unsupported");
     expect(bondToInstrument(bond(), NO_SPOTS).couponModel).toBe("floating");
+  });
+
+  it("C6. floating_unsupported не попадает в «Лестницу ОФЗ»; пустой couponDates → fallback на known", () => {
+    const unsupported = {
+      ...bondToInstrument(bond({ secid: "SU29010RMFS4", name: "ОФЗ-ПК 29010", matDate: "2034-12-06" }), NO_SPOTS),
+      couponModel: "floating_unsupported" as const,
+    };
+    const preset = buildEqualLadderPreset([unsupported], 1_000_000, 5, BUY_DATE);
+    expect(preset.legs.some((leg) => leg.id === "SU29010RMFS4")).toBe(false);
+    // couponDates: [] (снимок/пустая секция ISS) не отменяет даты известных купонов.
+    const known = { date: "2027-06-09", valueRub: 35 };
+    const withEmpty = floaterLeg({ couponDates: [], coupons: [{ date: known.date, valueRub: known.valueRub }] });
+    const withAbsent = floaterLeg({ coupons: [{ date: known.date, valueRub: known.valueRub }] });
+    expect(simulateFloaterLeg(withEmpty, BUY_DATE, END_DATE, scenario(14)))
+      .toBe(simulateFloaterLeg(withAbsent, BUY_DATE, END_DATE, scenario(14)));
   });
 });

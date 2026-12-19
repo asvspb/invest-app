@@ -34,13 +34,15 @@ export function floaterWarningRu(spec: SandboxSecuritySpec): string | null {
 function toFloaterSpec(spec: SandboxSecuritySpec, asOfDate: string): FloaterSpec | null {
   if (!isModeledFloater(spec) || !(spec.fxToRub > 0)) return null;
   const matDate = spec.matDate ?? asOfDate;
+  const allDates = spec.couponDates && spec.couponDates.length > 0
+    ? spec.couponDates
+    : spec.couponsNative.map((c) => c.date);
   return {
     faceValue: spec.faceValueNative,
     matDate,
     periodDays: spec.couponPeriodDays ?? null,
     nextCouponDate: spec.nextCouponDate ?? null,
-    knownCouponDates: (spec.couponDates ?? spec.couponsNative.map((c) => c.date))
-      .filter((d) => d > asOfDate && d <= matDate),
+    knownCouponDates: allDates.filter((d) => d > asOfDate && d <= matDate),
     accruedKnown: spec.accruedIntRub / spec.fxToRub,
     pricePercent: (spec.cleanPriceRub / spec.fxToRub / spec.faceValueNative) * PERCENT,
     knownCoupons: spec.couponsNative.filter((c) => c.value > 0 && c.date > asOfDate),

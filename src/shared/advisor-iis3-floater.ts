@@ -35,7 +35,7 @@ function toFloaterSpec(leg: Iis3Leg, pricePct: number): FloaterSpec {
     matDate: leg.matDate,
     periodDays: leg.couponPeriodDays ?? null,
     nextCouponDate: leg.nextCouponDate ?? null,
-    knownCouponDates: leg.couponDates ?? known.map((c) => c.date),
+    knownCouponDates: leg.couponDates && leg.couponDates.length > 0 ? leg.couponDates : known.map((c) => c.date),
     accruedKnown: Math.max(0, leg.accruedIntRub),
     pricePercent: pricePct,
     knownCoupons: known.map((c) => ({ date: c.date, value: c.valueRub })),

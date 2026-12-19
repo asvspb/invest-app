@@ -156,6 +156,12 @@ describe("sandbox-floater: ОФЗ-ПК в «Модельном конструк�
     });
     const coupons = floaterCouponsForSpec(spec, AS_OF, MAT, macro(14));
     expect(coupons.find((c) => c.date === next)?.value).toBe(35);
+    // couponDates: [] (пустая секция ISS) — fallback на couponsNative, а не пустой календарь.
+    const emptyDates = floater({
+      matDate: MAT, nextCouponDate: next, couponDates: [],
+      couponsNative: [{ date: next, value: 35 }, { date: MAT, value: 35 }],
+    });
+    expect(floaterCouponsForSpec(emptyDates, AS_OF, MAT, macro(14)).find((c) => c.date === next)?.value).toBe(35);
   });
 
   it("S11. floating_unsupported: предупреждение «не моделируется», модель купона не применяется", () => {
