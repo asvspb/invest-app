@@ -55,6 +55,7 @@ export const CHART_TICKER_GROUPS: ChartTickerGroup[] = [
   {
     label: "Денежный рынок",
     items: [
+      { value: "KEYRATE", label: "Ключевая ставка ЦБ РФ, % годовых" },
       { value: "RUSFAR", label: "RUSFAR — ставка о/н (репо с НКЦ), % годовых" },
     ],
   },

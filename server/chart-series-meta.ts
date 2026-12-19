@@ -4,7 +4,7 @@
  */
 
 import type { ChartSeriesKind, ChartUnit } from "../src/shared/candles-aggregate";
-import { isCbrFxTicker, isCbrZcycTicker } from "./chart-cbr";
+import { isCbrFxTicker, isCbrKeyRateTicker, isCbrZcycTicker } from "./chart-cbr";
 
 export interface ChartSeriesMeta {
   seriesKind: ChartSeriesKind;
@@ -17,7 +17,7 @@ export interface ChartSeriesMeta {
  * Остальные ряды — свечи.
  */
 export function seriesMetaFor(ticker: string): ChartSeriesMeta {
-  if (isCbrZcycTicker(ticker)) return { seriesKind: "line", unit: "%" };
+  if (isCbrZcycTicker(ticker) || isCbrKeyRateTicker(ticker)) return { seriesKind: "line", unit: "%" };
   // RUSFAR — ставка о/н (% годовых): линия без суффикса «%» на шкале (числа 14.11 и т.п.).
   if (ticker === "RUSFAR") return { seriesKind: "line", unit: "" };
   if (isCbrFxTicker(ticker) || ticker === "MCFTR" || ticker === "MREFTR") return { seriesKind: "line", unit: "" };

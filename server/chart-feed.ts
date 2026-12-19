@@ -18,10 +18,13 @@ import { fetchExternalByProvider, fetchExternalDaily, isExternalTicker } from ".
 import { fetchMoexDaily, isMoexFxTicker, isMoexIndexTicker, isTqbrTicker, MOEX_INDEX_HISTORY_START } from "./chart-moex";
 import {
   CBR_FX_SOURCE,
+  CBR_KEY_RATE_SOURCE,
   fetchCbrFxDaily,
+  fetchCbrKeyRateDaily,
   fetchCbrZcycForFeed,
   isCbrChartTicker,
   isCbrFxTicker,
+  isCbrKeyRateTicker,
   isCbrZcycTicker,
 } from "./chart-cbr";
 import { seriesMetaFor } from "./chart-series-meta";
@@ -132,6 +135,9 @@ async function fetchFresh(
     return { candles: result.candles, source: result.source };
   }
   if (isCbrZcycTicker(ticker)) return fetchCbrZcycForFeed(db, ticker, from);
+  if (isCbrKeyRateTicker(ticker)) {
+    return { candles: await fetchCbrKeyRateDaily(ticker, from), source: CBR_KEY_RATE_SOURCE };
+  }
   if (isCbrFxTicker(ticker)) {
     return { candles: await fetchCbrFxDaily(ticker, from), source: CBR_FX_SOURCE };
   }

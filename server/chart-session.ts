@@ -4,7 +4,9 @@
  */
 
 import { isExternalTicker } from "./external-candles";
-import { CBR_ZCYC_BACKFILL_DAYS, isCbrChartTicker, isCbrZcycTicker } from "./chart-cbr";
+import {
+  CBR_KEY_RATE_START, CBR_ZCYC_BACKFILL_DAYS, isCbrChartTicker, isCbrKeyRateTicker, isCbrZcycTicker,
+} from "./chart-cbr";
 
 const MS_PER_DAY = 86_400_000;
 /** Глубина первичной загрузки дневной истории: хватает и для D, и для W/M/Y. */
@@ -64,10 +66,16 @@ export function tradeDayLag(ticker: string, lastTradeDate: string | null, now: D
 
 /**
  * Глубина первичной загрузки по тикеру: у КБД ЦБ своя (3 года) — историю глубже
- * догружает фоновая задача, а не клиентский запрос.
+ * догружает фоновая задача, а не клиентский запрос. У ключевой ставки история
+ * маленькая (одна HTML-страница с 2013 года) — берём её целиком.
  */
 export function backfillDaysFor(ticker: string): number {
-  return isCbrZcycTicker(ticker) ? CBR_ZCYC_BACKFILL_DAYS : BACKFILL_DAYS;
+  if (isCbrZcycTicker(ticker)) return CBR_ZCYC_BACKFILL_DAYS;
+  if (isCbrKeyRateTicker(ticker)) {
+    const todayStart = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
+    return Math.max(1, Math.ceil((todayStart - Date.parse(`${CBR_KEY_RATE_START}T00:00:00Z`)) / MS_PER_DAY));
+  }
+  return BACKFILL_DAYS;
 }
 
 /** Start of the requested history window (calendar days back from today). */

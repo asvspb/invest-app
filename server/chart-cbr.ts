@@ -1,6 +1,7 @@
 /**
  * @fileoverview Загрузка котировок Банка России для графика: официальный курс
- * валюты (XML_dynamic.asp) и кривая бескупонной доходности ОФЗ (hd_base/zcyc_params/).
+ * валюты (XML_dynamic.asp), кривая бескупонной доходности ОФЗ (hd_base/zcyc_params/)
+ * и история ключевой ставки (hd_base/KeyRate/).
  *
  * Хост — `cbr.ru` без `www`: он не редиректит и даёт отдельный ключ host-cooldown,
  * поэтому таймаут здесь не роняет /api/cbr-rates и /api/cbr-metals, которые ходят
@@ -12,6 +13,7 @@ import { fetchWithTimeout } from "./http";
 import {
   buildDateChunks,
   parseCbrDynamicXml,
+  parseCbrKeyRateHtml,
   parseCbrZcycHtml,
 } from "./chart-cbr-parse";
 import { readDailyCandles, readFeedMeta, readLastTradeDate, writeDailyCandles, writeFeedMeta } from "./chart-store";
@@ -20,6 +22,7 @@ import type { DailyCandle } from "../src/shared/candles-aggregate";
 const CBR_HOST = "https://cbr.ru";
 const CBR_FX_URL = `${CBR_HOST}/scripts/XML_dynamic.asp`;
 const CBR_ZCYC_URL = `${CBR_HOST}/hd_base/zcyc_params/`;
+const CBR_KEY_RATE_URL = `${CBR_HOST}/hd_base/KeyRate/`;
 /** Таймаут больше стандартного: ЦБ отдаёт большие диапазоны медленно. */
 const CBR_FETCH_TIMEOUT_MS = 10_000;
 /** Длина чанка КБД: 180 дней ≈ 2,5 с, 5+ лет одним запросом — таймаут. */
@@ -34,6 +37,11 @@ export const CBR_ZCYC_HISTORY_DAYS = 2200;
 
 export const CBR_FX_SOURCE = "cbr";
 export const CBR_ZCYC_SOURCE = "cbr_zcyc";
+export const CBR_KEY_RATE_SOURCE = "cbr_keyrate";
+/** Тикер истории ключевой ставки ЦБ в реестре «Графика». */
+export const CBR_KEY_RATE_TICKER = "KEYRATE";
+/** Начало истории ключевой ставки в таблице ЦБ (ставка введена 13.09.2013). */
+export const CBR_KEY_RATE_START = "2013-09-13";
 
 /** Тикер ЦБ → код валюты в XML_dynamic.asp (R01235 — доллар США). */
 export const CBR_FX_TICKERS: Record<string, string> = { "USDRUB.CBR": "R01235" };
@@ -54,8 +62,12 @@ export function isCbrZcycTicker(ticker: string): boolean {
   return Object.prototype.hasOwnProperty.call(CBR_ZCYC_TICKERS, ticker);
 }
 
+export function isCbrKeyRateTicker(ticker: string): boolean {
+  return ticker === CBR_KEY_RATE_TICKER;
+}
+
 export function isCbrChartTicker(ticker: string): boolean {
-  return isCbrFxTicker(ticker) || isCbrZcycTicker(ticker);
+  return isCbrFxTicker(ticker) || isCbrZcycTicker(ticker) || isCbrKeyRateTicker(ticker);
 }
 
 /** Дата в формате ЦБ (dd/mm/yyyy) для XML_dynamic.asp. */
@@ -84,6 +96,19 @@ export async function fetchCbrFxDaily(
   if (!resp.ok) throw new Error(`cbr fx HTTP ${resp.status}`);
   const candles = parseCbrDynamicXml(await resp.text());
   if (candles.length === 0) throw new Error("cbr fx: empty series");
+  return candles;
+}
+
+/** История ключевой ставки ЦБ: одна страница hd_base/KeyRate/ на весь диапазон. */
+export async function fetchCbrKeyRateDaily(ticker: string, from: string): Promise<DailyCandle[]> {
+  if (!isCbrKeyRateTicker(ticker)) throw new Error(`unknown CBR key rate ticker ${ticker}`);
+  const till = new Date().toISOString().slice(0, 10);
+  const url = `${CBR_KEY_RATE_URL}?UniDbQuery.Posted=True`
+    + `&UniDbQuery.From=${cbrDotDate(from)}&UniDbQuery.To=${cbrDotDate(till)}`;
+  const resp = await fetchWithTimeout(url, { timeoutMs: CBR_FETCH_TIMEOUT_MS, retries: 1 });
+  if (!resp.ok) throw new Error(`cbr keyrate HTTP ${resp.status}`);
+  const candles = parseCbrKeyRateHtml(await resp.text());
+  if (candles.length === 0) throw new Error("cbr keyrate: empty series");
   return candles;
 }
 

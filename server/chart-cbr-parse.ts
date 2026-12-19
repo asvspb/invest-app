@@ -51,6 +51,31 @@ export function parseCbrDynamicXml(xml: string): DailyCandle[] {
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/**
+ * История ключевой ставки из HTML-таблицы ЦБ (`/hd_base/KeyRate/`): две колонки —
+ * «Дата» и «Ставка» (строки идут от новых к старым). Возвращает дневной ряд
+ * (O=H=L=C=ставка, % годовых) по возрастанию даты; битые строки пропускаются.
+ */
+export function parseCbrKeyRateHtml(html: string): DailyCandle[] {
+  const tableStart = html.search(/<table[^>]*class="[^"]*\bdata\b/i);
+  if (tableStart < 0) throw new Error("cbr_keyrate: table not found");
+  const tableEnd = html.indexOf("</table>", tableStart);
+  if (tableEnd < 0) throw new Error("cbr_keyrate: table malformed");
+  const table = html.slice(tableStart, tableEnd);
+  const byDate = new Map<string, DailyCandle>();
+  for (const match of table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)) {
+    const cells = rowCells(match[1] ?? "");
+    if (cells.length < 2) continue;
+    const date = parseCbrDate(cells[0] ?? "");
+    if (date === null) continue;
+    const rate = parseCbrNumber(cells[1] ?? "");
+    if (rate === null || rate <= 0 || rate > 100) continue;
+    byDate.set(date, { date, open: rate, high: rate, low: rate, close: rate });
+  }
+  if (byDate.size === 0) throw new Error("cbr_keyrate: no valid rows parsed");
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
 /** Текст ячейки HTML: без тегов, без &nbsp;, с обрезкой краёв. */
 function cellText(html: string): string {
   return html

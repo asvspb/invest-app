@@ -2,7 +2,10 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setYahooMinGapMs } from "../external-candles";
 import { applyChartSchema } from "../chart-schema";
-import { lastExpectedTradeDay, loadChartSeries, nextFetchFrom, tradeDayLag } from "../chart-feed";
+import {
+  backfillDaysFor, isSupportedTicker, lastExpectedTradeDay, loadChartSeries, nextFetchFrom, tradeDayLag,
+} from "../chart-feed";
+import { seriesMetaFor } from "../chart-series-meta";
 import type { DailyCandle } from "../../src/shared/candles-aggregate";
 
 const MS_PER_DAY = 86_400_000;
@@ -173,5 +176,18 @@ describe("chart-feed: ожидаемый торговый день", () => {
     const now = new Date("2026-12-11T20:00:00Z");
     expect(tradeDayLag("IMOEX", "2026-12-11", now)).toBe(0);
     expect(tradeDayLag("IMOEX", "2026-12-09", now)).toBe(2);
+  });
+});
+
+describe("chart-feed: ключевая ставка ЦБ (KEYRATE)", () => {
+  it("поддерживается вайтлистом: линия в % годовых", () => {
+    expect(isSupportedTicker("KEYRATE")).toBe(true);
+    expect(seriesMetaFor("KEYRATE")).toEqual({ seriesKind: "line", unit: "%" });
+  });
+
+  it("окно истории начинается с 2013-09-13 (вся история ключевой ставки)", () => {
+    const days = backfillDaysFor("KEYRATE");
+    expect(new Date(Date.now() - days * MS_PER_DAY).toISOString().slice(0, 10)).toBe("2013-09-13");
+    expect(nextFetchFrom(null, null, days)).toBe("2013-09-13");
   });
 });

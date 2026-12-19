@@ -65,6 +65,7 @@ const SOURCE_LABELS: Record<string, string> = {
   moex_forts_br: "MOEX FORTS (BR-фьючерс)", binance_paxg: "Binance PAXG (прокси)",
   binance_btc: "Binance BTCUSDT", fmp: "FMP", tiingo: "Tiingo", twelvedata: "Twelve Data",
   fred: "FRED", finnhub: "Finnhub", cbr: "ЦБ РФ", cbr_zcyc: "ЦБ РФ (КБД)",
+  cbr_keyrate: "ЦБ РФ (ключевая ставка)",
   sqlite: "SQLite (локальный кеш)",
 };
 

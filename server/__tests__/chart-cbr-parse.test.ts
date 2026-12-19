@@ -3,6 +3,7 @@ import {
   buildDateChunks,
   parseCbrDate,
   parseCbrDynamicXml,
+  parseCbrKeyRateHtml,
   parseCbrNumber,
   parseCbrZcycHtml,
 } from "../chart-cbr-parse";
@@ -84,6 +85,36 @@ describe("chart-cbr-parse: кривая КБД (HTML)", () => {
   it("сломанная шапка → ошибка", () => {
     expect(() => parseCbrZcycHtml("<table><tr><td>Дата</td></tr></table>"))
       .toThrow(/unexpected table header/);
+  });
+});
+
+/** Фрагмент реальной таблицы KeyRate ЦБ (строки идут от новых к старым). */
+const KEYRATE_HTML = `
+<table class="data">
+  <tr><th>Дата</th><th>Ставка</th></tr>
+  <tr><td>18.12.2026</td><td>14,00</td></tr>
+  <tr><td>17.12.2026</td><td>14,00</td></tr>
+  <tr><td>13.09.2013</td><td>5,50</td></tr>
+  <tr><td>битая строка</td><td>13,00</td></tr>
+  <tr><td>12.09.2013</td><td>—</td></tr>
+</table>`;
+
+describe("chart-cbr-parse: история ключевой ставки", () => {
+  it("даты и ставки по возрастанию даты; плоский бар O=H=L=C=ставка", () => {
+    const rows = parseCbrKeyRateHtml(KEYRATE_HTML);
+    expect(rows.map((r) => r.date)).toEqual(["2013-09-13", "2026-12-17", "2026-12-18"]);
+    expect(rows[0]).toEqual({ date: "2013-09-13", open: 5.5, high: 5.5, low: 5.5, close: 5.5 });
+    expect(rows.at(-1)?.close).toBeCloseTo(14, 6);
+  });
+
+  it("битая строка и прочерк пропускаются", () => {
+    expect(parseCbrKeyRateHtml(KEYRATE_HTML)).toHaveLength(3);
+  });
+
+  it("нет таблицы или ни одной валидной строки → ошибка (кеш не затирается)", () => {
+    expect(() => parseCbrKeyRateHtml("<html><body>нет таблицы</body></html>")).toThrow(/table not found/);
+    expect(() => parseCbrKeyRateHtml('<table class="data"><tr><td>18.12.2026</td><td>—</td></tr></table>'))
+      .toThrow(/no valid rows/);
   });
 });
 
