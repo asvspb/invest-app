@@ -28,6 +28,9 @@ export interface Iis3InstrumentInput {
   hasAmortization?: boolean;
   hasUnknownCoupons?: boolean;
   terPercent?: number | null;
+  /** Модель купона; отсутствие = фиксированный купон. */
+  couponModel?: "fixed" | "floating";
+  nextCouponDate?: string | null;
 }
 
 export interface Iis3Leg extends Iis3InstrumentInput {

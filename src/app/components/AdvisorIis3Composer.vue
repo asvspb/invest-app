@@ -7,10 +7,11 @@ import type { useAdvisorIis3 } from "./useAdvisorIis3";
 const props = defineProps<{ api: ReturnType<typeof useAdvisorIis3> }>();
 const {
   portfolios, activePortfolioId, candidates, searchItems, searchLoading, busySecid,
-  activeEligibility, addBond, addGold, replaceLeg, searchBonds,
+  activeEligibility, floaterNoteRu, addBond, addGold, replaceLeg, searchBonds,
   addPortfolio, removePortfolio, renamePortfolio, removeLeg, setLegAmount, equalizePortfolio,
 } = props.api;
 
+const UI_TEXT = { floaterBadge: "· флоатер" };
 const query = ref("");
 const selectedSecid = ref("");
 const MAX_VISIBLE_CANDIDATES = 80;
@@ -95,7 +96,7 @@ function selectPortfolio(id: string): void {
           <tbody>
             <tr v-for="leg in activePortfolio.legs" :key="leg.id">
               <td><strong>{{ leg.name }}</strong><br><small class="iis3-hint">{{ leg.id }}</small></td>
-              <td>{{ kindLabel(leg.kind) }}</td>
+              <td>{{ kindLabel(leg.kind) }} <span v-if="leg.couponModel === 'floating'">{{ UI_TEXT.floaterBadge }}</span></td>
               <td><input type="number" class="form-control iis3-amount" min="0" step="100000"
                 :value="Math.round(leg.amountRub)" @change="onAmount(leg.id, $event)" /></td>
               <td><button type="button" class="btn btn-secondary btn-sm" @click="removeLeg(activePortfolio.id, leg.id)">×</button></td>
@@ -106,6 +107,8 @@ function selectPortfolio(id: string): void {
           </tbody>
         </table>
       </div>
+
+      <p v-if="floaterNoteRu" class="iis3-warn iis3-hint">{{ floaterNoteRu }}</p>
 
       <div v-if="activeEligibility && activeEligibility.errors.length > 0" class="iis3-issues">
         <p v-for="issue in activeEligibility.errors" :key="issue.legId + issue.code" class="iis3-error" role="alert">

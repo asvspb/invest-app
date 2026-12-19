@@ -7,6 +7,7 @@
 import { parseIsoDate, toIsoDate } from "./bond-dates";
 import { priceBondByYield } from "./bond-xirr";
 import type { BondCouponItem } from "./bond-moex";
+import { isModeledFloaterLeg, simulateFloaterLeg } from "./advisor-iis3-floater";
 import type {
   Iis3Currency,
   Iis3InstrumentInput,
@@ -261,6 +262,10 @@ export function simulateLeg(
   scenario: Iis3Scenario,
   config: Iis3ScenarioConfig,
 ): number {
+  // ОФЗ-ПК: купон по КС, экспозиция к ставке, а не к выходной YTM.
+  if (leg.kind === "rub_bond" && isModeledFloaterLeg(leg)) {
+    return simulateFloaterLeg(leg, buyDate, endDate, scenario);
+  }
   if (leg.kind === "rub_bond") return simulateRubBondLeg(leg, buyDate, endDate, scenario);
   if (leg.kind === "fx_bond") return simulateFxBondLeg(leg, buyDate, endDate, scenario, config.macro);
   return simulateGrowthAssetLeg(leg, config.horizonYears, config.macro);

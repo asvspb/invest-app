@@ -71,6 +71,8 @@ function parseLeg(raw: unknown): Iis3Leg | null {
     hasAmortization: raw.hasAmortization === true,
     hasUnknownCoupons: raw.hasUnknownCoupons === true,
     terPercent: isNum(raw.terPercent) ? raw.terPercent : null,
+    couponModel: raw.couponModel === "floating" ? "floating" : "fixed",
+    nextCouponDate: dateOrNull(raw.nextCouponDate),
   };
   return { ...inst, amountRub: numOr(raw.amountRub, 0, 0, MAX_RUB) };
 }

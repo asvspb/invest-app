@@ -1,0 +1,76 @@
+/**
+ * @fileoverview ОФЗ-ПК (флоатер) в «Сценариях ИИС-3»: купон = простая RUONIA ≈ КС сценария − базис,
+ * реинвест купонов и номинала по плоской КС, выход после горизонта — по дисконтной марже.
+ * Pure functions, no DOM. Рост/даты дублируют engine, чтобы не создавать циклический импорт.
+ */
+
+import { parseIsoDate } from "./bond-dates";
+import { FLOATER_DM_STRESS_PP, FLOATER_RUONIA_BASIS_PP, floaterExitPricePercent, projectFloaterCoupons, type FloaterSpec } from "./floater-model";
+import type { Iis3Leg, Iis3Scenario } from "./advisor-iis3-types";
+
+const DAYS_PER_YEAR = 365;
+const DAY_MS = 86_400_000;
+const PERCENT = 100;
+
+/** Модель применяется только к рублёвой бумаге с известной датой погашения. */
+export function isModeledFloaterLeg(leg: Iis3Leg): boolean {
+  return leg.couponModel === "floating" && leg.kind === "rub_bond"
+    && leg.matDate !== null && leg.faceValue > 0;
+}
+
+function growth(annualFraction: number, days: number): number {
+  return Math.pow(1 + annualFraction, days / DAYS_PER_YEAR);
+}
+
+function daysBetween(fromIso: string, toIso: string): number {
+  const from = parseIsoDate(fromIso);
+  const to = parseIsoDate(toIso);
+  return from === null || to === null ? 0 : (to - from) / DAY_MS;
+}
+
+function toFloaterSpec(leg: Iis3Leg, pricePct: number): FloaterSpec {
+  const known = (leg.coupons ?? []).filter((c) => c.valueRub > 0);
+  return {
+    faceValue: leg.faceValue,
+    matDate: leg.matDate,
+    periodDays: leg.couponPeriodDays ?? null,
+    nextCouponDate: leg.nextCouponDate ?? null,
+    knownCouponDates: known.map((c) => c.date),
+    accruedKnown: Math.max(0, leg.accruedIntRub),
+    pricePercent: pricePct,
+    knownCoupons: known.map((c) => ({ date: c.date, value: c.valueRub })),
+  };
+}
+
+/** Терминал позиции-флоатера, ₽: amount / dirty0 × (купоны с реинвестом + номинал или цена выхода). */
+export function simulateFloaterLeg(
+  leg: Iis3Leg,
+  buyDate: string,
+  endDate: string,
+  scenario: Iis3Scenario,
+  basisPp: number = FLOATER_RUONIA_BASIS_PP,
+): number {
+  const amount = Number.isFinite(leg.amountRub) ? leg.amountRub : 0;
+  const face = Number.isFinite(leg.faceValue) ? leg.faceValue : 0;
+  if (!(amount > 0) || !(face > 0)) return Math.max(0, amount);
+  const pricePct = leg.pricePercent > 0 ? leg.pricePercent : PERCENT;
+  const dirty0 = face * (pricePct / PERCENT) + Math.max(0, leg.accruedIntRub);
+  if (dirty0 <= 0) return amount;
+  const spec = toFloaterSpec(leg, pricePct);
+  const mat = leg.matDate ?? endDate;
+  const cbr = scenario.cbrRatePct / PERCENT;
+  const lastCouponDate = mat <= endDate ? mat : endDate;
+  const coupons = projectFloaterCoupons(spec, buyDate, lastCouponDate, () => cbr, basisPp);
+  let perBond = 0;
+  for (const coupon of coupons) {
+    perBond += coupon.value * growth(cbr, daysBetween(coupon.date, endDate));
+  }
+  if (mat <= endDate) {
+    perBond += face * growth(cbr, daysBetween(mat, endDate));
+  } else {
+    // Шок маржи +2 п.п. — только в стресс-ветке «Кривая не следует» (для бумаг дольше горизонта).
+    const stress = scenario.isStress ? FLOATER_DM_STRESS_PP : 0;
+    perBond += face * floaterExitPricePercent(spec, buyDate, endDate, cbr, stress) / PERCENT;
+  }
+  return (amount / dirty0) * perBond;
+}

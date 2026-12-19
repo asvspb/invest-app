@@ -11,7 +11,7 @@ import { clearIis3State, cloneIis3Defaults, loadIis3State, saveIis3State } from 
 import {
   IIS3_API_TIMEOUT_MS, bondToInstrument, buildGoldLeg, buildGoldSpotLeg,
   buildReplacementLeg, fetchBondCandidates, fetchBondDetails, fetchCbrSpots,
-  loadLadderPreset, searchBondCandidates,
+  IIS3_FLOATER_TEXT, loadLadderPreset, searchBondCandidates,
   type Iis3BondCandidate, type Iis3CurrencySpots,
 } from "./advisor-iis3-data";
 
@@ -47,6 +47,11 @@ export function useAdvisorIis3() {
     comparison.value.evaluations.find((ev) => ev.portfolioId === activePortfolioId.value)
     ?? comparison.value.evaluations[0] ?? null);
   const activeEligibility = computed(() => activeEvaluation.value?.eligibility ?? null);
+  /** Пояснение модели купона, если в активном составе есть ОФЗ-ПК (в т.ч. с неизвестными купонами ISS). */
+  const floaterNoteRu = computed(() => {
+    const active = portfolios.value.find((p) => p.id === activePortfolioId.value);
+    return active?.legs.some((leg) => leg.couponModel === "floating") ? IIS3_FLOATER_TEXT.note : null;
+  });
   const spots = computed<Iis3CurrencySpots>(() => ({
     USD: config.value.macro.fxSpotUsdRub,
     CNY: config.value.macro.fxSpotCnyRub,
@@ -267,7 +272,7 @@ export function useAdvisorIis3() {
   return {
     config, portfolios, activePortfolioId, loaded, loading, errorText,
     candidates, searchItems, searchLoading, busySecid,
-    comparison, activeEvaluation, activeEligibility, spots,
+    comparison, activeEvaluation, activeEligibility, floaterNoteRu, spots,
     loadData, searchBonds, addBond, addGold, replaceLeg, applyLadderPreset,
     takeFromProfile, setCapital, addPortfolio, removePortfolio,
     renamePortfolio, removeLeg, setLegAmount, equalizePortfolio, resetAll,

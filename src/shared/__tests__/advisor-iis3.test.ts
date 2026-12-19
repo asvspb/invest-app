@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { addYearsIso } from "@shared/bond-dates";
+import { addDaysIso } from "@shared/sandbox-instrument-flows";
 import { priceBondByYield } from "@shared/bond-xirr";
 import {
   DEFAULT_IIS3_PORTFOLIOS,
   DEFAULT_IIS3_SCENARIO_CONFIG,
+  type Iis3ScenarioConfig,
   IIS3_GOLD_ETF_ALTERNATIVES,
   type Iis3InstrumentInput,
   type Iis3Leg,
@@ -16,8 +18,11 @@ import {
   resolveCoupons,
   simulateFxBondLeg,
   simulateGrowthAssetLeg,
+  simulateLeg,
   simulateRubBondLeg,
 } from "@shared/advisor-iis3-engine";
+import { FLOATER_DM_STRESS_PP, floaterExitPricePercent } from "@shared/floater-model";
+import { simulateFloaterLeg } from "@shared/advisor-iis3-floater";
 import {
   buildEqualLadderPreset,
   calcIis3ScenarioTax,
@@ -183,5 +188,110 @@ describe("advisor-iis3: расчёт ядра", () => {
     expect(zero.legs).toEqual([]);
     const grid = buildScenarioGrid(config);
     for (const s of grid) expect(Number.isFinite(s.exitYtmPct)).toBe(true);
+  });
+});
+
+describe("advisor-iis3: ОФЗ-ПК (флоатер)", () => {
+  const SHORT_MAT = addDaysIso(BUY_DATE, 1820);
+  const LONG_MAT = "2043-12-09";
+  const scenario = (id: string, cbrRatePct: number, exitYtmPct = cbrRatePct): Iis3Scenario => ({
+    id, labelRu: id, cbrRatePct, spreadPp: exitYtmPct - cbrRatePct, exitYtmPct, isStress: false, isLowRate: false,
+  });
+  const floater = (overrides: Partial<Iis3Leg> = {}): Iis3Leg => ({
+    id: "SU29032RMFS8", name: "ОФЗ 29032", kind: "rub_bond", currency: "RUB",
+    faceValue: 1000, pricePercent: 100, accruedIntRub: 0, couponPercent: 0, couponPeriodDays: 91,
+    matDate: SHORT_MAT, coupons: [], hasUnknownCoupons: true, couponModel: "floating", amountRub: 1,
+    ...overrides,
+  });
+  const terminal = (leg: Iis3Leg, sc: Iis3Scenario, basisPp?: number): number =>
+    simulateFloaterLeg(leg, BUY_DATE, END_DATE, sc, basisPp);
+
+  it.each([
+    [14, 1.97333, 1.96293],
+    [8, 1.48348, 1.47444],
+    [18, 2.37269, 2.36128],
+  ])("I1–I3. КС %s: валовый терминал на 1 ₽ (basis 0 / basis 0,15)", (cbr, withBasis0, withBasis015) => {
+    const sc = scenario("t", cbr);
+    expect(terminal(floater(), sc, 0)).toBeCloseTo(withBasis0, 4);
+    const viaFloater = terminal(floater(), sc);
+    expect(viaFloater).toBeCloseTo(withBasis015, 4);
+    // Через общий диспетчер — та же величина.
+    expect(simulateLeg(floater(), BUY_DATE, END_DATE, sc, config)).toBe(viaFloater);
+  });
+
+  it("I4. exitYtm сценария не влияет на флоатер; фиксированная ОФЗ — меняется", () => {
+    const long = floater({ matDate: LONG_MAT, pricePercent: 92.6 });
+    expect(terminal(long, scenario("high_0", 18, 18))).toBe(terminal(long, scenario("high_3", 18, 21)));
+    const fixed: Iis3Leg = { ...baseBond({ id: "SU26243RMFS4", matDate: "2038-05-19", couponPercent: 9.8 }), amountRub: 1 };
+    expect(simulateRubBondLeg(fixed, BUY_DATE, END_DATE, scenario("h0", 18, 18)))
+      .not.toBe(simulateRubBondLeg(fixed, BUY_DATE, END_DATE, scenario("h3", 18, 21)));
+  });
+
+  it("I5. curve_decouple: exitYtm не влияет; длинный флоатер теряет цену шока маржи", () => {
+    const low = scenario("low_0", 8);
+    const stress = { ...scenario("curve_decouple", 8, 18), isStress: true };
+    // Погашение внутри горизонта — шока нет.
+    expect(terminal(floater(), stress)).toBe(terminal(floater(), low));
+    const long = floater({ matDate: LONG_MAT, pricePercent: 100 });
+    const exitPct = floaterExitPricePercent(
+      { faceValue: 1000, matDate: LONG_MAT, periodDays: 91, nextCouponDate: null, knownCouponDates: [],
+        accruedKnown: 0, pricePercent: 100 },
+      BUY_DATE, END_DATE, 0.08, FLOATER_DM_STRESS_PP,
+    );
+    expect(Math.abs(exitPct - 84.48)).toBeLessThanOrEqual(0.06);
+    expect(terminal(long, stress) - terminal(long, low)).toBeCloseTo(exitPct / 100 - 1, 10);
+    const discounted = floater({ matDate: LONG_MAT, pricePercent: 92.6 });
+    const exitDiscount = floaterExitPricePercent(
+      { faceValue: 1000, matDate: LONG_MAT, periodDays: 91, nextCouponDate: null, knownCouponDates: [],
+        accruedKnown: 0, pricePercent: 92.6 },
+      BUY_DATE, END_DATE, 0.08, FLOATER_DM_STRESS_PP,
+    );
+    expect(Math.abs(exitDiscount - 78.37)).toBeLessThanOrEqual(0.06);
+    // В обычной сетке выход = 100 − DM·A (F5: 93,89 при КС 8), в стрессе — 78,37.
+    const exitLow = floaterExitPricePercent(
+      { faceValue: 1000, matDate: LONG_MAT, periodDays: 91, nextCouponDate: null, knownCouponDates: [],
+        accruedKnown: 0, pricePercent: 92.6 },
+      BUY_DATE, END_DATE, 0.08,
+    );
+    expect(terminal(discounted, stress) - terminal(discounted, low))
+      .toBeCloseTo((1000 / 926) * (exitDiscount - exitLow) / 100, 10);
+  });
+
+  it("I6. пресет «Лестница ОФЗ»: флоатер не становится ступенью", () => {
+    const candidates = DEFAULT_IIS3_PORTFOLIOS.flatMap((p) => p.legs);
+    const fixed: Iis3InstrumentInput[] = candidates.map((leg) => {
+      const { amountRub: _amount, ...inst } = leg;
+      return inst;
+    });
+    const withFloater = [...fixed, { ...floater(), id: "SU29032RMFS8", matDate: "2028-06-07" }];
+    const preset = buildEqualLadderPreset(withFloater, 20 * MLN, 5, BUY_DATE);
+    expect(preset.legs.some((leg) => leg.couponModel === "floating")).toBe(false);
+    expect(buildEqualLadderPreset(fixed, 20 * MLN, 5, BUY_DATE)).toEqual(
+      buildEqualLadderPreset(candidates, 20 * MLN, 5, BUY_DATE),
+    );
+  });
+
+  it("I7. leg без couponModel считается как раньше (фиксированный купон)", () => {
+    const sc = scenario("t", 14);
+    const legacy: Iis3Leg = { ...baseBond({ id: "SU26243RMFS4", matDate: "2038-05-19", couponPercent: 9.8 }), amountRub: 1 };
+    const { couponModel: _omitted, ...withoutField } = { ...legacy, couponModel: "floating" as const };
+    expect(withoutField).not.toHaveProperty("couponModel");
+    expect(simulateLeg(withoutField, BUY_DATE, END_DATE, sc, config))
+      .toBe(simulateRubBondLeg(legacy, BUY_DATE, END_DATE, sc));
+    expect(simulateLeg({ ...legacy, couponModel: "fixed" }, BUY_DATE, END_DATE, sc, config))
+      .toBe(simulateRubBondLeg(legacy, BUY_DATE, END_DATE, sc));
+    // matDate неизвестен — модель не применяется.
+    expect(simulateLeg({ ...floater(), matDate: null }, BUY_DATE, END_DATE, sc, config))
+      .toBe(simulateRubBondLeg({ ...floater(), matDate: null }, BUY_DATE, END_DATE, sc));
+  });
+
+  it("Матрица: состав только из флоатера даёт одинаковый итог во всех выходных YTM одной КС", () => {
+    const portfolios = [{ id: "flt", name: "Флоатер", legs: [floater({ amountRub: MLN })] }];
+    const cfg: Iis3ScenarioConfig = { ...config, capitalRub: MLN };
+    const ev = evaluateIis3Comparison(portfolios, cfg, BUY_DATE).evaluations[0];
+    if (!ev) throw new Error("evaluation missing");
+    const net = (id: string): number => ev.outcomes.find((o) => o.scenarioId === id)?.netTerminalRub ?? 0;
+    expect(net("high_0")).toBe(net("high_1"));
+    expect(net("low_0")).toBe(net("low_3"));
   });
 });
