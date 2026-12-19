@@ -26,15 +26,17 @@ const formattedDate = computed((): string =>
   props.crosshair?.date ? formatTvDate(props.crosshair.date) : "");
 
 const formattedPrice = computed((): string =>
-  props.crosshair?.price !== null && props.crosshair?.price !== undefined
+  props.crosshair && props.crosshair.price !== null && props.crosshair.y !== null
     ? formatDecimal(props.crosshair.price) + (props.unit === "%" ? " %" : "")
     : "");
 </script>
 
 <template>
   <template v-if="crosshair">
-    <div v-if="formattedPrice && crosshair.priceScaleWidth > 0" class="tv-xhair-price"
-      :style="{ top: `${crosshair.y}px`, width: `${crosshair.priceScaleWidth}px` }" aria-hidden="true">
+    <div v-if="crosshair.showHorzLine && crosshair.y !== null" class="tv-xhair-hline"
+      :style="{ top: `${crosshair.y}px`, right: `${crosshair.priceScaleWidth}px` }" aria-hidden="true"></div>
+    <div v-if="formattedPrice && crosshair.y !== null && crosshair.priceScaleWidth > 0" class="tv-xhair-price"
+      :style="{ top: `${crosshair.y}px`, minWidth: `${crosshair.priceScaleWidth}px` }" aria-hidden="true">
       <span class="tv-xhair-val">{{ formattedPrice }}</span>
     </div>
     <div v-if="formattedDate" class="tv-xhair-date"

@@ -124,6 +124,16 @@
 
 /* ---------- Crosshair overlay (TradingView style) ---------- */
 
+/* Горизонталь линии на уровне значения ряда (нативная horzLine LWC у line выключена). */
+.tv-xhair-hline {
+  position: absolute;
+  left: 0;
+  height: 0;
+  border-top: 1px dashed var(--color-text-muted);
+  z-index: 3;
+  pointer-events: none;
+}
+
 .tv-xhair-price {
   position: absolute;
   right: 0;

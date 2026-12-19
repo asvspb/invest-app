@@ -87,7 +87,7 @@ export const INITIAL_CHART_OPTIONS = {
 const AXIS_TICK_LENGTH = 9;
 
 /** Только визуальные токены темы; структурные опции — в INITIAL_CHART_OPTIONS. */
-function axesOptions(t: ChartTheme) {
+function axesOptions(t: ChartTheme, horzLineVisible: boolean) {
   return {
     layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: t.textColor },
     grid: { vertLines: { color: t.gridColor }, horzLines: { color: t.gridColor } },
@@ -95,10 +95,13 @@ function axesOptions(t: ChartTheme) {
     leftPriceScale: { mode: PriceScaleMode.Normal },
     timeScale: { borderColor: t.borderColor },
     // Crosshair lines and axis label plates from tokens: readable in both themes.
+    // У линейного ряда нативную горизонталь выключаем: её рисует оверлей на уровне значения.
     crosshair: {
       mode: CrosshairMode.Normal,
       vertLine: { color: t.textColor, width: 1 as const, style: LineStyle.Dashed, labelVisible: false },
-      horzLine: { color: t.textColor, width: 1 as const, style: LineStyle.Dashed, labelVisible: false },
+      horzLine: {
+        color: t.textColor, width: 1 as const, style: LineStyle.Dashed, labelVisible: false, visible: horzLineVisible,
+      },
     },
   };
 }
@@ -143,9 +146,10 @@ export function applyChartTheme(
   line: ISeriesApi<"Line"> | null,
   overlays: Iterable<OverlaySlot>,
   candleStyle?: CandleStyle,
+  horzLineVisible = true,
 ): void {
   const t = readChartTheme();
-  chart.applyOptions(axesOptions(t));
+  chart.applyOptions(axesOptions(t, horzLineVisible));
   candle?.applyOptions({
     upColor: candleStyle?.upColor ?? t.upColor,
     downColor: candleStyle?.downColor ?? t.downColor,

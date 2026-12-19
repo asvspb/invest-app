@@ -4,14 +4,18 @@
  */
 
 import type { IChartApi, MouseEventParams, Time } from "lightweight-charts";
+import type { ChartSeriesKind } from "@shared/candles-aggregate";
 import type { ChartSeries } from "./chart-theme";
 import { extractIsoTime } from "./chart-render-panes";
 
 export interface CrosshairState {
   x: number;
-  y: number;
+  /** Y привязанной метки/горизонтали; null — скрыть правую метку и .tv-xhair-hline. */
+  y: number | null;
   price: number | null;
   date: string | null;
+  /** Наша горизонталь .tv-xhair-hline (только линия внутри pane 0; у свечей её рисует LWC). */
+  showHorzLine: boolean;
   priceScaleWidth: number;
   timeScaleHeight: number;
 }
@@ -29,25 +33,52 @@ function lineValueAt(param: MouseEventParams<Time>, series: ChartSeries): number
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-export function crosshairStateOf(param: MouseEventParams<Time>, chart: IChartApi, series: ChartSeries): CrosshairHit {
-  if (!param.point) return { date: null, state: null };
+/** Правая метка свечей: цена уровня курсора в главной панели (TV-семантика). */
+function cursorPriceAt(param: MouseEventParams<Time>, chart: IChartApi, series: ChartSeries): number | null {
+  const point = param.point;
+  if (!point || point.y > (chart.panes()[0]?.getHeight() ?? 0)) return null;
+  const price = series.coordinateToPrice(point.y);
+  return price !== null && Number.isFinite(price) ? price : null;
+}
+
+export function crosshairStateOf(
+  param: MouseEventParams<Time>,
+  chart: IChartApi,
+  series: ChartSeries,
+  seriesKind: ChartSeriesKind,
+): CrosshairHit {
+  const point = param.point;
+  if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return { date: null, state: null };
   const date = extractIsoTime(param.time);
-  const pane0Height = chart.panes()[0]?.getHeight() ?? 0;
-  let price: number | null = null;
-  if (param.point.y <= pane0Height) {
-    // Правая метка: у линии — значение ряда на дату курсора (Y с линией не связан),
-    // у свечей — прежняя цена уровня курсора.
-    price = series.seriesType() === "Line"
-      ? lineValueAt(param, series)
-      : series.coordinateToPrice(param.point.y);
-    if (price !== null && !Number.isFinite(price)) price = null;
+  const isMainPane = param.paneIndex === undefined || param.paneIndex === 0;
+  const priceScaleWidth = chart.priceScale("right").width();
+  const timeScaleHeight = chart.timeScale().height();
+
+  if (seriesKind === "line") {
+    // Линейный ряд: метка и горизонталь — на уровне значения ряда на дату курсора
+    // (Y-координата курсора с линией не связана); нативную horzLine у линии выключает useChartRender.
+    let y: number | null = null;
+    let price: number | null = null;
+    if (isMainPane) {
+      const value = lineValueAt(param, series);
+      const coord = value === null ? null : series.priceToCoordinate(value);
+      const pane0Height = chart.panes()[0]?.getHeight() ?? 0;
+      if (value !== null && coord !== null && Number.isFinite(coord) && coord >= 0 && coord <= pane0Height) {
+        y = coord;
+        price = value;
+      }
+    }
+    if (price === null && date === null) return { date: null, state: null };
+    return {
+      date,
+      state: { x: point.x, y, date, price, showHorzLine: price !== null, priceScaleWidth, timeScaleHeight },
+    };
   }
+
+  // Свечи: прежняя TV-семантика — цена уровня курсора, горизонталь рисует LWC.
+  const price = isMainPane ? cursorPriceAt(param, chart, series) : null;
   return {
     date,
-    state: {
-      x: param.point.x, y: param.point.y, date,
-      price,
-      priceScaleWidth: chart.priceScale("right").width(), timeScaleHeight: chart.timeScale().height(),
-    },
+    state: { x: point.x, y: point.y, date, price, showHorzLine: false, priceScaleWidth, timeScaleHeight },
   };
 }

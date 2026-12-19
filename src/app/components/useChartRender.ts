@@ -91,7 +91,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
 
   function onCrosshairMove(param: MouseEventParams<Time>): void {
     const series = mainSeries();
-    const hit = chart && series ? crosshairStateOf(param, chart, series) : null;
+    const hit = chart && series ? crosshairStateOf(param, chart, series, mainKind) : null;
     hoveredDate.value = hit?.date ?? null;
     crosshair.value = hit?.state ?? null;
   }
@@ -134,6 +134,9 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     if (candleSeries) { chart.removeSeries(candleSeries); candleSeries = null; }
     if (lineSeries) { chart.removeSeries(lineSeries); lineSeries = null; }
     mainKind = kind;
+    // У линии нативная горизонталь выключена — её рисует оверлей на уровне значения ряда.
+    chart.applyOptions({ crosshair: { horzLine: { visible: kind !== "line" } } });
+    crosshair.value = null;
     if (kind === "line") lineSeries = chart.addSeries(LineSeries, { lineWidth: 2 }, 0);
     else candleSeries = chart.addSeries(CandlestickSeries, { borderVisible: false }, 0);
     const series = mainSeries();
@@ -259,7 +262,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   /** Re-reads the CSS tokens: call on mount and on `theme:changed`. */
   function applyTheme(): void {
     if (!chart) return;
-    applyChartTheme(chart, candleSeries, lineSeries, overlaySlots.values(), lastCandleStyle);
+    applyChartTheme(chart, candleSeries, lineSeries, overlaySlots.values(), lastCandleStyle, mainKind !== "line");
     for (const slot of lower) slot.series.forEach((s, j) => s.applyOptions(lowerPaneStyle(slot.kind, j)));
   }
 
