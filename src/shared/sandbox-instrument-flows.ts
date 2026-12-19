@@ -4,10 +4,10 @@
  */
 
 import { parseIsoDate, toIsoDate } from "./bond-dates";
-import { priceBondByYield } from "./bond-xirr";
-import { effectiveCorporateMu, effectiveOfzLadderMu, forwardAverage, forwardRateAt } from "./portfolio-bond-mu";
+import { effectiveCorporateMu, effectiveOfzLadderMu, forwardAverage } from "./portfolio-bond-mu";
+import { fxAtYears, priceLongBondAtEnd } from "./sandbox-bond-exit";
 import { DEFAULT_MU_INPUTS } from "./portfolio-mu";
-import { fxMultiplierAt, goldRubMultiplierAt, resolveMacroRates } from "./sandbox-macro";
+import { goldRubMultiplierAt, resolveMacroRates } from "./sandbox-macro";
 import type {
   SandboxAccount,
   SandboxDraftRow,
@@ -15,7 +15,6 @@ import type {
   SandboxReinvestMode,
   SandboxSecuritySpec,
 } from "./sandbox-types";
-import type { BondCouponItem } from "./types";
 
 const DAY_MS = 86_400_000;
 const DAYS_PER_YEAR = 365;
@@ -77,36 +76,6 @@ function yearIndexForDate(asOfDate: string, eventDate: string, totalYears: numbe
 
 function isBondKind(kind: SandboxSecuritySpec["kind"]): boolean {
   return kind === "ofz" || kind === "corp_bond" || kind === "replacement_bond";
-}
-
-function fxAtYears(spec: SandboxSecuritySpec, macro: SandboxMacroConfig, tYears: number): number {
-  if (spec.currency === "RUB") return 1;
-  if (spec.currency === "GLD") return spec.fxToRub * goldRubMultiplierAt(macro, tYears);
-  return spec.fxToRub * fxMultiplierAt(macro, tYears);
-}
-
-function priceLongBondAtEnd(
-  spec: SandboxSecuritySpec,
-  remainingFace: number,
-  endDate: string,
-  horizonYears: number,
-  macro: SandboxMacroConfig,
-): number {
-  let exitPriceNative = spec.fxToRub > 0 ? spec.cleanPriceRub / spec.fxToRub : spec.cleanPriceRub;
-  if (spec.matDate !== null && remainingFace > 0 && spec.couponsNative.length > 0) {
-    const futureCoupons: BondCouponItem[] = spec.couponsNative
-      .filter((c) => c.date > endDate && c.value > 0)
-      .map((c) => ({ date: c.date, valueRub: c.value }));
-    const spotKey = macro.spotKeyRatePercent / 100;
-    const termKey = macro.terminalKeyRatePercent / 100;
-    const shiftPct = spec.currency === "RUB"
-      ? (forwardRateAt(spotKey, termKey, macro.rateHalfLifeYears, horizonYears) - spotKey) * 100
-      : 0;
-    const baseYtm = spec.ytmPercent ?? (spec.currency === "RUB" ? 14 : 7);
-    const exitYtm = Math.max(0.5, baseYtm + shiftPct);
-    exitPriceNative = priceBondByYield(futureCoupons, remainingFace, endDate, exitYtm, spec.matDate);
-  }
-  return exitPriceNative * fxAtYears(spec, macro, horizonYears);
 }
 
 function buildBondFlows(
