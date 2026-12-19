@@ -35,7 +35,7 @@ function toFloaterSpec(leg: Iis3Leg, pricePct: number): FloaterSpec {
     matDate: leg.matDate,
     periodDays: leg.couponPeriodDays ?? null,
     nextCouponDate: leg.nextCouponDate ?? null,
-    knownCouponDates: known.map((c) => c.date),
+    knownCouponDates: leg.couponDates ?? known.map((c) => c.date),
     accruedKnown: Math.max(0, leg.accruedIntRub),
     pricePercent: pricePct,
     knownCoupons: known.map((c) => ({ date: c.date, value: c.valueRub })),
@@ -68,8 +68,8 @@ export function simulateFloaterLeg(
   if (mat <= endDate) {
     perBond += face * growth(cbr, daysBetween(mat, endDate));
   } else {
-    // Шок маржи +2 п.п. — только в стресс-ветке «Кривая не следует» (для бумаг дольше горизонта).
-    const stress = scenario.isStress ? FLOATER_DM_STRESS_PP : 0;
+    // Шок маржи +2 п.п. — только в стресс-ветке, где кривая отвязалась вверх (выход > КС).
+    const stress = scenario.isStress && scenario.exitYtmPct > scenario.cbrRatePct ? FLOATER_DM_STRESS_PP : 0;
     perBond += face * floaterExitPricePercent(spec, buyDate, endDate, cbr, stress) / PERCENT;
   }
   return (amount / dirty0) * perBond;

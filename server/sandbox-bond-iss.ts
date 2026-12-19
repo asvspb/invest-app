@@ -6,7 +6,7 @@ import { fetchWithTimeout } from "./http";
 import { loadCached } from "./screener-iss";
 import { cell, iso, num, readIssTable, txt, type IssTable } from "./screener-parse";
 import { mergeBondizationPages } from "../src/shared/bond-moex";
-import { isModelableOfzFloater } from "../src/shared/floater-model";
+import { isFloaterBondType, isModelableOfzFloater } from "../src/shared/floater-model";
 import type {
   SandboxDatedFlowNative, SandboxInstrumentKind, SandboxSecuritySpec,
 } from "../src/shared/sandbox-types";
@@ -33,17 +33,20 @@ export function pickIssPrice(sec: unknown[], secCols: string[], md: unknown[], m
   return val !== null && val > 0 ? val : null;
 }
 
-/** Модель купона из строки `securities`: "floating" только для ОФЗ-ПК с квартальным купоном. */
+/** Модель купона из строки `securities`: "floating" — моделируемая ОФЗ-ПК (SU29*, 85–95 дн.),
+ * "floating_unsupported" — прочие флоатеры (корпораты, старые ОФЗ-ПК), "fixed" — остальное. */
 export function pickCouponModel(
   sec: unknown[],
   cols: string[],
 ): Pick<SandboxSecuritySpec, "couponModel" | "couponPeriodDays" | "nextCouponDate"> {
   const periodDays = num(cell(sec, cols, "COUPONPERIOD"));
-  const couponModel = isModelableOfzFloater(
-    txt(cell(sec, cols, "SECID")) ?? "", txt(cell(sec, cols, "BONDTYPE")), periodDays,
-  )
+  const secid = txt(cell(sec, cols, "SECID")) ?? "";
+  const bondType = txt(cell(sec, cols, "BONDTYPE"));
+  const couponModel = isModelableOfzFloater(secid, bondType, periodDays)
     ? "floating"
-    : "fixed";
+    : isFloaterBondType(bondType)
+      ? "floating_unsupported"
+      : "fixed";
   return { couponModel, couponPeriodDays: periodDays, nextCouponDate: iso(cell(sec, cols, "NEXTCOUPON")) };
 }
 
@@ -91,8 +94,21 @@ function parseBondizationSection(raw: unknown, section: string, dateCol: string,
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/** Все даты купонов /bondization, включая строки с неизвестной суммой (у ОФЗ-ПК value = null). */
+function parseBondizationDates(raw: unknown, section: string, dateCol: string): string[] {
+  const tbl = readIssTable(raw, section);
+  if (!tbl) return [];
+  const dates: string[] = [];
+  for (const r of tbl.rows) {
+    const date = iso(cell(r, tbl.columns, dateCol));
+    if (date) dates.push(date);
+  }
+  return [...new Set(dates)].sort();
+}
+
 async function loadBondizationFlows(secid: string, fxToRub: number, refresh: boolean): Promise<{
   coupons: SandboxDatedFlowNative[];
+  couponDates: string[];
   amortizations: SandboxDatedFlowNative[];
   stale: boolean;
 }> {
@@ -114,6 +130,7 @@ async function loadBondizationFlows(secid: string, fxToRub: number, refresh: boo
 
   return {
     coupons: parseBondizationSection(loaded.data, "coupons", "coupondate", fxToRub),
+    couponDates: parseBondizationDates(loaded.data, "coupons", "coupondate"),
     amortizations: parseBondizationSection(loaded.data, "amortizations", "amortdate", fxToRub),
     stale: loaded.stale,
   };
@@ -184,10 +201,11 @@ export async function resolveSandboxBond(
       faceValueNative: faceVal,
       matDate: iso(cell(picked.sec, secTbl.columns, "MATDATE")),
       offerDate,
-      // YTM ISS для ОФЗ-ПК считается «как фиксированный купон» — ненадёжен, не отдаём.
-      ytmPercent: floaterFields.couponModel === "floating" || !(ytm !== null && ytm > 0) ? null : ytm,
+      // YTM ISS для флоатера считается «как фиксированный купон» — ненадёжен, не отдаём.
+      ytmPercent: floaterFields.couponModel !== "fixed" || !(ytm !== null && ytm > 0) ? null : ytm,
       ...floaterFields,
       couponsNative: flows.coupons,
+      couponDates: flows.couponDates,
       amortizationsNative: flows.amortizations,
       terPercent: 0, dividendYieldPercent: 0, expectedTotalReturnPercent: null,
       ldvEligible: true, spotGoldArt217Exempt: false, iis3BrokerWarningRu: null,

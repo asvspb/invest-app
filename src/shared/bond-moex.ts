@@ -49,6 +49,8 @@ export interface BondIssDetails {
   matDate: string | null;
   offerDate: string | null;
   coupons: BondCouponItem[];
+  /** Даты всех строк /bondization (включая неизвестные суммы) — факт ISS для календаря ОФЗ-ПК. */
+  couponDates?: string[];
   hasAmortization: boolean;
   hasUnknownCoupons: boolean;
   lastCouponDate: string | null;
@@ -94,17 +96,20 @@ function pickPrice(
 
 function parseCoupons(raw: unknown, isFx: boolean): {
   coupons: BondCouponItem[];
+  couponDates: string[];
   hasUnknownCoupons: boolean;
   lastCouponDate: string | null;
 } {
   const table = readTable(raw, "coupons");
-  if (!table) return { coupons: [], hasUnknownCoupons: false, lastCouponDate: null };
+  if (!table) return { coupons: [], couponDates: [], hasUnknownCoupons: false, lastCouponDate: null };
 
   const coupons: BondCouponItem[] = [];
+  const allDates: string[] = [];
   let hasUnknownCoupons = false;
   for (const row of table.rows) {
     const date = toIsoDate(cell(row, table.columns, "coupondate"));
     if (date === null) continue;
+    allDates.push(date);
     const valueRub = toNumber(cell(row, table.columns, "value_rub"));
     if (isFx) {
       const valueFx = toNumber(cell(row, table.columns, "value"));
@@ -123,9 +128,11 @@ function parseCoupons(raw: unknown, isFx: boolean): {
     coupons.push({ date, valueRub });
   }
   coupons.sort((a, b) => a.date.localeCompare(b.date));
+  const couponDates = [...new Set(allDates)].sort();
 
   return {
     coupons,
+    couponDates,
     hasUnknownCoupons,
     lastCouponDate: coupons.length > 0 ? coupons[coupons.length - 1]?.date ?? null : null,
   };
@@ -209,6 +216,7 @@ export function parseBondDetails(secRaw: unknown, bondizationRaw: unknown): Bond
     matDate,
     offerDate: parseOfferDate(securities, row),
     coupons: couponData.coupons,
+    couponDates: couponData.couponDates,
     hasAmortization: hasAmortization(bondizationRaw, matDate),
     hasUnknownCoupons: couponData.hasUnknownCoupons,
     lastCouponDate: couponData.lastCouponDate,

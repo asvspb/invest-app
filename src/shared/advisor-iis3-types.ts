@@ -28,9 +28,12 @@ export interface Iis3InstrumentInput {
   hasAmortization?: boolean;
   hasUnknownCoupons?: boolean;
   terPercent?: number | null;
-  /** Модель купона; отсутствие = фиксированный купон. */
-  couponModel?: "fixed" | "floating";
+  /** Модель купона; отсутствие = фиксированный купон.
+   * "floating_unsupported" — флоатер, не моделируемый в v1 (корпоративный выпуск, старые ОФЗ-ПК). */
+  couponModel?: "fixed" | "floating" | "floating_unsupported";
   nextCouponDate?: string | null;
+  /** Даты всех купонов ISS (включая неизвестные суммы) — календарь флоатера по фактам. */
+  couponDates?: string[];
 }
 
 export interface Iis3Leg extends Iis3InstrumentInput {

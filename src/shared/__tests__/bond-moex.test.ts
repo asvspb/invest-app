@@ -258,4 +258,41 @@ describe("parseBondDetails FX: FACEUNIT/CURRENCYID/valueFx (RU000A105JT4)", () =
     expect(details?.faceUnit).toBe("CNY");
     expect(details?.currencyId).toBe("SUR");
   });
+
+  it("couponDates: даты строк с valueFx/value_rub = null сохраняются (аддитивно, coupons без изменений)", () => {
+    expect(parseBondDetails(fxSec(), fxBondization)?.couponDates)
+      .toEqual(["2027-01-14", "2027-07-14", "2031-07-14"]);
+  });
+});
+
+describe("parseBondDetails: couponDates — даты всех строк купонов, включая неизвестные суммы", () => {
+  it("даты null/0-купонов сохраняются; уникальны и отсортированы; 0000-00-00 отброшена", () => {
+    const details = parseBondDetails(
+      secRaw(OFZ_SEC),
+      bondizationRaw([
+        ["2027-06-02", 35.4],
+        ["2026-12-02", null],
+        ["2026-12-02", 0],
+        ["2026-06-02", 35.4],
+        ["0000-00-00", 99],
+      ]),
+    );
+    expect(details?.coupons).toEqual([
+      { date: "2026-06-02", valueRub: 35.4 },
+      { date: "2027-06-02", valueRub: 35.4 },
+    ]);
+    expect(details?.couponDates).toEqual(["2026-06-02", "2026-12-02", "2027-06-02"]);
+  });
+
+  it("живой ISS ОФЗ-ПК (все будущие value = null): coupons пуст, couponDates = все даты", () => {
+    const dates = ["2027-03-09", "2027-06-09", "2027-09-09"];
+    const details = parseBondDetails(secRaw(OFZ_SEC), bondizationRaw(dates.map((d) => [d, null])));
+    expect(details?.coupons).toEqual([]);
+    expect(details?.hasUnknownCoupons).toBe(true);
+    expect(details?.couponDates).toEqual(dates);
+  });
+
+  it("нет секции coupons → couponDates = []", () => {
+    expect(parseBondDetails(secRaw(OFZ_SEC), {})?.couponDates).toEqual([]);
+  });
 });

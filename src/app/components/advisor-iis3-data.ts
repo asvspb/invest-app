@@ -11,7 +11,7 @@ import type {
 } from "@shared/bond-moex";
 import type { ScreenerResponse } from "@shared/screener-types";
 import { buildEqualLadderPreset, checkIis3Eligibility } from "@shared/advisor-iis3-compare";
-import { isModelableOfzFloater } from "@shared/floater-model";
+import { isFloaterBondType, isModelableOfzFloater } from "@shared/floater-model";
 import {
   IIS3_GOLD_ETF_ALTERNATIVES,
   type Iis3Currency, type Iis3InstrumentInput, type Iis3Leg, type Iis3Portfolio,
@@ -123,8 +123,12 @@ export function bondToInstrument(bond: BondIssDetails, spots: Iis3CurrencySpots)
     hasAmortization: bond.hasAmortization,
     hasUnknownCoupons: bond.hasUnknownCoupons,
     // ОФЗ-ПК (SU29*, квартальный купон): купон моделируется по КС, YTM ISS не используется.
-    couponModel: isModelableOfzFloater(bond.secid, bond.bondType, bond.couponPeriodDays) ? "floating" : "fixed",
+    // Прочие флоатеры (корпораты, старые ОФЗ-ПК) не моделируются — предупреждение в UI.
+    couponModel: isModelableOfzFloater(bond.secid, bond.bondType, bond.couponPeriodDays)
+      ? "floating"
+      : isFloaterBondType(bond.bondType) ? "floating_unsupported" : "fixed",
     nextCouponDate: bond.nextCouponDate ?? null,
+    couponDates: bond.couponDates,
   };
 }
 
@@ -132,6 +136,8 @@ export const IIS3_FLOATER_TEXT = {
   badge: "флоатер",
   note: "ОФЗ-ПК: купон = простая RUONIA ≈ КС − 0,15 п.п. (оценка). Экспозиция к КС, а не к выходной YTM — "
     + "колонка «выход» на этой позиции не влияет; в стрессе «Кривая не следует» учтено расширение маржи +2 п.п.",
+  unsupported: "Флоатер не моделируется (корпоративный выпуск или период купона вне 85–95 дн.) — "
+    + "учтены только известные купоны ISS.",
 };
 
 /** До 5 бумаг разных сроков (шаг ≥ 180 дн.) для пресета «Лестница ОФЗ». */

@@ -83,21 +83,20 @@ describe("floater-model: купон ОФЗ-ПК (простая конвенци
       .toBeLessThanOrEqual(0.06);
   });
 
-  it("F5. DM = 0,788 / 1,105 / 1,330 пп.; A(остатка) = 7,76–7,78 / 5,95–5,97 / 5,11–5,13", () => {
+  it("F5. DM = 0,788 / 1,105 / 1,330 пп.; A(остатка) = 7,754 / 5,947 / 5,104 (огрызок 1-го купона)", () => {
     const long = spec({ matDate: MAT_LONG });
     const dates = buildFloaterSchedule(long, BUY, MAT_LONG).map((p) => p.date);
-    // A(остатка) в ТЗ = 7,77 / 5,96 / 5,12 (±0,03): код даёт 7,754 / 5,947 / 5,104 — в допуске цен.
+    // Норма рев. 4: 1-й купон после даты выхода — огрызок от неё; допуск ±0,01 (календарный остаток 11,99 года).
     const expected: Array<[number, number, [number, number], number]> = [
-      [0.08, 0.788, [9.39, 9.54], 7.77],
-      [0.14, 1.105, [6.70, 6.83], 5.96],
-      [0.18, 1.330, [5.56, 5.71], 5.12],
+      [0.08, 0.788, [9.38, 9.54], 7.754],
+      [0.14, 1.105, [6.69, 6.83], 5.947],
+      [0.18, 1.330, [5.56, 5.71], 5.104],
     ];
     for (const [y, dm, all, rest] of expected) {
       const aAll = floaterAnnuity(dates, BUY, y);
-      // Диапазоны ТЗ 9,39–9,54 / 6,70–6,83 / 5,56–5,71 — код ниже нижней границы на ≤ 0,002.
-      expect(aAll).toBeGreaterThanOrEqual(all[0] - 0.01);
+      expect(aAll).toBeGreaterThanOrEqual(all[0]);
       expect(aAll).toBeLessThanOrEqual(all[1]);
-      expect(Math.abs(floaterAnnuity(dates, "2031-12-17", y) - rest)).toBeLessThanOrEqual(0.03);
+      expect(Math.abs(floaterAnnuity(dates, "2031-12-17", y) - rest)).toBeLessThanOrEqual(0.01);
       expect((100 - 92.6) / aAll).toBeCloseTo(dm, 3);
     }
   });

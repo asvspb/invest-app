@@ -15,6 +15,8 @@ const FLOATER_TEXT = {
     + "над ФДМ завышено на ≈ 0,3–0,5 п.п. в год (TD-65).",
   notModeled: "ОФЗ-ПК: модель купона не применена (нет даты погашения или валюта ≠ RUB) — "
     + "купоны только по известным суммам ISS.",
+  unsupported: "Флоатер не моделируется (корпоративный выпуск или период купона вне 85–95 дн.) — "
+    + "учтены только известные купоны ISS.",
 };
 
 /** Модель применяется только к рублёвой бумаге с известной датой погашения. */
@@ -24,6 +26,7 @@ export function isModeledFloater(spec: SandboxSecuritySpec): boolean {
 }
 
 export function floaterWarningRu(spec: SandboxSecuritySpec): string | null {
+  if (spec.couponModel === "floating_unsupported") return FLOATER_TEXT.unsupported;
   if (spec.couponModel !== "floating") return null;
   return isModeledFloater(spec) ? `${FLOATER_TEXT.modeled} ${FLOATER_TEXT.convention}` : FLOATER_TEXT.notModeled;
 }
@@ -36,7 +39,8 @@ function toFloaterSpec(spec: SandboxSecuritySpec, asOfDate: string): FloaterSpec
     matDate,
     periodDays: spec.couponPeriodDays ?? null,
     nextCouponDate: spec.nextCouponDate ?? null,
-    knownCouponDates: spec.couponsNative.map((c) => c.date).filter((d) => d > asOfDate && d <= matDate),
+    knownCouponDates: (spec.couponDates ?? spec.couponsNative.map((c) => c.date))
+      .filter((d) => d > asOfDate && d <= matDate),
     accruedKnown: spec.accruedIntRub / spec.fxToRub,
     pricePercent: (spec.cleanPriceRub / spec.fxToRub / spec.faceValueNative) * PERCENT,
     knownCoupons: spec.couponsNative.filter((c) => c.value > 0 && c.date > asOfDate),

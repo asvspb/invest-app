@@ -47,10 +47,13 @@ export function useAdvisorIis3() {
     comparison.value.evaluations.find((ev) => ev.portfolioId === activePortfolioId.value)
     ?? comparison.value.evaluations[0] ?? null);
   const activeEligibility = computed(() => activeEvaluation.value?.eligibility ?? null);
-  /** Пояснение модели купона, если в активном составе есть ОФЗ-ПК (в т.ч. с неизвестными купонами ISS). */
+  /** Пояснение модели купона, если в активном составе есть ОФЗ-ПК (в т.ч. немоделируемые флоатеры). */
   const floaterNoteRu = computed(() => {
-    const active = portfolios.value.find((p) => p.id === activePortfolioId.value);
-    return active?.legs.some((leg) => leg.couponModel === "floating") ? IIS3_FLOATER_TEXT.note : null;
+    const legs = portfolios.value.find((p) => p.id === activePortfolioId.value)?.legs ?? [];
+    const notes: string[] = [];
+    if (legs.some((leg) => leg.couponModel === "floating")) notes.push(IIS3_FLOATER_TEXT.note);
+    if (legs.some((leg) => leg.couponModel === "floating_unsupported")) notes.push(IIS3_FLOATER_TEXT.unsupported);
+    return notes.length > 0 ? notes.join(" ") : null;
   });
   const spots = computed<Iis3CurrencySpots>(() => ({
     USD: config.value.macro.fxSpotUsdRub,

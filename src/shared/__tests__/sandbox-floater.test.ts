@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDaysIso, computeInstrumentFlows, type InstrumentFlowOutput } from "../sandbox-instrument-flows";
+import { floaterCouponsForSpec, floaterWarningRu, isModeledFloater } from "../sandbox-floater-flows";
 import { projectFloaterCoupons } from "../floater-model";
 import { forwardAverage } from "../portfolio-bond-mu";
 import { simulateSandboxPortfolio } from "../sandbox-sim";
@@ -127,6 +128,42 @@ describe("sandbox-floater: ОФЗ-ПК в «Модельном конструк�
     }));
     const exit = res.rows[0]!.terminalProceedsGrossRub / res.rows[0]!.quantity;
     expect(Math.abs(exit - expected)).toBeLessThanOrEqual(0.6);
+  });
+
+  it("S9. couponDates (даты ISS с null-суммой): couponsNative пуст, календарь — по датам ISS", () => {
+    const issDates: string[] = [];
+    for (let year = 2027; year <= 2043; year += 1) {
+      for (const month of ["03", "06", "09", "12"]) issDates.push(`${year}-${month}-09`);
+    }
+    const spec = floater({
+      matDate: "2043-12-09", couponPeriodDays: 90, nextCouponDate: "2027-03-09", couponDates: issDates,
+    });
+    const coupons = floaterCouponsForSpec(spec, AS_OF, "2043-12-09", macro(14));
+    expect(coupons.map((c) => c.date)).toEqual(issDates);
+    // Простой купон по фактическим дням периода: 1000 · (0,14 − 0,0015) · 92/365 = 34,9096 ₽ (период 09.03→09.06).
+    expect(coupons[1]!.value).toBeCloseTo(34.9096, 3);
+    // Без couponDates (снимок до фикса) — fallback на даты известных купонов: их нет, календарь синтетический.
+    const legacy = { ...spec, couponDates: undefined } as Partial<SandboxSecuritySpec>;
+    const synthetic = floaterCouponsForSpec(legacy as SandboxSecuritySpec, AS_OF, "2043-12-09", macro(14));
+    expect(synthetic.map((c) => c.date)).not.toEqual(issDates);
+  });
+
+  it("S10. без couponDates даты берутся из couponsNative (известные суммы — фактом)", () => {
+    const next = addDaysIso(AS_OF, 90);
+    const spec = floater({
+      matDate: MAT, nextCouponDate: next,
+      couponsNative: [{ date: next, value: 35 }, { date: MAT, value: 35 }],
+    });
+    const coupons = floaterCouponsForSpec(spec, AS_OF, MAT, macro(14));
+    expect(coupons.find((c) => c.date === next)?.value).toBe(35);
+  });
+
+  it("S11. floating_unsupported: предупреждение «не моделируется», модель купона не применяется", () => {
+    const unsupported = floater({ couponModel: "floating_unsupported" });
+    expect(isModeledFloater(unsupported)).toBe(false);
+    expect(floaterWarningRu(unsupported)).toContain("не моделируется");
+    expect(floaterWarningRu(floater())).toContain("простая RUONIA");
+    expect(floaterWarningRu(floater({ couponModel: "fixed" }))).toBeNull();
   });
 });
 

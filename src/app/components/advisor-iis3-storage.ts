@@ -3,6 +3,7 @@
  * allowlist-валидация сохранённых составов/конфига и откат к дефолтам.
  */
 
+import { parseIsoDate } from "@shared/bond-dates";
 import {
   DEFAULT_IIS3_PORTFOLIOS, DEFAULT_IIS3_SCENARIO_CONFIG,
   type Iis3AssetKind, type Iis3Currency, type Iis3InstrumentInput, type Iis3Leg,
@@ -30,6 +31,16 @@ const numOr = (v: unknown, fallback: number, min: number, max: number): number =
 const strOr = (v: unknown, fallback: string, maxLen = 80): string =>
   typeof v === "string" && v.trim() !== "" ? v.trim().slice(0, maxLen) : fallback;
 const dateOrNull = (v: unknown): string | null => (typeof v === "string" && ISO_DATE.test(v) ? v : null);
+const MAX_COUPON_DATES = 400;
+/** Даты купонов ISS: валидные ISO-даты, уникальные и отсортированные; пусто/не массив → undefined. */
+function parseCouponDates(v: unknown): string[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const dates = v
+    .filter((item): item is string => typeof item === "string" && parseIsoDate(item) !== null)
+    .slice(0, MAX_COUPON_DATES);
+  if (dates.length === 0) return undefined;
+  return [...new Set(dates)].sort();
+}
 
 export function cloneIis3Defaults(): Iis3StoredState {
   return {
@@ -71,8 +82,11 @@ function parseLeg(raw: unknown): Iis3Leg | null {
     hasAmortization: raw.hasAmortization === true,
     hasUnknownCoupons: raw.hasUnknownCoupons === true,
     terPercent: isNum(raw.terPercent) ? raw.terPercent : null,
-    couponModel: raw.couponModel === "floating" ? "floating" : "fixed",
+    couponModel: raw.couponModel === "floating"
+      ? "floating"
+      : raw.couponModel === "floating_unsupported" ? "floating_unsupported" : "fixed",
     nextCouponDate: dateOrNull(raw.nextCouponDate),
+    couponDates: parseCouponDates(raw.couponDates),
   };
   return { ...inst, amountRub: numOr(raw.amountRub, 0, 0, MAX_RUB) };
 }

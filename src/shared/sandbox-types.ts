@@ -72,10 +72,13 @@ export interface SandboxSecuritySpec {
   ytmPercent: number | null;
   couponsNative: SandboxDatedFlowNative[];
   amortizationsNative: SandboxDatedFlowNative[];
-  /** Модель купона; отсутствие = фиксированный купон по `couponsNative`. */
-  couponModel?: "fixed" | "floating";
+  /** Модель купона; отсутствие = фиксированный купон по `couponsNative`.
+   * "floating_unsupported" — флоатер, не моделируемый в v1 (корпоративный выпуск, старые ОФЗ-ПК). */
+  couponModel?: "fixed" | "floating" | "floating_unsupported";
   couponPeriodDays?: number | null;
   nextCouponDate?: string | null;
+  /** Даты всех купонов ISS (включая неизвестные суммы) — календарь флоатера по фактам. */
+  couponDates?: string[];
   terPercent: number;
   dividendYieldPercent: number;
   expectedTotalReturnPercent: number | null;
