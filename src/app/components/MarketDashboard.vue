@@ -5,13 +5,20 @@ import { formatImpliedWeekDelta, impliedDeltaClass } from "@shared/implied-money
 import { useMarketSnapshot } from "./useMarketSnapshot";
 import SectorTrafficLight from "./SectorTrafficLight.vue";
 import SkeletonBlock from "./ui/SkeletonBlock.vue";
+import { openChartTicker } from "./chart-initial-ticker";
 
 const { MOEX_CODES, keyRate, cbrRates, metals, moneyMarket, moex, moexMeta, lastUpdated, refreshing, refreshAll } =
   useMarketSnapshot();
 
 const METAL_NAMES: Record<string, string> = { Au: "Золото", Ag: "Серебро", Pt: "Платина", Pd: "Палладий" };
+const KEY_RATE_TICKER = "KEYRATE";
 
 const rateOne = (value: number): string => value.toFixed(1).replace(".", ",");
+
+/** Значение ставки — ссылка на график ключевой ставки (единый openChartTicker). */
+const openKeyRateChart = (): void => {
+  openChartTicker(KEY_RATE_TICKER);
+};
 
 const deviationPct = (code: (typeof MOEX_CODES)[number]): number | null => {
   const cbr = cbrRates.data?.[code];
@@ -90,7 +97,10 @@ const weekDeltaTitle = computed(() => {
       <section class="data-section">
         <div class="data-section-head"><h3>Ключевая ставка ЦБ</h3></div>
         <p v-if="keyRate.error" class="data-empty" :title="keyRate.detail">нет данных</p>
-        <p v-else-if="keyRate.data !== null" class="market-rate-big">{{ rateOne(keyRate.data) }} %</p>
+        <p v-else-if="keyRate.data !== null" class="market-rate-big">
+          <a class="market-rate-link" href="#chart" title="Открыть график ключевой ставки ЦБ"
+            @click="openKeyRateChart">{{ rateOne(keyRate.data) }} %</a>
+        </p>
         <div v-else class="skeleton-slot">
           <SkeletonBlock variant="table" :rows="1" />
         </div>

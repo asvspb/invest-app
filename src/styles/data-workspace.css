@@ -157,4 +157,23 @@
   font-variant-numeric: tabular-nums;
 }
 
+.market-rate-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--color-border-hover);
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+
+.market-rate-link:hover {
+  color: var(--color-primary);
+  text-decoration-color: currentColor;
+}
+
+.market-rate-link:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm, 6px);
+}
+
 .data-empty { font-size: 0.85rem; color: var(--color-text-muted); }
