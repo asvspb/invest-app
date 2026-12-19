@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { addMonthsIso, parseIsoDate } from "@shared/bond-dates";
 import {
   buildKeyRateSummary, formatKeyRatePercentRu, KEY_RATE_PRESETS, KEY_RATE_UI_TEXT,
   normalizeKeyRatePoints, validateKeyRateForecast,
@@ -88,17 +89,22 @@ const spark = computed(() => {
 function monthHint(months: number): string {
   if (!Number.isFinite(months) || months <= 0) return "";
   const baseIso = props.baseDateIso ?? new Date().toISOString().slice(0, 10);
-  const base = new Date(`${baseIso}T00:00:00Z`);
-  if (Number.isNaN(base.getTime())) return "";
-  const d = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + Math.round(months), base.getUTCDate()));
+  if (parseIsoDate(baseIso) === null) return "";
+  const targetIso = addMonthsIso(baseIso, Math.round(months));
+  const targetMonth = Number(targetIso.slice(5, 7)) - 1;
+  const targetYear = targetIso.slice(0, 4);
   const years = months / 12;
   const yearsLabel = Number.isInteger(years) ? `${years} г` : `${years.toFixed(1).replace(".", ",")} г`;
-  return `${yearsLabel} · ≈ ${MONTH_SHORT[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+  return `${yearsLabel} · ≈ ${MONTH_SHORT[targetMonth]} ${targetYear}`;
 }
 
 function onPresetChange(e: Event): void {
   const value = (e.target as HTMLSelectElement).value as KeyRatePresetId;
-  if (value === "custom") emit("update:points", localPoints.value.map((p) => ({ ...p })));
+  if (value === "custom") {
+    const validation = validateKeyRateForecast(props.spotPercent, localPoints.value);
+    errors.value = [...validation.errors];
+    if (validation.valid) emit("update:points", localPoints.value.map((p) => ({ ...p })));
+  }
   emit("update:preset", value);
 }
 

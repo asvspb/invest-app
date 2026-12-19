@@ -221,6 +221,34 @@ describe("key-rate-curve: T7 миграция legacy localStorage", () => {
     expect(draft.customKeyRatePercent).toBeNull();
     expect(draft.rows).toHaveLength(1);
   });
+  it("валидные customKeyRatePoints + битый customKeyRatePercent=999 санитизирует процент в null", async () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => { storage.set(key, value); },
+      removeItem: (key: string) => { storage.delete(key); },
+    });
+    storage.set("invest_sandbox_draft_v2", JSON.stringify({
+      keyRatePreset: "custom",
+      customKeyRatePercent: 999,
+      customKeyRatePoints: [
+        { months: 12, ratePercent: 12 },
+        { months: 24, ratePercent: 10 },
+        { months: 36, ratePercent: 8 },
+      ],
+      rows: [{ secid: "LQDT", weightPercent: 100, account: "iis3" }],
+    }));
+    vi.resetModules();
+    const mod = await import("../../app/sandbox-store");
+    const draft = mod.useSandboxStore().draft.value;
+    expect(draft.customKeyRatePercent).toBeNull();
+    expect(draft.keyRatePreset).toBe("custom");
+    expect(draft.customKeyRatePoints).toEqual([
+      { months: 12, ratePercent: 12 },
+      { months: 24, ratePercent: 10 },
+      { months: 36, ratePercent: 8 },
+    ]);
+  });
   it("битый JSON в localStorage безопасно откатывает на дефолт", async () => {
     const storage = new Map<string, string>();
     vi.stubGlobal("localStorage", {

@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { formatNumber } from "@shared/format";
 import {
-  buildPresetKeyRatePoints, DEFAULT_KEY_RATE_POINTS,
+  buildPresetKeyRatePoints,
   type KeyRateForecastPoint, type KeyRatePresetId,
 } from "@shared/key-rate-curve";
 import KeyRateForecastEditor from "./KeyRateForecastEditor.vue";
@@ -46,11 +46,7 @@ const terminalRate = computed(() => {
 
 function onMacroPresetChange(e: Event): void {
   const macroPreset = (e.target as HTMLSelectElement).value as MacroPresetId;
-  emit("patch", {
-    macroPreset,
-    keyRatePreset: "base",
-    customKeyRatePoints: DEFAULT_KEY_RATE_POINTS.map((p) => ({ ...p })),
-  });
+  emit("patch", { macroPreset });
 }
 
 function onRatePreset(preset: KeyRatePresetId): void {

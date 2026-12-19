@@ -150,8 +150,7 @@ function loadDraft(): SandboxDraftState {
     }
     if (!points) points = DEFAULT_KEY_RATE_POINTS.map((p) => ({ ...p }));
     if (!preset) preset = "base";
-    const legacyKeyRatePercent = !normPoints && legacyRate !== null
-      ? null : (typeof parsed.customKeyRatePercent === "number" ? parsed.customKeyRatePercent : null);
+    const legacyKeyRatePercent = !normPoints && legacyRate !== null ? null : legacyRate;
     return {
       capitalRub: typeof parsed.capitalRub === "number" && parsed.capitalRub >= 0 ? parsed.capitalRub : def.capitalRub,
       horizonYears: typeof parsed.horizonYears === "number" && parsed.horizonYears >= 1 ? parsed.horizonYears : def.horizonYears,
