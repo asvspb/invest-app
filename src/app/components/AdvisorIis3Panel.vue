@@ -99,7 +99,16 @@ function updateForecastBranch(patch: Partial<Iis3ForecastBranch>): void {
 
 function syncForecastPoints(): void {
   if (!forecastEnabled.value) return;
-  updateForecastBranch({ points: forecastPoints.value, spotPercent: forecastSpot.value });
+  const current = config.value.forecastBranch;
+  const points = forecastPoints.value;
+  const samePoints = current !== undefined
+    && current.points.length === points.length
+    && current.points.every(
+      (p, i) => p.months === points[i]?.months && p.ratePercent === points[i]?.ratePercent,
+    );
+  const sameSpot = typeof current?.spotPercent === "number" && current.spotPercent === forecastSpot.value;
+  if (samePoints && sameSpot) return;
+  updateForecastBranch({ points, spotPercent: forecastSpot.value });
 }
 
 function onForecastEnabled(event: Event): void {
@@ -116,11 +125,9 @@ function onForecastSpread(event: Event): void {
 }
 function onForecastPreset(value: KeyRatePresetId): void {
   setKeyRateForecast({ preset: value });
-  syncForecastPoints();
 }
 function onForecastPoints(points: KeyRateForecastPoint[]): void {
   setKeyRateForecast({ points, preset: "custom" });
-  syncForecastPoints();
 }
 
 async function loadForecastSpot(): Promise<void> {
@@ -138,7 +145,7 @@ async function loadForecastSpot(): Promise<void> {
   }
 }
 
-watch(forecastStore, () => syncForecastPoints(), { deep: true });
+watch(forecastStore, () => syncForecastPoints(), { deep: true, immediate: true });
 
 const minYears = computed(() => calcIis3MinYears(config.value.iisOpenYear));
 const unlockYear = computed(() => config.value.iisOpenYear + minYears.value);

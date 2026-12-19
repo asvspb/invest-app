@@ -129,7 +129,7 @@ function warningText(ev: Iis3PortfolioEvaluation): string | null {
               <th v-for="scenario in scenarios" :key="scenario.id"
                 :class="{ 'iis3-stress-col': scenario.isStress }">
                 {{ scenario.labelRu }}
-                <div class="iis3-sub">{{ scenario.isStress ? "стресс" : `ЦБ ${scenario.cbrRatePct}%` }}</div>
+                <div class="iis3-sub">{{ scenario.isStress ? "стресс" : scenario.forecastCurve ? "прогноз" : `ЦБ ${scenario.cbrRatePct}%` }}</div>
               </th>
             </tr>
           </thead>
@@ -153,6 +153,7 @@ function warningText(ev: Iis3PortfolioEvaluation): string | null {
         Учтено: купоны и номинал реинвестируются по ставке ЦБ; для облигаций длиннее горизонта —
         выход по YTM сценария; НДФЛ ИИС-3 по 363-ФЗ (льгота до 30 млн ₽ прибыли, вычет на взнос
         {{ formatNumber(props.config.annualContributionRub) }} ₽/год).
+        <span v-if="props.config.forecastBranch?.enabled">Прогноз КС показан справочно и не влияет на ранжирование стресс-сетки.</span>
       </p>
     </template>
   </div>

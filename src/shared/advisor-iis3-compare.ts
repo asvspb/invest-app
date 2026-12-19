@@ -11,6 +11,7 @@ import {
 import { applyProgressiveTax2027 } from "./tax";
 import { addYearsIso } from "./bond-dates";
 import { buildScenarioGrid, simulateLeg } from "./advisor-iis3-engine";
+import { IIS3_FORECAST_SCENARIO_ID } from "./advisor-iis3-forecast";
 import {
   IIS3_GOLD_ETF_ALTERNATIVES,
   type Iis3ComparisonResult,
@@ -133,7 +134,10 @@ function calcStats(
   outcomes: Iis3PortfolioOutcome[],
   config: Iis3ScenarioConfig,
 ): Iis3PortfolioStats {
-  const pool = outcomes.filter((o) => config.includeStressInStats || !o.isStress);
+  // Прогнозный столбец «Прогноз КС» — справочный: в статистику и ранжирование не входит.
+  const pool = outcomes.filter(
+    (o) => o.scenarioId !== IIS3_FORECAST_SCENARIO_ID && (config.includeStressInStats || !o.isStress),
+  );
   const used = pool.length > 0 ? pool : outcomes;
   if (used.length === 0) {
     return {

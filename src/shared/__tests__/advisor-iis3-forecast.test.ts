@@ -4,8 +4,9 @@ import { priceBondByYield } from "@shared/bond-xirr";
 import { addDaysIso } from "@shared/sandbox-instrument-flows";
 import { projectFloaterCoupons, type FloaterSpec } from "@shared/floater-model";
 import {
-  keyRateAtPercent, keyRateAverageFraction, type KeyRateCurve,
+  keyRateAtFraction, keyRateAtPercent, keyRateAverageFraction, type KeyRateCurve,
 } from "@shared/key-rate-curve";
+import { floaterExitPricePercent } from "@shared/floater-model";
 import {
   DEFAULT_IIS3_PORTFOLIOS, DEFAULT_IIS3_SCENARIO_CONFIG,
   type Iis3Leg, type Iis3ScenarioConfig,
@@ -191,7 +192,45 @@ describe("advisor-iis3: опциональный столбец «Прогноз
       const forecastOutcome = evForecast.outcomes.find((item) => item.scenarioId === "key_rate_forecast");
       expect(Number.isFinite(forecastOutcome?.netTerminalRub)).toBe(true);
       expect(forecastOutcome?.isStress).toBe(false);
+      // Включение «Прогноз КС» не смещает статистику и ранжирование стресс-сетки.
+      expect(evForecast.stats).toEqual(evBase.stats);
     }
+    expect(forecastEval.ranking).toEqual(baseEval.ranking);
+  });
+
+  it("F8. Длинный ОФЗ-ПК: выход по точечной keyRateAtFraction(CURVE, H), не по средней ставке", () => {
+    const mat = addDaysIso(BUY_DATE, 3650);
+    const leg: Iis3Leg = {
+      id: "SU26252RMFS2", name: "Длинный ОФЗ-ПК", kind: "rub_bond", currency: "RUB",
+      faceValue: 1000, pricePercent: 96, accruedIntRub: 0, couponPercent: 0, couponPeriodDays: 91,
+      matDate: mat, coupons: [], hasUnknownCoupons: true, couponModel: "floating", amountRub: 1_000_000,
+    };
+    const cfg = configWithForecast({ horizonYears: HORIZON });
+    const scenario = forecastScenario(cfg);
+    const spec: FloaterSpec = {
+      faceValue: 1000, matDate: mat, periodDays: 91, nextCouponDate: null,
+      knownCouponDates: [], accruedKnown: 0, pricePercent: 96, knownCoupons: [],
+    };
+    const endYears = daysBetween(BUY_DATE, END_DATE) / DAYS_PER_YEAR;
+    // Эталон: купоны и их реинвест — по средней КС отрезков, выход — по точечной r(H).
+    const coupons = projectFloaterCoupons(spec, BUY_DATE, END_DATE,
+      (a, b) => keyRateAverageFraction(CURVE, a, b), 0);
+    let couponsGrown = 0;
+    for (const coupon of coupons) {
+      const tCoupon = daysBetween(BUY_DATE, coupon.date) / DAYS_PER_YEAR;
+      couponsGrown += coupon.value * Math.pow(1 + keyRateAverageFraction(CURVE, tCoupon, endYears),
+        daysBetween(coupon.date, END_DATE) / DAYS_PER_YEAR);
+    }
+    const exitPoint = floaterExitPricePercent(spec, BUY_DATE, END_DATE, keyRateAtFraction(CURVE, endYears), 0);
+    const dirty0 = 1000 * (96 / 100);
+    const expected = (1_000_000 / dirty0) * (couponsGrown + 1000 * (exitPoint / 100));
+    const actual = simulateFloaterLeg(leg, BUY_DATE, END_DATE, scenario, 0);
+    expect(actual).toBeCloseTo(expected, 6);
+    // Точечная (8%) и средняя (9,8%) ставки выхода дают разные цены — кривая задействована.
+    const exitAvg = floaterExitPricePercent(spec, BUY_DATE, END_DATE, keyRateAverageFraction(CURVE, 0, HORIZON), 0);
+    expect(Math.abs(exitPoint - exitAvg)).toBeGreaterThan(0.01);
+    const expectedFlatExit = (1_000_000 / dirty0) * (couponsGrown + 1000 * (exitAvg / 100));
+    expect(actual).not.toBeCloseTo(expectedFlatExit, 2);
   });
 
   it("F7. Разбор forecastBranch из localStorage: allowlist, клампы, откат на дефолтные точки", () => {
