@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { formatNumber } from "@shared/format";
 import {
-  buildPresetKeyRatePoints,
+  buildPresetKeyRatePoints, formatKeyRatePercentRu, keyRateAveragePercent,
   type KeyRateForecastPoint, type KeyRatePresetId,
 } from "@shared/key-rate-curve";
 import KeyRateForecastEditor from "./KeyRateForecastEditor.vue";
@@ -39,10 +39,10 @@ const displayPoints = computed<readonly KeyRateForecastPoint[]>(() => {
   if (props.draft.keyRatePreset === "custom") return props.draft.customKeyRatePoints;
   return buildPresetKeyRatePoints(props.draft.keyRatePreset, props.effectiveKeyRate);
 });
-const terminalRate = computed(() => {
-  const last = displayPoints.value[displayPoints.value.length - 1];
-  return last ? last.ratePercent : 8;
-});
+const avgKeyRateRu = computed(() => formatKeyRatePercentRu(keyRateAveragePercent(
+  { kind: "points", spotPercent: props.effectiveKeyRate, points: displayPoints.value },
+  0, props.draft.horizonYears,
+)).replace(" %", "%"));
 
 function onMacroPresetChange(e: Event): void {
   const macroPreset = (e.target as HTMLSelectElement).value as MacroPresetId;
@@ -90,7 +90,7 @@ function onRateSpot(percent: number): void {
         <span>Реинвест купонов</span>
         <select class="form-control form-select" :value="props.draft.reinvestMode"
           @change="emit('patch', { reinvestMode: ($event.target as HTMLSelectElement).value as SandboxReinvestMode })">
-          <option value="fdm_curve">В ФДМ по кривой КС ({{ props.effectiveKeyRate }}% → {{ terminalRate }}%)</option>
+          <option value="fdm_curve">В ФДМ по кривой КС (ср. {{ avgKeyRateRu }})</option>
           <option value="target_roll">Ролловер в облигации (+1,0 / +1,5 п.п. к КС)</option>
           <option value="none">Без реинвеста (вывод / 0%)</option>
         </select>

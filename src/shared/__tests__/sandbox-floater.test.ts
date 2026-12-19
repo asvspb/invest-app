@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDaysIso, computeInstrumentFlows, type InstrumentFlowOutput } from "../sandbox-instrument-flows";
+import { priceLongBondAtEnd } from "../sandbox-bond-exit";
 import { floaterCouponsForSpec, floaterExitPriceNative, floaterWarningRu, isModeledFloater } from "../sandbox-floater-flows";
 import { floaterAccruedAtExit, floaterExitPricePercent, projectFloaterCoupons, type FloaterSpec } from "../floater-model";
 import { keyRateAtFraction, keyRateAverageFraction, type KeyRateCurve } from "../key-rate-curve";
@@ -207,6 +208,23 @@ describe("sandbox-floater: ОФЗ-ПК в «Модельном конструк�
     expect(floaterWarningRu(unsupported)).toContain("не моделируется");
     expect(floaterWarningRu(floater())).toContain("простая RUONIA");
     expect(floaterWarningRu(floater({ couponModel: "fixed" }))).toBeNull();
+  });
+
+  it("S13. floating_unsupported: тело выхода = чистая цена + НКД (SU29010RMFS4), без переоценки по YTM", () => {
+    const endDate = "2031-12-19";
+    const spec = floater({
+      secid: "SU29010RMFS4", cleanPriceRub: 1027.15, faceValueNative: 1000,
+      couponPeriodDays: 182, matDate: "2034-12-06", ytmPercent: null,
+      couponModel: "floating_unsupported",
+      couponsNative: [{ date: "2031-12-10", value: 77.84 }, { date: "2032-06-09", value: 77.84 }],
+    });
+    // НКД 9 дн. после 2031-12-10: 77,84 · 9/182 = 3,85 ₽.
+    expect(priceLongBondAtEnd(spec, 1000, endDate, 5, macro(8))).toBe(1031);
+    // Кривая КС (14→8 vs 14→24) на выходе не участвует.
+    expect(priceLongBondAtEnd(spec, 1000, endDate, 5, macro(24))).toBe(1031);
+    // Без купонов — ровно текущая чистая цена; при амортизации — пропорция остатка номинала.
+    expect(priceLongBondAtEnd({ ...spec, couponsNative: [] }, 1000, endDate, 5, macro(8))).toBe(1027.15);
+    expect(priceLongBondAtEnd({ ...spec, couponsNative: [] }, 500, endDate, 5, macro(8))).toBe(513.575);
   });
 });
 

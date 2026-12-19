@@ -7,7 +7,7 @@
 import { parseIsoDate, toIsoDate } from "./bond-dates";
 import { priceBondByYield } from "./bond-xirr";
 import type { BondCouponItem } from "./bond-moex";
-import { isModeledFloaterLeg, simulateFloaterLeg } from "./advisor-iis3-floater";
+import { isModeledFloaterLeg, simulateFloaterLeg, unsupportedFloaterExitPrice } from "./advisor-iis3-floater";
 import { buildForecastScenario, scenarioAverageFraction } from "./advisor-iis3-forecast";
 import type {
   Iis3Currency,
@@ -192,7 +192,8 @@ export function simulateRubBondLeg(
   } else {
     const effectiveMat = mat ?? endDate;
     perBond += sumGrownCoupons(coupons, buyDate, endDate, rateOver, endDate);
-    perBond += priceBondByYield(coupons, face, endDate, scenario.exitYtmPct, effectiveMat);
+    perBond += leg.couponModel === "floating_unsupported" ? unsupportedFloaterExitPrice(leg, coupons, endDate)
+      : priceBondByYield(coupons, face, endDate, scenario.exitYtmPct, effectiveMat);
   }
   return qty * perBond;
 }

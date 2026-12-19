@@ -4,6 +4,7 @@
  */
 
 import { priceBondByYield } from "./bond-xirr";
+import { computeAccruedNkdAtDate } from "./bond-keyrate-apply";
 import { keyRateAtFraction, resolveSandboxKeyRateCurve } from "./key-rate-curve";
 import { fxMultiplierAt, goldRubMultiplierAt } from "./sandbox-macro";
 import type { SandboxMacroConfig, SandboxSecuritySpec } from "./sandbox-types";
@@ -22,7 +23,17 @@ export function priceLongBondAtEnd(
   horizonYears: number,
   macro: SandboxMacroConfig,
 ): number {
-  let exitPriceNative = spec.fxToRub > 0 ? spec.cleanPriceRub / spec.fxToRub : spec.cleanPriceRub;
+  const baseCleanNative = spec.fxToRub > 0 ? spec.cleanPriceRub / spec.fxToRub : spec.cleanPriceRub;
+  const faceScale = spec.faceValueNative > 0 ? Math.max(0, remainingFace) / spec.faceValueNative : 1;
+  let exitPriceNative = baseCleanNative * faceScale;
+  if (spec.couponModel === "floating_unsupported") {
+    // Немоделируемый флоатер: тело на выходе — текущая чистая цена + расчётный НКД, без YTM.
+    if (spec.matDate !== null && remainingFace > 0 && spec.couponsNative.length > 0) {
+      const coupons: BondCouponItem[] = spec.couponsNative.map((c) => ({ date: c.date, valueRub: c.value }));
+      exitPriceNative += computeAccruedNkdAtDate(coupons, endDate, spec.couponPeriodDays ?? null);
+    }
+    return exitPriceNative * fxAtYears(spec, macro, horizonYears);
+  }
   if (spec.matDate !== null && remainingFace > 0 && spec.couponsNative.length > 0) {
     const futureCoupons: BondCouponItem[] = spec.couponsNative
       .filter((c) => c.date > endDate && c.value > 0)

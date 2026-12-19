@@ -11,7 +11,7 @@ const {
   addPortfolio, removePortfolio, renamePortfolio, removeLeg, setLegAmount, equalizePortfolio,
 } = props.api;
 
-const UI_TEXT = { floaterBadge: "· флоатер" };
+const UI_TEXT = { floaterBadge: "· флоатер", unsupportedFloaterBadge: "· не моделируется по КС" };
 const query = ref("");
 const selectedSecid = ref("");
 const MAX_VISIBLE_CANDIDATES = 80;
@@ -96,7 +96,11 @@ function selectPortfolio(id: string): void {
           <tbody>
             <tr v-for="leg in activePortfolio.legs" :key="leg.id">
               <td><strong>{{ leg.name }}</strong><br><small class="iis3-hint">{{ leg.id }}</small></td>
-              <td>{{ kindLabel(leg.kind) }} <span v-if="leg.couponModel === 'floating'">{{ UI_TEXT.floaterBadge }}</span></td>
+              <td>
+                {{ kindLabel(leg.kind) }}
+                <span v-if="leg.couponModel === 'floating'">{{ UI_TEXT.floaterBadge }}</span>
+                <span v-else-if="leg.couponModel === 'floating_unsupported'" class="iis3-warn">{{ UI_TEXT.unsupportedFloaterBadge }}</span>
+              </td>
               <td><input type="number" class="form-control iis3-amount" min="0" step="100000"
                 :value="Math.round(leg.amountRub)" @change="onAmount(leg.id, $event)" /></td>
               <td><button type="button" class="btn btn-secondary btn-sm" @click="removeLeg(activePortfolio.id, leg.id)">×</button></td>

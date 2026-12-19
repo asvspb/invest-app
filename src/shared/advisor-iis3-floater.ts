@@ -5,6 +5,8 @@
  */
 
 import { parseIsoDate } from "./bond-dates";
+import { computeAccruedNkdAtDate } from "./bond-keyrate-apply";
+import type { BondCouponItem } from "./bond-moex";
 import {
   FLOATER_DM_STRESS_PP, FLOATER_RUONIA_BASIS_PP, floaterAccruedAtExit, floaterExitPricePercent,
   projectFloaterCoupons, type FloaterSpec,
@@ -20,6 +22,17 @@ const PERCENT = 100;
 export function isModeledFloaterLeg(leg: Iis3Leg): boolean {
   return leg.couponModel === "floating" && leg.kind === "rub_bond"
     && leg.matDate !== null && leg.faceValue > 0;
+}
+
+/** Немоделируемый флоатер: выходное тело = текущая чистая цена + расчётный НКД (без YTM). */
+export function unsupportedFloaterExitPrice(
+  leg: Iis3Leg, coupons: BondCouponItem[], endDate: string,
+): number {
+  const face = Number.isFinite(leg.faceValue) ? leg.faceValue : 0;
+  const pricePct = leg.pricePercent > 0 ? leg.pricePercent : PERCENT;
+  const clean = face * (pricePct / PERCENT);
+  const nkd = computeAccruedNkdAtDate(coupons, endDate, leg.couponPeriodDays ?? null);
+  return clean + nkd;
 }
 
 function growth(annualFraction: number, days: number): number {

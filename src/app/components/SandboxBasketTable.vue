@@ -46,8 +46,14 @@ function pickSearchItem(item: SandboxSearchItem): void {
   showDropdown.value = false;
 }
 
-const UI_TEXT = { floaterBadge: "флоатер · RUONIA" };
+const UI_TEXT = {
+  floaterBadge: "флоатер · RUONIA",
+  unsupportedFloaterBadge: "флоатер · не моделируется по КС",
+  unsupportedFloaterTitle: "Старая серия ОФЗ-ПК (182 дн.) или корпоративный флоатер: купоны берутся из ISS как есть без пересчёта по кривой КС; тело на выходе — текущая чистая цена + НКД.",
+};
 const isFloaterRow = (secid: string): boolean => props.specs[secid]?.couponModel === "floating";
+const isUnsupportedFloaterRow = (secid: string): boolean =>
+  props.specs[secid]?.couponModel === "floating_unsupported";
 
 const BOND_CALC_CLASSES = new Set(["ofz_pd", "ofz_floater", "ofz_in", "corporate_bonds"]);
 const canOpenBondCalc = (secid: string): boolean => {
@@ -213,6 +219,8 @@ onUnmounted(() => {
                 <template v-if="props.specs[row.secid]?.ytmPercent"> · YTM {{ props.specs[row.secid]!.ytmPercent!.toFixed(1) }}%</template>
                 <template v-else-if="props.specs[row.secid]?.terPercent"> · TER {{ props.specs[row.secid]!.terPercent.toFixed(2) }}%</template>
                 <template v-if="isFloaterRow(row.secid)"> · {{ UI_TEXT.floaterBadge }}</template>
+                <span v-else-if="isUnsupportedFloaterRow(row.secid)" class="sbx-warn-badge"
+                  :title="UI_TEXT.unsupportedFloaterTitle"> · {{ UI_TEXT.unsupportedFloaterBadge }}</span>
               </div>
             </td>
             <td>

@@ -127,3 +127,4 @@
   font-weight: 600;
   padding: 0.3rem 0.6rem;
 }
+.sbx-warn-badge { color: var(--color-warning-text, #b26a00); font-weight: 500; }

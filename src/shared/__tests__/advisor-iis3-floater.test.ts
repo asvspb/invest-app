@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { addYearsIso } from "@shared/bond-dates";
+import { addYearsIso, parseIsoDate, toIsoDate } from "@shared/bond-dates";
 import type { BondIssDetails } from "@shared/bond-moex";
 import type { Iis3Leg, Iis3Scenario } from "@shared/advisor-iis3-types";
 import { buildEqualLadderPreset } from "@shared/advisor-iis3-compare";
+import { simulateRubBondLeg } from "@shared/advisor-iis3-engine";
 import { simulateFloaterLeg } from "@shared/advisor-iis3-floater";
 import { bondToInstrument } from "../../app/components/advisor-iis3-data";
 import { loadIis3State } from "../../app/components/advisor-iis3-storage";
@@ -122,5 +123,32 @@ describe("advisor-iis3-floater: couponDates — даты купонов ISS с �
     const withAbsent = floaterLeg({ coupons: [{ date: known.date, valueRub: known.valueRub }] });
     expect(simulateFloaterLeg(withEmpty, BUY_DATE, END_DATE, scenario(14)))
       .toBe(simulateFloaterLeg(withAbsent, BUY_DATE, END_DATE, scenario(14)));
+  });
+
+  it("C7. floating_unsupported: выход = чистая цена + НКД (1031,00 ₽), не зависит от exitYtm", () => {
+    const DAY_MS = 86_400_000;
+    const matMs = parseIsoDate("2034-12-06") ?? 0;
+    const coupons = Array.from({ length: 16 }, (_, i) => ({
+      date: toIsoDate(matMs - (15 - i) * 182 * DAY_MS), valueRub: 77.84,
+    }));
+    expect(coupons.some((c) => c.date === "2031-12-10")).toBe(true);
+    expect(coupons.some((c) => c.date === "2032-06-09")).toBe(true);
+    const endDate = "2031-12-19";
+    const dirty0 = 1000 * 1.02715 + 2.57;
+    const leg = floaterLeg({
+      id: "SU29010RMFS4", name: "ОФЗ 29010", pricePercent: 102.715, accruedIntRub: 2.57,
+      couponPeriodDays: 182, matDate: "2034-12-06", couponModel: "floating_unsupported",
+      coupons, amountRub: dirty0,
+    });
+    // Без купонов внутри интервала владения: терминал = qty · тело выхода = 1027,15 + 3,85 = 1031,00 ₽.
+    expect(simulateRubBondLeg(leg, endDate, endDate, scenario(14, { exitYtmPct: 8 }))).toBeCloseTo(1031, 8);
+    const early = { ...leg, amountRub: 1000 };
+    const low = simulateRubBondLeg(early, BUY_DATE, endDate, scenario(14, { exitYtmPct: 8 }));
+    const high = simulateRubBondLeg(early, BUY_DATE, endDate, scenario(14, { exitYtmPct: 18 }));
+    expect(low).toBe(high);
+    const fixed = { ...early, couponModel: "fixed" as const };
+    const fixedLow = simulateRubBondLeg(fixed, BUY_DATE, endDate, scenario(14, { exitYtmPct: 8 }));
+    const fixedHigh = simulateRubBondLeg(fixed, BUY_DATE, endDate, scenario(14, { exitYtmPct: 18 }));
+    expect(fixedLow).not.toBe(fixedHigh);
   });
 });
