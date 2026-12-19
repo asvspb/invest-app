@@ -3,8 +3,8 @@
  * опорная ставка — та же кривая КС, что у реинвеста и ФДМ (интегральная средняя КС). Pure functions.
  */
 
-import { floaterExitPricePercent, projectFloaterCoupons, type FloaterSpec } from "./floater-model";
-import { keyRateAverageFraction, resolveSandboxKeyRateCurve } from "./key-rate-curve";
+import { floaterAccruedAtExit, floaterExitPricePercent, projectFloaterCoupons, type FloaterSpec } from "./floater-model";
+import { keyRateAtFraction, keyRateAverageFraction, resolveSandboxKeyRateCurve } from "./key-rate-curve";
 import type { SandboxDatedFlowNative, SandboxMacroConfig, SandboxSecuritySpec } from "./sandbox-types";
 
 const PERCENT = 100;
@@ -67,7 +67,7 @@ export function floaterCouponsForSpec(
   return projectFloaterCoupons(model, asOfDate, endDate, refAvgFor(macro));
 }
 
-/** Цена выхода флоатера на 1 бумагу (номинал − DM·A остатка), в валюте номинала. */
+/** Грязная цена выхода флоатера на 1 бумагу: (номинал − DM·A остатка) + НКД, в валюте номинала. */
 export function floaterExitPriceNative(
   spec: SandboxSecuritySpec,
   asOfDate: string,
@@ -77,6 +77,7 @@ export function floaterExitPriceNative(
 ): number {
   const model = toFloaterSpec(spec, asOfDate);
   if (model === null) return spec.fxToRub > 0 ? spec.cleanPriceRub / spec.fxToRub : spec.cleanPriceRub;
-  const yAvg = refAvgFor(macro)(0, horizonYears);
-  return (floaterExitPricePercent(model, asOfDate, endDate, yAvg) / PERCENT) * spec.faceValueNative;
+  const yExit = keyRateAtFraction(resolveSandboxKeyRateCurve(macro), horizonYears);
+  const clean = (floaterExitPricePercent(model, asOfDate, endDate, yExit) / PERCENT) * spec.faceValueNative;
+  return clean + floaterAccruedAtExit(model, asOfDate, endDate, refAvgFor(macro));
 }

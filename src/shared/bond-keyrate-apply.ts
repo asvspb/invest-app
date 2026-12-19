@@ -66,11 +66,7 @@ export interface EarlySaleEstimate {
 }
 
 function roundKopecks(value: number): number {
-  return Math.round((Math.round(value * 1000) / 1000) * KOPECK_FACTOR) / KOPECK_FACTOR;
-}
-
-function round2(value: number): number {
-  return Math.round(value * 100) / 100;
+  return Math.round(value * KOPECK_FACTOR) / KOPECK_FACTOR;
 }
 
 /** Шаг купонной даты: точный период ISS (91 дн. у ОФЗ-ПК) или календарный 12/n мес. */
@@ -213,9 +209,9 @@ export function estimateEarlySaleByCurve(params: EarlySaleByCurveParams): EarlyS
   const cleanPriceRub = Math.max(0, dirtyPriceRub - sellNkdRub);
   return {
     exitKeyRatePercent, exitYtmPercent,
-    dirtyPriceRub: round2(dirtyPriceRub),
+    dirtyPriceRub: roundKopecks(dirtyPriceRub),
     sellNkdRub,
-    cleanPriceRub: round2(cleanPriceRub),
-    cleanPricePercent: round2((cleanPriceRub / params.faceValue) * PERCENT_DIVISOR),
+    cleanPriceRub: roundKopecks(cleanPriceRub),
+    cleanPricePercent: roundKopecks((cleanPriceRub / params.faceValue) * PERCENT_DIVISOR),
   };
 }

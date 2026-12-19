@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { addDaysIso, computeInstrumentFlows, type InstrumentFlowOutput } from "../sandbox-instrument-flows";
-import { floaterCouponsForSpec, floaterWarningRu, isModeledFloater } from "../sandbox-floater-flows";
-import { projectFloaterCoupons } from "../floater-model";
+import { floaterCouponsForSpec, floaterExitPriceNative, floaterWarningRu, isModeledFloater } from "../sandbox-floater-flows";
+import { floaterAccruedAtExit, floaterExitPricePercent, projectFloaterCoupons, type FloaterSpec } from "../floater-model";
+import { keyRateAtFraction, keyRateAverageFraction, type KeyRateCurve } from "../key-rate-curve";
 import { forwardAverage } from "../portfolio-bond-mu";
 import { simulateSandboxPortfolio } from "../sandbox-sim";
 import type { SandboxMacroConfig, SandboxReinvestMode, SandboxSecuritySpec, SandboxSimInput } from "../sandbox-types";
@@ -116,10 +117,12 @@ describe("sandbox-floater: ОФЗ-ПК в «Модельном конструк�
   });
 
   it.each([
-    [8, 938.9],
-    [14, 934.3],
-    [18, 932.1],
-  ])("S8. экспозиция: P₀ = 92,6, mat 2043-12-09, КС %s → цена выхода на бумагу", (rate, expected) => {
+    // Чистая 938,9/934,3/932,1 + НКД за 84 дн. (синтетика от 2043-12-09 шагом 91 дн.:
+    // 2031-09-24 → 2031-12-17) при КС 8/14/18 %.
+    [8, 956.97],
+    [14, 966.17],
+    [18, 973.18],
+  ])("S8. экспозиция: P₀ = 92,6, mat 2043-12-09, КС %s → грязная цена выхода на бумагу", (rate, expected) => {
     const spec = floater({ matDate: "2043-12-09", cleanPriceRub: 926, dirtyLotCostRub: 926 });
     const res = simulateSandboxPortfolio(input({ F: spec }, {
       horizonYears: 5,
@@ -128,6 +131,40 @@ describe("sandbox-floater: ОФЗ-ПК в «Модельном конструк�
     }));
     const exit = res.rows[0]!.terminalProceedsGrossRub / res.rows[0]!.quantity;
     expect(Math.abs(exit - expected)).toBeLessThanOrEqual(0.6);
+  });
+
+  it("S12. выход через 45 дн. после купона: чистая цена по точечной r(H) + НКД периода", () => {
+    const curvePoints = [
+      { months: 12, ratePercent: 12 },
+      { months: 24, ratePercent: 10 },
+      { months: 36, ratePercent: 8 },
+    ];
+    const curve: KeyRateCurve = { kind: "points", spotPercent: 20, points: curvePoints };
+    const m: SandboxMacroConfig = { ...macro(8), spotKeyRatePercent: 20, keyRatePoints: curvePoints };
+    const matDate = "2032-06-08";
+    const nextCouponDate = "2027-03-09";
+    const spec = floater({
+      matDate, nextCouponDate, couponPeriodDays: 91, cleanPriceRub: 940, dirtyLotCostRub: 940,
+    });
+    const endDate = addDaysIso(nextCouponDate, 45);
+    const horizonYears = 5;
+    const actual = floaterExitPriceNative(spec, AS_OF, endDate, m, horizonYears);
+    const model: FloaterSpec = {
+      faceValue: 1000, matDate, periodDays: 91, nextCouponDate, knownCouponDates: [],
+      accruedKnown: 0, pricePercent: 94, knownCoupons: [],
+    };
+    const refAvg = (a: number, b: number) => keyRateAverageFraction(curve, a, b);
+    const clean = (floaterExitPricePercent(
+      model, AS_OF, endDate, keyRateAtFraction(curve, horizonYears), 0,
+    ) / 100) * 1000;
+    const accrued = floaterAccruedAtExit(model, AS_OF, endDate, refAvg);
+    expect(actual).toBeCloseTo(clean + accrued, 8);
+    expect(accrued).toBeGreaterThan(1);
+    // Точечная r(H) = 8 % против средней на [0,5] ≈ 9,8 % — кривая задействована точечно.
+    const avgClean = (floaterExitPricePercent(
+      model, AS_OF, endDate, keyRateAverageFraction(curve, 0, horizonYears), 0,
+    ) / 100) * 1000;
+    expect(Math.abs(clean - avgClean)).toBeGreaterThan(0.1);
   });
 
   it("S9. couponDates (даты ISS с null-суммой): couponsNative пуст, календарь — по датам ISS", () => {

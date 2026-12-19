@@ -94,7 +94,7 @@ function fullCouponDates(spec: FloaterSpec, buyDate: string): string[] {
   const gapDays = daysBetween(last, matDate);
   if (gapDays <= SEAM_DEDUPE_DAYS) known = known.slice(0, -1);
   else if (gapDays >= period) {
-    const count = Math.min(MAX_SYNTHETIC_COUPONS, Math.floor(gapDays / period));
+    const count = Math.min(MAX_SYNTHETIC_COUPONS, Math.max(1, Math.round(gapDays / period)));
     const step = gapDays / count;
     const seam = Array.from({ length: Math.min(count - 1, MAX_SYNTHETIC_COUPONS) },
       (_, idx) => shiftIso(matDate, -Math.round(step * (count - 1 - idx))));
@@ -157,6 +157,41 @@ export function floaterAnnuity(couponDates: string[], originDate: string, y: num
 function clampExitPrice(pricePct: number): number {
   if (!Number.isFinite(pricePct)) return PERCENT;
   return Math.min(FLOATER_PRICE_MAX_PCT, Math.max(FLOATER_PRICE_MIN_PCT, pricePct));
+}
+
+/** НКД на дату выхода (на 1 бумагу, в валюте номинала); 0 у погашения и на купонной дате. */
+export function floaterAccruedAtExit(
+  spec: FloaterSpec,
+  buyDate: string,
+  endDate: string,
+  refAvg: RefAvg,
+  basisPp: number = FLOATER_RUONIA_BASIS_PP,
+): number {
+  if (!(spec.faceValue > 0) || spec.matDate === null || spec.matDate <= endDate || endDate <= buyDate) return 0;
+  const dates = fullCouponDates(spec, buyDate);
+  let prevDate: string | undefined;
+  let nextDate: string | undefined;
+  for (const date of dates) {
+    if (date <= endDate) prevDate = date;
+    else { nextDate = date; break; }
+  }
+  if (prevDate === endDate || nextDate === undefined) return 0;
+  const fact = (spec.knownCoupons ?? []).find((c) => c.date === nextDate && c.value > 0)?.value;
+  const tPrev = Math.max(0, daysBetween(buyDate, prevDate ?? buyDate) / DAYS_PER_YEAR);
+  const tEnd = Math.max(0, daysBetween(buyDate, endDate) / DAYS_PER_YEAR);
+  if (prevDate !== undefined) {
+    const periodDays = daysBetween(prevDate, nextDate);
+    if (fact !== undefined && periodDays > 0) return fact * (daysBetween(prevDate, endDate) / periodDays);
+    const rho = Math.max(0, refAvg(tPrev, tEnd) - basisPp / PERCENT);
+    return spec.faceValue * rho * (daysBetween(prevDate, endDate) / DAYS_PER_YEAR);
+  }
+  const accrued = Math.max(0, spec.accruedKnown);
+  const firstPeriodDays = daysBetween(buyDate, nextDate);
+  if (fact !== undefined && firstPeriodDays > 0) {
+    return Math.max(0, accrued + (fact - accrued) * (daysBetween(buyDate, endDate) / firstPeriodDays));
+  }
+  const rho = Math.max(0, refAvg(0, tEnd) - basisPp / PERCENT);
+  return accrued + spec.faceValue * rho * (daysBetween(buyDate, endDate) / DAYS_PER_YEAR);
 }
 
 export function floaterExitPricePercent(

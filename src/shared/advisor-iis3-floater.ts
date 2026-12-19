@@ -5,7 +5,10 @@
  */
 
 import { parseIsoDate } from "./bond-dates";
-import { FLOATER_DM_STRESS_PP, FLOATER_RUONIA_BASIS_PP, floaterExitPricePercent, projectFloaterCoupons, type FloaterSpec } from "./floater-model";
+import {
+  FLOATER_DM_STRESS_PP, FLOATER_RUONIA_BASIS_PP, floaterAccruedAtExit, floaterExitPricePercent,
+  projectFloaterCoupons, type FloaterSpec,
+} from "./floater-model";
 import { scenarioAverageFraction, scenarioRateAtFraction } from "./advisor-iis3-forecast";
 import type { Iis3Leg, Iis3Scenario } from "./advisor-iis3-types";
 
@@ -79,6 +82,7 @@ export function simulateFloaterLeg(
     perBond += face * floaterExitPricePercent(
       spec, buyDate, endDate, scenarioRateAtFraction(scenario, endYears), stress,
     ) / PERCENT;
+    perBond += floaterAccruedAtExit(spec, buyDate, endDate, refAvg, basisPp);
   }
   return (amount / dirty0) * perBond;
 }

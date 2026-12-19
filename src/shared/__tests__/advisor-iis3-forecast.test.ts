@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { addYearsIso } from "@shared/bond-dates";
 import { priceBondByYield } from "@shared/bond-xirr";
 import { addDaysIso } from "@shared/sandbox-instrument-flows";
-import { projectFloaterCoupons, type FloaterSpec } from "@shared/floater-model";
+import { floaterAccruedAtExit, projectFloaterCoupons, type FloaterSpec } from "@shared/floater-model";
 import {
   keyRateAtFraction, keyRateAtPercent, keyRateAverageFraction, type KeyRateCurve,
 } from "@shared/key-rate-curve";
@@ -222,14 +222,18 @@ describe("advisor-iis3: опциональный столбец «Прогноз
         daysBetween(coupon.date, END_DATE) / DAYS_PER_YEAR);
     }
     const exitPoint = floaterExitPricePercent(spec, BUY_DATE, END_DATE, keyRateAtFraction(CURVE, endYears), 0);
+    // НКД на выходе за неполный период (BUY_DATE → END_DATE): 87 дн. после купона 2031-09-21.
+    const exitAccrued = floaterAccruedAtExit(spec, BUY_DATE, END_DATE,
+      (a, b) => keyRateAverageFraction(CURVE, a, b), 0);
+    expect(exitAccrued).toBeGreaterThan(0);
     const dirty0 = 1000 * (96 / 100);
-    const expected = (1_000_000 / dirty0) * (couponsGrown + 1000 * (exitPoint / 100));
+    const expected = (1_000_000 / dirty0) * (couponsGrown + 1000 * (exitPoint / 100) + exitAccrued);
     const actual = simulateFloaterLeg(leg, BUY_DATE, END_DATE, scenario, 0);
     expect(actual).toBeCloseTo(expected, 6);
     // Точечная (8%) и средняя (9,8%) ставки выхода дают разные цены — кривая задействована.
     const exitAvg = floaterExitPricePercent(spec, BUY_DATE, END_DATE, keyRateAverageFraction(CURVE, 0, HORIZON), 0);
     expect(Math.abs(exitPoint - exitAvg)).toBeGreaterThan(0.01);
-    const expectedFlatExit = (1_000_000 / dirty0) * (couponsGrown + 1000 * (exitAvg / 100));
+    const expectedFlatExit = (1_000_000 / dirty0) * (couponsGrown + 1000 * (exitAvg / 100) + exitAccrued);
     expect(actual).not.toBeCloseTo(expectedFlatExit, 2);
   });
 

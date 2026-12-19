@@ -3,6 +3,7 @@ import { addDaysIso } from "../sandbox-instrument-flows";
 import {
   FLOATER_DM_STRESS_PP,
   buildFloaterSchedule,
+  floaterAccruedAtExit,
   floaterAnnuity,
   floaterExitPricePercent,
   isFloaterBondType,
@@ -126,7 +127,7 @@ describe("floater-model: купон ОФЗ-ПК (простая конвенци
     expect(isFloaterBondType("Облигация с индексируемым номиналом")).toBe(false);
   });
 
-  it("F9. календарь: 20 дат ISS + назад от matDate (период 90) → 68 купонов", () => {
+  it("F9. календарь: 20 дат ISS + назад от matDate (период 90) → 69 купонов", () => {
     const knownCouponDates: string[] = [];
     for (let year = 2027; year <= 2031; year += 1) {
       for (const month of ["03", "06", "09", "12"]) knownCouponDates.push(`${year}-${month}-09`);
@@ -135,15 +136,66 @@ describe("floater-model: купон ОФЗ-ПК (простая конвенци
       spec({ matDate: MAT_LONG, periodDays: 90, knownCouponDates }), BUY, MAT_LONG,
     );
     const dates = schedule.map((p) => p.date);
-    expect(dates).toHaveLength(68);
-    expect(dates[67]).toBe(MAT_LONG);
-    expect(new Set(dates).size).toBe(68);
+    expect(dates).toHaveLength(69);
+    expect(dates[68]).toBe(MAT_LONG);
+    expect(new Set(dates).size).toBe(69);
     expect(Math.min(...schedule.slice(1).map((p) => p.days))).toBeGreaterThanOrEqual(89);
     expect(Math.max(...schedule.slice(1).map((p) => p.days))).toBeLessThanOrEqual(93);
     // Без фактов ISS — ровный шаг назад от погашения.
     const synthetic = buildFloaterSchedule(spec({ matDate: MAT_LONG }), BUY, MAT_LONG);
     expect(synthetic[synthetic.length - 1]!.date).toBe(MAT_LONG);
     expect(new Set(synthetic.slice(1).map((p) => p.days))).toEqual(new Set([91]));
+  });
+
+  it("F11. seam-шаг синтетики: round(gap/period), а не floor", () => {
+    const seam = (gapDays: number, period: number) => {
+      const matDate = addDaysIso(BUY, gapDays + 120);
+      const last = addDaysIso(matDate, -gapDays);
+      return buildFloaterSchedule(
+        spec({ matDate, periodDays: period, knownCouponDates: [last] }), BUY, matDate,
+      );
+    };
+    const steps = (gapDays: number, period: number) => seam(gapDays, period).slice(1).map((p) => p.days);
+    // gap=1080 / period=91 → round(11,87) = 12 периодов по 90 дн. (floor дал бы 11 × 98).
+    expect(steps(1080, 91)).toEqual(Array.from({ length: 12 }, () => 90));
+    // gap=180 / period=91 → round(1,98) = 2 периода по 90.
+    expect(steps(180, 91)).toEqual([90, 90]);
+    // gap=100 / period=91 → round(1,10) = 1 период 100 дн., seam пуст.
+    const one = seam(100, 91);
+    expect(one).toHaveLength(2);
+    expect(one.map((p) => p.days)).toEqual([120, 100]);
+  });
+
+  it("F12. floaterAccruedAtExit: НКД на выходе (a–e)", () => {
+    const C1 = addDaysIso(BUY, 91);
+    const C2 = addDaysIso(BUY, 182);
+    // (a) endDate на купонной дате — купон выплачен, НКД 0.
+    expect(floaterAccruedAtExit(spec(), BUY, C1, flat(0.14))).toBe(0);
+    // (b) середина периода 45/91 дн.: 1000 · (r − 0,0015) · 45/365.
+    const mid = floaterAccruedAtExit(spec(), BUY, addDaysIso(C1, 45), flat(0.14));
+    expect(mid).toBeCloseTo(1000 * (0.14 - 0.0015) * (45 / 365), 10);
+    // (c) непрерывность на стыке C2−1 vs C2: сумма купонов + НКД растёт на 1 день.
+    const totalAt = (date: string) => projectFloaterCoupons(spec(), BUY, date, flat(0.14), 0.15)
+      .reduce((sum, c) => sum + c.value, 0)
+      + floaterAccruedAtExit(spec(), BUY, date, flat(0.14), 0.15);
+    const dayStep = 1000 * (0.14 - 0.0015) / 365;
+    const tMinus2 = totalAt(addDaysIso(C2, -2));
+    const tMinus1 = totalAt(addDaysIso(C2, -1));
+    const tAt = totalAt(C2);
+    expect(tMinus1 - tMinus2).toBeCloseTo(dayStep, 8);
+    expect(tAt - tMinus1).toBeCloseTo(dayStep, 8);
+    // (d) погашение в пределах горизонта — НКД 0.
+    expect(floaterAccruedAtExit(spec(), BUY, MAT_SHORT, flat(0.14))).toBe(0);
+    expect(floaterAccruedAtExit(spec(), BUY, addDaysIso(MAT_SHORT, 10), flat(0.14))).toBe(0);
+    // (e) продажа внутри 1-го периода с accruedKnown > 0.
+    const early = addDaysIso(BUY, 30);
+    const withAccrued = spec({ accruedKnown: 4.6 });
+    expect(floaterAccruedAtExit(withAccrued, BUY, early, flat(0.14)))
+      .toBeCloseTo(4.6 + 1000 * (0.14 - 0.0015) * (30 / 365), 10);
+    // Факт следующего купона (knownCoupons) линейно доначисляется от accruedKnown.
+    const withFact = spec({ accruedKnown: 4.6, knownCoupons: [{ date: C1, value: 30 }] });
+    expect(floaterAccruedAtExit(withFact, BUY, early, flat(0.14)))
+      .toBeCloseTo(4.6 + (30 - 4.6) * (30 / 91), 10);
   });
 
   it("F10. isModelableOfzFloater: только SU29* + плавающий купон + период 85–95 дн.", () => {

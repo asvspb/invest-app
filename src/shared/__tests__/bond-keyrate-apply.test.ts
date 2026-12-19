@@ -146,6 +146,12 @@ describe("estimateEarlySaleByCurve (T10)", () => {
     expect(nkd).toBeCloseTo(50, 6);
   });
 
+  it("roundKopecks: однократное округление — НКД 1,0046 ₽ → 1,00 ₽ (не 1,01)", () => {
+    // period 100 дн., atDate ровно в середине: 2,0092 · 50/100 = 1,0046 ₽.
+    const coupons: BondCouponItem[] = [{ date: "2027-04-10", valueRub: 2.0092 }];
+    expect(computeAccruedNkdAtDate(coupons, "2027-02-19", 100)).toBe(1);
+  });
+
   it("возвращает null при sell >= mat, sell <= buy и битых датах", () => {
     expect(estimateEarlySaleByCurve({ ...params, sellDate: "2030-12-19" })).toBeNull();
     expect(estimateEarlySaleByCurve({ ...params, sellDate: "2026-12-19" })).toBeNull();
