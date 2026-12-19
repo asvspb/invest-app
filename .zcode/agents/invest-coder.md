@@ -2,8 +2,8 @@
 name: 'invest-coder'
 description: 'invest-coder: Coder (исполнитель) приложения invest-app — реализует утверждённое ТЗ архитектора строго по тексту, с тестами и Definition of Done.'
 color: green
-model: 'account:zai-start-plan/GLM-5.4'
-thoughtLevel: high
+model: 'minimax/DeepSeek-Flash'
+thoughtLevel: low
 injectAgentsMd: true
 ---
 
