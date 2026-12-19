@@ -29,11 +29,13 @@ export function priceLongBondAtEnd(
       .map((c) => ({ date: c.date, valueRub: c.value }));
     const rateCurve = resolveSandboxKeyRateCurve(macro);
     const spotKey = macro.spotKeyRatePercent / 100;
+    // shortcut: TD-66 — параллельный сдвиг YTM сохраняет спред к КС, при инверсии возможен перекос → docs/tech-debt.md
     const shiftPct = spec.currency === "RUB"
       ? (keyRateAtFraction(rateCurve, horizonYears) - spotKey) * 100
       : 0;
     const baseYtm = spec.ytmPercent ?? (spec.currency === "RUB" ? 14 : 7);
     const exitYtm = Math.max(0.5, baseYtm + shiftPct);
+    // shortcut: TD-67 — remainingFace дисконтируется одной суммой на matDate, будущие амортизации не разбиваются → docs/tech-debt.md
     exitPriceNative = priceBondByYield(futureCoupons, remainingFace, endDate, exitYtm, spec.matDate);
   }
   return exitPriceNative * fxAtYears(spec, macro, horizonYears);
