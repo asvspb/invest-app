@@ -80,21 +80,17 @@ function estimateSecuritiesValueAt(
     let activeStartCost = 0;
     if (schedule && schedule.length > 0) {
       for (const item of schedule) {
-        if (item.offsetMonths === 0 || (item.executed && item.entryDate <= date)) {
-          activeStartCost += item.lots * item.dirtyPriceRub * (flow.quantity > 0 ? flow.dirtyLotCostRub / Math.max(1e-9, item.dirtyPriceRub) : 0);
+        if (item.offsetMonths === 0) {
+          activeStartCost += item.lots * flow.dirtyLotCostRub;
+        } else if (item.executed && item.entryDate <= date) {
+          activeStartCost += item.quantity * item.dirtyPriceRub;
         }
       }
-      // Fallback to direct proportion if dirtyLotCostRub mapping isn't exact.
-      const maxInvested = flow.investedRub;
-      if (activeStartCost <= 0 && maxInvested > 0) {
-        activeStartCost = flow.exitMarketValueRub > 0 ? maxInvested : 0;
-      }
       const targetAtEnd = flow.exitMarketValueRub;
-      const clampedStart = Math.min(activeStartCost, Math.max(maxInvested, targetAtEnd));
       if (tYears >= horizonYears - 1e-6) {
         total += targetAtEnd;
       } else {
-        total += clampedStart + (targetAtEnd - clampedStart) * progress;
+        total += activeStartCost + (targetAtEnd - activeStartCost) * progress;
       }
       continue;
     }

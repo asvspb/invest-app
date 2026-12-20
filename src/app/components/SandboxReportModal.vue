@@ -71,8 +71,14 @@ function downloadBlob(content: string, filename: string, mimeType: string): void
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+const SOURCE_KIND_LABELS_RU: Record<string, string> = {
+  coupon: "Купон",
+  dividend: "Дивиденд",
+  principal: "Погашение",
+};
 
 function onDownloadCsv(): void {
   if (!report.value) return;
@@ -250,7 +256,7 @@ async function onCopyMarkdown(): Promise<void> {
                 <td class="tabular-nums">{{ item.sourceDate }}</td>
                 <td class="tabular-nums">{{ item.secid }}</td>
                 <td>{{ item.account === "iis3" ? "ИИС-3" : "БС" }}</td>
-                <td>{{ item.sourceKind }}</td>
+                <td>{{ SOURCE_KIND_LABELS_RU[item.sourceKind] ?? item.sourceKind }}</td>
                 <td class="num tabular-nums">{{ money(item.netReinvestedRub) }}</td>
                 <td class="num tabular-nums">{{ pct(item.rateAnnualFraction * 100) }}</td>
                 <td class="num tabular-nums">{{ item.horizonDeltaYears.toFixed(2) }}</td>

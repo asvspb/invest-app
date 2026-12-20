@@ -128,6 +128,21 @@ describe("buildSandboxOperationsReport", () => {
     expect(ofzOps.some((o) => o.kind === "buffer_release")).toBe(true);
     expect(ofzOps.some((o) => o.kind === "buy")).toBe(true);
 
+    // 1-based tranche numbering: 3 tranches -> deferred are #2 and #3 (no off-by-one #4)
+    const parkOps = ofzOps.filter((o) => o.kind === "buffer_park");
+    expect(parkOps.map((o) => o.detailsRu)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("Транш #2"),
+        expect.stringContaining("Транш #3"),
+      ]),
+    );
+    expect(parkOps.some((o) => o.detailsRu.includes("Транш #4"))).toBe(false);
+
+    // No double-count of parked buffer at month 0 (buffer + securities + cash ≈ capital)
+    const m0 = report.monthlyTimeline[0]!;
+    expect(m0.bufferBalanceRub).toBeGreaterThan(0);
+    expect(Math.abs((m0.bufferBalanceRub + m0.securitiesValueRub + m0.cashBalanceRub) - input.capitalRub)).toBeLessThan(1);
+
     const traceGainSum = report.reinvestTrace.reduce((s, t) => s + t.growthToEndRub, 0);
     const simGainSum = sim.rows.reduce((s, r) => s + r.reinvestGainGrossRub, 0);
     expect(Math.abs(traceGainSum - simGainSum)).toBeLessThan(sim.rows.length + 1);

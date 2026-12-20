@@ -80,7 +80,7 @@ function appendStagedBufferOps(
       ratePercent: null,
       taxRub: 0,
       reinvestGainRub: 0,
-      detailsRu: `Транш #${item.trancheIndex + 1} (${item.offsetMonths} мес.) в буфер ФДМ (КС − ${terPct}%)`,
+      detailsRu: `Транш #${item.trancheIndex} (${item.offsetMonths} мес.) в буфер ФДМ (КС − ${terPct}%)`,
     });
 
     const releaseDate = item.executed ? item.entryDate : endDate;
@@ -120,7 +120,7 @@ function appendStagedBufferOps(
         secid: flow.secid,
         shortName: flow.shortName,
         kind: "buy",
-        labelRu: `Покупка транша #${item.trancheIndex + 1}`,
+        labelRu: `Покупка транша #${item.trancheIndex}`,
         amountRub: cost,
         quantity: item.quantity,
         priceRub: item.dirtyPriceRub,
