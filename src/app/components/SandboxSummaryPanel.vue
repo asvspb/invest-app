@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { formatNumber } from "@shared/format";
 import AppModal from "./ui/AppModal.vue";
+import SandboxEntrySchedulePanel from "./SandboxEntrySchedulePanel.vue";
 import type { SandboxRowResult, SandboxSecuritySpec, SandboxSimResult } from "@shared/sandbox-types";
 
 const props = defineProps<{
@@ -9,6 +10,7 @@ const props = defineProps<{
   specs: Record<string, SandboxSecuritySpec>;
   inflationPercent: number;
   transferBusy: boolean;
+  entryCompare?: { deltaNetRub: number; deltaCagrPp: number } | null;
 }>();
 
 const emit = defineEmits<{
@@ -17,6 +19,7 @@ const emit = defineEmits<{
 
 const showLedger = ref(false);
 const confirmOpen = ref(false);
+const entryPlanOpen = ref(false);
 const money = (n: number): string => formatNumber(Math.round(n));
 const unitPrice = (n: number): string => (n < 100 ? n.toFixed(4).replace(".", ",") : money(n));
 
@@ -89,6 +92,9 @@ function confirmTransfer(): void {
       <button type="button" class="btn btn-secondary btn-sm" @click="showLedger = !showLedger">
         {{ showLedger ? "Скрыть погодовую ведомость" : "Показать погодовую ведомость (купоны и налоги)" }}
       </button>
+      <button type="button" class="btn btn-secondary btn-sm" :disabled="!props.sim.entryPlan"
+        :title="props.sim.entryPlan ? 'Открыть график входа по траншам' : 'Выберите режим «Вход в портфель», отличный от «Всё сразу»'"
+        @click="entryPlanOpen = true">План входа в портфель</button>
       <button type="button" class="btn btn-primary" :disabled="transferableRows.length === 0 || props.transferBusy"
         @click="confirmOpen = true">
         {{ props.transferBusy ? "Перенос лотов…" : `Перенести в боевой портфель (${transferableRows.length})` }}
@@ -121,6 +127,14 @@ function confirmTransfer(): void {
         </tbody>
       </table>
     </div>
+
+    <AppModal :open="entryPlanOpen" title="План входа в портфель" @close="entryPlanOpen = false">
+      <SandboxEntrySchedulePanel v-if="props.sim.entryPlan" :plan="props.sim.entryPlan"
+        :compare="props.entryCompare ?? null" />
+      <div class="pf-modal-actions">
+        <button type="button" class="btn btn-secondary" @click="entryPlanOpen = false">Закрыть</button>
+      </div>
+    </AppModal>
 
     <AppModal :open="confirmOpen" title="Перенос модельных лотов в боевой портфель" @close="confirmOpen = false">
       <p class="pf-section-meta">

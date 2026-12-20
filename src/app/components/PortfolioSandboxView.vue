@@ -3,7 +3,6 @@ import { computed, ref, watch } from "vue";
 import { showToast } from "../../ui/toast";
 import { postLot } from "./portfolio-handoff";
 import SandboxBasketTable from "./SandboxBasketTable.vue";
-import SandboxEntrySchedulePanel from "./SandboxEntrySchedulePanel.vue";
 import SandboxMacroBar from "./SandboxMacroBar.vue";
 import SandboxPresetsBar from "./SandboxPresetsBar.vue";
 import SandboxPresetModal from "./SandboxPresetModal.vue";
@@ -189,16 +188,12 @@ async function onTransferConfirm(): Promise<void> {
       @normalize="normalizeWeights"
       @clear="clearRows"
     />
-    <SandboxEntrySchedulePanel
-      v-if="simResult.entryPlan"
-      :plan="simResult.entryPlan"
-      :compare="lumpSumCompare"
-    />
     <SandboxSummaryPanel
       :sim="simResult"
       :specs="specs"
       :inflation-percent="4.4"
       :transfer-busy="transferBusy"
+      :entry-compare="lumpSumCompare"
       @transfer-confirm="onTransferConfirm"
     />
     <SandboxPresetModal
