@@ -96,7 +96,7 @@ export function sanitizeSandboxRows(raw: unknown): SandboxDraftRow[] {
 
 const KEY_RATE_PRESET_IDS: readonly string[] = ["base", "flat", "tight", "fast_cut", "custom"];
 const MACRO_PRESET_IDS: readonly MacroPresetId[] = ["hist_10y", "hist_15y", "hist_20y", "ppp_parity", "custom"];
-const ENTRY_MODE_IDS: readonly SandboxEntryMode[] = ["lump_sum", "auto_balanced", "auto_peak", "split_50_50", "dca_4q"];
+const ENTRY_MODE_IDS: readonly SandboxEntryMode[] = ["lump_sum", "auto_adaptive", "auto_balanced", "auto_peak", "split_50_50", "dca_4q"];
 
 function parseKeyRatePreset(value: unknown): KeyRatePresetId | null {
   return typeof value === "string" && KEY_RATE_PRESET_IDS.includes(value) ? value as KeyRatePresetId : null;

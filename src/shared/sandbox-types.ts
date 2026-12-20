@@ -25,6 +25,7 @@ export type SandboxReinvestMode = "fdm_curve" | "target_roll" | "none";
 export type SandboxTaxScaleMode = "2026_13_15" | "2027_363fz";
 export type SandboxEntryMode =
   | "lump_sum"
+  | "auto_adaptive"
   | "auto_balanced"
   | "auto_peak"
   | "split_50_50"
@@ -59,6 +60,8 @@ export interface SandboxEntryPlanSummary {
   stagedSecids: string[];
   parkedAtStartRub: number;
   schedule: SandboxEntryScheduleItem[];
+  reasonRu?: string;
+  adaptiveAdvantagePercent?: number;
 }
 
 export interface SandboxMacroConfig {

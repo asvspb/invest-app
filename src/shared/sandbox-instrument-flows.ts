@@ -10,7 +10,8 @@ import { fxAtYears, priceLongBondAtEnd } from "./sandbox-bond-exit";
 import { floaterCouponsForSpec, floaterExitPriceNative, floaterWarningRu, isModeledFloater } from "./sandbox-floater-flows";
 import { DEFAULT_MU_INPUTS } from "./portfolio-mu";
 import { goldRubMultiplierAt, resolveMacroRates } from "./sandbox-macro";
-import { isStagedEntryCandidate, resolveEntryTranches } from "./sandbox-entry-plan";
+import { isStagedEntryCandidate } from "./sandbox-entry-plan";
+import { resolveRowEntryTranches } from "./sandbox-adaptive-entry";
 import { computeStagedBondFlow } from "./sandbox-staged-flows";
 import type {
   SandboxAccount,
@@ -267,8 +268,8 @@ export function computeInstrumentFlows(
     isBondKind(spec.kind) ? floaterWarningRu(spec) : null,
   ].filter((w): w is string => !!w).join(" ") || null;
   if (entryMode !== "lump_sum" && isStagedEntryCandidate(spec, asOfDate)) {
-    const { tranches } = resolveEntryTranches(entryMode, resolveSandboxKeyRateCurve(macro), horizonYears);
-    if (tranches.length > 1) return computeStagedBondFlow({ rowIndex, row, spec, capitalRub, asOfDate, endDate, horizonYears, totalYears, macro, warningRu, tranches });
+    const { tranches } = resolveRowEntryTranches(entryMode, spec, row.account, asOfDate, horizonYears, macro, resolveSandboxKeyRateCurve(macro), reinvestMode);
+    if (tranches.some((t) => t.offsetMonths > 0)) return computeStagedBondFlow({ rowIndex, row, spec, capitalRub, asOfDate, endDate, horizonYears, totalYears, macro, warningRu, tranches });
   }
 
   if (lots === 0 || horizonYears <= 0) {

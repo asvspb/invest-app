@@ -7,7 +7,8 @@ import { calcRealYieldPercent } from "./advisor-tax";
 import { calculateXirr, type CashflowPoint } from "./bond-xirr";
 import { resolveSandboxKeyRateCurve } from "./key-rate-curve";
 import { addDaysIso, computeInstrumentFlows, type InstrumentFlowOutput } from "./sandbox-instrument-flows";
-import { resolveEntryTranches } from "./sandbox-entry-plan";
+import { resolveAdaptiveEntryPlan } from "./sandbox-adaptive-entry";
+import { isStagedEntryCandidate, resolveEntryTranches } from "./sandbox-entry-plan";
 import { buildMacroSummary } from "./sandbox-macro";
 import { runTaxLedger, type LedgerSimOutput } from "./sandbox-tax-ledger";
 import type {
@@ -102,10 +103,26 @@ export function runCoreSimulationDetailed(
       input.reinvestMode, entryMode,
     ),
   );
+  const curve = resolveSandboxKeyRateCurve(input.macro);
   const entryPlanBase = entryMode === "lump_sum"
     ? null
-    : resolveEntryTranches(entryMode, resolveSandboxKeyRateCurve(input.macro), safeH);
+    : resolveEntryTranches(entryMode, curve, safeH);
   const schedule = flows.flatMap((f) => f.entrySchedule ?? []);
+  const adaptivePlans = entryMode === "auto_adaptive"
+    ? validPairs
+      .filter((pair) => isStagedEntryCandidate(pair.spec, input.asOfDate))
+      .map((pair) => resolveAdaptiveEntryPlan({
+        spec: pair.spec, account: pair.row.account, asOfDate: input.asOfDate,
+        horizonYears: safeH, macro: input.macro, curve, reinvestMode: input.reinvestMode,
+      }))
+    : [];
+  const bestAdaptive = adaptivePlans.reduce<(typeof adaptivePlans)[number] | null>(
+    (best, plan) => (best === null || plan.advantagePercent > best.advantagePercent ? plan : best),
+    null,
+  );
+  const entryReasonRu = entryMode === "auto_adaptive"
+    ? (bestAdaptive?.reasonRu ?? "Оптимально войти сразу (t = 0): нет длинных рублёвых облигаций с фикс. купоном.")
+    : undefined;
   const entryPlan: SandboxEntryPlanSummary | undefined = entryPlanBase === null ? undefined : {
     mode: entryMode,
     peakMonths: entryPlanBase.peakMonths,
@@ -115,6 +132,10 @@ export function runCoreSimulationDetailed(
       (sum, item) => sum + (item.offsetMonths > 0 ? item.allocatedAtStartRub : 0), 0,
     )),
     schedule,
+    ...(entryReasonRu !== undefined ? { reasonRu: entryReasonRu } : {}),
+    ...(bestAdaptive !== null && bestAdaptive.advantagePercent > 0
+      ? { adaptiveAdvantagePercent: Number(bestAdaptive.advantagePercent.toFixed(2)) }
+      : {}),
   };
 
   const totalWeightPercent = input.rows.reduce((s, r) => s + Math.max(0, r.weightPercent), 0);
