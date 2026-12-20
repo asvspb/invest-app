@@ -10,6 +10,7 @@ import { nextTick, onUnmounted, ref, watch } from "vue";
 const props = defineProps<{
   open: boolean;
   title: string;
+  wide?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -58,7 +59,7 @@ onUnmounted(() => {
 <template>
   <Teleport to="body">
     <div v-if="open" class="modal" @click.self="emit('close')">
-      <div class="modal-content" role="dialog" aria-modal="true" :aria-labelledby="titleId">
+      <div class="modal-content" :class="{ 'modal-content--wide': props.wide }" role="dialog" aria-modal="true" :aria-labelledby="titleId">
         <div class="modal-header">
           <h2 :id="titleId">{{ title }}</h2>
           <button ref="closeBtn" type="button" class="modal-close" aria-label="Закрыть"

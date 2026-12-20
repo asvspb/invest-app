@@ -25,6 +25,20 @@
   transition: background var(--transition);
 }
 
+.modal-content--wide {
+  width: 95%;
+  max-width: 1120px;
+}
+
+@media (max-width: 600px) {
+  .modal-content--wide {
+    width: 98%;
+    margin: 2% auto;
+    padding: 1rem;
+    max-height: 92vh;
+  }
+}
+
 .modal-header {
   display: flex;
   align-items: center;

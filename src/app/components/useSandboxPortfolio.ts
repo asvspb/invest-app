@@ -141,9 +141,10 @@ export function useSandboxPortfolio() {
     store.draft.value.rows.map((r) => r.secid).filter((id) => knownMissing.value[id]),
   );
   const effectiveKeyRate = computed(() => store.draft.value.customKeyRatePercent ?? spotKeyRatePercent.value);
-  const simResult = computed<SandboxSimResult>(() => simulateSandboxPortfolio(
+  const simInput = computed<SandboxSimInput>(() =>
     buildSandboxInput(store.draft.value, asOfDate.value, spotUsdRub.value, spotGoldRubPerGram.value, effectiveKeyRate.value, specs.value),
-  ));
+  );
+  const simResult = computed<SandboxSimResult>(() => simulateSandboxPortfolio(simInput.value));
   const lumpSumCompare = computed<{ deltaNetRub: number; deltaCagrPp: number } | null>(() => {
     const draft = store.draft.value;
     const stagedCount = simResult.value.entryPlan?.stagedSecids.length ?? 0;
@@ -168,7 +169,7 @@ export function useSandboxPortfolio() {
 
   return {
     ...store, specs, asOfDate, spotUsdRub, spotGoldRubPerGram, spotKeyRatePercent, effectiveKeyRate,
-    missingSecids, stale, loading, errorText, searchResults, searching, simResult, lumpSumCompare,
+    missingSecids, stale, loading, errorText, searchResults, searching, simInput, simResult, lumpSumCompare,
     resolveAll, searchTickers,
   };
 }

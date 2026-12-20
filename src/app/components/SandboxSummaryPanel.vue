@@ -2,10 +2,17 @@
 import { computed, ref } from "vue";
 import { formatNumber } from "@shared/format";
 import AppModal from "./ui/AppModal.vue";
-import type { SandboxRowResult, SandboxSecuritySpec, SandboxSimResult } from "@shared/sandbox-types";
+import SandboxReportModal from "./SandboxReportModal.vue";
+import type {
+  SandboxRowResult,
+  SandboxSecuritySpec,
+  SandboxSimInput,
+  SandboxSimResult,
+} from "@shared/sandbox-types";
 
 const props = defineProps<{
   sim: SandboxSimResult;
+  simInput: SandboxSimInput;
   specs: Record<string, SandboxSecuritySpec>;
   inflationPercent: number;
   transferBusy: boolean;
@@ -17,6 +24,7 @@ const emit = defineEmits<{
 
 const showLedger = ref(false);
 const confirmOpen = ref(false);
+const reportOpen = ref(false);
 const money = (n: number): string => formatNumber(Math.round(n));
 const unitPrice = (n: number): string => (n < 100 ? n.toFixed(4).replace(".", ",") : money(n));
 
@@ -89,6 +97,10 @@ function confirmTransfer(): void {
       <button type="button" class="btn btn-secondary btn-sm" @click="showLedger = !showLedger">
         {{ showLedger ? "Скрыть погодовую ведомость" : "Показать погодовую ведомость (купоны и налоги)" }}
       </button>
+      <button type="button" class="btn btn-secondary btn-sm" :disabled="props.sim.rows.length === 0"
+        @click="reportOpen = true">
+        Отчёт по операциям
+      </button>
       <button type="button" class="btn btn-primary" :disabled="transferableRows.length === 0 || props.transferBusy"
         @click="confirmOpen = true">
         {{ props.transferBusy ? "Перенос лотов…" : `Перенести в боевой портфель (${transferableRows.length})` }}
@@ -138,5 +150,10 @@ function confirmTransfer(): void {
         <button type="button" class="btn btn-primary" @click="confirmTransfer">Подтвердить перенос</button>
       </div>
     </AppModal>
+    <SandboxReportModal
+      :open="reportOpen"
+      :input="props.simInput"
+      @close="reportOpen = false"
+    />
   </div>
 </template>

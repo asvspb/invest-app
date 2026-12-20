@@ -20,7 +20,7 @@ const emit = defineEmits<{
 }>();
 const {
   draft, specs, asOfDate, spotUsdRub, spotGoldRubPerGram, spotKeyRatePercent, effectiveKeyRate,
-  missingSecids, stale, loading, errorText, searchResults, searching, simResult, lumpSumCompare,
+  missingSecids, stale, loading, errorText, searchResults, searching, simInput, simResult, lumpSumCompare,
   updateParams, addTicker, removeTicker, setRowWeight, setRowAccount, applyDraftSnapshot,
   normalizeWeights, clearRows, resolveAll, searchTickers,
 } = useSandboxPortfolio();
@@ -194,6 +194,7 @@ async function onTransferConfirm(): Promise<void> {
     />
     <SandboxSummaryPanel
       :sim="simResult"
+      :sim-input="simInput"
       :specs="specs"
       :inflation-percent="4.4"
       :transfer-busy="transferBusy"
