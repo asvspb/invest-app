@@ -22,10 +22,12 @@ import type {
   SandboxYearLedgerRow,
 } from "./sandbox-types";
 import type { Iis3TermStatus } from "./advisor-types";
+import type { SandboxReinvestTraceItem } from "./sandbox-report-types";
 
 export interface LedgerSimOutput {
   yearlyLedger: SandboxYearLedgerRow[];
   reinvestGainByRow: number[];
+  reinvestTrace?: SandboxReinvestTraceItem[];
   totalTaxRub: number;
   incrementalTerminalTaxRub: number;
   taxSavedByExemptionsRub: number;
@@ -93,8 +95,10 @@ function processAnnualReinvest(
   reinvestMode: SandboxReinvestMode,
   macro: SandboxMacroConfig,
   taxFn: (base: number) => number,
+  collectTrace?: boolean,
 ) {
   const reinvestGainByRow = Array.from({ length: kindByRow.length }, () => 0);
+  const reinvestTrace: SandboxReinvestTraceItem[] | undefined = collectTrace ? [] : undefined;
   const netCashOutputs: Array<{ date: string; amountRub: number }> = [];
   const ledger: SandboxYearLedgerRow[] = [];
   let totalCashTax = 0;
@@ -129,6 +133,13 @@ function processAnnualReinvest(
         if (ev.account === "bs") reinvestBsProfit += growth;
         else reinvestIisProfit += growth;
         yearReinvestEnd += netAmt + growth;
+        reinvestTrace?.push({
+          rowIndex: ev.rowIndex, secid: ev.secid, account: ev.account, sourceDate: ev.date,
+          yearIndex: ev.yearIndex, tYears: ev.tYears, sourceKind: ev.kind,
+          grossAmountRub: ev.amountRub, taxWithheldRub: taxedAtSource ? ev.amountRub * ratio : 0,
+          netReinvestedRub: netAmt, rateAnnualFraction: fwd, rateMode: reinvestMode,
+          horizonDeltaYears: dt, growthToEndRub: growth, endValueRub: netAmt + growth,
+        });
       } else {
         netCashOutputs.push({ date: ev.date, amountRub: netAmt });
       }
@@ -143,7 +154,7 @@ function processAnnualReinvest(
     });
   }
   return {
-    ledger, reinvestGainByRow, netCashOutputs, totalCashTax,
+    ledger, reinvestGainByRow, reinvestTrace, netCashOutputs, totalCashTax,
     reinvestBsProfit, reinvestIisProfit, reinvestBalanceAccum, hasIisDividends,
   };
 }
@@ -195,13 +206,14 @@ export function runTaxLedger(
   reinvestMode: SandboxReinvestMode,
   taxScaleMode: SandboxTaxScaleMode,
   macro: SandboxMacroConfig,
+  collectTrace?: boolean,
 ): LedgerSimOutput {
   const totalYears = Math.max(1, Math.ceil(horizonYears));
   const taxFn = taxScaleMode === "2027_363fz" ? applyProgressiveTax2027 : applyProgressiveTax;
   const iisTermStatus = calcIis3TermStatus(iisOpenYear, Number(asOfDate.slice(0, 4)) || 2026, horizonYears);
   const buckets = collectBuckets(flows, totalYears);
   const annual = processAnnualReinvest(
-    buckets, flows.map((f) => f.kind), horizonYears, reinvestMode, macro, taxFn,
+    buckets, flows.map((f) => f.kind), horizonYears, reinvestMode, macro, taxFn, collectTrace,
   );
 
   let bsSpotGoldExempt = 0;
@@ -256,6 +268,7 @@ export function runTaxLedger(
   return {
     yearlyLedger: annual.ledger,
     reinvestGainByRow: annual.reinvestGainByRow,
+    ...(annual.reinvestTrace ? { reinvestTrace: annual.reinvestTrace } : {}),
     totalTaxRub,
     incrementalTerminalTaxRub,
     taxSavedByExemptionsRub,

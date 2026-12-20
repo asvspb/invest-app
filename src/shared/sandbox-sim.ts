@@ -72,7 +72,20 @@ function computePortfolioXirr(
   return raw !== null ? Number(raw.toFixed(2)) : null;
 }
 
-function runCoreSimulation(input: SandboxSimInput): Omit<SandboxSimResult, "checkpoints"> {
+export interface CoreSimulationDetailed {
+  result: Omit<SandboxSimResult, "checkpoints">;
+  flows: InstrumentFlowOutput[];
+  ledgerOut: LedgerSimOutput;
+  input: SandboxSimInput;
+  rawGrossFinalRub: number;
+  rawTotalTaxRub: number;
+  rawNetFinalRub: number;
+}
+
+export function runCoreSimulationDetailed(
+  input: SandboxSimInput,
+  collectTrace = false,
+): CoreSimulationDetailed {
   const safeH = Math.max(0.25, Math.min(20, Number.isFinite(input.horizonYears) ? input.horizonYears : 5));
   const safeCapital = Math.max(0, Number.isFinite(input.capitalRub) ? input.capitalRub : 0);
   const endDate = addDaysIso(input.asOfDate, safeH * DAYS_PER_YEAR);
@@ -109,6 +122,7 @@ function runCoreSimulation(input: SandboxSimInput): Omit<SandboxSimResult, "chec
   const uninvestedCashRub = Math.max(0, safeCapital - investedRub);
   const ledgerOut = runTaxLedger(
     flows, input.asOfDate, safeH, input.iisOpenYear, input.reinvestMode, input.taxScaleMode, input.macro,
+    collectTrace,
   );
   const { rows, totalReinvestGain } = buildRowResults(flows, ledgerOut.reinvestGainByRow, safeCapital);
 
@@ -123,7 +137,7 @@ function runCoreSimulation(input: SandboxSimInput): Omit<SandboxSimResult, "chec
     input.asOfDate, endDate, investedRub, netFinalRub, uninvestedCashRub, input.reinvestMode, flows, ledgerOut,
   );
 
-  return {
+  const result: Omit<SandboxSimResult, "checkpoints"> = {
     asOfDate: input.asOfDate, endDate, horizonYears: safeH, capitalRub: Math.round(safeCapital),
     totalWeightPercent: Number(totalWeightPercent.toFixed(2)), investedRub: Math.round(investedRub),
     uninvestedCashRub: Math.round(uninvestedCashRub), grossFinalRub: Math.round(grossFinalRub),
@@ -135,6 +149,14 @@ function runCoreSimulation(input: SandboxSimInput): Omit<SandboxSimResult, "chec
     iisTermStatus: ledgerOut.iisTermStatus, rows, yearlyLedger: ledgerOut.yearlyLedger,
     warningsRu: ledgerOut.warningsRu, ...(entryPlan ? { entryPlan } : {}),
   };
+  return {
+    result, flows, ledgerOut, input,
+    rawGrossFinalRub: grossFinalRub, rawTotalTaxRub: ledgerOut.totalTaxRub, rawNetFinalRub: netFinalRub,
+  };
+}
+
+function runCoreSimulation(input: SandboxSimInput): Omit<SandboxSimResult, "checkpoints"> {
+  return runCoreSimulationDetailed(input, false).result;
 }
 
 const toCheckpoint = (r: Omit<SandboxSimResult, "checkpoints">): SandboxCheckpoint => ({
