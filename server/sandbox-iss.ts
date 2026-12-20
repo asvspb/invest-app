@@ -26,7 +26,7 @@ const QUOTE_TTL_MS = 15 * 60_000;
 const SEARCH_TTL_MS = 10 * 60_000;
 const DEFAULT_DIV_YIELD_PCT = 6.0;
 const PREFERRED_SHARE_BOARDS = ["TQTF", "TQBR"];
-const ALLOWED_SEARCH_GROUPS = new Set(["stock_bonds", "stock_shares", "stock_etf_ppif"]);
+const ALLOWED_SEARCH_GROUPS = new Set(["stock_bonds", "stock_shares", "stock_etf_ppif", "stock_ppif"]);
 const BOND_SECID_RE = /^(?:SU2|RU000)/i;
 
 function mskToday(): string {
@@ -172,7 +172,8 @@ async function resolveShareOrFund(
 }
 
 export async function searchSandboxSecurities(query: string): Promise<LoadedBoard<SandboxSearchItem[]>> {
-  const q = query.trim();
+  const q = query.trim().replace(/\.[A-Za-z]{2,6}$/, "");
+  if (q.length < 2) return { data: [], stale: false };
   return loadCached(`sbx:search:${q.toUpperCase()}`, async () => {
     const items: SandboxSearchItem[] = [];
     if (/^(GLD|ЗОЛОТ|GOLD)/i.test(q)) {
@@ -192,7 +193,7 @@ export async function searchSandboxSecurities(query: string): Promise<LoadedBoar
         secid,
         shortName: txt(cell(r, tbl!.columns, "shortname")) ?? secid,
         boardId: txt(cell(r, tbl!.columns, "primary_boardid")),
-        groupRu: grp === "stock_bonds" ? "Облигация" : grp === "stock_etf_ppif" ? "БПИФ" : "Акция",
+        groupRu: grp === "stock_bonds" ? "Облигация" : (grp === "stock_ppif" || grp === "stock_etf_ppif") ? "БПИФ" : "Акция",
       });
       if (items.length >= 12) break;
     }

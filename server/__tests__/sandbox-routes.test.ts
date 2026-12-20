@@ -86,6 +86,25 @@ describe("sandbox-routes", () => {
     expect(specs.USD01TQOY?.accruedIntRub).toBe(2 * Number(res.body.spotUsdRub));
   });
 
+  it("searches funds with stock_ppif group and strips board suffix (LQDT.TQBR → LQDT)", async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith("http://127.0.0.1")) return realFetch(input, init);
+      return new Response(JSON.stringify({
+        securities: table([
+          { secid: "LQDTM", shortname: "iNAV LQDT ETF", group: "stock_index", is_traded: 1, primary_boardid: "INAV" },
+          { secid: "LQDT", shortname: "LQDT ETF", group: "stock_ppif", is_traded: 1, primary_boardid: "TQBR" },
+        ]),
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as typeof fetch;
+    const app = express();
+    registerSandboxRoutes(app);
+    const res = await callRoute(app, "/api/sandbox/search?q=LQDT.TQBR");
+    expect(res.status).toBe(200);
+    const items = res.body.items as Array<{ secid: string; groupRu: string; boardId: string }>;
+    expect(items).toEqual([{ secid: "LQDT", shortName: "LQDT ETF", boardId: "TQBR", groupRu: "БПИФ" }]);
+  });
+
   it("resolves LQDT, SU26242RMFS6 and GLDRUB_TOM and serves stale fallback on network outage", async () => {
     let failExternal = false;
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
