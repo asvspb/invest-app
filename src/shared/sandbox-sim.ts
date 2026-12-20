@@ -5,11 +5,14 @@
 
 import { calcRealYieldPercent } from "./advisor-tax";
 import { calculateXirr, type CashflowPoint } from "./bond-xirr";
+import { resolveSandboxKeyRateCurve } from "./key-rate-curve";
 import { addDaysIso, computeInstrumentFlows, type InstrumentFlowOutput } from "./sandbox-instrument-flows";
+import { resolveEntryTranches } from "./sandbox-entry-plan";
 import { buildMacroSummary } from "./sandbox-macro";
 import { runTaxLedger, type LedgerSimOutput } from "./sandbox-tax-ledger";
 import type {
   SandboxCheckpoint,
+  SandboxEntryPlanSummary,
   SandboxReinvestMode,
   SandboxRowResult,
   SandboxSimInput,
@@ -32,7 +35,8 @@ function buildRowResults(
       secid: f.secid, shortName: f.shortName, kind: f.kind, account: f.account,
       targetWeightPercent: f.targetWeightPercent,
       actualWeightPercent: safeCapital > 0 ? Number(((f.investedRub / safeCapital) * 100).toFixed(2)) : 0,
-      lots: f.lots, quantity: f.quantity, dirtyLotCostRub: f.dirtyLotCostRub,
+      lots: f.lots, quantity: f.quantity, initialLots: f.initialLots ?? f.lots,
+      initialQuantity: f.initialQuantity ?? f.quantity, dirtyLotCostRub: f.dirtyLotCostRub,
       investedRub: Math.round(f.investedRub), uninvestedCashRub: Math.round(f.uninvestedCashRub),
       couponsAndDivsGrossRub: Math.round(f.couponsAndDivsGrossRub),
       terminalProceedsGrossRub: Math.round(f.terminalProceedsGrossRub),
@@ -78,9 +82,27 @@ function runCoreSimulation(input: SandboxSimInput): Omit<SandboxSimResult, "chec
     .map((row) => ({ row, spec: input.specs[row.secid] }))
     .filter((pair): pair is { row: typeof pair.row; spec: NonNullable<typeof pair.spec> } => pair.spec !== undefined);
 
+  const entryMode = input.entryMode ?? "lump_sum";
   const flows = validPairs.map((pair, idx) =>
-    computeInstrumentFlows(idx, pair.row, pair.spec, safeCapital, input.asOfDate, endDate, safeH, input.macro, input.reinvestMode),
+    computeInstrumentFlows(
+      idx, pair.row, pair.spec, safeCapital, input.asOfDate, endDate, safeH, input.macro,
+      input.reinvestMode, entryMode,
+    ),
   );
+  const entryPlanBase = entryMode === "lump_sum"
+    ? null
+    : resolveEntryTranches(entryMode, resolveSandboxKeyRateCurve(input.macro), safeH);
+  const schedule = flows.flatMap((f) => f.entrySchedule ?? []);
+  const entryPlan: SandboxEntryPlanSummary | undefined = entryPlanBase === null ? undefined : {
+    mode: entryMode,
+    peakMonths: entryPlanBase.peakMonths,
+    deltaPeakPp: Number(entryPlanBase.deltaPeakPp.toFixed(2)),
+    stagedSecids: flows.filter((f) => (f.entrySchedule?.length ?? 0) > 0).map((f) => f.secid),
+    parkedAtStartRub: Math.round(schedule.reduce(
+      (sum, item) => sum + (item.offsetMonths > 0 ? item.allocatedAtStartRub : 0), 0,
+    )),
+    schedule,
+  };
 
   const totalWeightPercent = input.rows.reduce((s, r) => s + Math.max(0, r.weightPercent), 0);
   const investedRub = flows.reduce((s, f) => s + f.investedRub, 0);
@@ -111,7 +133,7 @@ function runCoreSimulation(input: SandboxSimInput): Omit<SandboxSimResult, "chec
     xirrNetPercent, nominalCagrNetPercent: Number(nominalCagrNet.toFixed(2)),
     realCagrNetPercent: Number(realCagrNet.toFixed(2)), macroSummary,
     iisTermStatus: ledgerOut.iisTermStatus, rows, yearlyLedger: ledgerOut.yearlyLedger,
-    warningsRu: ledgerOut.warningsRu,
+    warningsRu: ledgerOut.warningsRu, ...(entryPlan ? { entryPlan } : {}),
   };
 }
 

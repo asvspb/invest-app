@@ -40,12 +40,13 @@ interface YearBuckets {
   couponsIis: number;
   divsBs: number;
   divsIis: number;
+  bufferGainBs: number;
   events: SandboxCashEvent[];
 }
 
 function collectBuckets(flows: InstrumentFlowOutput[], totalYears: number): YearBuckets[] {
   const buckets: YearBuckets[] = Array.from({ length: totalYears }, () => ({
-    couponsBs: 0, couponsIis: 0, divsBs: 0, divsIis: 0, events: [],
+    couponsBs: 0, couponsIis: 0, divsBs: 0, divsIis: 0, bufferGainBs: 0, events: [],
   }));
   for (const row of flows) {
     for (const ev of row.events) {
@@ -58,6 +59,8 @@ function collectBuckets(flows: InstrumentFlowOutput[], totalYears: number): Year
       } else if (ev.kind === "dividend") {
         if (ev.account === "bs") b.divsBs += ev.amountRub;
         else b.divsIis += ev.amountRub;
+      } else if (ev.kind === "buffer_gain" && ev.account === "bs") {
+        b.bufferGainBs += ev.amountRub;
       }
     }
   }
@@ -104,12 +107,18 @@ function processAnnualReinvest(
   for (let idx = 0; idx < buckets.length; idx += 1) {
     const b = buckets[idx]!;
     if (b.divsIis > 0) hasIisDividends = true;
-    const annualBase = b.couponsBs + b.divsBs + b.divsIis;
+    const annualBase = b.couponsBs + b.divsBs + b.divsIis + b.bufferGainBs;
     const annualTax = taxFn(annualBase);
     const ratio = annualBase > 0 ? annualTax / annualBase : 0;
     let yearReinvestEnd = 0;
 
     for (const ev of b.events) {
+      if (ev.kind === "buffer_gain") {
+        if (reinvestMode === "none" && ev.account === "bs" && ratio > 0) {
+          netCashOutputs.push({ date: ev.date, amountRub: -(ev.amountRub * ratio) });
+        }
+        continue;
+      }
       const taxedAtSource = ev.kind === "dividend" || (ev.kind === "coupon" && ev.account === "bs");
       const netAmt = taxedAtSource ? ev.amountRub * (1 - ratio) : ev.amountRub;
       if (reinvestMode !== "none") {
@@ -128,7 +137,7 @@ function processAnnualReinvest(
     totalCashTax += annualTax;
     ledger.push({
       yearIndex: idx + 1, couponsBsRub: b.couponsBs, couponsIisRub: b.couponsIis,
-      dividendsBsRub: b.divsBs, dividendsIisRub: b.divsIis, redemptionsAndSalesGainBsRub: 0,
+      dividendsBsRub: b.divsBs, dividendsIisRub: b.divsIis, redemptionsAndSalesGainBsRub: b.bufferGainBs,
       ldvDeductionUsedRub: 0, art217ExemptGainRub: 0, iisExemptGainRub: 0,
       taxableBaseRub: annualBase, taxPaidRub: annualTax, reinvestBalanceEndRub: reinvestBalanceAccum,
     });
@@ -163,6 +172,21 @@ function buildWarnings(
   return warnings;
 }
 
+function partitionBsTrancheGains(row: InstrumentFlowOutput): { ldvPool: number; other: number } {
+  let ldvPool = 0;
+  let other = 0;
+  for (const tranche of row.trancheCapitalGains ?? []) {
+    if (row.ldvEligible && tranche.heldYears >= 3 && tranche.capitalGainRub > 0) {
+      const eligible = Math.min(tranche.capitalGainRub, LDV_ANNUAL_EXEMPTION_RUB * Math.floor(tranche.heldYears));
+      ldvPool += eligible;
+      other += Math.max(0, tranche.capitalGainRub - eligible);
+    } else {
+      other += tranche.capitalGainRub;
+    }
+  }
+  return { ldvPool, other };
+}
+
 export function runTaxLedger(
   flows: InstrumentFlowOutput[],
   asOfDate: string,
@@ -188,8 +212,12 @@ export function runTaxLedger(
 
   for (const row of flows) {
     if (row.account === "iis3") {
-      iisSecGain += row.capitalGainRub;
+      iisSecGain += row.capitalGainRub + (row.bufferGainRub ?? 0);
       if (row.kind !== "equity") iisCoupons += row.couponsAndDivsGrossRub;
+    } else if (row.trancheCapitalGains) {
+      const part = partitionBsTrancheGains(row);
+      bsLdvPool += part.ldvPool;
+      bsOther += part.other;
     } else if (row.spotGoldArt217Exempt && row.heldYearsForLdv >= 3 && row.capitalGainRub > 0) {
       bsSpotGoldExempt += row.capitalGainRub;
     } else if (row.ldvEligible && row.heldYearsForLdv >= 3 && row.capitalGainRub > 0) {
@@ -218,7 +246,7 @@ export function runTaxLedger(
   const counterfactualTax = annual.totalCashTax + Math.max(0, taxFn(noExemptLastBase) - prevTax);
   const taxSavedByExemptionsRub = Math.max(0, counterfactualTax - totalTaxRub);
 
-  lastRow.redemptionsAndSalesGainBsRub = bsSpotGoldExempt + bsLdvPool + bsOther;
+  lastRow.redemptionsAndSalesGainBsRub += bsSpotGoldExempt + bsLdvPool + bsOther;
   lastRow.ldvDeductionUsedRub = ldvUsed;
   lastRow.art217ExemptGainRub = bsSpotGoldExempt;
   lastRow.iisExemptGainRub = iisExempt;

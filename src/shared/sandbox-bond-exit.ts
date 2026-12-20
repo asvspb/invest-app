@@ -16,6 +16,35 @@ export function fxAtYears(spec: SandboxSecuritySpec, macro: SandboxMacroConfig, 
   return spec.fxToRub * fxMultiplierAt(macro, tYears);
 }
 
+export interface FixedRubBondPrice {
+  dirtyPriceNative: number;
+  ytmPercent: number;
+}
+
+/** Грязная цена рублёвой фикс-облигации на произвольную дату по параллельному сдвигу YTM от КС. */
+export function priceFixedRubBondAtDate(
+  spec: SandboxSecuritySpec,
+  remainingFace: number,
+  atDate: string,
+  tYears: number,
+  macro: SandboxMacroConfig,
+): FixedRubBondPrice {
+  const rateCurve = resolveSandboxKeyRateCurve(macro);
+  const spotKey = macro.spotKeyRatePercent / 100;
+  // shortcut: TD-66 — параллельный сдвиг YTM сохраняет спред к КС, при инверсии возможен перекос → docs/tech-debt.md
+  const shiftPct = spec.currency === "RUB" ? (keyRateAtFraction(rateCurve, tYears) - spotKey) * 100 : 0;
+  const baseYtm = spec.ytmPercent ?? (spec.currency === "RUB" ? 14 : 7);
+  // shortcut: TD-68 — сдвиг YTM входа без спреда стакана/комиссии и без изменения формы КБД → docs/tech-debt.md
+  const ytmPercent = Math.max(0.5, baseYtm + shiftPct);
+  if (spec.matDate === null) return { dirtyPriceNative: 0, ytmPercent };
+  const futureCoupons: BondCouponItem[] = spec.couponsNative
+    .filter((c) => c.date > atDate && c.value > 0)
+    .map((c) => ({ date: c.date, valueRub: c.value }));
+  // shortcut: TD-67 — remainingFace дисконтируется одной суммой на matDate, будущие амортизации не разбиваются → docs/tech-debt.md
+  const dirtyPriceNative = priceBondByYield(futureCoupons, remainingFace, atDate, ytmPercent, spec.matDate);
+  return { dirtyPriceNative, ytmPercent };
+}
+
 export function priceLongBondAtEnd(
   spec: SandboxSecuritySpec,
   remainingFace: number,
@@ -35,19 +64,7 @@ export function priceLongBondAtEnd(
     return exitPriceNative * fxAtYears(spec, macro, horizonYears);
   }
   if (spec.matDate !== null && remainingFace > 0 && spec.couponsNative.length > 0) {
-    const futureCoupons: BondCouponItem[] = spec.couponsNative
-      .filter((c) => c.date > endDate && c.value > 0)
-      .map((c) => ({ date: c.date, valueRub: c.value }));
-    const rateCurve = resolveSandboxKeyRateCurve(macro);
-    const spotKey = macro.spotKeyRatePercent / 100;
-    // shortcut: TD-66 — параллельный сдвиг YTM сохраняет спред к КС, при инверсии возможен перекос → docs/tech-debt.md
-    const shiftPct = spec.currency === "RUB"
-      ? (keyRateAtFraction(rateCurve, horizonYears) - spotKey) * 100
-      : 0;
-    const baseYtm = spec.ytmPercent ?? (spec.currency === "RUB" ? 14 : 7);
-    const exitYtm = Math.max(0.5, baseYtm + shiftPct);
-    // shortcut: TD-67 — remainingFace дисконтируется одной суммой на matDate, будущие амортизации не разбиваются → docs/tech-debt.md
-    exitPriceNative = priceBondByYield(futureCoupons, remainingFace, endDate, exitYtm, spec.matDate);
+    exitPriceNative = priceFixedRubBondAtDate(spec, remainingFace, endDate, horizonYears, macro).dirtyPriceNative;
   }
   return exitPriceNative * fxAtYears(spec, macro, horizonYears);
 }

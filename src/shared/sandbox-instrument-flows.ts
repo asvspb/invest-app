@@ -10,10 +10,13 @@ import { fxAtYears, priceLongBondAtEnd } from "./sandbox-bond-exit";
 import { floaterCouponsForSpec, floaterExitPriceNative, floaterWarningRu, isModeledFloater } from "./sandbox-floater-flows";
 import { DEFAULT_MU_INPUTS } from "./portfolio-mu";
 import { goldRubMultiplierAt, resolveMacroRates } from "./sandbox-macro";
+import { isStagedEntryCandidate, resolveEntryTranches } from "./sandbox-entry-plan";
+import { computeStagedBondFlow } from "./sandbox-staged-flows";
 import type {
   SandboxAccount,
   SandboxDatedFlowNative,
   SandboxDraftRow,
+  SandboxEntryMode, SandboxEntryScheduleItem,
   SandboxMacroConfig,
   SandboxReinvestMode,
   SandboxSecuritySpec,
@@ -29,7 +32,7 @@ export interface SandboxCashEvent {
   date: string;
   yearIndex: number;
   tYears: number;
-  kind: "coupon" | "dividend" | "principal";
+  kind: "coupon" | "dividend" | "principal" | "buffer_gain";
   amountRub: number;
 }
 
@@ -55,9 +58,10 @@ export interface InstrumentFlowOutput {
   spotGoldArt217Exempt: boolean;
   events: SandboxCashEvent[];
   warningRu: string | null;
+  trancheCapitalGains?: Array<{ capitalGainRub: number; heldYears: number }>; bufferGainRub?: number; initialLots?: number; initialQuantity?: number; entrySchedule?: SandboxEntryScheduleItem[];
 }
 
-type FlowMetrics = Pick<InstrumentFlowOutput, "couponsAndDivsGrossRub" | "principalPaidInsideRub" | "exitMarketValueRub" | "terminalProceedsGrossRub" | "capitalGainRub" | "heldYearsForLdv" | "events">;
+export type FlowMetrics = Pick<InstrumentFlowOutput, "couponsAndDivsGrossRub" | "principalPaidInsideRub" | "exitMarketValueRub" | "terminalProceedsGrossRub" | "capitalGainRub" | "heldYearsForLdv" | "events">;
 
 export function addDaysIso(iso: string, days: number): string {
   const ms = parseIsoDate(iso);
@@ -70,7 +74,7 @@ export function daysBetweenIso(startIso: string, endIso: string): number {
   return s === null || e === null ? 0 : Math.max(0, (e - s) / DAY_MS);
 }
 
-function yearIndexForDate(asOfDate: string, eventDate: string, totalYears: number): number {
+export function yearIndexForDate(asOfDate: string, eventDate: string, totalYears: number): number {
   return Math.min(totalYears, Math.max(1, Math.ceil(daysBetweenIso(asOfDate, eventDate) / DAYS_PER_YEAR)));
 }
 
@@ -247,6 +251,7 @@ export function computeInstrumentFlows(
   horizonYears: number,
   macro: SandboxMacroConfig,
   reinvestMode: SandboxReinvestMode = "fdm_curve",
+  entryMode: SandboxEntryMode = "lump_sum",
 ): InstrumentFlowOutput {
   const safeWeight = Math.max(0, row.weightPercent);
   const targetRub = Math.max(0, capitalRub) * (safeWeight / 100);
@@ -261,6 +266,10 @@ export function computeInstrumentFlows(
     row.account === "iis3" ? spec.iis3BrokerWarningRu : null,
     isBondKind(spec.kind) ? floaterWarningRu(spec) : null,
   ].filter((w): w is string => !!w).join(" ") || null;
+  if (entryMode !== "lump_sum" && isStagedEntryCandidate(spec, asOfDate)) {
+    const { tranches } = resolveEntryTranches(entryMode, resolveSandboxKeyRateCurve(macro), horizonYears);
+    if (tranches.length > 1) return computeStagedBondFlow({ rowIndex, row, spec, capitalRub, asOfDate, endDate, horizonYears, totalYears, macro, warningRu, tranches });
+  }
 
   if (lots === 0 || horizonYears <= 0) {
     return {

@@ -23,6 +23,43 @@ export type SandboxAccount = "iis3" | "bs";
 export type MacroPresetId = "hist_10y" | "hist_15y" | "hist_20y" | "ppp_parity" | "custom";
 export type SandboxReinvestMode = "fdm_curve" | "target_roll" | "none";
 export type SandboxTaxScaleMode = "2026_13_15" | "2027_363fz";
+export type SandboxEntryMode =
+  | "lump_sum"
+  | "auto_balanced"
+  | "auto_peak"
+  | "split_50_50"
+  | "dca_4q";
+
+export interface SandboxEntryTranche {
+  offsetMonths: number;
+  share: number;
+}
+
+export interface SandboxEntryScheduleItem {
+  secid: string;
+  shortName: string;
+  account: SandboxAccount;
+  trancheIndex: number;
+  offsetMonths: number;
+  entryDate: string;
+  sharePercent: number;
+  allocatedAtStartRub: number;
+  bufferGrossRub: number;
+  entryYtmPercent: number | null;
+  dirtyPriceRub: number;
+  lots: number;
+  quantity: number;
+  executed: boolean;
+}
+
+export interface SandboxEntryPlanSummary {
+  mode: SandboxEntryMode;
+  peakMonths: number;
+  deltaPeakPp: number;
+  stagedSecids: string[];
+  parkedAtStartRub: number;
+  schedule: SandboxEntryScheduleItem[];
+}
 
 export interface SandboxMacroConfig {
   preset: MacroPresetId;
@@ -113,6 +150,7 @@ export interface SandboxSimInput {
   iisOpenYear: number;
   reinvestMode: SandboxReinvestMode;
   taxScaleMode: SandboxTaxScaleMode;
+  entryMode?: SandboxEntryMode;
   macro: SandboxMacroConfig;
   rows: SandboxDraftRow[];
   specs: Record<string, SandboxSecuritySpec>;
@@ -127,6 +165,8 @@ export interface SandboxRowResult {
   actualWeightPercent: number;
   lots: number;
   quantity: number;
+  initialLots?: number;
+  initialQuantity?: number;
   dirtyLotCostRub: number;
   investedRub: number;
   uninvestedCashRub: number;
@@ -180,6 +220,7 @@ export interface SandboxSimResult {
   rows: SandboxRowResult[];
   yearlyLedger: SandboxYearLedgerRow[];
   warningsRu: string[];
+  entryPlan?: SandboxEntryPlanSummary;
   checkpoints?: {
     point3y: SandboxCheckpoint;
     pointHorizon: SandboxCheckpoint;
