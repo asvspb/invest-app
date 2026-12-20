@@ -14,7 +14,9 @@ const UI_TEXT = {
   parking: "Парковка на t = 0:",
   vsLump: "vs «всё сразу»:",
   peakOnStart: "Пик КС на старте — покупка на t = 0",
+  adaptiveAtStart: "Оптимум входа на t = 0 — покупка сразу",
   empty: "Нет длинных фиксированных облигаций для поэтапного входа — покупка на t = 0",
+  emptyAdaptive: "По текущей кривой КС оптимум входа для всех бумаг равен t = 0 — покупка сразу",
   note: "Ориентир цены входа — параллельный сдвиг YTM по кривой КС без спреда стакана и комиссии (TD-68); парковочный буфер — единая ставка LQDT TER без реинвеста НДФЛ буфера (TD-69).",
   cols: {
     date: "Дата / срок", instrument: "Инструмент", share: "Доля",
@@ -23,6 +25,7 @@ const UI_TEXT = {
   },
   modeLabels: {
     lump_sum: "Всё сразу (t = 0)",
+    auto_adaptive: "Авто (адаптивный): оптимум по кривой КС",
     auto_balanced: "Авто: 3 равных транша по пику КС",
     auto_peak: "Авто: смещение к пику (25/35/40 %)",
     split_50_50: "50 % сразу + 50 % на пике КС / 12 мес.",
@@ -36,12 +39,19 @@ const signedPp = (n: number): string => `${n >= 0 ? "+" : "−"}${Math.abs(n).to
 const priceText = (n: number): string => (n < 100 ? n.toFixed(4).replace(".", ",") : money(n));
 
 const peakText = computed(() => {
-  const { peakMonths, deltaPeakPp } = props.plan;
+  const { peakMonths, deltaPeakPp, mode, schedule } = props.plan;
+  if (mode === "auto_adaptive" && schedule.length === 0) {
+    return UI_TEXT.adaptiveAtStart;
+  }
   if (peakMonths > 0 && deltaPeakPp > 0) {
     return `Пик КС через ${peakMonths} мес. (+${deltaPeakPp.toFixed(1)} п.п. к старту)`;
   }
   return UI_TEXT.peakOnStart;
 });
+
+const emptyText = computed(() => (
+  props.plan.mode === "auto_adaptive" ? UI_TEXT.emptyAdaptive : UI_TEXT.empty
+));
 
 function ytmPriceText(ytmPercent: number | null, dirtyPriceRub: number): string {
   const ytm = ytmPercent !== null ? `${ytmPercent.toFixed(2).replace(".", ",")} %` : "—";
@@ -55,6 +65,7 @@ function ytmPriceText(ytmPercent: number | null, dirtyPriceRub: number): string 
       <div class="sbx-entry-head-main">
         <h3 class="sbx-entry-title">{{ UI_TEXT.title }}</h3>
         <p class="sbx-muted sbx-entry-sub">{{ UI_TEXT.modeLabels[props.plan.mode] }} · {{ peakText }}</p>
+        <p v-if="props.plan.reasonRu" class="sbx-muted sbx-entry-sub">{{ props.plan.reasonRu }}</p>
       </div>
       <div class="sbx-entry-meta tabular-nums">
         <span>{{ UI_TEXT.parking }} <strong>{{ money(props.plan.parkedAtStartRub) }} ₽</strong></span>
@@ -66,7 +77,7 @@ function ytmPriceText(ytmPercent: number | null, dirtyPriceRub: number): string 
       </div>
     </div>
 
-    <p v-if="props.plan.schedule.length === 0" class="sbx-muted sbx-entry-sub">{{ UI_TEXT.empty }}</p>
+    <p v-if="props.plan.schedule.length === 0" class="sbx-muted sbx-entry-sub">{{ emptyText }}</p>
     <div v-else class="table-scroll">
       <table class="data-table sbx-table sbx-entry-table">
         <thead>

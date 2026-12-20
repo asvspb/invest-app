@@ -27,6 +27,7 @@ const emit = defineEmits<{
 
 const ENTRY_MODE_OPTIONS: Array<{ id: SandboxEntryMode; label: string }> = [
   { id: "lump_sum", label: "Всё сразу (t = 0)" },
+  { id: "auto_adaptive", label: "Авто (адаптивный): оптимум по кривой КС" },
   { id: "auto_balanced", label: "Авто: 3 равных транша по пику КС" },
   { id: "auto_peak", label: "Авто: смещение к пику (25/35/40 %)" },
   { id: "split_50_50", label: "50 % сразу + 50 % на пике КС / 12 мес." },
