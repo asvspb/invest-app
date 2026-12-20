@@ -116,7 +116,7 @@ function onRateSpot(percent: number): void {
       </label>
 
       <label class="sbx-field">
-        <span>Вход в длинные ОФЗ / корп. фиксы</span>
+        <span>Вход в портфель</span>
         <select class="form-control form-select" :value="props.draft.entryMode"
           @change="emit('patch', { entryMode: ($event.target as HTMLSelectElement).value as SandboxEntryMode })">
           <option v-for="opt in ENTRY_MODE_OPTIONS" :key="opt.id" :value="opt.id">{{ opt.label }}</option>
