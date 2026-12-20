@@ -178,10 +178,40 @@
 .sbx-preset-danger { color: var(--color-danger); border-color: var(--color-danger-border); }
 .sbx-preset-danger:hover { background: var(--color-danger-light); color: var(--color-danger); }
 
+/* Поэтапный вход: график покупок по траншам */
+.sbx-entry-card {
+  display: flex; flex-direction: column; gap: 10px; min-width: 0;
+  padding: 12px 14px; background: var(--color-surface);
+  border: 1px solid var(--color-divider); border-radius: 10px;
+}
+.sbx-entry-head {
+  display: flex; flex-wrap: wrap; justify-content: space-between;
+  align-items: flex-start; gap: 8px 12px; min-width: 0;
+}
+.sbx-entry-head-main { min-width: 0; }
+.sbx-entry-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--color-text-primary); }
+.sbx-entry-sub { margin: 2px 0 0; overflow-wrap: anywhere; }
+.sbx-entry-meta {
+  display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+  font-size: 12.5px; color: var(--color-text-primary);
+}
+.sbx-entry-delta {
+  padding: 2px 8px; border-radius: var(--radius-sm);
+  background: var(--color-surface-hover); font-weight: 600;
+}
+.sbx-entry-table td, .sbx-entry-table th { vertical-align: top; }
+.sbx-entry-table td { overflow-wrap: anywhere; }
+.sbx-entry-deferred td { color: var(--color-text-muted); font-style: italic; }
+.sbx-entry-note { margin: 0; font-size: 11.5px; line-height: 1.35; overflow-wrap: anywhere; }
+
 @media (max-width: 480px) {
   .sbx-presets-bar { padding: 8px 10px; }
   .sbx-presets-row > .btn { flex: 1 1 auto; }
   .sbx-preset-select { flex: 1 1 100%; min-width: 0; max-width: none; }
   .sbx-preset-actions { justify-content: stretch; }
   .sbx-preset-actions > .btn { flex: 1 1 auto; }
+  .sbx-entry-card { padding: 10px; }
+  .sbx-entry-head { flex-direction: column; align-items: stretch; }
+  .sbx-entry-meta { align-items: flex-start; }
+  .sbx-entry-table { min-width: 620px; }
 }

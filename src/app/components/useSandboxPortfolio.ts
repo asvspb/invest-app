@@ -61,6 +61,7 @@ function buildSandboxInput(
     iisOpenYear: d.iisOpenYear,
     reinvestMode: d.reinvestMode,
     taxScaleMode: d.taxScaleMode,
+    entryMode: d.entryMode,
     macro: {
       preset: d.macroPreset,
       customFxCagrPercent: d.customFxCagrPercent,
@@ -143,6 +144,21 @@ export function useSandboxPortfolio() {
   const simResult = computed<SandboxSimResult>(() => simulateSandboxPortfolio(
     buildSandboxInput(store.draft.value, asOfDate.value, spotUsdRub.value, spotGoldRubPerGram.value, effectiveKeyRate.value, specs.value),
   ));
+  const lumpSumCompare = computed<{ deltaNetRub: number; deltaCagrPp: number } | null>(() => {
+    const draft = store.draft.value;
+    const stagedCount = simResult.value.entryPlan?.stagedSecids.length ?? 0;
+    if (draft.entryMode === "lump_sum" || stagedCount === 0) return null;
+    const lump = simulateSandboxPortfolio(
+      buildSandboxInput(
+        { ...draft, entryMode: "lump_sum" }, asOfDate.value, spotUsdRub.value,
+        spotGoldRubPerGram.value, effectiveKeyRate.value, specs.value,
+      ),
+    );
+    return {
+      deltaNetRub: simResult.value.netFinalRub - lump.netFinalRub,
+      deltaCagrPp: simResult.value.nominalCagrNetPercent - lump.nominalCagrNetPercent,
+    };
+  });
 
   watch(() => store.draft.value.rows.map((r) => r.secid).join(","), () => { void resolveAll(false); });
   onMounted(() => {
@@ -152,6 +168,7 @@ export function useSandboxPortfolio() {
 
   return {
     ...store, specs, asOfDate, spotUsdRub, spotGoldRubPerGram, spotKeyRatePercent, effectiveKeyRate,
-    missingSecids, stale, loading, errorText, searchResults, searching, simResult, resolveAll, searchTickers,
+    missingSecids, stale, loading, errorText, searchResults, searching, simResult, lumpSumCompare,
+    resolveAll, searchTickers,
   };
 }

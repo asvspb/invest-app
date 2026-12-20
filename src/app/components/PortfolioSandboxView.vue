@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { showToast } from "../../ui/toast";
 import { postLot } from "./portfolio-handoff";
 import SandboxBasketTable from "./SandboxBasketTable.vue";
+import SandboxEntrySchedulePanel from "./SandboxEntrySchedulePanel.vue";
 import SandboxMacroBar from "./SandboxMacroBar.vue";
 import SandboxPresetsBar from "./SandboxPresetsBar.vue";
 import SandboxPresetModal from "./SandboxPresetModal.vue";
@@ -18,7 +19,7 @@ const emit = defineEmits<{
 }>();
 const {
   draft, specs, asOfDate, spotUsdRub, spotGoldRubPerGram, spotKeyRatePercent, effectiveKeyRate,
-  missingSecids, stale, loading, errorText, searchResults, searching, simResult,
+  missingSecids, stale, loading, errorText, searchResults, searching, simResult, lumpSumCompare,
   updateParams, addTicker, removeTicker, setRowWeight, setRowAccount, applyDraftSnapshot,
   normalizeWeights, clearRows, resolveAll, searchTickers,
 } = useSandboxPortfolio();
@@ -103,7 +104,7 @@ async function onTransferConfirm(): Promise<void> {
   transferError.value = "";
   let created = 0;
   for (const row of simResult.value.rows) {
-    if (row.lots <= 0) continue;
+    if ((row.initialLots ?? row.lots) <= 0) continue;
     const spec = specs.value[row.secid];
     if (!spec) continue;
     const res = await postLot({
@@ -111,7 +112,7 @@ async function onTransferConfirm(): Promise<void> {
       assetClass: spec.assetClass,
       secid: row.secid,
       title: spec.shortName,
-      quantity: row.quantity,
+      quantity: row.initialQuantity ?? row.quantity,
       avgBuyPrice: Number(spec.cleanPriceRub.toFixed(6)),
       faceValue: spec.faceValueNative > 0 ? spec.faceValueNative : null,
       buyDate: asOfDate.value,
@@ -187,6 +188,11 @@ async function onTransferConfirm(): Promise<void> {
       @account="setRowAccount"
       @normalize="normalizeWeights"
       @clear="clearRows"
+    />
+    <SandboxEntrySchedulePanel
+      v-if="simResult.entryPlan"
+      :plan="simResult.entryPlan"
+      :compare="lumpSumCompare"
     />
     <SandboxSummaryPanel
       :sim="simResult"

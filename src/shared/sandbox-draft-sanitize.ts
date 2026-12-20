@@ -8,7 +8,7 @@ import {
   type KeyRateForecastPoint, type KeyRatePresetId,
 } from "./key-rate-curve";
 import type {
-  MacroPresetId, SandboxAccount, SandboxDraftRow, SandboxReinvestMode, SandboxTaxScaleMode,
+  MacroPresetId, SandboxAccount, SandboxDraftRow, SandboxEntryMode, SandboxReinvestMode, SandboxTaxScaleMode,
 } from "./sandbox-types";
 
 export const MAX_SANDBOX_ROWS = 25;
@@ -29,6 +29,7 @@ export interface SandboxDraftState {
   iisOpenYear: number;
   reinvestMode: SandboxReinvestMode;
   taxScaleMode: SandboxTaxScaleMode;
+  entryMode: SandboxEntryMode;
   customKeyRatePercent: number | null;
   keyRatePreset: KeyRatePresetId;
   customKeyRatePoints: KeyRateForecastPoint[];
@@ -56,6 +57,7 @@ export function defaultSandboxParams(): SandboxDraftParams {
     iisOpenYear: 2026,
     reinvestMode: "fdm_curve",
     taxScaleMode: "2026_13_15",
+    entryMode: "lump_sum",
     customKeyRatePercent: null,
     keyRatePreset: "base",
     customKeyRatePoints: DEFAULT_KEY_RATE_POINTS.map((p) => ({ ...p })),
@@ -94,6 +96,7 @@ export function sanitizeSandboxRows(raw: unknown): SandboxDraftRow[] {
 
 const KEY_RATE_PRESET_IDS: readonly string[] = ["base", "flat", "tight", "fast_cut", "custom"];
 const MACRO_PRESET_IDS: readonly MacroPresetId[] = ["hist_10y", "hist_15y", "hist_20y", "ppp_parity", "custom"];
+const ENTRY_MODE_IDS: readonly SandboxEntryMode[] = ["lump_sum", "auto_balanced", "auto_peak", "split_50_50", "dca_4q"];
 
 function parseKeyRatePreset(value: unknown): KeyRatePresetId | null {
   return typeof value === "string" && KEY_RATE_PRESET_IDS.includes(value) ? value as KeyRatePresetId : null;
@@ -133,6 +136,7 @@ export function sanitizeSandboxParams(
     || raw.reinvestMode === "fdm_curve" ? raw.reinvestMode : fallback.reinvestMode;
   const taxScaleMode: SandboxTaxScaleMode = raw.taxScaleMode === "2027_363fz" || raw.taxScaleMode === "2026_13_15"
     ? raw.taxScaleMode : fallback.taxScaleMode;
+  const entryMode = ENTRY_MODE_IDS.find((id) => id === raw.entryMode) ?? fallback.entryMode;
   return {
     capitalRub: isFiniteNumber(raw.capitalRub) ? Math.max(0, raw.capitalRub) : fallback.capitalRub,
     horizonYears: isFiniteNumber(raw.horizonYears)
@@ -141,6 +145,7 @@ export function sanitizeSandboxParams(
       ? clamp(Math.round(raw.iisOpenYear), MIN_IIS_OPEN_YEAR, MAX_IIS_OPEN_YEAR) : fallback.iisOpenYear,
     reinvestMode,
     taxScaleMode,
+    entryMode,
     customKeyRatePercent: !normPoints && legacyRate !== null ? null : legacyRate,
     keyRatePreset: preset,
     customKeyRatePoints: points,

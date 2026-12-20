@@ -21,8 +21,14 @@ const money = (n: number): string => formatNumber(Math.round(n));
 const unitPrice = (n: number): string => (n < 100 ? n.toFixed(4).replace(".", ",") : money(n));
 
 const transferableRows = computed<SandboxRowResult[]>(() =>
-  props.sim.rows.filter((r) => r.lots > 0 && props.specs[r.secid] !== undefined),
+  props.sim.rows.filter((r) => (r.initialLots ?? r.lots) > 0 && props.specs[r.secid] !== undefined),
 );
+const deferredWarning = computed<string>(() => {
+  const parked = props.sim.entryPlan?.parkedAtStartRub ?? 0;
+  if (parked <= 0) return "";
+  return "Переносятся только покупки на сегодня (t = 0). "
+    + `Отложенные транши (сумма ${money(parked)} ₽ в парковочном буфере) выполняются по графику.`;
+});
 
 function confirmTransfer(): void {
   confirmOpen.value = false;
@@ -120,10 +126,11 @@ function confirmTransfer(): void {
       <p class="pf-section-meta">
         В SQLite-реестр боевого портфеля на дату {{ props.sim.asOfDate }} будут добавлены следующие целые лоты:
       </p>
+      <p v-if="deferredWarning" class="sbx-preset-warn">{{ deferredWarning }}</p>
       <ul class="sbx-transfer-list">
         <li v-for="r in transferableRows" :key="r.secid" class="tabular-nums">
           <strong>{{ r.secid }}</strong> ({{ r.account === "iis3" ? "IIS3" : "BROKER" }}) —
-          {{ r.quantity }} шт. по цене ~{{ unitPrice(props.specs[r.secid]!.cleanPriceRub) }} ₽
+          {{ r.initialQuantity ?? r.quantity }} шт. по цене ~{{ unitPrice(props.specs[r.secid]!.cleanPriceRub) }} ₽
         </li>
       </ul>
       <div class="pf-modal-actions">

@@ -7,7 +7,9 @@ import {
 } from "@shared/key-rate-curve";
 import KeyRateForecastEditor from "./KeyRateForecastEditor.vue";
 import type { SandboxDraftState } from "../sandbox-store";
-import type { MacroPresetId, SandboxMacroSummary, SandboxReinvestMode, SandboxTaxScaleMode } from "@shared/sandbox-types";
+import type {
+  MacroPresetId, SandboxEntryMode, SandboxMacroSummary, SandboxReinvestMode, SandboxTaxScaleMode,
+} from "@shared/sandbox-types";
 
 const props = defineProps<{
   draft: SandboxDraftState;
@@ -21,6 +23,14 @@ const props = defineProps<{
 const emit = defineEmits<{
   patch: [value: Partial<Omit<SandboxDraftState, "rows">>];
 }>();
+
+const ENTRY_MODE_OPTIONS: Array<{ id: SandboxEntryMode; label: string }> = [
+  { id: "lump_sum", label: "Всё сразу (t = 0)" },
+  { id: "auto_balanced", label: "Авто: 3 равных транша по пику КС" },
+  { id: "auto_peak", label: "Авто: смещение к пику (25/35/40 %)" },
+  { id: "split_50_50", label: "50 % сразу + 50 % на пике КС / 12 мес." },
+  { id: "dca_4q", label: "DCA: 4 квартальных транша (0/3/6/9 мес.)" },
+];
 
 const MACRO_OPTIONS: Array<{ id: MacroPresetId; label: string }> = [
   { id: "hist_10y", label: "История 10 лет ЦБ (2016–2026): USD +2,52% · Золото ₽ +15,14%" },
@@ -102,6 +112,14 @@ function onRateSpot(percent: number): void {
           @change="emit('patch', { taxScaleMode: ($event.target as HTMLSelectElement).value as SandboxTaxScaleMode })">
           <option value="2026_13_15">13 / 15 % (порог 2,4 млн ₽)</option>
           <option value="2027_363fz">363-ФЗ: 13–22 %</option>
+        </select>
+      </label>
+
+      <label class="sbx-field">
+        <span>Вход в длинные ОФЗ / корп. фиксы</span>
+        <select class="form-control form-select" :value="props.draft.entryMode"
+          @change="emit('patch', { entryMode: ($event.target as HTMLSelectElement).value as SandboxEntryMode })">
+          <option v-for="opt in ENTRY_MODE_OPTIONS" :key="opt.id" :value="opt.id">{{ opt.label }}</option>
         </select>
       </label>
     </div>

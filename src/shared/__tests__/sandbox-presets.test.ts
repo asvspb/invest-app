@@ -15,7 +15,7 @@ const LATER = "2026-12-20T11:00:00.000Z";
 function customDraft(): SandboxDraftState {
   return {
     capitalRub: 15_000_000, horizonYears: 7, iisOpenYear: 2027, reinvestMode: "target_roll",
-    taxScaleMode: "2027_363fz", customKeyRatePercent: 14, keyRatePreset: "custom",
+    taxScaleMode: "2027_363fz", entryMode: "auto_peak", customKeyRatePercent: 14, keyRatePreset: "custom",
     customKeyRatePoints: [
       { months: 12, ratePercent: 18 }, { months: 24, ratePercent: 15 }, { months: 36, ratePercent: 11 },
     ],
@@ -82,6 +82,14 @@ describe("sandbox-draft-sanitize", () => {
     expect(sanitizeSandboxDraft(null)).toEqual(defaultSandboxState());
     expect(sanitizeSandboxDraft({ rows: "no" })).toEqual(defaultSandboxState());
     expect(sanitizeSandboxDraft("bad")).toEqual(defaultSandboxState());
+  });
+  it("entryMode: старый черновик/эталон без поля → lump_sum, мусор → lump_sum, валидный сохраняется", () => {
+    const legacy = { ...customDraft() } as Partial<SandboxDraftState>;
+    delete legacy.entryMode;
+    expect(sanitizeSandboxDraft(legacy).entryMode).toBe("lump_sum");
+    expect(sanitizeSandboxParams({ entryMode: "hack" }).entryMode).toBe("lump_sum");
+    expect(sanitizeSandboxParams({ entryMode: "auto_peak" }).entryMode).toBe("auto_peak");
+    expect(sanitizeSandboxParams({ entryMode: "dca_4q" }).entryMode).toBe("dca_4q");
   });
 });
 describe("sandbox-presets: сериализация и имена", () => {
@@ -229,6 +237,12 @@ describe("isDraftMatchingPreset", () => {
   });
   it("horizonYears: false в full, true в basket_only", () => {
     const changed = { ...draft, horizonYears: 9 };
+    expect(isDraftMatchingPreset(changed, preset, "full")).toBe(false);
+    expect(isDraftMatchingPreset(changed, preset, "basket_only")).toBe(true);
+  });
+  it("entryMode входит в сравнение full-снимка эталона", () => {
+    expect(preset.snapshot.params?.entryMode).toBe("auto_peak");
+    const changed = { ...draft, entryMode: "auto_balanced" as const };
     expect(isDraftMatchingPreset(changed, preset, "full")).toBe(false);
     expect(isDraftMatchingPreset(changed, preset, "basket_only")).toBe(true);
   });
