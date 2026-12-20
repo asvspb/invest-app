@@ -45,6 +45,9 @@
 }
 .sbx-macro-select { flex: 1 1 320px; }
 .sbx-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--color-text-muted); }
+.sbx-entry-mode-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sbx-entry-mode-row select { flex: 1 1 auto; min-width: 0; }
+.sbx-entry-info-btn { flex: 0 0 auto; padding: 4px 9px; line-height: 1.1; font-weight: 600; }
 .sbx-implied-line {
   margin: 10px 0 0; padding: 8px 10px; border-radius: 6px;
   background: var(--color-surface-hover); font-size: 13px;

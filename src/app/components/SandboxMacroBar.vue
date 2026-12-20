@@ -22,6 +22,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   patch: [value: Partial<Omit<SandboxDraftState, "rows">>];
+  openEntryPlan: [];
 }>();
 
 const ENTRY_MODE_OPTIONS: Array<{ id: SandboxEntryMode; label: string }> = [
@@ -115,13 +116,18 @@ function onRateSpot(percent: number): void {
         </select>
       </label>
 
-      <label class="sbx-field">
+      <div class="sbx-field">
         <span>Вход в портфель</span>
-        <select class="form-control form-select" :value="props.draft.entryMode"
-          @change="emit('patch', { entryMode: ($event.target as HTMLSelectElement).value as SandboxEntryMode })">
-          <option v-for="opt in ENTRY_MODE_OPTIONS" :key="opt.id" :value="opt.id">{{ opt.label }}</option>
-        </select>
-      </label>
+        <div class="sbx-entry-mode-row">
+          <select class="form-control form-select" :value="props.draft.entryMode"
+            @change="emit('patch', { entryMode: ($event.target as HTMLSelectElement).value as SandboxEntryMode })">
+            <option v-for="opt in ENTRY_MODE_OPTIONS" :key="opt.id" :value="opt.id">{{ opt.label }}</option>
+          </select>
+          <button type="button" class="btn btn-secondary btn-sm sbx-entry-info-btn"
+            aria-label="План входа в портфель" title="План входа в портфель"
+            @click="emit('openEntryPlan')">i</button>
+        </div>
+      </div>
     </div>
 
     <div class="sbx-keyrate-block">

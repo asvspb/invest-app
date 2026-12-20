@@ -2,7 +2,9 @@
 import { computed, ref, watch } from "vue";
 import { showToast } from "../../ui/toast";
 import { postLot } from "./portfolio-handoff";
+import AppModal from "./ui/AppModal.vue";
 import SandboxBasketTable from "./SandboxBasketTable.vue";
+import SandboxEntrySchedulePanel from "./SandboxEntrySchedulePanel.vue";
 import SandboxMacroBar from "./SandboxMacroBar.vue";
 import SandboxPresetsBar from "./SandboxPresetsBar.vue";
 import SandboxPresetModal from "./SandboxPresetModal.vue";
@@ -29,6 +31,7 @@ const {
 const selectedPresetId = ref(activePresetId.value || BUILTIN_V24_PRESET_ID);
 const modalMode = ref<PresetModalMode>(null);
 const modalError = ref("");
+const entryPlanOpen = ref(false);
 const selectedPreset = computed<SandboxPreset | null>(() =>
   allPresets.value.find((p) => p.id === selectedPresetId.value) ?? null);
 const modalTargetPreset = computed<SandboxPreset | null>(() =>
@@ -172,6 +175,7 @@ async function onTransferConfirm(): Promise<void> {
       :spot-key-rate-percent="spotKeyRatePercent"
       :effective-key-rate="effectiveKeyRate"
       @patch="updateParams"
+      @open-entry-plan="entryPlanOpen = true"
     />
     <SandboxBasketTable
       :draft-rows="draft.rows"
@@ -193,9 +197,19 @@ async function onTransferConfirm(): Promise<void> {
       :specs="specs"
       :inflation-percent="4.4"
       :transfer-busy="transferBusy"
-      :entry-compare="lumpSumCompare"
       @transfer-confirm="onTransferConfirm"
     />
+    <AppModal :open="entryPlanOpen" title="План входа в портфель" @close="entryPlanOpen = false">
+      <SandboxEntrySchedulePanel v-if="simResult.entryPlan" :plan="simResult.entryPlan"
+        :compare="lumpSumCompare" />
+      <p v-else class="pf-section-meta">
+        План появится после выбора режима «Вход в портфель», отличного от «Всё сразу», и наличия
+        длинных фиксированных облигаций в корзине.
+      </p>
+      <div class="pf-modal-actions">
+        <button type="button" class="btn btn-secondary" @click="entryPlanOpen = false">Закрыть</button>
+      </div>
+    </AppModal>
     <SandboxPresetModal
       :mode="modalMode"
       :user-presets="userPresets"
