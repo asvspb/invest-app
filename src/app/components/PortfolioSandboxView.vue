@@ -1,46 +1,92 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { showToast } from "../../ui/toast";
 import { postLot } from "./portfolio-handoff";
 import SandboxBasketTable from "./SandboxBasketTable.vue";
 import SandboxMacroBar from "./SandboxMacroBar.vue";
+import SandboxPresetsBar from "./SandboxPresetsBar.vue";
+import SandboxPresetModal from "./SandboxPresetModal.vue";
 import SandboxSummaryPanel from "./SandboxSummaryPanel.vue";
 import { useSandboxPortfolio } from "./useSandboxPortfolio";
-
+import { useSandboxPresetsStore } from "../sandbox-presets-store";
+import {
+  BUILTIN_V24_PRESET_ID, MAX_SANDBOX_PRESETS, PRESET_ERROR_MESSAGES_RU, type SandboxPreset,
+} from "@shared/sandbox-presets";
+type PresetModalMode = "save" | "rename" | "delete" | null;
 const emit = defineEmits<{
   transferred: [];
 }>();
-
 const {
-  draft,
-  specs,
-  asOfDate,
-  spotUsdRub,
-  spotGoldRubPerGram,
-  spotKeyRatePercent,
-  effectiveKeyRate,
-  missingSecids,
-  stale,
-  loading,
-  errorText,
-  searchResults,
-  searching,
-  simResult,
-  updateParams,
-  addTicker,
-  removeTicker,
-  setRowWeight,
-  setRowAccount,
-  applyPresetV24,
-  normalizeWeights,
-  clearRows,
-  resolveAll,
-  searchTickers,
+  draft, specs, asOfDate, spotUsdRub, spotGoldRubPerGram, spotKeyRatePercent, effectiveKeyRate,
+  missingSecids, stale, loading, errorText, searchResults, searching, simResult,
+  updateParams, addTicker, removeTicker, setRowWeight, setRowAccount, applyDraftSnapshot,
+  normalizeWeights, clearRows, resolveAll, searchTickers,
 } = useSandboxPortfolio();
-
+const {
+  userPresets, allPresets, activePresetId, applyParamsOnLoad, undoDraftSnapshot, isActiveModified,
+  saveNewPreset, overwritePreset, renamePreset, deletePreset, loadPreset, undoLastLoad,
+} = useSandboxPresetsStore();
+const selectedPresetId = ref(activePresetId.value || BUILTIN_V24_PRESET_ID);
+const modalMode = ref<PresetModalMode>(null);
+const modalError = ref("");
+const selectedPreset = computed<SandboxPreset | null>(() =>
+  allPresets.value.find((p) => p.id === selectedPresetId.value) ?? null);
+const modalTargetPreset = computed<SandboxPreset | null>(() =>
+  modalMode.value === "rename" || modalMode.value === "delete" ? selectedPreset.value : null);
+const canSavePreset = computed(() =>
+  draft.value.rows.length > 0 && simResult.value.totalWeightPercent > 0);
+const isAtPresetLimit = computed(() => userPresets.value.length >= MAX_SANDBOX_PRESETS);
+watch(allPresets, (list) => {
+  if (!list.some((p) => p.id === selectedPresetId.value)) selectedPresetId.value = BUILTIN_V24_PRESET_ID;
+});
+function onLoadPreset(id: string): void {
+  const res = loadPreset(id, draft.value, applyDraftSnapshot);
+  if (!res.ok) { showToast(PRESET_ERROR_MESSAGES_RU[res.error], "error"); return; }
+  selectedPresetId.value = id;
+  modalError.value = "";
+  showToast(`Эталон «${res.value.name}» загружен`, "success");
+}
+function onUndoLoad(): void {
+  if (!undoLastLoad(applyDraftSnapshot)) return;
+  selectedPresetId.value = activePresetId.value || BUILTIN_V24_PRESET_ID;
+  showToast("Предыдущий черновик восстановлен", "info");
+}
+function openPresetModal(mode: Exclude<PresetModalMode, null>): void {
+  modalError.value = "";
+  modalMode.value = mode;
+}
+function closePresetModal(): void {
+  modalMode.value = null;
+  modalError.value = "";
+}
+function onOpenRename(id: string): void { selectedPresetId.value = id; openPresetModal("rename"); }
+function onOpenDelete(id: string): void { selectedPresetId.value = id; openPresetModal("delete"); }
+function onPresetSaved(
+  res: ReturnType<typeof saveNewPreset>, message: (name: string) => string,
+): void {
+  if (!res.ok) { modalError.value = PRESET_ERROR_MESSAGES_RU[res.error]; return; }
+  selectedPresetId.value = res.value.id;
+  closePresetModal();
+  showToast(message(res.value.name), "success");
+}
+function onCreatePreset(payload: { name: string; note: string }): void {
+  onPresetSaved(saveNewPreset(payload.name, payload.note, draft.value), (n) => `Эталон «${n}» сохранён`);
+}
+function onOverwritePreset(payload: { id: string; note: string }): void {
+  onPresetSaved(overwritePreset(payload.id, payload.note, draft.value), (n) => `Эталон «${n}» обновлён`);
+}
+function onRenamePreset(payload: { id: string; name: string; note: string }): void {
+  onPresetSaved(renamePreset(payload.id, payload.name, payload.note), (n) => `Эталон «${n}» переименован`);
+}
+function onDeletePreset(id: string): void {
+  const res = deletePreset(id);
+  if (!res.ok) { modalError.value = PRESET_ERROR_MESSAGES_RU[res.error]; return; }
+  if (selectedPresetId.value === id) selectedPresetId.value = BUILTIN_V24_PRESET_ID;
+  closePresetModal();
+  showToast(`Эталон «${res.value.name}» удалён`, "success");
+}
 const transferBusy = ref(false);
 const transferError = ref("");
-
 function onAddTicker(secid: string): void {
   const status = addTicker(secid);
   if (status === "limit") {
@@ -52,7 +98,6 @@ function onAddTicker(secid: string): void {
     status === "added" ? "success" : "info",
   );
 }
-
 async function onTransferConfirm(): Promise<void> {
   transferBusy.value = true;
   transferError.value = "";
@@ -87,7 +132,6 @@ async function onTransferConfirm(): Promise<void> {
   }
 }
 </script>
-
 <template>
   <div class="sbx-workspace">
     <div class="sbx-top-meta">
@@ -102,10 +146,24 @@ async function onTransferConfirm(): Promise<void> {
         {{ loading ? "Загрузка котировок…" : "Обновить котировки" }}
       </button>
     </div>
-
     <p v-if="errorText" class="form-error" role="alert">{{ errorText }}</p>
     <p v-if="transferError" class="form-error" role="alert">{{ transferError }}</p>
-
+    <SandboxPresetsBar
+      :presets="allPresets"
+      :selected-id="selectedPresetId"
+      :active-preset-id="activePresetId"
+      :is-modified="isActiveModified"
+      :apply-params="applyParamsOnLoad"
+      :can-save="canSavePreset"
+      :can-undo="undoDraftSnapshot !== null"
+      @update:selected-id="selectedPresetId = $event"
+      @update:apply-params="applyParamsOnLoad = $event"
+      @load="onLoadPreset"
+      @open-save="openPresetModal('save')"
+      @open-rename="onOpenRename"
+      @open-delete="onOpenDelete"
+      @undo-load="onUndoLoad"
+    />
     <SandboxMacroBar
       :draft="draft"
       :macro-summary="simResult.macroSummary"
@@ -115,7 +173,6 @@ async function onTransferConfirm(): Promise<void> {
       :effective-key-rate="effectiveKeyRate"
       @patch="updateParams"
     />
-
     <SandboxBasketTable
       :draft-rows="draft.rows"
       :sim-rows="simResult.rows"
@@ -128,17 +185,30 @@ async function onTransferConfirm(): Promise<void> {
       @remove="removeTicker"
       @weight="setRowWeight"
       @account="setRowAccount"
-      @preset-v24="applyPresetV24"
       @normalize="normalizeWeights"
       @clear="clearRows"
     />
-
     <SandboxSummaryPanel
       :sim="simResult"
       :specs="specs"
       :inflation-percent="4.4"
       :transfer-busy="transferBusy"
       @transfer-confirm="onTransferConfirm"
+    />
+    <SandboxPresetModal
+      :mode="modalMode"
+      :user-presets="userPresets"
+      :target-preset="modalTargetPreset"
+      :draft="draft"
+      :total-weight-percent="simResult.totalWeightPercent"
+      :missing-secids="missingSecids"
+      :error-text="modalError"
+      :at-limit="isAtPresetLimit"
+      @close="closePresetModal"
+      @submit-create="onCreatePreset"
+      @submit-overwrite="onOverwritePreset"
+      @submit-rename="onRenamePreset"
+      @submit-delete="onDeletePreset"
     />
   </div>
 </template>

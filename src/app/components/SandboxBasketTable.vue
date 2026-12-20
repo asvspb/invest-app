@@ -26,7 +26,6 @@ const emit = defineEmits<{
   remove: [secid: string];
   weight: [secid: string, value: number];
   account: [secid: string, value: SandboxAccount];
-  presetV24: [];
   normalize: [];
   clear: [];
 }>();
@@ -64,10 +63,9 @@ const isUnsupportedFloaterRow = (secid: string): boolean =>
   props.specs[secid]?.couponModel === "floating_unsupported";
 
 const BOND_CALC_CLASSES = new Set(["ofz_pd", "ofz_floater", "ofz_in", "corporate_bonds"]);
-const canOpenBondCalc = (secid: string): boolean => {
-  const spec = props.specs[secid];
-  return !!spec && spec.currency === "RUB" && BOND_CALC_CLASSES.has(spec.assetClass);
-};
+const canOpenBondCalc = (secid: string): boolean =>
+  !!props.specs[secid] && props.specs[secid]!.currency === "RUB"
+  && BOND_CALC_CLASSES.has(props.specs[secid]!.assetClass);
 function openBondCalc(secid: string): void {
   activateTab("bonds");
   requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("bond:open", { detail: { secid } })));
@@ -178,7 +176,6 @@ onUnmounted(() => {
       </div>
 
       <div class="sbx-toolbar-actions">
-        <button type="button" class="btn btn-secondary btn-sm" @click="emit('presetV24')">Эталон v2.4</button>
         <button v-if="!isBalanced && props.draftRows.length > 0" type="button"
           class="btn btn-primary btn-sm" @click="emit('normalize')">
           Нормализовать к 100 %
@@ -213,7 +210,7 @@ onUnmounted(() => {
         </thead>
         <tbody>
           <tr v-if="props.draftRows.length === 0">
-            <td colspan="9" class="data-empty">Корзина пуста — добавьте бумаги через поиск, «Эталон v2.4» или из вкладки «Рейтинг».</td>
+            <td colspan="9" class="data-empty">Корзина пуста — добавьте бумаги через поиск, выберите эталон выше или добавьте из вкладки «Рейтинг».</td>
           </tr>
           <template v-for="group in groupedRows" :key="group.key">
             <tr class="sbx-group-row">
