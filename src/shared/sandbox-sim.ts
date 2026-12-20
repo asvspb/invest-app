@@ -8,7 +8,7 @@ import { calculateXirr, type CashflowPoint } from "./bond-xirr";
 import { resolveSandboxKeyRateCurve } from "./key-rate-curve";
 import { addDaysIso, computeInstrumentFlows, type InstrumentFlowOutput } from "./sandbox-instrument-flows";
 import { resolveAdaptiveEntryPlan } from "./sandbox-adaptive-entry";
-import { isStagedEntryCandidate, resolveEntryTranches } from "./sandbox-entry-plan";
+import { findKeyRatePeak, isStagedEntryCandidate } from "./sandbox-entry-plan";
 import { buildMacroSummary } from "./sandbox-macro";
 import { runTaxLedger, type LedgerSimOutput } from "./sandbox-tax-ledger";
 import type {
@@ -83,6 +83,48 @@ export interface CoreSimulationDetailed {
   rawNetFinalRub: number;
 }
 
+function buildEntryPlanSummary(
+  entryMode: NonNullable<SandboxSimInput["entryMode"]>,
+  validPairs: Array<{ row: SandboxSimInput["rows"][number]; spec: NonNullable<SandboxSimInput["specs"][string]> }>,
+  flows: InstrumentFlowOutput[],
+  input: SandboxSimInput,
+  safeH: number,
+): SandboxEntryPlanSummary | undefined {
+  if (entryMode === "lump_sum") return undefined;
+  const curve = resolveSandboxKeyRateCurve(input.macro);
+  const { peakMonths, deltaPeakPp } = findKeyRatePeak(curve, safeH);
+  const schedule = flows.flatMap((f) => f.entrySchedule ?? []);
+  const adaptivePlans = entryMode === "auto_adaptive"
+    ? validPairs
+      .filter((pair) => pair.row.weightPercent > 0 && isStagedEntryCandidate(pair.spec, input.asOfDate))
+      .map((pair) => resolveAdaptiveEntryPlan({
+        spec: pair.spec, account: pair.row.account, asOfDate: input.asOfDate,
+        horizonYears: safeH, macro: input.macro, curve, reinvestMode: input.reinvestMode,
+      }))
+    : [];
+  const bestAdaptive = adaptivePlans.reduce<(typeof adaptivePlans)[number] | null>(
+    (best, plan) => (best === null || plan.advantagePercent > best.advantagePercent ? plan : best),
+    null,
+  );
+  const entryReasonRu = entryMode === "auto_adaptive"
+    ? (bestAdaptive?.reasonRu ?? "Оптимально войти сразу (t = 0): нет длинных рублёвых облигаций с фикс. купоном.")
+    : undefined;
+  return {
+    mode: entryMode,
+    peakMonths,
+    deltaPeakPp: Number(deltaPeakPp.toFixed(2)),
+    stagedSecids: flows.filter((f) => (f.entrySchedule?.length ?? 0) > 0).map((f) => f.secid),
+    parkedAtStartRub: Math.round(schedule.reduce(
+      (sum, item) => sum + (item.offsetMonths > 0 ? item.allocatedAtStartRub : 0), 0,
+    )),
+    schedule,
+    ...(entryReasonRu !== undefined ? { reasonRu: entryReasonRu } : {}),
+    ...(bestAdaptive !== null && bestAdaptive.advantagePercent > 0
+      ? { adaptiveAdvantagePercent: Number(bestAdaptive.advantagePercent.toFixed(2)) }
+      : {}),
+  };
+}
+
 export function runCoreSimulationDetailed(
   input: SandboxSimInput,
   collectTrace = false,
@@ -103,40 +145,7 @@ export function runCoreSimulationDetailed(
       input.reinvestMode, entryMode,
     ),
   );
-  const curve = resolveSandboxKeyRateCurve(input.macro);
-  const entryPlanBase = entryMode === "lump_sum"
-    ? null
-    : resolveEntryTranches(entryMode, curve, safeH);
-  const schedule = flows.flatMap((f) => f.entrySchedule ?? []);
-  const adaptivePlans = entryMode === "auto_adaptive"
-    ? validPairs
-      .filter((pair) => isStagedEntryCandidate(pair.spec, input.asOfDate))
-      .map((pair) => resolveAdaptiveEntryPlan({
-        spec: pair.spec, account: pair.row.account, asOfDate: input.asOfDate,
-        horizonYears: safeH, macro: input.macro, curve, reinvestMode: input.reinvestMode,
-      }))
-    : [];
-  const bestAdaptive = adaptivePlans.reduce<(typeof adaptivePlans)[number] | null>(
-    (best, plan) => (best === null || plan.advantagePercent > best.advantagePercent ? plan : best),
-    null,
-  );
-  const entryReasonRu = entryMode === "auto_adaptive"
-    ? (bestAdaptive?.reasonRu ?? "Оптимально войти сразу (t = 0): нет длинных рублёвых облигаций с фикс. купоном.")
-    : undefined;
-  const entryPlan: SandboxEntryPlanSummary | undefined = entryPlanBase === null ? undefined : {
-    mode: entryMode,
-    peakMonths: entryPlanBase.peakMonths,
-    deltaPeakPp: Number(entryPlanBase.deltaPeakPp.toFixed(2)),
-    stagedSecids: flows.filter((f) => (f.entrySchedule?.length ?? 0) > 0).map((f) => f.secid),
-    parkedAtStartRub: Math.round(schedule.reduce(
-      (sum, item) => sum + (item.offsetMonths > 0 ? item.allocatedAtStartRub : 0), 0,
-    )),
-    schedule,
-    ...(entryReasonRu !== undefined ? { reasonRu: entryReasonRu } : {}),
-    ...(bestAdaptive !== null && bestAdaptive.advantagePercent > 0
-      ? { adaptiveAdvantagePercent: Number(bestAdaptive.advantagePercent.toFixed(2)) }
-      : {}),
-  };
+  const entryPlan = buildEntryPlanSummary(entryMode, validPairs, flows, input, safeH);
 
   const totalWeightPercent = input.rows.reduce((s, r) => s + Math.max(0, r.weightPercent), 0);
   const investedRub = flows.reduce((s, f) => s + f.investedRub, 0);

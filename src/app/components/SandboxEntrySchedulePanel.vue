@@ -15,6 +15,7 @@ const UI_TEXT = {
   vsLump: "vs «всё сразу»:",
   peakOnStart: "Пик КС на старте — покупка на t = 0",
   adaptiveAtStart: "Оптимум входа на t = 0 — покупка сразу",
+  adaptiveDeferred: "Отложенный вход по кривой КС",
   empty: "Нет длинных фиксированных облигаций для поэтапного входа — покупка на t = 0",
   emptyAdaptive: "По текущей кривой КС оптимум входа для всех бумаг равен t = 0 — покупка сразу",
   note: "Ориентир цены входа — параллельный сдвиг YTM по кривой КС без спреда стакана и комиссии (TD-68); парковочный буфер — единая ставка LQDT TER без реинвеста НДФЛ буфера (TD-69).",
@@ -45,6 +46,9 @@ const peakText = computed(() => {
   }
   if (peakMonths > 0 && deltaPeakPp > 0) {
     return `Пик КС через ${peakMonths} мес. (+${deltaPeakPp.toFixed(1)} п.п. к старту)`;
+  }
+  if (mode === "auto_adaptive" && schedule.length > 0) {
+    return UI_TEXT.adaptiveDeferred;
   }
   return UI_TEXT.peakOnStart;
 });

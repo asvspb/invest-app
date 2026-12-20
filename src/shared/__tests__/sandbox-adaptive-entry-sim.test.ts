@@ -101,4 +101,49 @@ describe("sandbox-adaptive-entry simulator integration", () => {
     expect(releaseIdx).toBeGreaterThan(parkIdx);
     expect(buyIdx).toBeGreaterThan(parkIdx);
   });
+
+  it("строка с weightPercent: 0 не попадает в reasonRu и adaptiveAdvantagePercent", () => {
+    const base = makeInput("auto_adaptive");
+    const spec = base.specs.SU26243RMFS4!;
+    const lqdtSpec = makeBondSpec({
+      secid: "LQDT",
+      shortName: "LQDT",
+      kind: "fund_mm",
+      assetClass: "money_market",
+      couponModel: undefined,
+      couponsNative: [],
+      matDate: null,
+      dirtyLotCostRub: 2.1,
+      ytmPercent: null,
+    });
+    const sim = simulateSandboxPortfolio({
+      ...base,
+      rows: [
+        { secid: "LQDT", weightPercent: 100, account: "iis3" },
+        { secid: spec.secid, weightPercent: 0, account: "iis3" },
+      ],
+      specs: { LQDT: lqdtSpec, [spec.secid]: spec },
+    });
+    expect(sim.entryPlan?.parkedAtStartRub).toBe(0);
+    expect(sim.entryPlan?.adaptiveAdvantagePercent).toBeUndefined();
+    expect(sim.entryPlan?.reasonRu).not.toContain("Оптимально подождать");
+  });
+
+  it("на падающей кривой auto_adaptive совпадает с lump_sum и имеет пустое расписание", () => {
+    const base = makeInput("auto_adaptive");
+    const fallingMacro: SandboxMacroConfig = {
+      ...base.macro,
+      spotKeyRatePercent: 16,
+      terminalKeyRatePercent: 8,
+      keyRatePoints: [
+        { months: 12, ratePercent: 12 },
+        { months: 24, ratePercent: 9 },
+        { months: 36, ratePercent: 8 },
+      ],
+    };
+    const adaptive = simulateSandboxPortfolio({ ...base, macro: fallingMacro, entryMode: "auto_adaptive" });
+    const lump = simulateSandboxPortfolio({ ...base, macro: fallingMacro, entryMode: "lump_sum" });
+    expect(adaptive.netFinalRub).toBe(lump.netFinalRub);
+    expect(adaptive.entryPlan?.schedule).toHaveLength(0);
+  });
 });

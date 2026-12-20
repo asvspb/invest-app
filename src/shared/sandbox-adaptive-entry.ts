@@ -6,7 +6,6 @@
  */
 
 import { parseIsoDate } from "./bond-dates";
-import { addDaysIso } from "./sandbox-instrument-flows";
 import {
   keyRateAverageFraction,
   normalizeKeyRatePoints,
@@ -59,6 +58,13 @@ export interface AdaptiveEntryPlan extends ResolvedEntryPlan {
   chosenMonths: number[];
 }
 
+function addDaysIso(startIso: string, days: number): string {
+  const start = parseIsoDate(startIso);
+  if (start === null) return startIso;
+  const d = new Date(start + Math.round(days) * DAY_MS);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
 function daysBetweenIso(startIso: string, endIso: string): number {
   const start = parseIsoDate(startIso);
   const end = parseIsoDate(endIso);
@@ -108,12 +114,43 @@ export function buildAdaptiveCandidateMonths(
   return Array.from(set).sort((a, b) => a - b);
 }
 
+function calcBsTaxDrag(
+  spec: SandboxSecuritySpec,
+  entryDate: string,
+  endDate: string,
+  horizonYears: number,
+  tEntry: number,
+  bufGross: number,
+  bufProfit: number,
+  rawCoupons: number,
+  rawAmortAtPar: number,
+  couponsEnd: number,
+  amortEnd: number,
+  exitValue: number,
+): number {
+  // shortcut: TD-71 — фиксированная базовая ставка НДФЛ 13% в эвристике оптимизатора
+  //   без прогрессии 15–22%; точный налог считает runTaxLedger → docs/tech-debt.md
+  const heldYears = spec.matDate !== null && spec.matDate <= endDate
+    ? daysBetweenIso(entryDate, spec.matDate) / DAYS_PER_YEAR
+    : Math.max(0, horizonYears - tEntry);
+  const reinvestProfit = (couponsEnd + amortEnd) - (rawCoupons + rawAmortAtPar);
+  const capitalGain = exitValue + rawAmortAtPar - bufGross;
+  const ldvExempt = spec.ldvEligible && heldYears >= LDV_HOLD_YEARS && capitalGain > 0;
+  const taxableCapGain = ldvExempt ? 0 : Math.max(0, capitalGain);
+  return ADAPTIVE_BASE_TAX_RATE * (
+    Math.max(0, bufProfit)
+    + Math.max(0, rawCoupons)
+    + Math.max(0, reinvestProfit)
+    + taxableCapGain
+  );
+}
+
 /** Терминальная стоимость 1 ₽ стартового бюджета при входе в месяц m (без округления лотов). */
 export function evaluateEntryMonthValue(m: number, params: AdaptiveEntryParams): number {
   const { spec, account, asOfDate, horizonYears, macro, curve, reinvestMode } = params;
   const endDate = addDaysIso(asOfDate, Math.round(horizonYears * DAYS_PER_YEAR));
-  const tEntry = m / 12;
-  const entryDate = m === 0 ? asOfDate : addDaysIso(asOfDate, Math.round(tEntry * DAYS_PER_YEAR));
+  const entryDate = m === 0 ? asOfDate : addDaysIso(asOfDate, Math.round((m / 12) * DAYS_PER_YEAR));
+  const tEntry = m === 0 ? 0 : daysBetweenIso(asOfDate, entryDate) / DAYS_PER_YEAR;
   if (m > 0 && (entryDate >= endDate || (spec.matDate !== null && entryDate >= spec.matDate))) {
     return 0;
   }
@@ -177,21 +214,9 @@ export function evaluateEntryMonthValue(m: number, params: AdaptiveEntryParams):
 
   const grossEnd = couponsEnd + amortEnd + exitValue;
   if (account !== "bs") return grossEnd;
-
-  // shortcut: TD-71 — фиксированная базовая ставка НДФЛ 13% в эвристике оптимизатора
-  //   без прогрессии 15–22%; точный налог считает runTaxLedger → docs/tech-debt.md
-  const heldYears = spec.matDate !== null && spec.matDate <= endDate
-    ? daysBetweenIso(entryDate, spec.matDate) / DAYS_PER_YEAR
-    : Math.max(0, horizonYears - tEntry);
-  const reinvestProfit = (couponsEnd + amortEnd) - (rawCoupons + rawAmortAtPar);
-  const capitalGain = exitValue + rawAmortAtPar - bufGross;
-  const ldvExempt = spec.ldvEligible && heldYears >= LDV_HOLD_YEARS && capitalGain > 0;
-  const taxableCapGain = ldvExempt ? 0 : Math.max(0, capitalGain);
-  const taxDrag = ADAPTIVE_BASE_TAX_RATE * (
-    Math.max(0, bufProfit)
-    + Math.max(0, rawCoupons)
-    + Math.max(0, reinvestProfit)
-    + taxableCapGain
+  const taxDrag = calcBsTaxDrag(
+    spec, entryDate, endDate, horizonYears, tEntry,
+    bufGross, bufProfit, rawCoupons, rawAmortAtPar, couponsEnd, amortEnd, exitValue,
   );
   return grossEnd - taxDrag;
 }
@@ -246,7 +271,7 @@ export function resolveAdaptiveEntryPlan(params: AdaptiveEntryParams): AdaptiveE
 
 /** Единый диспетчер выбора траншей для строки портфеля (для Этапа 2 без раздувания callers). */
 export function resolveRowEntryTranches(
-  mode: SandboxEntryMode | "auto_adaptive",
+  mode: SandboxEntryMode,
   spec: SandboxSecuritySpec,
   account: SandboxAccount,
   asOfDate: string,
