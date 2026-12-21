@@ -97,18 +97,30 @@ export async function ensureWeekSnapshot(): Promise<void> {
   }
 }
 
+let inFlightSnapshot: Promise<void> | null = null;
+
+function triggerBackgroundSectorRefresh(): void {
+  if (!inFlightSnapshot) {
+    inFlightSnapshot = ensureWeekSnapshot()
+      .catch((err) => {
+        console.warn("Sector snapshot background refresh failed:", (err as Error).message);
+      })
+      .finally(() => {
+        inFlightSnapshot = null;
+      });
+  }
+  void ensureFreshSectorCandles().catch((err) => {
+    console.warn("Sector candles refresh failed:", (err as Error).message);
+  });
+}
+
 export function registerSectorRoutes(app: Express): void {
-  app.get("/api/sector/traffic-light", async (_req: Request, res: Response) => {
+  app.get("/api/sector/traffic-light", (_req: Request, res: Response) => {
     try {
-      await ensureWeekSnapshot();
-      try {
-        await ensureFreshSectorCandles();
-      } catch (err) {
-        console.warn("Sector candles refresh failed:", (err as Error).message);
-      }
       const week = currentWeekIso();
       const payload = buildTrafficLightPayload(week);
       res.json({ week, sectors: payload });
+      triggerBackgroundSectorRefresh();
     } catch (err) {
       console.error("Sector traffic-light failed:", (err as Error).message);
       res.status(500).json({ error: "sector snapshot unavailable" });
