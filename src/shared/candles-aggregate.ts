@@ -21,8 +21,8 @@ export const CHART_TIMEFRAMES: readonly ChartTimeframe[] = ["D", "W", "M", "Y"];
  */
 export type ChartSeriesKind = "ohlc" | "line";
 
-/** Единица значения: "" — без единиц, "%" — проценты годовых. */
-export type ChartUnit = "" | "%";
+/** Единица значения: "" — без единиц, "%" — проценты годовых, "п.п." — пункты, "г" — граммы. */
+export type ChartUnit = "" | "%" | "п.п." | "г";
 
 const MS_PER_DAY = 86_400_000;
 

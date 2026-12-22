@@ -31,6 +31,7 @@ import { seriesMetaFor } from "./chart-series-meta";
 import { backfillDaysFor, lastExpectedTradeDay, nextFetchFrom, reachesWindow, tradeDayLag } from "./chart-session";
 import { isRevalidating, runSerializedFetch, tryStartBackgroundRevalidate } from "./chart-feed-swr";
 import { adjustForSplits, type SplitAdjustEvent } from "../src/shared/chart-split-adjust";
+import { isSyntheticTicker } from "../src/shared/synthetic-series";
 
 // Сессии, отставание и граница догрузки живут в chart-session (лимит 300 строк
 // на файл), но экспортируются и отсюда — импорт не должен зависеть от разбиения.
@@ -50,7 +51,7 @@ export function isMoexTicker(ticker: string): boolean {
 }
 
 export function isSupportedTicker(ticker: string): boolean {
-  return isExternalTicker(ticker) || isMoexTicker(ticker) || isCbrChartTicker(ticker);
+  return isExternalTicker(ticker) || isMoexTicker(ticker) || isCbrChartTicker(ticker) || isSyntheticTicker(ticker);
 }
 
 /** TTL кеша: дневной ряд меняется раз в сутки. Клиент принудительно обновляет

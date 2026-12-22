@@ -10,6 +10,8 @@ import type Database from "better-sqlite3";
 import type { Express, Request, Response } from "express";
 import { getDb } from "./db";
 import { aggregateForTimeframe, isSupportedTicker, loadChartSeries } from "./chart-feed";
+import { loadSyntheticChartSeries, registerMarketRatiosRoute } from "./chart-synthetic";
+import { isSyntheticTicker } from "../src/shared/synthetic-series";
 import { loadDividends } from "./chart-dividends";
 import { loadRuonia } from "./ruonia";
 import { bucketKey, CHART_TIMEFRAMES, type ChartTimeframe, type DailyCandle } from "../src/shared/candles-aggregate";
@@ -83,8 +85,29 @@ export function registerChartRoutes(app: Express, db?: Database.Database): void 
 
     const provider = typeof req.query.provider === "string" ? req.query.provider : undefined;
     try {
+      const refresh = req.query.refresh === "true";
+      if (isSyntheticTicker(ticker)) {
+        const series = await loadSyntheticChartSeries(database, ticker, { refresh });
+        const points = sliceForTimeframe(series.points, days, tf);
+        res.json({
+          ticker,
+          tf,
+          points,
+          cached: series.cached,
+          stale: series.stale,
+          revalidating: series.revalidating,
+          source: series.source,
+          lagDays: series.lagDays,
+          lastFetchedAt: series.lastFetchedAt,
+          seriesKind: series.seriesKind,
+          unit: series.unit,
+          splitAdjustments: series.splitAdjustments,
+          synthetic: series.synthetic,
+        });
+        return;
+      }
       const series = await loadChartSeries(database, ticker, {
-        refresh: req.query.refresh === "true",
+        refresh,
         provider,
       });
       const points = sliceForTimeframe(series.points, days, tf);
@@ -139,4 +162,6 @@ export function registerChartRoutes(app: Express, db?: Database.Database): void 
       res.status(503).json({ error: "ruonia unavailable" });
     }
   });
+
+  registerMarketRatiosRoute(app, db);
 }

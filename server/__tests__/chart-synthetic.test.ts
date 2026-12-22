@@ -1,0 +1,135 @@
+import express from "express";
+import Database from "better-sqlite3";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AddressInfo } from "node:net";
+import { applyChartSchema } from "../chart-schema";
+import { writeDailyCandles, writeFeedMeta } from "../chart-store";
+import { registerChartRoutes } from "../chartRoutes";
+import { registerChartDrawingRoutes } from "../chart-drawings";
+import type { DailyCandle } from "../../src/shared/candles-aggregate";
+
+function makeSeries(startIso: string, count: number, valueFn: (i: number) => number): DailyCandle[] {
+  const base = Date.parse(`${startIso}T00:00:00Z`);
+  return Array.from({ length: count }, (_, i) => {
+    const date = new Date(base + i * 86_400_000).toISOString().slice(0, 10);
+    const v = valueFn(i);
+    return { date, open: v, high: v, low: v, close: v };
+  });
+}
+
+function seedFresh(db: Database.Database, ticker: string, points: DailyCandle[]): void {
+  writeDailyCandles(db, ticker, "test_seed", points);
+  const lastDate = points.at(-1)?.date ?? null;
+  writeFeedMeta(db, ticker, "test_seed", lastDate, "ok", new Date().toISOString(), true);
+}
+
+describe("chart-synthetic routes & TD-49", () => {
+  let db: Database.Database;
+  let server: ReturnType<express.Express["listen"]>;
+  let baseUrl: string;
+
+  beforeEach(async () => {
+    db = new Database(":memory:");
+    applyChartSchema(db);
+    const app = express();
+    app.use(express.json());
+    registerChartRoutes(app, db);
+    registerChartDrawingRoutes(app, db);
+    server = app.listen(0);
+    const addr = server.address() as AddressInfo;
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+  });
+
+  afterEach(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    db.close();
+  });
+
+  it("S1 & S2: /api/chart returns synthetic line series without writing to SQLite (TD-49) and stats are invariant to W", async () => {
+    seedFresh(db, "xauusd", makeSeries("2026-01-01", 80, (i) => 2600 + i));
+    seedFresh(db, "cb.f", makeSeries("2026-01-01", 80, () => 75));
+
+    const resD = await fetch(`${baseUrl}/api/chart?ticker=${encodeURIComponent("SYN:XAU_BRENT")}&tf=D`);
+    expect(resD.status).toBe(200);
+    const bodyD = (await resD.json()) as {
+      seriesKind: string;
+      source: string;
+      synthetic: { percentile: number | null; zScore: number | null };
+    };
+    expect(bodyD.seriesKind).toBe("line");
+    expect(bodyD.source).toBe("synthetic");
+    expect(bodyD.synthetic.percentile).not.toBeNull();
+
+    const row = db
+      .prepare("SELECT COUNT(*) AS n FROM chart_candles_daily WHERE ticker LIKE 'SYN:%'")
+      .get() as { n: number };
+    expect(row.n).toBe(0);
+
+    const resW = await fetch(`${baseUrl}/api/chart?ticker=${encodeURIComponent("SYN:XAU_BRENT")}&tf=W`);
+    expect(resW.status).toBe(200);
+    const bodyW = (await resW.json()) as {
+      synthetic: { percentile: number | null; zScore: number | null };
+    };
+    expect(bodyW.synthetic.percentile).toBe(bodyD.synthetic.percentile);
+    expect(bodyW.synthetic.zScore).toBe(bodyD.synthetic.zScore);
+  });
+
+  it("S3: unknown SYN ticker returns 400", async () => {
+    const res = await fetch(`${baseUrl}/api/chart?ticker=${encodeURIComponent("SYN:UNKNOWN")}&tf=D`);
+    expect(res.status).toBe(400);
+  });
+
+  it("S4: /api/market/ratios returns all 4 items even when one leg is missing", async () => {
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith(baseUrl)) return realFetch(input, init);
+      return Promise.reject(new Error("offline test"));
+    });
+    try {
+      seedFresh(db, "RU10Y", makeSeries("2026-01-01", 70, () => 15.2));
+      seedFresh(db, "RU02Y", makeSeries("2026-01-01", 70, () => 18.7));
+      seedFresh(db, "IMOEX", makeSeries("2026-01-01", 70, () => 2800));
+      seedFresh(db, "xauusd", makeSeries("2026-01-01", 70, () => 2650));
+      seedFresh(db, "USDRUB.CBR", makeSeries("2026-01-01", 70, () => 100));
+
+      const res = await fetch(`${baseUrl}/api/market/ratios`);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        items: Array<{ ticker: string; value: number | null; error?: string }>;
+      };
+      expect(body.items).toHaveLength(4);
+      const zcyc = body.items.find((i) => i.ticker === "SYN:ZCYC_10Y2Y");
+      expect(zcyc?.value).toBeCloseTo(-3.5, 5);
+      const xauBrent = body.items.find((i) => i.ticker === "SYN:XAU_BRENT");
+      expect(xauBrent?.value).toBeNull();
+      expect(xauBrent?.error).toBeDefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }, 20_000);
+
+  it("S5: negative price drawing allowed on SYN:ZCYC_10Y2Y and rejected on IMOEX", async () => {
+    const payload = (ticker: string) => ({
+      ticker,
+      tool_type: "trendline",
+      points: [
+        { time: "2026-01-10", price: -2.5 },
+        { time: "2026-02-10", price: -1.5 },
+      ],
+    });
+    const ok = await fetch(`${baseUrl}/api/chart/drawings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload("SYN:ZCYC_10Y2Y")),
+    });
+    expect(ok.status).toBe(201);
+
+    const bad = await fetch(`${baseUrl}/api/chart/drawings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload("IMOEX")),
+    });
+    expect(bad.status).toBe(400);
+  });
+});

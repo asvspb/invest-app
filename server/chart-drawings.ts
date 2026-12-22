@@ -14,6 +14,7 @@ import type { Express, Request, Response } from "express";
 import { getDb } from "./db";
 import { MAX_PROJECTION_DAYS } from "../src/shared/chart-drawings-projection";
 import { isSupportedTicker } from "./chart-feed";
+import { isSyntheticNegativeAllowed } from "../src/shared/synthetic-series";
 import { requireWriteAccess } from "./write-access";
 import {
   CHART_DRAWING_TOOLS,
@@ -49,7 +50,7 @@ export type DrawingValidation =
   | { ok: true; value: ChartDrawing }
   | { ok: false; status: 400; error: string };
 
-function parsePoints(raw: unknown): DrawingPoint[] | null {
+function parsePoints(raw: unknown, allowNegative = false): DrawingPoint[] | null {
   if (!Array.isArray(raw)) return null;
   const points: DrawingPoint[] = [];
   for (const item of raw) {
@@ -57,7 +58,8 @@ function parsePoints(raw: unknown): DrawingPoint[] | null {
     const { time, price } = item as { time?: unknown; price?: unknown };
     if (typeof time !== "string" || !ISO_DATE_RE.test(time)) return null;
     if (Number.isNaN(Date.parse(`${time}T00:00:00Z`))) return null;
-    if (typeof price !== "number" || !Number.isFinite(price) || price <= 0) return null;
+    if (typeof price !== "number" || !Number.isFinite(price)) return null;
+    if (!allowNegative && price <= 0) return null;
     points.push({ time, price });
   }
   return points;
@@ -89,7 +91,7 @@ export function validateNewDrawing(body: unknown): DrawingValidation {
   if (typeof tool_type !== "string" || !(CHART_DRAWING_TOOLS as readonly string[]).includes(tool_type)) {
     return { ok: false, status: 400, error: `tool_type must be one of: ${CHART_DRAWING_TOOLS.join(", ")}` };
   }
-  const points = parsePoints(rawPoints);
+  const points = parsePoints(rawPoints, isSyntheticNegativeAllowed(ticker));
   if (!points || points.length !== DRAWING_TOOL_POINTS[tool_type as ChartDrawingTool]) {
     return { ok: false, status: 400, error: `points must contain ${DRAWING_TOOL_POINTS[tool_type as ChartDrawingTool]} items` };
   }
@@ -109,13 +111,17 @@ export function validateNewDrawing(body: unknown): DrawingValidation {
 }
 
 /** Partial update: at least one of points / style_json, points keep the tool's arity. */
-export function validateDrawingPatch(tool: ChartDrawingTool, body: unknown): DrawingValidation {
+export function validateDrawingPatch(
+  tool: ChartDrawingTool,
+  body: unknown,
+  allowNegative = false,
+): DrawingValidation {
   if (typeof body !== "object" || body === null) return { ok: false, status: 400, error: "body required" };
   const { points: rawPoints, style_json } = body as Record<string, unknown>;
   if (rawPoints === undefined && style_json === undefined) {
     return { ok: false, status: 400, error: "nothing to update" };
   }
-  const points = rawPoints === undefined ? null : parsePoints(rawPoints);
+  const points = rawPoints === undefined ? null : parsePoints(rawPoints, allowNegative);
   if (rawPoints !== undefined && (!points || points.length !== DRAWING_TOOL_POINTS[tool])) {
     return { ok: false, status: 400, error: `points must contain ${DRAWING_TOOL_POINTS[tool]} items` };
   }
@@ -134,9 +140,9 @@ export function validateDrawingPatch(tool: ChartDrawingTool, body: unknown): Dra
 }
 
 /** Points from the stored JSON; a corrupted row yields an empty list instead of a 500. */
-function parsePointsJson(json: string): DrawingPoint[] {
+function parsePointsJson(json: string, allowNegative = false): DrawingPoint[] {
   try {
-    return parsePoints(JSON.parse(json)) ?? [];
+    return parsePoints(JSON.parse(json), allowNegative) ?? [];
   } catch (error) {
     console.error("Chart drawing points_json is corrupted:", (error as Error).message);
     return [];
@@ -148,7 +154,7 @@ function toDrawing(row: DrawingRow): ChartDrawing {
     id: row.id,
     ticker: row.ticker,
     tool_type: row.tool_type as ChartDrawingTool,
-    points: parsePointsJson(row.points_json),
+    points: parsePointsJson(row.points_json, isSyntheticNegativeAllowed(row.ticker)),
     style_json: row.style_json,
     scale_mode: row.scale_mode as "linear",
     created_at: row.created_at,
@@ -223,7 +229,11 @@ export function registerChartDrawingRoutes(app: Express, db?: Database.Database)
       res.status(404).json({ error: "drawing not found" });
       return;
     }
-    const result = validateDrawingPatch(existing.tool_type, req.body);
+    const result = validateDrawingPatch(
+      existing.tool_type,
+      req.body,
+      isSyntheticNegativeAllowed(existing.ticker),
+    );
     if (!result.ok) {
       rejectInvalid(res, result);
       return;
