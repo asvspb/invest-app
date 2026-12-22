@@ -15,6 +15,7 @@ export interface FitController {
 export function createFitController(
   getChart: () => IChartApi | null,
   getCandles: () => Array<{ date: string }> | null,
+  wrap?: (fn: () => void) => void,
 ): FitController {
   let fitRaf: number | null = null;
 
@@ -31,7 +32,10 @@ export function createFitController(
       const firstIdx = sc.timeToIndex(dates[0] as Time, true) ?? 0;
       const lastIdx = sc.timeToIndex(dates[dates.length - 1] as Time, true) ?? candles.length - 1;
       const range = computeFitLogicalRange(firstIdx, lastIdx, width, calendarStepDays(dates));
-      if (range) sc.setVisibleLogicalRange(range);
+      if (range) {
+        const applyRange = (): void => sc.setVisibleLogicalRange(range);
+        if (wrap) wrap(applyRange); else applyRange();
+      }
     };
     applyFit();
   }

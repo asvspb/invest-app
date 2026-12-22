@@ -82,8 +82,8 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   let tradeMarkers: ISeriesMarkersPluginApi<Time> | null = null;
   let futureAxis: FutureAxisController | null = null;
   let lastStyleEpoch: number | undefined = undefined;
-  const fitter = createFitController(() => chart, () => lastCandles);
   const viewSync = createChartViewSync();
+  const fitter = createFitController(() => chart, () => lastCandles, (fn) => viewSync.runMuted(fn));
   function mainSeries(): ChartSeries | null { return mainKind === "line" ? lineSeries : candleSeries; }
   function onCrosshairMove(param: MouseEventParams<Time>): void {
     const series = mainSeries();
@@ -157,8 +157,8 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     if (input.rsi !== null) kinds.push("rsi");
     // Панель rs работает в двух режимах: классическая пара или Mansfield (IMOEX).
     if (input.rs !== null || input.mansfield !== null) kinds.push("rs");
-    if (dataChanged || kindChanged) {
-      viewSync.runMuted(() => {
+    viewSync.runMuted(() => {
+      if (dataChanged || kindChanged) {
         if (mainKind === "line") {
           (series as ISeriesApi<"Line">).setData(input.candles.map((c) => ({ time: c.date as Time, value: c.close })));
         } else {
@@ -170,46 +170,42 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
           slot.loaded = false;
           slot.series.forEach((s, j) => { if (j > 0 || !kinds.includes(slot.kind)) s.setData([]); });
         }
-  
-        syncOverlays(chart!, overlaySlots, input.overlays, dataChanged);
         // Ось времени продолжается будущими месяцами/годами (whitespace-серия).
         futureAxis?.sync(input.candles.map((c) => c.date), input.tf);
-      });
-    }
-    ensureLower(kinds);
-    series.applyOptions({ priceFormat: mainPriceFormat(input.unit) });
-    syncOverlays(chart, overlaySlots, input.overlays, dataChanged);
-    const lowerData = { obv: null, obvICalc: input.obvICalc, obvFlowPct: input.obvFlowPct, rsi: input.rsi, rs: input.rs, mansfield: input.mansfield, rsMode: input.rsMode };
-    const paneState: LowerPaneState = { lastICalc, lastRsi };
-    for (const slot of lower) {
-      if (!kinds.includes(slot.kind)) continue;
-      // obv-icalc/rsi пересчитываются по ссылке результата (флаги меняют объект без смены свечей).
-      if (slot.kind === "rs" && slot.loaded && !dataChanged && !displayChanged) continue;
-      applyLowerPaneData(slot.kind, slot.series as ISeriesApi<"Line">[], lowerData, dataChanged || displayChanged, paneState, divMarkers.get(slot.kind));
-      const levels = slot.kind === "rs" ? rsPaneLevels(input.rsMode) : lowerPaneLevels(slot.kind, input.obvFlowPct);
-      const lineOwner = (slot.kind === "rs" ? slot.series[1] : slot.series[0]) as ISeriesApi<"Line"> | undefined;
-      if (lineOwner) {
-        const display = currentDisplay();
-        const showZones = slot.kind === "rsi" ? display.rsi.showZones : slot.kind === "obv-icalc" ? display.obv.showZones : slot.kind === "rs" ? display.rs.showZeroLine : true;
-        const zoneColor = slot.kind === "rsi" ? displayColor(display.rsi.lineColor, "--color-text-muted") : lowerPaneStyle(slot.kind, 2).color;
-        const zoneDash = slot.kind === "rsi" ? dashToLwcStyle(display.rsi.zoneLineStyle) : undefined;
-        slot.priceLines = syncPriceLinesStyled(lineOwner, slot.priceLines, levels, zoneColor, showZones, zoneDash);
       }
-      slot.loaded = true;
-    }
-    lastICalc = paneState.lastICalc;
-    lastRsi = paneState.lastRsi;
-    volume?.apply(input.volume, dataChanged || displayChanged);
-    stage2?.apply({ supertrend: input.supertrend, donchian: input.donchian, bb: input.bb, rvwap: input.rvwap }, dataChanged || displayChanged);
-    if (input.candles.length === 0) {
-      viewSync.setContext("", input.tf, []);
-    } else if (dataChanged && (!prevRange || seriesChanged)) {
-      viewSync.restoreOrFit(chart, input.ticker, input.tf, input.candles, () => fitter.fitWithMargin());
-    } else if (!seriesChanged && !kindChanged && prevRange) {
-      // TD-56: setData/setData([])/ensureLower при toggle индикаторов не должны сдвигать окно.
-      viewSync.runMuted(() => restoreVisibleRange(timeScale, prevRange));
-    }
-    if (input.candles.length > 0) viewSync.setContext(input.ticker ?? "", input.tf, input.candles);
+      ensureLower(kinds);
+      series.applyOptions({ priceFormat: mainPriceFormat(input.unit) });
+      syncOverlays(chart!, overlaySlots, input.overlays, dataChanged);
+      const lowerData = { obv: null, obvICalc: input.obvICalc, obvFlowPct: input.obvFlowPct, rsi: input.rsi, rs: input.rs, mansfield: input.mansfield, rsMode: input.rsMode };
+      const paneState: LowerPaneState = { lastICalc, lastRsi };
+      for (const slot of lower) {
+        if (!kinds.includes(slot.kind)) continue;
+        // obv-icalc/rsi пересчитываются по ссылке результата (флаги меняют объект без смены свечей).
+        if (slot.kind === "rs" && slot.loaded && !dataChanged && !displayChanged) continue;
+        applyLowerPaneData(slot.kind, slot.series as ISeriesApi<"Line">[], lowerData, dataChanged || displayChanged, paneState, divMarkers.get(slot.kind));
+        const levels = slot.kind === "rs" ? rsPaneLevels(input.rsMode) : lowerPaneLevels(slot.kind, input.obvFlowPct);
+        const lineOwner = (slot.kind === "rs" ? slot.series[1] : slot.series[0]) as ISeriesApi<"Line"> | undefined;
+        if (lineOwner) {
+          const display = currentDisplay();
+          const showZones = slot.kind === "rsi" ? display.rsi.showZones : slot.kind === "obv-icalc" ? display.obv.showZones : slot.kind === "rs" ? display.rs.showZeroLine : true;
+          const zoneColor = slot.kind === "rsi" ? displayColor(display.rsi.lineColor, "--color-text-muted") : lowerPaneStyle(slot.kind, 2).color;
+          const zoneDash = slot.kind === "rsi" ? dashToLwcStyle(display.rsi.zoneLineStyle) : undefined;
+          slot.priceLines = syncPriceLinesStyled(lineOwner, slot.priceLines, levels, zoneColor, showZones, zoneDash);
+        }
+        slot.loaded = true;
+      }
+      lastICalc = paneState.lastICalc;
+      lastRsi = paneState.lastRsi;
+      volume?.apply(input.volume, dataChanged || displayChanged);
+      stage2?.apply({ supertrend: input.supertrend, donchian: input.donchian, bb: input.bb, rvwap: input.rvwap }, dataChanged || displayChanged);
+      if (input.candles.length > 0 && dataChanged && (!prevRange || seriesChanged)) {
+        viewSync.restoreOrFit(chart!, input.ticker, input.tf, input.candles, () => fitter.fitWithMargin());
+      } else if (input.candles.length > 0 && !seriesChanged && !kindChanged && prevRange) {
+        // TD-56: setData/setData([])/ensureLower при toggle индикаторов не должны сдвигать окно.
+        restoreVisibleRange(timeScale, prevRange);
+      }
+    });
+    viewSync.setContext(input.ticker ?? "", input.tf, input.candles);
   }
   /** Точечное обновление последнего бара живой котировкой — без setData и сброса масштаба. */
   function updateLastBar(bar: LiveQuote): void {
@@ -251,7 +247,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     if (fallback < 0) return;
     viewSync.runMuted(() => scale.setVisibleLogicalRange({ from: Math.max(0, fallback - 30), to: fallback + 30 }));
   }
-  function fit(): void { fitter.fitWithMargin(); }
+  function fit(): void { viewSync.restoreOrFitCurrent(() => fitter.fitWithMargin()); }
   function resetPriceScale(): void { mainSeries()?.priceScale().applyOptions({ autoScale: true }); }
   function resetView(): void { viewSync.clearCurrent(); resetPriceScale(); viewSync.runMuted(() => fitter.fitWithMargin()); }
   /** Re-reads the CSS tokens: call on mount and on `theme:changed`. */

@@ -101,22 +101,15 @@ export function clearSavedRange(ticker: string, tf: ChartTimeframe): void {
   commit((map) => clearTickerRange(map, ticker, tf, Date.now()));
 }
 
-/* ---------- Глобальные слушатели (pagehide / visibilitychange / storage) ---------- */
+/* ---------- Глобальные слушатели (pagehide / visibilitychange) ---------- */
 
 function onPageHide(): void { flushPendingRange(); }
 function onVisibilityChange(): void {
   if (typeof document !== "undefined" && document.visibilityState === "hidden") flushPendingRange();
 }
-function onStorage(event: StorageEvent): void {
-  if (event.key !== CHART_VIEW_STORAGE_KEY) return;
-  // Входящее изменение соседней вкладки не трогает активный график (только кеш чтения).
-  parseChartViewState(event.newValue, null);
-}
-
 export function attachChartViewStorage(): void {
   if (listenerDepth++ > 0 || typeof window === "undefined") return;
   window.addEventListener("pagehide", onPageHide);
-  window.addEventListener("storage", onStorage);
   document.addEventListener("visibilitychange", onVisibilityChange);
 }
 
@@ -125,6 +118,5 @@ export function detachChartViewStorage(): void {
   listenerDepth -= 1;
   if (listenerDepth > 0 || typeof window === "undefined") return;
   window.removeEventListener("pagehide", onPageHide);
-  window.removeEventListener("storage", onStorage);
   document.removeEventListener("visibilitychange", onVisibilityChange);
 }

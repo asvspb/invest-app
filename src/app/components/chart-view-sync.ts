@@ -85,23 +85,30 @@ export interface ChartViewSync {
   runMuted<T>(fn: () => T): T;
   setContext(ticker: string, tf: ChartTimeframe, candles: readonly CandleDate[]): void;
   restoreOrFit(chart: IChartApi, ticker: string | undefined, tf: ChartTimeframe, candles: readonly CandleDate[], fallbackFit: () => void): void;
+  restoreOrFitCurrent(fallbackFit: () => void): void;
   clearCurrent(): void;
   dispose(chart: IChartApi | null): void;
 }
 export function createChartViewSync(): ChartViewSync {
   let depth = 0;
+  let programmaticFrame = false;
   let ctx: { ticker: string; tf: ChartTimeframe; candles: readonly CandleDate[] } | null = null;
   let attachedChart: IChartApi | null = null;
   let attachedEl: HTMLElement | null = null;
   const onRangeChange = (): void => {
-    if (depth > 0 || !ctx || ctx.candles.length < 2 || !attachedChart || !attachedEl) return;
+    if (depth > 0 || programmaticFrame || !ctx || ctx.candles.length < 2 || !attachedChart || !attachedEl) return;
     if (attachedEl.clientWidth === 0) return;
     const captured = captureTimeRange(attachedChart.timeScale(), ctx.candles);
     if (captured) scheduleTickerRange(ctx.ticker, ctx.tf, captured);
   };
   function runMuted<T>(fn: () => T): T {
     depth += 1;
-    try { return fn(); } finally { depth -= 1; }
+    programmaticFrame = true;
+    try { return fn(); } finally {
+      depth -= 1;
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => { programmaticFrame = false; });
+      else programmaticFrame = false;
+    }
   }
   function attach(chart: IChartApi, container: HTMLElement): void {
     attachedChart = chart;
@@ -122,6 +129,13 @@ export function createChartViewSync(): ChartViewSync {
       else fallbackFit();
     });
   }
+  function restoreOrFitCurrent(fallbackFit: () => void): void {
+    if (attachedChart && ctx && ctx.candles.length >= 2) {
+      restoreOrFit(attachedChart, ctx.ticker, ctx.tf, ctx.candles, fallbackFit);
+    } else {
+      runMuted(fallbackFit);
+    }
+  }
   function clearCurrent(): void {
     if (ctx) clearSavedRange(ctx.ticker, ctx.tf);
     else cancelPendingRange();
@@ -137,5 +151,5 @@ export function createChartViewSync(): ChartViewSync {
     detachChartViewStorage();
     ctx = null;
   }
-  return { attach, runMuted, setContext, restoreOrFit, clearCurrent, dispose };
+  return { attach, runMuted, setContext, restoreOrFit, restoreOrFitCurrent, clearCurrent, dispose };
 }

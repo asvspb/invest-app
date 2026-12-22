@@ -114,4 +114,41 @@ describe("chart-view-sync: контроллер и дебаунс", () => {
     expect(localStorage.getItem(CHART_VIEW_STORAGE_KEY)).toBeNull();
     sync.dispose(chart);
   });
+
+  it("restoreOrFitCurrent восстанавливает сохранённый диапазон без fallback (не пишет fit)", () => {
+    vi.useFakeTimers();
+    const store = makeStorage();
+    const initial = JSON.stringify({ version: 1, defaultTf: "D", byTicker: { IMOEX: { ranges: { D: { from: candle(2).date, to: candle(9).date } }, updatedAt: 1 } } });
+    store.setItem(CHART_VIEW_STORAGE_KEY, initial);
+    vi.stubGlobal("localStorage", store);
+    const scale = makeScale(candleDates);
+    const chart = { timeScale: () => scale } as unknown as IChartApi;
+    const container = { clientWidth: 1000 } as unknown as HTMLElement;
+    const sync = createChartViewSync();
+    sync.attach(chart, container);
+    sync.setContext("IMOEX", "D", candles);
+    let fallbackCalls = 0;
+    sync.restoreOrFitCurrent(() => { fallbackCalls += 1; scale.setLogical({ from: 1, to: 5 }); scale.emit(); });
+    expect(fallbackCalls).toBe(0);
+    expect(scale.getVisibleLogicalRange()).toEqual({ from: 7, to: 14 });
+    vi.advanceTimersByTime(500);
+    expect(localStorage.getItem(CHART_VIEW_STORAGE_KEY)).toBe(initial);
+    sync.dispose(chart);
+  });
+
+  it("restoreOrFitCurrent без контекста зовёт fallback внутри runMuted и не сохраняет fit", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("localStorage", makeStorage());
+    const scale = makeScale(candleDates);
+    const chart = { timeScale: () => scale } as unknown as IChartApi;
+    const container = { clientWidth: 1000 } as unknown as HTMLElement;
+    const sync = createChartViewSync();
+    sync.attach(chart, container);
+    let fallbackCalls = 0;
+    sync.restoreOrFitCurrent(() => { fallbackCalls += 1; scale.setLogical({ from: 1, to: 5 }); scale.emit(); });
+    expect(fallbackCalls).toBe(1);
+    vi.advanceTimersByTime(500);
+    expect(localStorage.getItem(CHART_VIEW_STORAGE_KEY)).toBeNull();
+    sync.dispose(chart);
+  });
 });
