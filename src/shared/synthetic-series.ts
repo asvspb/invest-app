@@ -176,11 +176,8 @@ function classifyRegime(
   return { regime: "extreme_high", label: "Экстремум ↑", note: spec.regimeNotes.high };
 }
 
-export function computeSyntheticStats(
-  spec: SyntheticSpec,
-  dailyPoints: DailyCandle[],
-): SyntheticStatsPayload {
-  const base = {
+function baseStats(spec: SyntheticSpec) {
+  return {
     ticker: spec.ticker,
     label: spec.label,
     shortLabel: spec.shortLabel,
@@ -190,23 +187,41 @@ export function computeSyntheticStats(
     precision: spec.precision,
     legs: [...spec.legs],
   };
+}
+
+function insufficientStats(
+  spec: SyntheticSpec,
+  partial: {
+    date: string;
+    value: number | null;
+    changeAbs: number | null;
+    changePct: number | null;
+    regimeLabel: string;
+    sampleCount: number;
+    windowYearsActual: number;
+  },
+): SyntheticStatsPayload {
+  return {
+    ...baseStats(spec),
+    ...partial,
+    percentile: null,
+    zScore: null,
+    regime: "insufficient",
+    regimeNote: "",
+    shortWindow: true,
+  };
+}
+
+export function computeSyntheticStats(
+  spec: SyntheticSpec,
+  dailyPoints: DailyCandle[],
+): SyntheticStatsPayload {
   const last = dailyPoints.at(-1);
   if (!last) {
-    return {
-      ...base,
-      date: "",
-      value: null,
-      changeAbs: null,
-      changePct: null,
-      percentile: null,
-      zScore: null,
-      regime: "insufficient",
-      regimeLabel: "Нет данных",
-      regimeNote: "",
-      sampleCount: 0,
-      windowYearsActual: 0,
-      shortWindow: true,
-    };
+    return insufficientStats(spec, {
+      date: "", value: null, changeAbs: null, changePct: null,
+      regimeLabel: "Нет данных", sampleCount: 0, windowYearsActual: 0,
+    });
   }
   const prev = dailyPoints.at(-2);
   const changeAbs = prev ? last.close - prev.close : null;
@@ -223,24 +238,12 @@ export function computeSyntheticStats(
   const sampleCount = win.length;
   const firstWinMs = win[0] ? Date.parse(`${win[0].date}T00:00:00Z`) : lastMs;
   const windowYearsActual = Number(((lastMs - firstWinMs) / MS_PER_YEAR).toFixed(1));
-  const shortWindow = sampleCount < SYNTHETIC_FULL_WINDOW_POINTS;
 
   if (sampleCount < SYNTHETIC_MIN_STATS_POINTS) {
-    return {
-      ...base,
-      date: last.date,
-      value: last.close,
-      changeAbs,
-      changePct,
-      percentile: null,
-      zScore: null,
-      regime: "insufficient",
-      regimeLabel: "Мало истории",
-      regimeNote: "",
-      sampleCount,
-      windowYearsActual,
-      shortWindow: true,
-    };
+    return insufficientStats(spec, {
+      date: last.date, value: last.close, changeAbs, changePct,
+      regimeLabel: "Мало истории", sampleCount, windowYearsActual,
+    });
   }
 
   const values = win.map((p) => p.close);
@@ -252,7 +255,7 @@ export function computeSyntheticStats(
   const cls = classifyRegime(spec, percentile);
 
   return {
-    ...base,
+    ...baseStats(spec),
     date: last.date,
     value: last.close,
     changeAbs,
@@ -264,6 +267,6 @@ export function computeSyntheticStats(
     regimeNote: cls.note,
     sampleCount,
     windowYearsActual,
-    shortWindow,
+    shortWindow: sampleCount < SYNTHETIC_FULL_WINDOW_POINTS,
   };
 }

@@ -86,30 +86,9 @@ export function registerChartRoutes(app: Express, db?: Database.Database): void 
     const provider = typeof req.query.provider === "string" ? req.query.provider : undefined;
     try {
       const refresh = req.query.refresh === "true";
-      if (isSyntheticTicker(ticker)) {
-        const series = await loadSyntheticChartSeries(database, ticker, { refresh });
-        const points = sliceForTimeframe(series.points, days, tf);
-        res.json({
-          ticker,
-          tf,
-          points,
-          cached: series.cached,
-          stale: series.stale,
-          revalidating: series.revalidating,
-          source: series.source,
-          lagDays: series.lagDays,
-          lastFetchedAt: series.lastFetchedAt,
-          seriesKind: series.seriesKind,
-          unit: series.unit,
-          splitAdjustments: series.splitAdjustments,
-          synthetic: series.synthetic,
-        });
-        return;
-      }
-      const series = await loadChartSeries(database, ticker, {
-        refresh,
-        provider,
-      });
+      const series = isSyntheticTicker(ticker)
+        ? await loadSyntheticChartSeries(database, ticker, { refresh })
+        : await loadChartSeries(database, ticker, { refresh, provider });
       const points = sliceForTimeframe(series.points, days, tf);
       res.json({
         ticker,
@@ -124,6 +103,7 @@ export function registerChartRoutes(app: Express, db?: Database.Database): void 
         seriesKind: series.seriesKind,
         unit: series.unit,
         splitAdjustments: series.splitAdjustments,
+        ...("synthetic" in series ? { synthetic: series.synthetic } : {}),
       });
     } catch (err) {
       console.error(`Chart ${ticker} failed:`, (err as Error).message);

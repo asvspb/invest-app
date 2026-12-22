@@ -102,13 +102,10 @@ export async function loadMarketRatiosSnapshot(
     uniqueLegs.map((leg) => loadChartSeries(db, leg, { refresh: options.refresh })),
   );
   const legMap = new Map<string, ChartFeedResult>();
-  const legErrors = new Map<string, string>();
   for (let i = 0; i < uniqueLegs.length; i += 1) {
     const leg = uniqueLegs[i];
     const outcome = settled[i];
-    if (!leg || !outcome) continue;
-    if (outcome.status === "fulfilled") legMap.set(leg, outcome.value);
-    else legErrors.set(leg, (outcome.reason as Error)?.message ?? "unavailable");
+    if (leg && outcome && outcome.status === "fulfilled") legMap.set(leg, outcome.value);
   }
 
   const items: MarketRatioItem[] = SYNTHETIC_SPECS.map((spec) => {
