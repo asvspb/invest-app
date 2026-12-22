@@ -25,17 +25,15 @@ import { applyLowerPaneData, restoreVisibleRange, seriesSignatureChanged, syncOv
 import { createVolumeHandle, currentDisplay, dashToLwcStyle, displayColor, lowerPaneLevels, lowerPaneStyle, lowerSeriesCount, rsPaneLevels, syncPriceLinesStyled, type VolumeHandle } from "./chart-pane-styles";
 import { createFutureAxis, type FutureAxisController } from "./chart-axis-future";
 import { createFitController } from "./chart-render-fit";
+import { createChartViewSync } from "./chart-view-sync";
 import { crosshairStateOf, type CrosshairState } from "./chart-render-crosshair";
 export type { CrosshairState } from "./chart-render-crosshair";
-
 const MAIN_STRETCH = 4, LOWER_STRETCH = 1;
-
 /** null points become whitespace (a gap), never a fake 0; a null pane is not shown. */
 export interface OverlayInput {
   key: OverlayKey; points: IndicatorPoint[];
   style?: OverlayThemeStyle;
 }
-
 export interface ChartRenderInput {
   candles: Array<{ date: string; open: number; high: number; low: number; close: number }>;
   overlays: OverlayInput[];
@@ -54,19 +52,18 @@ export interface ChartRenderInput {
   seriesKind: ChartSeriesKind;
   unit: ChartUnit;
   tf: ChartTimeframe;
+  /** Тикер, к которому относятся candles (loadedTicker, не опережает загрузку). */
+  ticker?: string;
   /** Счётчик изменений настроек отображения: инкремент заставляет apply*() обновить стили. */
   styleEpoch?: number;
 }
-
 interface LowerSlot {
   kind: LowerPaneKind;
   series: AnySeries[];
   paneIndex: number; loaded: boolean;
   priceLines: ReturnType<ISeriesApi<"Line">["createPriceLine"]>[];
 }
-
 export interface ChartRenderApi { chart: IChartApi; series: ChartSeries; }
-
 export function useChartRender(el: Ref<HTMLDivElement | null>) {
   const hoveredDate = ref<string | null>(null);
   const crosshair = ref<CrosshairState | null>(null);
@@ -86,16 +83,14 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   let futureAxis: FutureAxisController | null = null;
   let lastStyleEpoch: number | undefined = undefined;
   const fitter = createFitController(() => chart, () => lastCandles);
-
+  const viewSync = createChartViewSync();
   function mainSeries(): ChartSeries | null { return mainKind === "line" ? lineSeries : candleSeries; }
-
   function onCrosshairMove(param: MouseEventParams<Time>): void {
     const series = mainSeries();
     const hit = chart && series ? crosshairStateOf(param, chart, series, mainKind) : null;
     hoveredDate.value = hit?.date ?? null;
     crosshair.value = hit?.state ?? null;
   }
-
   /** Нижние панели включаются/выключаются на месте; сами панели создаются один раз. */
   function ensureLower(kinds: LowerPaneKind[]): void {
     if (!chart) return;
@@ -128,7 +123,6 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
       if (pane && pane.visible() !== isOn) pane.setVisible(isOn);
     }
   }
-
   function ensureMainSeries(kind: ChartSeriesKind): void {
     if (!chart || (kind === mainKind && mainSeries())) return;
     if (candleSeries) { chart.removeSeries(candleSeries); candleSeries = null; }
@@ -142,7 +136,6 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     const series = mainSeries();
     if (series) api.value = { chart, series };
   }
-
   function render(input: ChartRenderInput): void {
     if (!chart) return;
     const prevKind = mainKind;
@@ -165,28 +158,29 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     // Панель rs работает в двух режимах: классическая пара или Mansfield (IMOEX).
     if (input.rs !== null || input.mansfield !== null) kinds.push("rs");
     if (dataChanged || kindChanged) {
-      if (mainKind === "line") {
-        (series as ISeriesApi<"Line">).setData(input.candles.map((c) => ({ time: c.date as Time, value: c.close })));
-      } else {
-        (series as ISeriesApi<"Candlestick">).setData(input.candles.map((c) =>
-          ({ time: c.date as Time, open: c.open, high: c.high, low: c.low, close: c.close })));
-      }
-      // Даты предыдущего тикера не должны оставаться в скрытых сериях и оверлеях.
-      for (const slot of lower) {
-        slot.loaded = false;
-        slot.series.forEach((s, j) => { if (j > 0 || !kinds.includes(slot.kind)) s.setData([]); });
-      }
-
-      syncOverlays(chart, overlaySlots, input.overlays, dataChanged);
-      // Ось времени продолжается будущими месяцами/годами (whitespace-серия).
-      futureAxis?.sync(input.candles.map((c) => c.date), input.tf);
+      viewSync.runMuted(() => {
+        if (mainKind === "line") {
+          (series as ISeriesApi<"Line">).setData(input.candles.map((c) => ({ time: c.date as Time, value: c.close })));
+        } else {
+          (series as ISeriesApi<"Candlestick">).setData(input.candles.map((c) =>
+            ({ time: c.date as Time, open: c.open, high: c.high, low: c.low, close: c.close })));
+        }
+        // Даты предыдущего тикера не должны оставаться в скрытых сериях и оверлеях.
+        for (const slot of lower) {
+          slot.loaded = false;
+          slot.series.forEach((s, j) => { if (j > 0 || !kinds.includes(slot.kind)) s.setData([]); });
+        }
+  
+        syncOverlays(chart!, overlaySlots, input.overlays, dataChanged);
+        // Ось времени продолжается будущими месяцами/годами (whitespace-серия).
+        futureAxis?.sync(input.candles.map((c) => c.date), input.tf);
+      });
     }
     ensureLower(kinds);
     series.applyOptions({ priceFormat: mainPriceFormat(input.unit) });
     syncOverlays(chart, overlaySlots, input.overlays, dataChanged);
     const lowerData = { obv: null, obvICalc: input.obvICalc, obvFlowPct: input.obvFlowPct, rsi: input.rsi, rs: input.rs, mansfield: input.mansfield, rsMode: input.rsMode };
     const paneState: LowerPaneState = { lastICalc, lastRsi };
-
     for (const slot of lower) {
       if (!kinds.includes(slot.kind)) continue;
       // obv-icalc/rsi пересчитываются по ссылке результата (флаги меняют объект без смены свечей).
@@ -207,31 +201,35 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     lastRsi = paneState.lastRsi;
     volume?.apply(input.volume, dataChanged || displayChanged);
     stage2?.apply({ supertrend: input.supertrend, donchian: input.donchian, bb: input.bb, rvwap: input.rvwap }, dataChanged || displayChanged);
-    if (dataChanged && (!prevRange || seriesChanged)) {
-      fitter.fitWithMargin();
+    if (input.candles.length === 0) {
+      viewSync.setContext("", input.tf, []);
+    } else if (dataChanged && (!prevRange || seriesChanged)) {
+      viewSync.restoreOrFit(chart, input.ticker, input.tf, input.candles, () => fitter.fitWithMargin());
     } else if (!seriesChanged && !kindChanged && prevRange) {
       // TD-56: setData/setData([])/ensureLower при toggle индикаторов не должны сдвигать окно.
-      restoreVisibleRange(timeScale, prevRange);
+      viewSync.runMuted(() => restoreVisibleRange(timeScale, prevRange));
     }
+    if (input.candles.length > 0) viewSync.setContext(input.ticker ?? "", input.tf, input.candles);
   }
-
   /** Точечное обновление последнего бара живой котировкой — без setData и сброса масштаба. */
   function updateLastBar(bar: LiveQuote): void {
     const series = mainSeries();
     if (!series) return;
-    const scale = chart?.timeScale();
-    const prevRange = scale?.getVisibleLogicalRange() ?? null;
-    // Первый живой бар нового торгового дня: whitespace правее него снимается до update.
-    const axisGrew = futureAxis?.trimPast(bar.date) === true;
-    const point = { time: bar.date as Time, open: bar.open, high: bar.high, low: bar.low, close: bar.close };
-    if (mainKind === "line") (series as ISeriesApi<"Line">).update({ time: point.time, value: bar.close });
-    else (series as ISeriesApi<"Candlestick">).update(point);
-    if (axisGrew && scale && prevRange) restoreVisibleRange(scale, prevRange);
+    viewSync.runMuted(() => {
+      const scale = chart?.timeScale();
+      const prevRange = scale?.getVisibleLogicalRange() ?? null;
+      // Первый живой бар нового торгового дня: whitespace правее него снимается до update.
+      const axisGrew = futureAxis?.trimPast(bar.date) === true;
+      const point = { time: bar.date as Time, open: bar.open, high: bar.high, low: bar.low, close: bar.close };
+      if (mainKind === "line") (series as ISeriesApi<"Line">).update({ time: point.time, value: bar.close });
+      else (series as ISeriesApi<"Candlestick">).update(point);
+      if (axisGrew && scale && prevRange) restoreVisibleRange(scale, prevRange);
+    });
   }
-
   function mount(): void {
-    if (!el.value || chart) return;
-    chart = createChart(el.value, INITIAL_CHART_OPTIONS);
+    const container = el.value;
+    if (!container || chart) return;
+    chart = createChart(container, INITIAL_CHART_OPTIONS);
     candleSeries = chart.addSeries(CandlestickSeries, { borderVisible: false });
     tradeMarkers = createSeriesMarkers<Time>(candleSeries, []);
     chart.subscribeCrosshairMove(onCrosshairMove);
@@ -239,12 +237,11 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     volume = createVolumeHandle(chart);
     stage2 = createStage2Overlays(chart);
     futureAxis = createFutureAxis(chart);
+    viewSync.attach(chart, container);
     api.value = { chart, series: candleSeries };
   }
-
   /** Маркеры сделок Тестера (входы/выходы); маркеры OBV-iCalc живут на своей панели. */
   function setTradeMarkers(markers: SeriesMarker<Time>[]): void { tradeMarkers?.setMarkers(markers); }
-
   /** Центрирование на дате сделки (±30 баров). Индекс — у шкалы времени, не у главной серии. */
   function scrollToDate(isoDate: string, dates: string[]): void {
     if (!chart) return;
@@ -252,22 +249,20 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     const idx = scale.timeToIndex(isoDate as Time, true);
     const fallback = idx ?? dates.length - 1;
     if (fallback < 0) return;
-    scale.setVisibleLogicalRange({ from: Math.max(0, fallback - 30), to: fallback + 30 });
+    viewSync.runMuted(() => scale.setVisibleLogicalRange({ from: Math.max(0, fallback - 30), to: fallback + 30 }));
   }
-
   function fit(): void { fitter.fitWithMargin(); }
   function resetPriceScale(): void { mainSeries()?.priceScale().applyOptions({ autoScale: true }); }
-  function resetView(): void { resetPriceScale(); fit(); }
-
+  function resetView(): void { viewSync.clearCurrent(); resetPriceScale(); viewSync.runMuted(() => fitter.fitWithMargin()); }
   /** Re-reads the CSS tokens: call on mount and on `theme:changed`. */
   function applyTheme(): void {
     if (!chart) return;
     applyChartTheme(chart, candleSeries, lineSeries, overlaySlots.values(), lastCandleStyle, mainKind !== "line");
     for (const slot of lower) slot.series.forEach((s, j) => s.applyOptions(lowerPaneStyle(slot.kind, j)));
   }
-
   function dispose(): void {
     api.value = null;
+    viewSync.dispose(chart);
     if (chart) { chart.unsubscribeCrosshairMove(onCrosshairMove); chart.remove(); }
     chart = null;
     candleSeries = null;
@@ -280,14 +275,12 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     volume?.dispose();
     volume = null;
     tradeMarkers = null;
-    if (chart && stage2) { stage2.dispose(chart); stage2 = null; }
+    stage2 = null;
     fitter.cancel();
     lastCandles = null;
     lastICalc = null;
     lastRsi = null;
   }
-
   onUnmounted(dispose);
-
   return { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar, setTradeMarkers, scrollToDate };
 }

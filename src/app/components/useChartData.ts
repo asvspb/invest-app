@@ -15,6 +15,7 @@ import { fetchChart, loadImoexBenchmark, FETCH_TIMEOUT_MS, type ChartResponse } 
 import {
   CHART_SELECT_EVENT, isValidChartTicker, readStoredTicker, resolveInitialTicker, writeStoredTicker,
 } from "./chart-initial-ticker";
+import { getSavedTickerTf, saveTickerTf } from "./chart-view-storage";
 
 /** Пауза перед тихим повтором: провайдер был недоступен, данные могли устареть. */
 const STALE_RETRY_DELAY_MS = 20_000;
@@ -24,19 +25,11 @@ export const ERROR_TEXT = {
   rs: "не удалось загрузить второй индекс для панели относительной силы",
 } as const;
 
-const TF_KEY = "chart-tf";
-const VALID_TFS = new Set<string>(["D", "W", "M", "Y"]);
-
-function loadSavedTf(): ChartTimeframe {
-  try {
-    const v = localStorage.getItem(TF_KEY);
-    return v && VALID_TFS.has(v) ? (v as ChartTimeframe) : "D";
-  } catch { return "D"; }
-}
-
 export function useChartData() {
   const ticker = ref(resolveInitialTicker(readStoredTicker(), isValidChartTicker));
-  const tf = ref<ChartTimeframe>(loadSavedTf());
+  const tf = ref<ChartTimeframe>(getSavedTickerTf(ticker.value));
+  /** Тикер, к которому относятся текущие candles (не опережает загрузку). */
+  const loadedTicker = ref("");
   const provider = ref<string>((() => { try { return localStorage.getItem("chart-provider") || "auto"; } catch { return "auto"; } })());
   const candles = ref<Candle[]>([]);
   /** The other index of the RS pair (loaded only for IMOEX/RGBI). */
@@ -147,6 +140,7 @@ export function useChartData() {
       applyResponse(resp, seq); // фон не изменил бары — свечи не трогаем (без setData)
     } else if (isMain) {
       candles.value = points;
+      loadedTicker.value = name;
       applyResponse(resp, seq);
     } else if (seq === requestSeq) {
       peer.value = points;
@@ -195,36 +189,50 @@ export function useChartData() {
     return hasRsPane(ticker.value) ? relativeStrength(a, b) : [];
   });
 
-  watch([ticker, tf], ([t, frame], [prevTicker]) => {
-    writeStoredTicker(t);
-    try { localStorage.setItem(TF_KEY, frame); } catch { /* ignore */ }
+  function resetStreamState(): void {
     staleRetryDone = false;
-    if (staleRetryTimer) {
-      clearTimeout(staleRetryTimer);
-      staleRetryTimer = null;
-    }
+    if (staleRetryTimer) { clearTimeout(staleRetryTimer); staleRetryTimer = null; }
     clearRevalidateTimer();
-    if (t !== prevTicker) {
-      const cachedEntry = sessionCacheGet(`${t}|${frame}`);
-      if (cachedEntry) {
-        // Сессионный кеш: рисуем сразу, без кадра пустого экрана.
-        candles.value = cachedEntry.candles;
-        peer.value = cachedEntry.peer;
-        stale.value = cachedEntry.stale;
-        revalidating.value = true;
-        error.value = "";
-        rsError.value = "";
-      } else {
-        // Другой инструмент без кеша — старые свечи не показываем: иначе на
-        // графике остался бы ряд прежнего тикера, а подпись уже новая.
-        candles.value = [];
-        peer.value = [];
-        splitAdjustments.value = [];
-        revalidating.value = false;
-      }
+  }
+
+  /** Сессионный кеш (мгновенно) или пустой экран, затем одна загрузка (ticker, tf). */
+  function switchData(t: string, frame: ChartTimeframe): void {
+    resetStreamState();
+    const cachedEntry = sessionCacheGet(`${t}|${frame}`);
+    if (cachedEntry) {
+      // Сессионный кеш: рисуем сразу, без кадра пустого экрана.
+      candles.value = cachedEntry.candles;
+      peer.value = cachedEntry.peer;
+      stale.value = cachedEntry.stale;
+      revalidating.value = true;
+      error.value = "";
+      rsError.value = "";
+      loadedTicker.value = t;
+    } else {
+      // Другой инструмент без кеша — старые свечи не показываем.
+      candles.value = [];
+      peer.value = [];
+      splitAdjustments.value = [];
+      revalidating.value = false;
+      loadedTicker.value = "";
     }
     void refresh(false);
+  }
+
+  watch(ticker, (t) => {
+    writeStoredTicker(t);
+    const nextTf = getSavedTickerTf(t);
+    if (nextTf !== tf.value) tf.value = nextTf;
+    switchData(t, tf.value);
   });
+
+  /** Явный выбор ТФ владельцем: сохраняет tf тикера и defaultTf, ровно один запрос. */
+  function setTf(frame: ChartTimeframe): void {
+    if (frame === tf.value) return;
+    saveTickerTf(ticker.value, frame);
+    tf.value = frame;
+    switchData(ticker.value, frame);
+  }
   /** Cross-component deep link: another tab's chip asks the chart to open a ticker. */
   const onSelectTicker = (event: Event): void => {
     const detail = (event as CustomEvent<{ ticker?: unknown }>).detail;
@@ -256,7 +264,7 @@ export function useChartData() {
   }
 
   return {
-    ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, revalidating,
+    ticker, loadedTicker, tf, setTf, provider, candles, loading, error, rsError, source, cached, stale, revalidating,
     splitAdjustments,
     lagDays, seriesKind, unit, refresh, rsPoints, benchCandles, ensureBenchmark,
   };

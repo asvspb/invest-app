@@ -28,8 +28,7 @@ import { buildLegendIndicators, buildToasts, legendCandleOf, rsWindowsText as rs
 import { useChartSettings } from "./useChartSettings";
 import { resolveChartCandleColors } from "./chart-theme";
 import { getRvwapWindowForTf } from "@shared/chart-rvwap";
-
-const { ticker, tf, provider, candles, loading, error, rsError, source, cached, stale, revalidating, lagDays, seriesKind, unit, splitAdjustments, refresh, rsPoints, benchCandles, ensureBenchmark } = useChartData();
+const { ticker, loadedTicker, tf, setTf, provider, candles, loading, error, rsError, source, cached, stale, revalidating, lagDays, seriesKind, unit, splitAdjustments, refresh, rsPoints, benchCandles, ensureBenchmark } = useChartData();
 const isMoexShareNow = computed(() => /\.TQBR$/.test(ticker.value));
 const signalsOpen = ref(false);
 const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict } =
@@ -47,16 +46,13 @@ watch(() => [btConfig.value.useRsFilter, btOpen.value, isMoexShareNow.value] as 
 // Маркеры сделок: пересчитываются при изменении результата/тумблера.
 const tradeDates = computed(() => candles.value.map((c) => c.date));
 watch([btResult, btShowMarkers], ([result, show]) => { setTradeMarkers(show ? tradesToMarkers(result) : []); });
-
 const isFullscreen = ref(false), customError = ref("");
-
 const chartEl = ref<HTMLDivElement | null>(null);
 const { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar, setTradeMarkers, scrollToDate } = useChartRender(chartEl);
 const barDates = computed(() => candles.value.map((c) => c.date));
 const drawings = useChartDrawings({ api, el: chartEl, ticker, barDates, tf });
 const { tool, selectedId, selectedColor, selectedOpacity, selectedTool, draft } = drawings;
 useChartVerticalPan({ api, el: chartEl, tool });
-
 // TD-центр настроек: свечи/MA живут в settings (В1), рендер — resolveChartCandleColors.
 const { settings: chartSettings, updateSection } = useChartSettings();
 const styleEpoch = ref(0);
@@ -70,7 +66,6 @@ function updateCandleStyle(next: CandleStyle): void {
   });
 }
 function resetCandleStyle(): void { updateSection("candles", { upColor: null, downColor: null, wickUpColor: null, wickDownColor: null, palette: "auto" }); }
-
 const maStyles = computed<Record<MaKey, MaStyle>>(() => {
   const ma = chartSettings.value.ma;
   return {
@@ -83,7 +78,6 @@ function updateMaStyle(key: MaKey, patchStyle: Partial<MaStyle>): void {
   const current = maStyles.value[key];
   updateSection("ma", { [key]: { color: patchStyle.color ?? current.color, lineWidth: patchStyle.lineWidth ?? current.lineWidth } });
 }
-
 const overlays = computed((): Overlay[] => {
   const defs: Array<[boolean, OverlayKey, string, IndicatorPoint[]]> = [
     [flags.value.ema20, "ema20", "EMA 20", ema20.value],
@@ -93,7 +87,6 @@ const overlays = computed((): Overlay[] => {
   return defs.filter(([on]) => on).map(([, key, label, points]) =>
     ({ key, label, points, style: maStyles.value[key as MaKey] ?? { color: "var(--color-primary)", lineWidth: 2 as const } }));
 });
-
 const lastBarDate = computed(() => candles.value.at(-1)?.date ?? "");
 const isMoexShare = computed(() => isMoexShareNow.value || !hasRsPane(ticker.value));
 const obvShown = computed(() => flags.value.obv && obvICalc.value !== null);
@@ -101,8 +94,8 @@ const rsShown = computed(() => flags.value.rs && (flags.value.rsMode === "mansfi
 // Ленивая подгрузка IMOEX: только Mansfield-режим на акциях MOEX (RS или Сигналы открыты).
 watch(() => [flags.value.rs, flags.value.rsMode, signalsOpen.value, isMoexShare.value] as const,
   ([rs, mode, open, moex]) => { if (rs && mode === "mansfield" && moex) void ensureBenchmark(); }, { immediate: true });
-
 const chartInput = computed(() => ({
+  ticker: loadedTicker.value,
   candles: candles.value,
   overlays: overlays.value.map(({ key, points, style }) => ({ key, points, style })),
   candleStyle: candleStyle.value,
@@ -119,7 +112,6 @@ const chartInput = computed(() => ({
   tf: tf.value,
   styleEpoch: styleEpoch.value,
 }));
-
 const dateIndex = computed(() => new Map(candles.value.map((c, i) => [c.date, i])));
 const rsByDate = computed(() => new Map(rsPoints.value.map((p: RsPoint) => [p.date, p.value])));
 const activeIndex = computed((): number | null => {
@@ -127,10 +119,8 @@ const activeIndex = computed((): number | null => {
   if (last < 0) return null;
   return (hoveredDate.value && dateIndex.value.get(hoveredDate.value)) || last;
 });
-
 /** Инкремент на `theme:changed`: цвета индикаторов в легенде идут из токенов. */
 const themeTick = ref(0);
-
 const legendIndicators = computed((): LegendIndicator[] => {
   void themeTick.value;
   const index = activeIndex.value;
@@ -151,14 +141,10 @@ const legendIndicators = computed((): LegendIndicator[] => {
     mrsPct: mansfield.value[index]?.mansfieldPct ?? null, showMrs: rsShown.value && flags.value.rsMode === "mansfield",
   });
 });
-
 const rsWindowsText = computed((): string => (rsShown.value ? rsWindowsTextOf(rsPoints.value) : ""));
 const legendCandle = computed(() => legendCandleOf(candles.value, activeIndex.value));
-
 interface Toast { id: string; text: string; error: boolean }
-
 function showAxis(toggleId: string): void { patch({ [toggleId]: !flags.value[toggleId as keyof typeof flags.value] }); } // toggle = имя флага
-
 const toasts = computed((): Toast[] => buildToasts({
   tool: tool.value, arity: tool.value ? DRAWING_TOOL_POINTS[tool.value] : undefined,
   draftCount: draft.value.length, selected: selectedId.value !== null,
@@ -166,20 +152,15 @@ const toasts = computed((): Toast[] => buildToasts({
   rsPeerName: rsPeer(ticker.value), rsWindows: rsWindowsText.value,
   customError: customError.value, error: error.value, rsError: rsError.value, drawingError: drawings.error.value,
 }));
-
 /** Mount + `theme:changed`: chart and drawing colours come from tokens. */
 function applyAllTheme(): void { applyTheme(); drawings.applyDrawingTheme(); themeTick.value++; }
-
 const tabActive = ref(false); // активная вкладка «График» = авто-пуллинг котировок
-
 function onTabChanged(event: Event): void {
   const active = (event as CustomEvent<{ tab: string }>).detail?.tab === "chart";
   tabActive.value = active;
   if (active) afterLayout();
 }
-
 function afterLayout(): void { requestAnimationFrame(() => { fit(); drawings.requestRedraw(); }); }
-
 /** Приоритет Escape: панель Сигналов/поповер → рисунки → fullscreen. */
 /** Приоритет Escape: поповер (сам) → шторка Тестера → Сигналы → fullscreen. */
 function onFullscreenEscape(event: KeyboardEvent): void {
@@ -188,14 +169,12 @@ function onFullscreenEscape(event: KeyboardEvent): void {
   if (settingsOpen.value) { settingsOpen.value = false; return; }
   if (signalsOpen.value) { signalsOpen.value = false; return; } else if (isFullscreen.value && !document.querySelector(".tv-popover")) isFullscreen.value = false;
 }
-
 /** Настройка свечей не относится к линейным рядам (доходности, курсы). */
 function onCanvasDoubleClick(event: MouseEvent): void {
   const paneH = api.value?.chart.panes()[0]?.getHeight() ?? 0;
   const top = chartEl.value?.getBoundingClientRect().top ?? 0;
   if (seriesKind.value === "ohlc" && paneH > 0 && event.clientY - top <= paneH) openSettings("candles");
 }
-
 const { nextPollAt, lane: quoteLane, barUpdatedAt } = useChartQuotes({
   ticker,
   peer: computed(() => (hasRsPane(ticker.value) ? rsPeer(ticker.value) : "")),
@@ -208,7 +187,6 @@ const { nextPollAt, lane: quoteLane, barUpdatedAt } = useChartQuotes({
     if (name === ticker.value) updateLastBar(quote);
   },
 });
-
 onMounted(() => {
   tabActive.value = document.querySelector(".tab-panel.active")?.dataset.tab === "chart";
   mount();
@@ -218,13 +196,11 @@ onMounted(() => {
   document.addEventListener("tab:changed", onTabChanged);
   window.addEventListener("keydown", onFullscreenEscape);
 });
-
 onUnmounted(() => {
   document.removeEventListener("theme:changed", applyAllTheme);
   document.removeEventListener("tab:changed", onTabChanged);
   window.removeEventListener("keydown", onFullscreenEscape);
 });
-
 watch(isFullscreen, afterLayout);
 watch([ticker, tf], resetPriceScale);
 // Тема — после render: панели OBV/RSI создаются внутри и нужно красить новые серии.
@@ -233,10 +209,9 @@ watch(chartInput, (input) => {
   applyTheme();
 });
 </script>
-
 <template>
   <div class="tv-shell" :class="{ 'tv-fullscreen': isFullscreen }">
-    <ChartToolbar v-model:ticker="ticker" v-model:tf="tf" v-model:provider="provider"
+    <ChartToolbar v-model:ticker="ticker" :tf="tf" @update:tf="setTf" v-model:provider="provider"
       v-model:series-kind="seriesKind"
       v-model:signals-open="signalsOpen" v-model:backtest-open="btOpen" :show-trade-markers="btShowMarkers"
       :flags="flags" :verdict="signalVerdict"
