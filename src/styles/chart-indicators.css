@@ -86,3 +86,30 @@
 .tv-syn-high { color: var(--color-warning); border-color: color-mix(in srgb, var(--color-warning) 45%, transparent); }
 .tv-syn-extreme { color: var(--color-danger); border-color: color-mix(in srgb, var(--color-danger) 45%, transparent); }
 .tv-syn-muted { color: var(--color-text-muted); }
+
+/* ── Расширенный поповер памятки SYN:* (SyntheticGuideBody) ────────── */
+
+/* Широкий скроллируемый поповер: на 390px 10px (left legend) + 366px < 390px. */
+.tv-info-popover.tv-info-popover--wide {
+  width: min(540px, calc(100vw - 24px));
+  max-height: min(65vh, 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.syn-guide { font-size: 0.8rem; line-height: 1.45; color: var(--color-text-primary); }
+.syn-guide-summary { margin: 0.45rem 0 0.3rem; color: var(--color-text-secondary); }
+.syn-guide-meta { display: flex; flex-direction: column; gap: 0.1rem; margin-bottom: 0.4rem;
+  font-size: 0.72rem; color: var(--color-text-muted); }
+.syn-guide-section { margin-top: 0.5rem; }
+.syn-guide-dir { font-weight: 600; margin-bottom: 0.15rem; }
+.syn-guide-list { margin: 0; padding-left: 1.1rem; }
+.syn-guide-list li { margin-bottom: 0.2rem; }
+.syn-guide-list strong { color: var(--color-text-primary); }
+.syn-guide-caveat { margin: 0.5rem 0 0; padding: 0.35rem 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 45%, transparent);
+  border-left: 3px solid var(--color-warning);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-warning) 8%, transparent);
+  color: var(--color-text-secondary); }
+.syn-guide-foot { margin: 0.5rem 0 0; font-size: 0.7rem; color: var(--color-text-muted); }

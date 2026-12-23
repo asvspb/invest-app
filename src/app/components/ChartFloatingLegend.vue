@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { formatDecimal } from "@shared/format";
 import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
-import { formatChartUnitValue, type SyntheticStatsPayload } from "@shared/synthetic-series";
+import { formatChartUnitValue, getSyntheticSpec, type SyntheticStatsPayload } from "@shared/synthetic-series";
+import { getSyntheticGuide } from "@shared/synthetic-guide";
 import { instrumentInfo } from "./chart-instrument-info";
+import SyntheticGuideBody from "./SyntheticGuideBody.vue";
 import ChartSyntheticBadge from "./ChartSyntheticBadge.vue";
 import { splitBadgeText, splitBadgeTooltip, type SplitAdjustEvent } from "@shared/chart-split-adjust";
 
@@ -104,7 +106,15 @@ const lineCloseText = computed((): string => {
 const emit = defineEmits<{ openSettings: [] }>();
 const infoOpen = ref(false);
 const info = computed(() => instrumentInfo(props.ticker));
+const syntheticGuide = computed(() => getSyntheticGuide(props.ticker));
+const syntheticSpec = computed(() => getSyntheticSpec(props.ticker));
 watch(() => props.ticker, () => { infoOpen.value = false; });
+
+function onKeydown(e: KeyboardEvent): void {
+  if (infoOpen.value && e.key === "Escape") infoOpen.value = false;
+}
+onMounted(() => { window.addEventListener("keydown", onKeydown); });
+onUnmounted(() => { window.removeEventListener("keydown", onKeydown); });
 
 /** TD-61: бейдж «⇒ /k» и его tooltip — текст из констант модуля chart-split-adjust. */
 const splitBadge = computed(() => splitBadgeText(props.splitAdjustments ?? []));
@@ -151,13 +161,18 @@ const splitTooltip = computed(() => splitBadgeTooltip(props.splitAdjustments ?? 
     </div>
     <!-- Вне плашек: у плашек backdrop-filter создаёт свой stacking-контекст,
          и поповер изнутри плашки перекрывался следующей плашкой индикаторов. -->
-    <div v-if="infoOpen" class="tv-info-popover" data-testid="chart-instrument-info">
+    <div v-if="infoOpen" class="tv-info-popover" :class="{ 'tv-info-popover--wide': Boolean(syntheticGuide) }"
+      data-testid="chart-instrument-info" @wheel.stop>
       <div class="tv-info-head">
         <strong>{{ info.title }}</strong>
         <button type="button" class="tv-info-close" aria-label="Закрыть описание"
           @click="infoOpen = false">×</button>
       </div>
-      <p>{{ info.description }}</p>
+      <SyntheticGuideBody v-if="syntheticGuide" :guide="syntheticGuide"
+        :formula-text="syntheticSpec?.formulaText" :legs="syntheticSpec?.legs"
+        :unit-hint="syntheticSpec?.unitHint" />
+      <p v-else>{{ info.description }}</p>
+      <p v-if="syntheticGuide" class="syn-guide-foot">Дневные значения вычисляются на лету без записи в историю.</p>
     </div>
   </div>
 </template>

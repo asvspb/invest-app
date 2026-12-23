@@ -206,3 +206,20 @@
 @media (max-width: 640px) {
   .market-ratio-formula { display: none; }
 }
+
+/* Памятка «как читать ↑ / ↓ / →» в карточке «Макро-рацио» (SyntheticGuideBody) */
+.market-ratio-head { display: flex; align-items: center; justify-content: space-between; gap: 0.45rem; }
+.market-ratio-help { flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%;
+  border: 1px solid var(--color-border); background: transparent; color: var(--color-text-muted);
+  font-size: 0.78rem; cursor: pointer; line-height: 1; padding: 0; }
+.market-ratio-help:hover { color: var(--color-text-primary); border-color: var(--color-text-muted); }
+.market-ratio-help[aria-expanded="true"] { color: var(--color-primary);
+  border-color: var(--color-primary); background: var(--color-surface-subtle); }
+.market-ratio-guide-row td { padding: 0.55rem 0.75rem; background: var(--color-surface-subtle); white-space: normal; }
+.market-ratio-guide-box { max-width: 78ch; }
+.market-ratio-guide-head { display: flex; align-items: center; justify-content: space-between; gap: 0.45rem;
+  margin-bottom: 0.2rem; }
+.market-ratio-guide-head strong { color: var(--color-text-primary); }
+.market-ratio-guide-close { background: transparent; border: none; color: var(--color-text-muted);
+  cursor: pointer; font-size: 1rem; line-height: 1; padding: 0.1rem; }
+.market-ratio-guide-close:hover { color: var(--color-text-primary); }

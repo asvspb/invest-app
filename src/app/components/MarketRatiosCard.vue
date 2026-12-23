@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from "vue";
 import { formatChartUnitValue, type SyntheticStatsPayload } from "@shared/synthetic-series";
+import { getSyntheticGuide } from "@shared/synthetic-guide";
 import { openChartTicker } from "./chart-initial-ticker";
 import SkeletonBlock from "./ui/SkeletonBlock.vue";
+import SyntheticGuideBody from "./SyntheticGuideBody.vue";
 
 interface MarketRatioRow extends SyntheticStatsPayload {
   stale: boolean;
@@ -58,11 +60,21 @@ function openRow(row: MarketRatioRow): void {
   openChartTicker(row.ticker);
 }
 
+/** Аккордеон памятки «как читать ↑ / ↓ / →»; открыт максимум один тикер. */
+const openGuide = ref<string | null>(null);
+function toggleGuide(ticker: string): void {
+  openGuide.value = openGuide.value === ticker ? null : ticker;
+}
+
 async function load(force = false): Promise<void> {
   controller?.abort();
   const ctl = new AbortController();
   controller = ctl;
-  const timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ctl.abort();
+  }, FETCH_TIMEOUT_MS);
   loading.value = true;
   loadError.value = "";
   try {
@@ -70,11 +82,16 @@ async function load(force = false): Promise<void> {
     const resp = await fetch(`/api/market/ratios${suffix}`, { signal: ctl.signal });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const body = (await resp.json()) as { asOf?: string; items?: MarketRatioRow[] };
+    if (controller !== ctl) return;
     items.value = body.items ?? [];
     asOf.value = body.asOf ? body.asOf.slice(0, 10) : "";
   } catch (err) {
+    if (controller !== ctl) return;
     const e = err as Error;
-    if (e.name !== "AbortError") {
+    if (timedOut) {
+      loadError.value = `превышено время ожидания макро-рацио (${FETCH_TIMEOUT_MS / 1000} с)`;
+      console.error("Market ratios load timed out");
+    } else if (e.name !== "AbortError") {
       loadError.value = `не удалось загрузить макро-рацио (${e.message})`;
       console.error("Market ratios load failed:", e.message);
     }
@@ -114,26 +131,62 @@ watch(() => props.refreshTick, () => { void load(true); });
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in items" :key="row.ticker" class="market-ratio-row"
-            :title="rowTitle(row)" tabindex="0" @click="openRow(row)"
-            @keydown.enter="openRow(row)">
-            <td>
-              <span class="market-ratio-name">{{ row.shortLabel }}</span>
-              <span class="market-ratio-formula mono">{{ row.formulaText }}</span>
-            </td>
-            <td class="num">
-              <template v-if="row.value !== null">
-                {{ formatValue(row) }}
-                <span v-if="row.date" class="market-ratio-date">{{ row.date.slice(5) }}</span>
-              </template>
-              <span v-else class="data-empty">нет данных</span>
-            </td>
-            <td class="num">{{ formatPct(row.percentile) }}</td>
-            <td class="num">{{ formatZScore(row.zScore) }}</td>
-            <td>
-              <span class="ratio-badge" :class="badgeClass(row)">{{ row.regimeLabel }}</span>
-            </td>
-          </tr>
+          <template v-for="row in items" :key="row.ticker">
+            <tr class="market-ratio-row"
+              :title="rowTitle(row)" tabindex="0" @click="openRow(row)"
+              @keydown.enter="openRow(row)">
+              <td>
+                <span class="market-ratio-head">
+                  <span>
+                    <span class="market-ratio-name">{{ row.shortLabel }}</span>
+                    <span class="market-ratio-formula mono">{{ row.formulaText }}</span>
+                  </span>
+                  <button
+                    v-if="getSyntheticGuide(row.ticker)"
+                    type="button"
+                    class="market-ratio-help"
+                    :aria-expanded="openGuide === row.ticker"
+                    :aria-label="`Как читать ${row.shortLabel}`"
+                    title="Как читать движения ↑ / ↓ / →"
+                    @click.stop="toggleGuide(row.ticker)"
+                    @keydown.enter.stop
+                    @keydown.space.stop
+                  >?</button>
+                </span>
+              </td>
+              <td class="num">
+                <template v-if="row.value !== null">
+                  {{ formatValue(row) }}
+                  <span v-if="row.date" class="market-ratio-date">{{ row.date.slice(5) }}</span>
+                </template>
+                <span v-else class="data-empty">нет данных</span>
+              </td>
+              <td class="num">{{ formatPct(row.percentile) }}</td>
+              <td class="num">{{ formatZScore(row.zScore) }}</td>
+              <td>
+                <span class="ratio-badge" :class="badgeClass(row)">{{ row.regimeLabel }}</span>
+              </td>
+            </tr>
+            <tr v-if="openGuide === row.ticker && getSyntheticGuide(row.ticker)"
+              class="market-ratio-guide-row"
+              data-testid="market-ratio-guide">
+              <td colspan="5">
+                <div class="market-ratio-guide-box">
+                  <div class="market-ratio-guide-head">
+                    <strong>Как читать: {{ row.shortLabel }}</strong>
+                    <button type="button" class="market-ratio-guide-close"
+                      aria-label="Свернуть памятку" @click="openGuide = null">×</button>
+                  </div>
+                  <SyntheticGuideBody
+                    :guide="getSyntheticGuide(row.ticker)!"
+                    :formula-text="row.formulaText"
+                    :legs="row.legs"
+                    :unit-hint="row.unitHint"
+                  />
+                </div>
+              </td>
+            </tr>
+          </template>
         </tbody>
       </table>
     </div>
