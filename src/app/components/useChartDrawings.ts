@@ -18,7 +18,7 @@ import { createDrawingAutoScroll } from "./chart-drag-autoscroll";
 import { buildDrawingCreateStyleJson } from "@shared/chart-settings-migrate";
 import { useChartSettings } from "./useChartSettings";
 import {
-  ERROR_TEXT, applyDrawingColors, createDrawing, deleteDrawing,
+  ERROR_TEXT, allowNegativePrice, applyDrawingColors, createDrawing, deleteDrawing,
   fetchDrawings, inMainPlot, localPoint, patchDrawing, plotBounds, pointFromEvent,
 } from "./chart-drawing-helpers";
 import type { ChartRenderApi } from "./useChartRender";
@@ -47,7 +47,7 @@ export function useChartDrawings({ api, el, ticker, barDates, tf }: DrawingCompo
   const readDrawingColors = (): void => applyDrawingColors(primitive);
 
   function pointAt(x: number, y: number): DrawingPoint | null {
-    return pointFromEvent(api.value, { x, y }, barDates.value, tf.value);
+    return pointFromEvent(api.value, { x, y }, barDates.value, tf.value, allowNegativePrice(ticker.value));
   }
 
   function toPoint(event: PointerEvent): DrawingPoint | null {
@@ -250,7 +250,7 @@ export function useChartDrawings({ api, el, ticker, barDates, tf }: DrawingCompo
 
   function syncPrimitive(): void {
     primitive.selectedId = selectedId.value;
-    primitive.setShapes(shapes.value);
+    primitive.setShapes(shapes.value, allowNegativePrice(ticker.value));
   }
 
   watch(shapes, syncPrimitive);

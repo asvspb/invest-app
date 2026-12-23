@@ -5,6 +5,7 @@
 
 import { type ChartDrawing, type ChartDrawingTool, type DrawingPoint } from "@shared/chart-geometry";
 import { barWidthPx, projectFutureDate, snapDateToBars } from "@shared/chart-drawings-projection";
+import { isSyntheticNegativeAllowed } from "@shared/synthetic-series";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
 import { apiFetchRaw, type ApiResponse } from "../api-client";
 import { readToken } from "./chart-theme";
@@ -17,8 +18,11 @@ export const ERROR_TEXT = {
   load: "не удалось загрузить разметку",
   save: "не удалось сохранить разметку — нужен доступ на запись",
   /** Клик при активном инструменте за пределами цен (ниже нуля, шкала, панели RS/OBV). */
-  place: "точка не поставлена: кликайте в основном поле графика, выше нулевой линии",
+  place: "точка не поставлена: кликайте в основном поле графика (для ценовых рядов — выше нуля)",
 } as const;
+
+/** SSOT-флаг отрицательных цен: синтетические спреды (SYN:ZCYC_10Y2Y) допускают price <= 0. */
+export const allowNegativePrice = isSyntheticNegativeAllowed;
 
 const TOKENS = { line: "--color-fetch", handle: "--color-warning", text: "--color-text-muted" };
 export const FILL_ALPHA = 0.12;
@@ -80,10 +84,11 @@ export function pointFromEvent(
   point: LocalPoint,
   barDates: readonly string[],
   tf: ChartTimeframe,
+  allowNegative = false,
 ): DrawingPoint | null {
   if (!api || barDates.length === 0) return null;
   const price = api.series.coordinateToPrice(point.y);
-  if (price === null || price <= 0) return null;
+  if (price === null || !Number.isFinite(price) || (!allowNegative && price <= 0)) return null;
   const scale = api.chart.timeScale();
   const lastDate = barDates[barDates.length - 1] as string;
   const resolved = extractIsoTime(scale.coordinateToTime(point.x) ?? undefined);
