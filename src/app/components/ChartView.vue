@@ -115,6 +115,7 @@ const chartInput = computed(() => ({
   rvwap: rvwap.value,
   macroPanes: macroPanes.value,
   rsPeerLabel: rsPeer(ticker.value),
+  zcycSlopeInvert: flags.value.zcycSlopeInvert,
   seriesKind: seriesKind.value,
   unit: unit.value,
   tf: tf.value,
@@ -154,6 +155,7 @@ const legendIndicators = computed((): LegendIndicator[] => {
     bbPoint: bb.value[index] ?? null, showBb: flags.value.bb,
     mrsPct: mansfield.value[index]?.mansfieldPct ?? null, showMrs: rsShown.value && flags.value.rsMode === "mansfield",
     macroPoints: macroByFlag.value, activeMacroFlags: activeMacroFlags.value,
+    zcycSlopeInvert: flags.value.zcycSlopeInvert,
     unit: unit.value,
     pricePrecision: synthetic.value?.precision ?? (unit.value === "г" ? 3 : 2),
   });

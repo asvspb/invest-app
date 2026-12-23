@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import type { Candle } from "../indicators";
 import { alignKsExpectHistogram, computeKsExpectHistogramDaily, HIST_ZERO_EPS, type KsExpectHistPoint } from "../ks-expect-indicator";
-import { isMacroPaneKind, MACRO_PANE_BY_FLAG, MACRO_PANE_BY_KIND, MACRO_PANE_SPECS } from "../macro-hist-specs";
+import { isMacroPaneKind, MACRO_INVERT_SUFFIX, MACRO_PANE_BY_FLAG, MACRO_PANE_BY_KIND, MACRO_PANE_SPECS, macroPaneLabel } from "../macro-hist-specs";
 
 function dailyCloses(dates: string[], close: number | number[]): Candle[] {
   return dates.map((date, i) => ({ date, open: 0, high: 0, low: 0, close: Array.isArray(close) ? close[i]! : close }));
@@ -165,11 +165,38 @@ describe("ks-expect-indicator: обобщение макро-панелей (K10
     expect(keyRate?.ticker).toBe("KEYRATE");
     expect(keyRate?.valueUnit).toBe("%");
     expect(keyRate?.histUnit).toBe("п.п.");
+    expect(keyRate?.invertible).toBeFalsy();
+    expect(MACRO_PANE_BY_FLAG.get("ksExpect")?.invertible).toBeFalsy();
+    expect(MACRO_PANE_BY_FLAG.get("zcycSlope")?.invertible).toBe(true);
     for (const spec of MACRO_PANE_SPECS) {
       expect(spec.interpretation).toHaveLength(5);
       expect(MACRO_PANE_BY_KIND.get(spec.paneKind)?.flag).toBe(spec.flag);
       expect(isMacroPaneKind(spec.paneKind)).toBe(true);
     }
     expect(isMacroPaneKind("rsi")).toBe(false);
+  });
+
+  it("K12 инверсия zcycSlope (close → −close до SMA200): value/ma200/hist меняют знак согласованно", () => {
+    // Базовый ряд (2Y−10Y-семантика): value = 0.8, SMA = −0.2 → hist = +1.0.
+    const base = computeKsExpectHistogramDaily(dailyCloses(["2026-01-01", "2026-01-02"], [-1.2, 0.8]), 2);
+    expect(base[1]!.value).toBe(0.8);
+    expect(base[1]!.ma200).toBeCloseTo(-0.2, 12);
+    expect(base[1]!.hist).toBeCloseTo(1.0, 12);
+    // Инвертированный ряд (close → −close ДО вычисления SMA): value = −0.8, SMA = +0.2 → hist = −1.0.
+    const inverted = computeKsExpectHistogramDaily(dailyCloses(["2026-01-01", "2026-01-02"], [1.2, -0.8]), 2);
+    expect(inverted[1]!.value).toBe(-0.8);
+    expect(inverted[1]!.ma200).toBeCloseTo(0.2, 12);
+    expect(inverted[1]!.hist).toBeCloseTo(-1.0, 12);
+    // Согласованность знака по всем трём полям (инверсия = точное отражение, до SMA200).
+    expect(inverted[1]!.value).toBe(-base[1]!.value!);
+    expect(inverted[1]!.ma200).toBeCloseTo(-base[1]!.ma200!, 15);
+    expect(inverted[1]!.hist).toBeCloseTo(-base[1]!.hist!, 12);
+  });
+
+  it("K13 маркер инверсии: суффикс « (инв.)» только при включённом флаге", () => {
+    const label = "Наклон КБД 10Y−2Y (к MA200)";
+    expect(macroPaneLabel(label, false)).toBe(label);
+    expect(macroPaneLabel(label, true)).toBe(`${label}${MACRO_INVERT_SUFFIX}`);
+    expect(MACRO_INVERT_SUFFIX).toBe(" (инв.)");
   });
 });

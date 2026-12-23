@@ -41,6 +41,8 @@ export interface ChartIndicatorFlags {
   keyRate: boolean;
   /** Панель «Наклон КБД 10Y−2Y (к MA200)»: SYN:ZCYC_10Y2Y минус SMA 200. */
   zcycSlope: boolean;
+  /** Инверсия zcycSlope (close → −close до SMA200): эквивалент 2Y−10Y, укручение = плюс. */
+  zcycSlopeInvert: boolean;
   rvwapWindow: RvwapWindowPreset;
   /** Панель RS: Mansfield % (вокруг 0) или классический RS + SMA 50. */
   rsMode: "mansfield" | "classic";
@@ -52,7 +54,7 @@ export const DEFAULT_FLAGS: ChartIndicatorFlags = {
   volume: true, obv: false, rsi: false, atr: true, rs: true,
   obvFlowPct: false, obvClassic: false, obvVolCap: true, obvInvert: false,
   supertrend: false, donchian: false, bb: false,
-  rvwap: false, rvwapWindow: 63, ksExpect: false, keyRate: false, zcycSlope: false, rsMode: "mansfield",
+  rvwap: false, rvwapWindow: 63, ksExpect: false, keyRate: false, zcycSlope: false, zcycSlopeInvert: false, rsMode: "mansfield",
 };
 
 const STORAGE_KEY = "invest.chart.indicators.v1";

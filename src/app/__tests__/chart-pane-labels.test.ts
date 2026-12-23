@@ -14,4 +14,12 @@ describe("paneLabelText: подписи нижних панелей", () => {
     expect(paneLabelText("obv-icalc", "IMOEX")).toBe("Pro Clean OBV");
     expect(paneLabelText("rsi", "IMOEX")).toBe("RSI (14)");
   });
+
+  it("инверсия zcycSlope меняет подпись панели (guard по сигнатуре срабатывает)", () => {
+    expect(paneLabelText("zcyc-slope", "IMOEX", false)).toBe("Наклон КБД 10Y−2Y (к MA200)");
+    expect(paneLabelText("zcyc-slope", "IMOEX", true)).toBe("Наклон КБД 10Y−2Y (к MA200) (инв.)");
+    // Инверсия не задевает остальные макро-панели.
+    expect(paneLabelText("key-rate", "IMOEX", true)).toBe("Ключевая ставка ЦБ (к MA200)");
+    expect(paneLabelText("ks-expect", "IMOEX", true)).toBe("Ожидание КС (к MA200)");
+  });
 });

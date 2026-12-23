@@ -6,7 +6,7 @@
  */
 
 import type { IChartApi } from "lightweight-charts";
-import { isMacroPaneKind, MACRO_PANE_BY_KIND } from "@shared/macro-hist-specs";
+import { isMacroPaneKind, MACRO_PANE_BY_KIND, macroPaneLabel } from "@shared/macro-hist-specs";
 import type { LowerPaneKind } from "./chart-theme";
 
 /** Отступ подписи от верха панели, px. */
@@ -20,9 +20,12 @@ const PANE_LABELS: Record<"obv-icalc" | "rsi", string> = {
   rsi: "RSI (14)",
 };
 
-/** Текст подписи панели: макро — из SSOT-реестра, rs — с именем бенчмарка. */
-export function paneLabelText(kind: LowerPaneKind, rsPeerLabel: string): string {
-  if (isMacroPaneKind(kind)) return MACRO_PANE_BY_KIND.get(kind)!.popoverLabel;
+/** Текст подписи панели: макро — из SSOT-реестра, rs — с именем бенчмарка, инверсия — суффиксом. */
+export function paneLabelText(kind: LowerPaneKind, rsPeerLabel: string, zcycInvert = false): string {
+  if (isMacroPaneKind(kind)) {
+    const spec = MACRO_PANE_BY_KIND.get(kind)!;
+    return macroPaneLabel(spec.popoverLabel, kind === "zcyc-slope" && zcycInvert);
+  }
   return kind === "rs" ? `RS к ${rsPeerLabel}` : PANE_LABELS[kind]!;
 }
 
@@ -37,10 +40,11 @@ export function syncPaneLabels(
   chart: IChartApi | null,
   entries: PaneLabelEntry[],
   rsPeerLabel: string,
+  zcycInvert = false,
 ): void {
   const overlay = ensureOverlay(host);
   if (!overlay) return;
-  const signature = entries.map((e) => `${e.paneIndex}:${paneLabelText(e.kind, rsPeerLabel)}`).join("|");
+  const signature = entries.map((e) => `${e.paneIndex}:${paneLabelText(e.kind, rsPeerLabel, zcycInvert)}`).join("|");
   if (chart === null || entries.length === 0) {
     if (overlay.childElementCount > 0) overlay.replaceChildren();
     delete overlay.dataset.signature;
@@ -51,7 +55,7 @@ export function syncPaneLabels(
   const spans = entries.map((entry) => {
     const span = document.createElement("span");
     span.className = "tv-pane-label";
-    span.textContent = paneLabelText(entry.kind, rsPeerLabel);
+    span.textContent = paneLabelText(entry.kind, rsPeerLabel, zcycInvert);
     span.style.left = `${LABEL_LEFT_PX}px`;
     return span;
   });

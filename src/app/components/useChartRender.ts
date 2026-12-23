@@ -55,6 +55,8 @@ export interface ChartRenderInput {
   macroPanes: Partial<Record<MacroPaneKind, MacroHistPoint[]>>;
   /** Имя бенчмарка для подписи панели RS (rsPeer от текущего тикера). */
   rsPeerLabel?: string;
+  /** Инверсия zcycSlope (2Y−10Y): меняет подпись макро-панели на « (инв.)». */
+  zcycSlopeInvert?: boolean;
   seriesKind: ChartSeriesKind;
   unit: ChartUnit;
   tf: ChartTimeframe;
@@ -193,7 +195,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
       // Подписи нижних панелей: только включённые kinds, топ по getHeight() панелей.
       syncPaneLabels(el.value, chart,
         lower.filter((s) => kinds.includes(s.kind)).map((s) => ({ paneIndex: s.paneIndex, kind: s.kind })),
-        input.rsPeerLabel ?? "");
+        input.rsPeerLabel ?? "", input.zcycSlopeInvert ?? false);
       volume?.apply(input.volume, dataChanged || displayChanged);
       stage2?.apply({ supertrend: input.supertrend, donchian: input.donchian, bb: input.bb, rvwap: input.rvwap }, dataChanged || displayChanged);
       if (input.candles.length > 0 && dataChanged && (!prevRange || seriesChanged)) {
@@ -267,7 +269,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     overlaySlots.clear();
     lower.length = 0;
     divMarkers.clear();
-    syncPaneLabels(el.value, null, [], "");
+    syncPaneLabels(el.value, null, [], "", false);
     volume?.dispose();
     volume = null;
     tradeMarkers = null;

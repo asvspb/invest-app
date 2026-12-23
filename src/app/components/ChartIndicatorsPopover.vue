@@ -140,6 +140,11 @@ const overlayOverloaded = computed(() => overlayLoad.value >= 2);
             <option v-for="w in RVWAP_WINDOWS" :key="w" :value="w">{{ w }}б</option>
           </select>
         </label>
+        <label v-if="row.flag === 'zcycSlope' && flags.zcycSlope" class="tv-popover-sub tv-popover-label">
+          <input type="checkbox" :checked="flags.zcycSlopeInvert" aria-label="Инверсия (2Y−10Y)"
+            @change="emit('patch', { zcycSlopeInvert: !flags.zcycSlopeInvert })" />
+          Инверсия (2Y−10Y)
+        </label>
         <template v-if="row.flag === 'obv' && flags.obv">
           <label class="tv-popover-sub tv-popover-label">
             <input type="checkbox" :checked="flags.obvFlowPct" @change="emit('patch', { obvFlowPct: !flags.obvFlowPct })" />

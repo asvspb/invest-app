@@ -141,6 +141,22 @@ describe("buildLegendIndicators", () => {
     expect(item?.hint).toContain("Δ 1.00 п.п.");
   });
 
+  it("L6b: инверсия zcycSlope — подпись легенды «КБД 10−2−MA200 (инв.)»", () => {
+    const over = {
+      activeMacroFlags: ["zcycSlope" as const],
+      macroPoints: { zcycSlope: [macroPoint({ value: -0.8, ma200: 0.2, hist: -1.0 })] },
+      zcycSlopeInvert: true,
+    };
+    const list = buildLegendIndicators(argsBase(over));
+    const item = list.find((el) => el.label === "КБД 10−2−MA200 (инв.)");
+    expect(item).toBeDefined();
+    expect(item?.value).toBe(-1.0);
+    // Без флага — базовая подпись.
+    const plain = buildLegendIndicators(argsBase({ ...over, zcycSlopeInvert: false }));
+    expect(plain.some((el) => el.label === "КБД 10−2−MA200")).toBe(true);
+    expect(plain.some((el) => el.label?.includes("(инв.)"))).toBe(false);
+  });
+
   it("L7: выключенный макро-флаг не попадает в легенду даже с данными", () => {
     const list = buildLegendIndicators(argsBase({
       activeMacroFlags: [],

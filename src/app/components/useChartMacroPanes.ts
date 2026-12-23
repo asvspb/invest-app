@@ -56,11 +56,19 @@ export function useChartMacroPanes(
 
   onUnmounted(() => { for (const ctl of controllers.values()) ctl.abort(); });
 
-  // Дневная гистограмма каждого ряда — отдельно: смена тикера/ТФ не пересчитывает чужие.
+  // Инверсия zcycSlope (2Y−10Y): close → −close ДО SMA200 — value/ma200/hist меняют знак согласованно.
+  const zcycSlopeInvertible = MACRO_PANE_BY_FLAG.get("zcycSlope")?.invertible === true;
+  const zcycInvert = computed(() => zcycSlopeInvertible && flags.value.zcycSlopeInvert);
+  const zcycDaily = computed(() => (zcycInvert.value
+    ? daily.value.zcycSlope.map((candle) => ({ ...candle, close: -candle.close }))
+    : daily.value.zcycSlope));
+
+  // Дневная гистограмма каждого ряда — отдельно: смена тикера/ТФ не пересчитывает чужие
+  // (зависимости: daily[flag] и, только для zcycSlope, флаг инверсии).
   const dailyHist: FlagMap<Ref<MacroHistPoint[]>> = {
     ksExpect: computed(() => computeMacroHistogramDaily(daily.value.ksExpect)),
     keyRate: computed(() => computeMacroHistogramDaily(daily.value.keyRate)),
-    zcycSlope: computed(() => computeMacroHistogramDaily(daily.value.zcycSlope)),
+    zcycSlope: computed(() => computeMacroHistogramDaily(zcycDaily.value)),
   };
   const emptyHist = (): FlagMap<MacroHistPoint[]> => ({ ksExpect: [], keyRate: [], zcycSlope: [] });
 

@@ -18,7 +18,7 @@ import { lowerColor, overlayColorByKey, readToken, regimeColor } from "./chart-t
 import type { ObvICalcResult } from "@shared/obv-icalc";
 import { formatInterpretation, MANSFIELD_INTERPRETATION, RSI_INTERPRETATION } from "@shared/indicator-interpretation";
 import type { MacroHistPoint } from "@shared/ks-expect-indicator";
-import { MACRO_PANE_BY_FLAG, MACRO_PANE_SPECS, type MacroPaneFlag } from "@shared/macro-hist-specs";
+import { MACRO_PANE_BY_FLAG, MACRO_PANE_SPECS, macroPaneLabel, type MacroPaneFlag } from "@shared/macro-hist-specs";
 import { formatChartUnitValue } from "@shared/synthetic-series";
 import type { RsiProPoint, AtrProPoint, VolumeProPoint } from "@shared/indicators-pro";
 import type { RvwapPoint } from "@shared/chart-rvwap";
@@ -58,6 +58,8 @@ export interface LegendArgs {
   macroPoints: Partial<Record<MacroPaneFlag, MacroHistPoint[]>>;
   /** Включённые сейчас макро-тумблеры (легенда показывает только их). */
   activeMacroFlags: MacroPaneFlag[];
+  /** Инверсия zcycSlope (2Y−10Y): подпись легенды получает суффикс « (инв.)». */
+  zcycSlopeInvert?: boolean;
   /** Активный режим RSI (тренд вверх?) — для режимной интерпретации зон. */
   rsiUptrend: boolean;
   /** Единица измерения инструмента — переключает ATR % ↔ ATR п.п. */
@@ -127,8 +129,9 @@ export function buildLegendIndicators(args: LegendArgs): LegendIndicator[] {
     const hint = pt && pt.hist !== null && pt.value !== null && pt.ma200 !== null
       ? `${spec.hintTitle}: ${formatChartUnitValue(pt.value, spec.valueUnit, 2)} · MA200: ${formatChartUnitValue(pt.ma200, spec.valueUnit, 2)} · Δ ${formatChartUnitValue(pt.hist, spec.histUnit, 2)} — ${formatInterpretation(spec.interpretation, pt.hist, true) ?? ""}`
       : null;
+    const label = macroPaneLabel(spec.legendLabel, spec.flag === "zcycSlope" && !!args.zcycSlopeInvert);
     list.push({
-      label: spec.legendLabel, value: hist, unit: spec.histUnit, precision: 2,
+      label, value: hist, unit: spec.histUnit, precision: 2,
       color: pt && pt.hist !== null ? macroLegendColor(pt.hist) : lowerColor(spec.paneKind), hint,
     });
   }

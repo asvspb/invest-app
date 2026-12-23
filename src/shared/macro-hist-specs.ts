@@ -33,7 +33,17 @@ export interface MacroPaneSpec {
   dotColorToken: string;
   /** Текст тоста, когда панель включена, но ряд недоступен. */
   unavailableText: string;
+  /** true = доступна опция инверсии ряда (close → −close до SMA200, эквивалент 2Y−10Y). */
+  invertible?: boolean;
   interpretation: ValueInterpretation[];
+}
+
+/** Суффикс подписи панели/легенды при включённой инверсии (§6.6). */
+export const MACRO_INVERT_SUFFIX = " (инв.)";
+
+/** Подпись с маркером инверсии: «Наклон КБД 10Y−2Y (к MA200) (инв.)». */
+export function macroPaneLabel(label: string, inverted: boolean): string {
+  return inverted ? `${label}${MACRO_INVERT_SUFFIX}` : label;
 }
 
 /** Реестр трёх макро-гистограмм (единый порядок создания панелей). */
@@ -57,6 +67,7 @@ export const MACRO_PANE_SPECS: readonly MacroPaneSpec[] = [
     popoverLabel: "Наклон КБД 10Y−2Y (к MA200)", legendLabel: "КБД 10−2−MA200", hintTitle: "Наклон КБД (10Y−2Y)",
     valueUnit: "п.п.", histUnit: "п.п.", dotColorToken: "--color-fetch",
     unavailableText: "Данные «Наклон КБД» временно недоступны",
+    invertible: true,
     interpretation: ZCYC_SLOPE_INTERPRETATION,
   },
 ];
