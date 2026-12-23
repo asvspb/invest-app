@@ -14,6 +14,8 @@ export interface SyntheticSpec {
   shortLabel: string;
   formulaText: string;
   legs: readonly [string, string] | readonly [string, string, string];
+  /** Ноги с as-of join по календарю ЦБ РФ (курс на следующий будний день). Остальные — строгий exact join. */
+  asOfLegs?: readonly string[];
   op: SyntheticOp;
   unit: ChartUnit;
   unitHint: string;
@@ -49,6 +51,7 @@ export const SYNTHETIC_SPECS: readonly SyntheticSpec[] = [
     shortLabel: "Brent в ₽",
     formulaText: "cb.f × USDRUB.CBR",
     legs: ["cb.f", "USDRUB.CBR"],
+    asOfLegs: ["USDRUB.CBR"],
     op: "product",
     unit: "",
     unitHint: "₽/барр.",
@@ -68,6 +71,7 @@ export const SYNTHETIC_SPECS: readonly SyntheticSpec[] = [
     shortLabel: "IMOEX в г Au",
     formulaText: "IMOEX / ((xauusd × USDRUB.CBR) / 31.1035)",
     legs: ["IMOEX", "xauusd", "USDRUB.CBR"],
+    asOfLegs: ["USDRUB.CBR"],
     op: "imoex_gold_g",
     unit: "г",
     unitHint: "г Au",

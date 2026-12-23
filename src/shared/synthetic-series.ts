@@ -1,12 +1,11 @@
 /**
  * @fileoverview Pure synthetic macro ratios & spreads (docs/plan-synthetic-ratios.md §1A).
- * No DOM, no SQLite, no I/O — computes inner-joined daily series, 5Y stats
- * (percentileMidRank + sample z-score + neutral regime), and unit formatting.
+ * No DOM, no SQLite — daily series (join в synthetic-join.ts), 5Y stats, unit formatting.
  */
 
 import type { ChartUnit, DailyCandle } from "./candles-aggregate";
-import { formatDecimal } from "./format";
 import { percentileMidRank } from "./indicators";
+import { alignSyntheticLegs } from "./synthetic-join";
 import { SYNTHETIC_SPECS, type SyntheticOp, type SyntheticSpec } from "./synthetic-specs";
 
 export { SYNTHETIC_SPECS, type SyntheticOp, type SyntheticSpec } from "./synthetic-specs";
@@ -89,16 +88,9 @@ export function formatChartUnitValue(
   if (unit === "%") return `${sign}${absFormatted} %`;
   if (unit === "п.п.") return `${sign}${absFormatted} п.п.`;
   if (unit === "г") return `${sign}${absFormatted} г`;
-  return clean < 0 ? `−${formatDecimal(Math.abs(clean))}` : formatDecimal(clean);
-}
-
-function buildCloseMap(series: DailyCandle[] | undefined): Map<string, number> | null {
-  if (!series || series.length === 0) return null;
-  const map = new Map<string, number>();
-  for (const point of series) {
-    if (Number.isFinite(point.close)) map.set(point.date, point.close);
-  }
-  return map.size > 0 ? map : null;
+  const [intPart = "0", fracPart] = absFormatted.split(".");
+  const withSep = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  return `${sign}${fracPart !== undefined ? `${withSep}.${fracPart}` : withSep}`;
 }
 
 function evalSyntheticOp(op: SyntheticOp, values: number[]): number | null {
@@ -128,33 +120,41 @@ export function computeSyntheticDailySeries(
   spec: SyntheticSpec,
   legSeriesMap: Record<string, DailyCandle[] | undefined>,
 ): DailyCandle[] {
-  const maps: Map<string, number>[] = [];
-  for (const leg of spec.legs) {
-    const map = buildCloseMap(legSeriesMap[leg]);
-    if (!map) return [];
-    maps.push(map);
-  }
-  const firstMap = maps[0];
-  if (!firstMap) return [];
-  const dates = [...firstMap.keys()].sort((a, b) => a.localeCompare(b));
   const out: DailyCandle[] = [];
-  for (const date of dates) {
-    const values: number[] = [];
-    let complete = true;
-    for (const map of maps) {
-      const val = map.get(date);
-      if (val === undefined) {
-        complete = false;
-        break;
-      }
-      values.push(val);
-    }
-    if (!complete) continue;
-    const v = evalSyntheticOp(spec.op, values);
+  for (const row of alignSyntheticLegs(spec, legSeriesMap)) {
+    const v = evalSyntheticOp(spec.op, row.values);
     if (v === null) continue;
-    out.push({ date, open: v, high: v, low: v, close: v });
+    out.push({ date: row.date, open: v, high: v, low: v, close: v });
   }
   return out;
+}
+
+/**
+ * Two-pass sample z-score (N−1). useLog=true (multiplicative ratios): z over ln(x) —
+ * antisymmetric under fraction inversion, scale invariant; non-positive points filtered.
+ * Null on too few points, non-positive target or zero std.
+ */
+export function computeSampleZScore(
+  values: number[],
+  lastValue: number,
+  useLog: boolean,
+): number | null {
+  let xs: number[];
+  let target: number;
+  if (useLog) {
+    if (lastValue <= SYNTHETIC_DIV_EPS) return null;
+    const positive = values.filter((x) => x > SYNTHETIC_DIV_EPS);
+    if (positive.length < SYNTHETIC_MIN_STATS_POINTS) return null;
+    xs = positive.map(Math.log);
+    target = Math.log(lastValue);
+  } else {
+    xs = values;
+    target = lastValue;
+  }
+  const mean = xs.reduce((acc, x) => acc + x, 0) / xs.length;
+  const std = Math.sqrt(xs.reduce((acc, x) => acc + (x - mean) ** 2, 0) / (xs.length - 1));
+  if (std <= SYNTHETIC_STD_EPS) return null;
+  return Number(((target - mean) / std).toFixed(2));
 }
 
 function classifyRegime(
@@ -248,10 +248,7 @@ export function computeSyntheticStats(
 
   const values = win.map((p) => p.close);
   const percentile = Number(percentileMidRank(values, last.close).toFixed(1));
-  const mean = values.reduce((acc, x) => acc + x, 0) / values.length;
-  const variance = values.reduce((acc, x) => acc + (x - mean) ** 2, 0) / (values.length - 1);
-  const std = Math.sqrt(variance);
-  const zScore = std > SYNTHETIC_STD_EPS ? Number(((last.close - mean) / std).toFixed(2)) : null;
+  const zScore = computeSampleZScore(values, last.close, !spec.allowsNegative);
   const cls = classifyRegime(spec, percentile);
 
   return {

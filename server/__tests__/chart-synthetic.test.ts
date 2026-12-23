@@ -46,8 +46,8 @@ describe("chart-synthetic routes & TD-49", () => {
   });
 
   it("S1 & S2: /api/chart returns synthetic line series without writing to SQLite (TD-49) and stats are invariant to W", async () => {
-    seedFresh(db, "xauusd", makeSeries("2026-01-01", 80, (i) => 2600 + i));
-    seedFresh(db, "cb.f", makeSeries("2026-01-01", 80, () => 75));
+    seedFresh(db, "xauusd", makeSeries("2026-01-01", 100, (i) => 2600 + i));
+    seedFresh(db, "cb.f", makeSeries("2026-01-01", 100, () => 75));
 
     const resD = await fetch(`${baseUrl}/api/chart?ticker=${encodeURIComponent("SYN:XAU_BRENT")}&tf=D`);
     expect(resD.status).toBe(200);
@@ -87,11 +87,11 @@ describe("chart-synthetic routes & TD-49", () => {
       return Promise.reject(new Error("offline test"));
     });
     try {
-      seedFresh(db, "RU10Y", makeSeries("2026-01-01", 70, () => 15.2));
-      seedFresh(db, "RU02Y", makeSeries("2026-01-01", 70, () => 18.7));
-      seedFresh(db, "IMOEX", makeSeries("2026-01-01", 70, () => 2800));
-      seedFresh(db, "xauusd", makeSeries("2026-01-01", 70, () => 2650));
-      seedFresh(db, "USDRUB.CBR", makeSeries("2026-01-01", 70, () => 100));
+      seedFresh(db, "RU10Y", makeSeries("2026-01-01", 100, () => 15.2));
+      seedFresh(db, "RU02Y", makeSeries("2026-01-01", 100, () => 18.7));
+      seedFresh(db, "IMOEX", makeSeries("2026-01-01", 100, () => 2800));
+      seedFresh(db, "xauusd", makeSeries("2026-01-01", 100, () => 2650));
+      seedFresh(db, "USDRUB.CBR", makeSeries("2026-01-01", 100, () => 100));
 
       const res = await fetch(`${baseUrl}/api/market/ratios`);
       expect(res.status).toBe(200);
