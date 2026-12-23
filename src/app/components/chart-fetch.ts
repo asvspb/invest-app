@@ -1,6 +1,6 @@
 /**
- * @fileoverview HTTP layer of the chart data: GET /api/chart plus the lazy
- * IMOEX benchmark loader (Mansfield RS). Extracted from useChartData
+ * @fileoverview HTTP layer of the chart data: GET /api/chart plus lazy loaders
+ * (IMOEX benchmark, macro histograms). Extracted from useChartData
  * (300-line cap, spec-chart-stale-while-revalidate).
  */
 
@@ -74,35 +74,52 @@ export async function loadImoexBenchmark(tf: ChartTimeframe, signal: AbortSignal
   return imoexInFlight;
 }
 
-/** RAM-кеш дневного ряда «Ожидание КС»: сбой сети не залипает пустым. */
-let ksExpectCache: Candle[] | null = null;
-let ksExpectInFlight: Promise<Candle[]> | null = null;
+/**
+ * RAM-кеш дневных рядов макро-гистограмм: ключ = тикер (SYN:KS_EXPECT_1Y, KEYRATE,
+ * SYN:ZCYC_10Y2Y). Пустой ответ и сбой сети не пишутся — старый кеш не стирается.
+ */
+const macroCache = new Map<string, Candle[]>();
+const macroInFlight = new Map<string, Promise<Candle[]>>();
 
-/** Сброс RAM-кеша «Ожидание КС» (для тестов/диагностики). */
-export function clearKsExpectCache(): void { ksExpectCache = null; }
+/** Сброс RAM-кеша макро-рядов: одного тикера или всего (для тестов/диагностики). */
+export function clearMacroDailyCache(ticker?: string): void {
+  if (ticker === undefined) macroCache.clear();
+  else macroCache.delete(ticker);
+}
 
 /**
- * Ленивая загрузка SYN:KS_EXPECT_1Y (D) через /api/chart: RAM-кеш + in-flight дедуп,
- * мягкий фолбэк (console.warn + []), пустой ответ в кеш не пишется.
+ * Ленивая загрузка дневного ряда макро-гистограммы через /api/chart: RAM-кеш по тикеру +
+ * in-flight дедуп, мягкий фолбэк (console.warn + []), пустой/неудачный force сохраняет кеш.
  */
-export async function loadKsExpectDaily(signal: AbortSignal, force = false): Promise<Candle[]> {
-  if (force) ksExpectCache = null;
-  const cached = ksExpectCache;
-  if (cached && cached.length > 0) return cached;
-  if (!force && ksExpectInFlight) return ksExpectInFlight;
-  const pending = fetchChart(KS_EXPECT_TICKER, "D", force, "auto", signal)
+export async function loadMacroDaily(ticker: string, signal: AbortSignal, force = false): Promise<Candle[]> {
+  if (!force) {
+    const cached = macroCache.get(ticker);
+    if (cached && cached.length > 0) return cached;
+    const inflight = macroInFlight.get(ticker);
+    if (inflight) return inflight;
+  }
+  const pending = fetchChart(ticker, "D", force, "auto", signal)
     .then((resp) => {
-      if (resp.points.length > 0) ksExpectCache = resp.points;
-      return resp.points;
+      if (resp.points.length > 0) macroCache.set(ticker, resp.points);
+      return resp.points.length > 0 ? resp.points : (macroCache.get(ticker) ?? []);
     })
     .catch((reason: unknown) => {
-      console.warn(`${KS_EXPECT_TICKER} недоступен (${String(reason)}) — панель «Ожидание КС» деградирует`);
-      return [] as Candle[];
+      console.warn(`${ticker} недоступен (${String(reason)}) — макро-панель деградирует`);
+      return macroCache.get(ticker) ?? [];
     })
-    .finally(() => { ksExpectInFlight = null; });
-  if (!force) ksExpectInFlight = pending;
+    .finally(() => {
+      if (macroInFlight.get(ticker) === pending) macroInFlight.delete(ticker);
+    });
+  macroInFlight.set(ticker, pending);
   return pending;
 }
+
+/** Обёртки обратной совместимости для ряда «Ожидание КС» (SYN:KS_EXPECT_1Y). */
+export async function loadKsExpectDaily(signal: AbortSignal, force = false): Promise<Candle[]> {
+  return loadMacroDaily(KS_EXPECT_TICKER, signal, force);
+}
+
+export function clearKsExpectCache(): void { clearMacroDailyCache(KS_EXPECT_TICKER); }
 
 /** Таймаут клиентского запроса: больше, чем каскад внешних провайдеров. */
 export { FETCH_TIMEOUT_MS };

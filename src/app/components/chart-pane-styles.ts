@@ -9,6 +9,7 @@
 import { HistogramSeries, LineSeries, type AutoscaleInfoProvider, type IChartApi, type ISeriesApi, type LineStyle, type Time } from "lightweight-charts";
 import type { VolumeProPoint } from "@shared/indicators-pro";
 import { formatChartUnitValue } from "@shared/synthetic-series";
+import { isMacroPaneKind, MACRO_PANE_BY_KIND, MACRO_PANE_SPECS } from "@shared/macro-hist-specs";
 import { hexToRgba } from "./chart-drawing-helpers";
 import { readToken, type LowerPaneKind } from "./chart-theme";
 
@@ -130,12 +131,12 @@ export function mansfieldBarColors(display: ChartDisplaySettings | undefined): {
 
 // ——— Перенесено из chart-render-panes.ts (разгрузка Этапа 3A) ———
 
-/** Порядок нижних панелей «Графика» (единый для создания и включения). */
-export const LOWER_PANE_KINDS: readonly LowerPaneKind[] = ["obv-icalc", "rsi", "rs", "ks-expect"];
+/** Порядок нижних панелей «Графика» (единый для создания и включения; макро — из реестра). */
+export const LOWER_PANE_KINDS: readonly LowerPaneKind[] = ["obv-icalc", "rsi", "rs", ...MACRO_PANE_SPECS.map((spec) => spec.paneKind)];
 
 /** Слоты с гистограммой (index 0): LineSeries-опции (lineWidth/lineStyle) им не слать. */
 export function isHistogramSlot(kind: LowerPaneKind, index: number): boolean {
-  return (kind === "rs" || kind === "ks-expect") && index === 0;
+  return (kind === "rs" || isMacroPaneKind(kind)) && index === 0;
 }
 
 /** RSI: уровни 30/70 должны быть в кадре — автоскейл LWC не учитывает priceLines. */
@@ -150,10 +151,11 @@ function rsiAutoscale(): AutoscaleInfoProvider {
 
 /** Создание серий нижней панели по виду (перенесено из useChartRender, разгрузка < 278). */
 export function createLowerSeries(chart: IChartApi, kind: LowerPaneKind, paneIndex: number): AnySeries[] {
-  if (kind === "ks-expect") {
+  if (isMacroPaneKind(kind)) {
+    const spec = MACRO_PANE_BY_KIND.get(kind)!;
     return [chart.addSeries(HistogramSeries, {
       base: 0, priceLineVisible: false,
-      priceFormat: { type: "custom", formatter: (price: number) => formatChartUnitValue(price, "п.п.", 2), minMove: 0.01 },
+      priceFormat: { type: "custom", formatter: (price: number) => formatChartUnitValue(price, spec.histUnit, 2), minMove: 0.01 },
     }, paneIndex)];
   }
   if (kind === "rs") {
@@ -168,12 +170,15 @@ export function createLowerSeries(chart: IChartApi, kind: LowerPaneKind, paneInd
   return series;
 }
 
-/** Цвет бара гистограммы «Ожидание КС» — классический MACD (Вариант B владельца). */
-export function ksExpectBarColor(hist: number, strengthening: boolean): string {
+/** Цвет бара гистограммы макро-панели — классический MACD (Вариант B владельца). */
+export function macroHistBarColor(hist: number, strengthening: boolean): string {
   if (hist === 0) return readToken("--color-text-muted");
   const base = readToken(hist >= 0 ? "--color-success" : "--color-danger");
   return strengthening ? base : hexToRgba(base, 0.45);
 }
+
+/** Алиас обратной совместимости («Ожидание КС» — первая панель реестра). */
+export const ksExpectBarColor = macroHistBarColor;
 
 /** Сколько серий в панели: obv-icalc = линия+EMA+BB±, rsi = RSI+EMA9, остальные — одна. */
 export function lowerSeriesCount(kind: LowerPaneKind): number {
@@ -189,7 +194,7 @@ export function rsPaneLevels(rsMode: "mansfield" | "classic"): number[] {
 export function lowerPaneLevels(kind: LowerPaneKind, obvFlowPct: boolean): number[] {
   if (kind === "rsi") return [70, 50, 30];
   if (obvFlowPct && kind === "obv-icalc") return [0, 25, -25];
-  if (kind === "ks-expect") return [0];
+  if (isMacroPaneKind(kind)) return [0];
   return [];
 }
 

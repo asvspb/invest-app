@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
-import type { LegendArgs, LegendIndicator } from "../components/chart-view-model";
-import { buildLegendIndicators } from "../components/chart-view-model";
+import type { LegendArgs, LegendIndicator, ToastArgs } from "../components/chart-view-model";
+import { buildLegendIndicators, buildToasts } from "../components/chart-view-model";
 import type { IndicatorPoint } from "@shared/indicators";
+import type { MacroHistPoint } from "@shared/ks-expect-indicator";
+import type { MacroPaneFlag } from "@shared/macro-hist-specs";
 
 // chart-theme читает CSS-токены через getComputedStyle — вне DOM подставляем константы.
 vi.mock("../components/chart-theme", () => ({
   lowerColor: () => "#lower",
   overlayColorByKey: () => "#overlay",
   regimeColor: () => "#regime",
+  readToken: () => "#token",
 }));
 
 function argsBase(over: Partial<LegendArgs>): LegendArgs {
@@ -39,15 +42,28 @@ function argsBase(over: Partial<LegendArgs>): LegendArgs {
     showMrs: false,
     rsiPoint: undefined,
     atrPoint: undefined,
-    ksExpectPoint: null,
-    showKsExpect: false,
+    macroPoints: {},
+    activeMacroFlags: [],
     rsiUptrend: true,
     ...over,
   };
 }
 
+function macroPoint(over: Partial<MacroHistPoint>): MacroHistPoint {
+  return { date: "2026-12-14", value: null, ma200: null, hist: null, strengthening: false, ...over };
+}
+
 const overlayPoints: IndicatorPoint[] = [{ date: "2026-12-14", value: 0.224 }];
 const overlay = { key: "ema20", label: "EMA 20", points: overlayPoints, color: "#f00" };
+
+function toastBase(over: Partial<ToastArgs>): ToastArgs {
+  return {
+    tool: null, arity: undefined, draftCount: 0, selected: false, obvUnavailable: false,
+    macroUnavailable: [], rsShown: false, rsPeerName: "", rsWindows: "",
+    customError: "", error: "", rsError: "", drawingError: "",
+    ...over,
+  };
+}
 
 describe("buildLegendIndicators", () => {
   it("L1: rate units switch ATR % → ATR п.п. (robustAtr)", () => {
@@ -90,5 +106,63 @@ describe("buildLegendIndicators", () => {
     expect(ema?.precision).toBe(3);
     const atr = list.find((item) => item.label === "ATR %");
     expect(atr?.precision).toBeUndefined();
+  });
+
+  it("L5: KEYRATE легенда — «КС ЦБ−MA200», Δ в п.п., hint значения и MA200 в %", () => {
+    const list = buildLegendIndicators(argsBase({
+      activeMacroFlags: ["keyRate"],
+      macroPoints: {
+        keyRate: [macroPoint({ value: 16, ma200: 18.45, hist: -2.45, strengthening: true })],
+      },
+    }));
+    const item = list.find((el) => el.label === "КС ЦБ−MA200");
+    expect(item).toBeDefined();
+    expect(item?.value).toBe(-2.45);
+    expect(item?.unit).toBe("п.п.");
+    expect(item?.precision).toBe(2);
+    expect(item?.hint).toContain("16.00 %");
+    expect(item?.hint).toContain("18.45 %");
+    expect(item?.hint).toContain("Δ −2.45 п.п.");
+  });
+
+  it("L6: ZCYC_SLOPE легенда — «КБД 10−2−MA200», hint Δ в п.п.", () => {
+    const list = buildLegendIndicators(argsBase({
+      activeMacroFlags: ["zcycSlope"],
+      macroPoints: {
+        zcycSlope: [macroPoint({ value: 0.8, ma200: -0.2, hist: 1.0, strengthening: false })],
+      },
+    }));
+    const item = list.find((el) => el.label === "КБД 10−2−MA200");
+    expect(item).toBeDefined();
+    expect(item?.value).toBe(1.0);
+    expect(item?.unit).toBe("п.п.");
+    expect(item?.hint).toContain("0.80 п.п.");
+    expect(item?.hint).toContain("−0.20 п.п.");
+    expect(item?.hint).toContain("Δ 1.00 п.п.");
+  });
+
+  it("L7: выключенный макро-флаг не попадает в легенду даже с данными", () => {
+    const list = buildLegendIndicators(argsBase({
+      activeMacroFlags: [],
+      macroPoints: { ksExpect: [macroPoint({ value: 1, ma200: 0, hist: 1 })] },
+    }));
+    expect(list.some((item) => item.label === "КС−MA200")).toBe(false);
+  });
+});
+
+describe("buildToasts: macroUnavailable", () => {
+  it("по каждому недоступному макро-флагу — адресный тост с текстом реестра", () => {
+    const flags: MacroPaneFlag[] = ["keyRate", "zcycSlope"];
+    const list = buildToasts(toastBase({ macroUnavailable: flags }));
+    const texts = list.map((t) => t.text);
+    expect(list.filter((t) => t.id === "keyRate")).toHaveLength(1);
+    expect(list.filter((t) => t.id === "zcycSlope")).toHaveLength(1);
+    expect(texts).toContain("Данные «Ключевая ставка ЦБ» временно недоступны");
+    expect(texts).toContain("Данные «Наклон КБД» временно недоступны");
+    expect(list.every((t) => !t.error)).toBe(true);
+  });
+
+  it("пустой macroUnavailable — тостов нет", () => {
+    expect(buildToasts(toastBase({})).filter((t) => !t.error)).toHaveLength(0);
   });
 });

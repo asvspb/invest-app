@@ -2,7 +2,8 @@
 import { computed, ref } from "vue";
 import { INDICATOR_GUIDE, type IndicatorGuideCard } from "@shared/chart-indicator-guide-text";
 import type { ChartIndicatorFlags } from "./useChartIndicators";
-import { KS_EXPECT_INTERPRETATION, MANSFIELD_INTERPRETATION, RSI_INTERPRETATION, VOLUME_INTERPRETATION, type ValueInterpretation } from "@shared/indicator-interpretation";
+import { MANSFIELD_INTERPRETATION, RSI_INTERPRETATION, VOLUME_INTERPRETATION, type ValueInterpretation } from "@shared/indicator-interpretation";
+import { MACRO_PANE_SPECS } from "@shared/macro-hist-specs";
 import type { MaKey, MaStyle } from "./ChartToolbar";
 import { RVWAP_WINDOW_PRESETS, type RvwapWindowPreset } from "@shared/chart-rvwap";
 
@@ -37,6 +38,12 @@ const AXIS_TITLES: Array<[string, string]> = [
 ];
 const guideById = new Map(INDICATOR_GUIDE.map((card) => [card.id, card]));
 
+/** Макро-строки поповера генерируются из SSOT-реестра MACRO_PANE_SPECS. */
+const MACRO_ROWS: Row[] = MACRO_PANE_SPECS.map((spec) => ({
+  flag: spec.flag, label: spec.popoverLabel, color: spec.dotColorToken, axis: "macro", plain: true,
+  guide: guideById.get(spec.flag),
+}));
+
 const ROWS: Row[] = [
   { flag: "ema20", label: "EMA 20", color: "--color-primary", axis: "trend", plain: false, guide: guideById.get("ema20") },
   { flag: "sma50", label: "SMA 50", color: "--color-fetch", axis: "trend", plain: false, guide: guideById.get("sma50") },
@@ -50,7 +57,7 @@ const ROWS: Row[] = [
   { flag: "supertrend", label: "Pro Supertrend", color: "--color-success", axis: "trend", plain: true, guide: guideById.get("supertrend") },
   { flag: "donchian", label: "Pro Donchian 55/20", color: "--color-fetch", axis: "trend", plain: true, guide: guideById.get("donchian") },
   { flag: "bb", label: "Pro BB + Squeeze", color: "--color-primary", axis: "volatility", plain: true, guide: guideById.get("bb") },
-  { flag: "ksExpect", label: "Ожидание КС (к MA200)", color: "--color-warning", axis: "macro", plain: true, guide: guideById.get("ksExpect") },
+  ...MACRO_ROWS,
 ];
 
 const grouped = computed(() => AXIS_TITLES.map(([axis, label]) => ({ axis, label, rows: ROWS.filter((row) => row.axis === axis) })));
@@ -73,10 +80,11 @@ const INTERPRETATION_BY_FLAG: Record<string, ValueInterpretation[]> = {
   rsi: RSI_INTERPRETATION,
   rs: MANSFIELD_INTERPRETATION,
   volume: VOLUME_INTERPRETATION,
-  ksExpect: KS_EXPECT_INTERPRETATION,
+  ...Object.fromEntries(MACRO_PANE_SPECS.map((spec) => [spec.flag, spec.interpretation])),
 };
 
-const lowerPanes = computed(() => (props.flags.obv ? 1 : 0) + (props.flags.rsi ? 1 : 0) + (props.flags.rs ? 1 : 0) + (props.flags.ksExpect ? 1 : 0));
+const lowerPanes = computed(() => (props.flags.obv ? 1 : 0) + (props.flags.rsi ? 1 : 0) + (props.flags.rs ? 1 : 0)
+  + MACRO_PANE_SPECS.filter((spec) => props.flags[spec.flag]).length);
 const tooManyPanes = computed(() => lowerPanes.value >= 3);
 const RVWAP_WINDOWS = RVWAP_WINDOW_PRESETS;
 const overlayLoad = computed(() => (props.flags.bb ? 1 : 0) + (props.flags.donchian ? 1 : 0) + (props.flags.rvwap ? 1 : 0));

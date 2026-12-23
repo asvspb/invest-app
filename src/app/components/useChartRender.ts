@@ -17,7 +17,8 @@ import type { RvwapPoint } from "@shared/chart-rvwap";
 import { createStage2Overlays, type Stage2Handle } from "./chart-render-overlays";
 import type { ObvICalcResult } from "@shared/obv-icalc";
 import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
-import type { KsExpectHistPoint } from "@shared/ks-expect-indicator";
+import type { MacroHistPoint } from "@shared/ks-expect-indicator";
+import { isMacroPaneKind, MACRO_PANE_SPECS, type MacroPaneKind } from "@shared/macro-hist-specs";
 import type { LiveQuote } from "@shared/quote-merge";
 import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, readToken, type CandleStyle, type ChartSeries, type LowerPaneKind, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
@@ -49,8 +50,8 @@ export interface ChartRenderInput {
   donchian: DonchianPoint[] | null;
   bb: BollingerPoint[] | null;
   rvwap: RvwapPoint[] | null;
-  /** Гистограмма «Ожидание КС (к MA200)»: null = панель выключена/нет данных. */
-  ksExpect: KsExpectHistPoint[] | null;
+  /** Макро-гистограммы «к MA200» по видам панелей (пусто = выключены/нет данных). */
+  macroPanes: Partial<Record<MacroPaneKind, MacroHistPoint[]>>;
   seriesKind: ChartSeriesKind;
   unit: ChartUnit;
   tf: ChartTimeframe;
@@ -70,7 +71,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   let mainKind: ChartSeriesKind = "ohlc";
   let lastCandleStyle: CandleStyle | undefined, lastCandles: ChartRenderInput["candles"] | null = null;
   let lastICalc: ObvICalcResult | null = null, lastRsi: RsiProPoint[] | null = null;
-  let lastKsExpect: KsExpectHistPoint[] | null = null;
+  let lastMacro: Partial<Record<MacroPaneKind, MacroHistPoint[]>> = {};
   const overlaySlots = new Map<OverlayKey, OverlaySlot>();
   const lower: LowerSlot[] = [];
   const divMarkers = new Map<LowerPaneKind, ISeriesMarkersPluginApi<Time>>();
@@ -142,7 +143,10 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     if (input.rsi !== null) kinds.push("rsi");
     // Панель rs работает в двух режимах: классическая пара или Mansfield (IMOEX).
     if (input.rs !== null || input.mansfield !== null) kinds.push("rs");
-    if (input.ksExpect !== null && input.ksExpect.some((p) => p.hist !== null)) kinds.push("ks-expect");
+    for (const spec of MACRO_PANE_SPECS) {
+      const rows = input.macroPanes[spec.paneKind];
+      if (rows && rows.some((p) => p.hist !== null)) kinds.push(spec.paneKind);
+    }
     viewSync.runMuted(() => {
       if (dataChanged || kindChanged) {
         if (mainKind === "line") {
@@ -162,8 +166,8 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
       ensureLower(kinds);
       series.applyOptions({ priceFormat: mainPriceFormat(input.unit) });
       syncOverlays(chart!, overlaySlots, input.overlays, dataChanged);
-      const lowerData = { obv: null, obvICalc: input.obvICalc, obvFlowPct: input.obvFlowPct, rsi: input.rsi, rs: input.rs, mansfield: input.mansfield, rsMode: input.rsMode, ksExpect: input.ksExpect };
-      const paneState: LowerPaneState = { lastICalc, lastRsi, lastKsExpect };
+      const lowerData = { obv: null, obvICalc: input.obvICalc, obvFlowPct: input.obvFlowPct, rsi: input.rsi, rs: input.rs, mansfield: input.mansfield, rsMode: input.rsMode, macroPanes: input.macroPanes };
+      const paneState: LowerPaneState = { lastICalc, lastRsi, lastMacro };
       for (const slot of lower) {
         if (!kinds.includes(slot.kind)) continue;
         // obv-icalc/rsi пересчитываются по ссылке результата (флаги меняют объект без смены свечей).
@@ -174,15 +178,15 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
         if (lineOwner) {
           const display = currentDisplay();
           const showZones = slot.kind === "rsi" ? display.rsi.showZones : slot.kind === "obv-icalc" ? display.obv.showZones : slot.kind === "rs" ? display.rs.showZeroLine : true;
-          const zoneColor = slot.kind === "rsi" ? displayColor(display.rsi.lineColor, "--color-text-muted") : slot.kind === "ks-expect" ? readToken("--color-text-muted") : lowerPaneStyle(slot.kind, 2).color;
-          const zoneDash = slot.kind === "rsi" ? dashToLwcStyle(display.rsi.zoneLineStyle) : slot.kind === "ks-expect" ? 2 : undefined;
+          const zoneColor = slot.kind === "rsi" ? displayColor(display.rsi.lineColor, "--color-text-muted") : isMacroPaneKind(slot.kind) ? readToken("--color-text-muted") : lowerPaneStyle(slot.kind, 2).color;
+          const zoneDash = slot.kind === "rsi" ? dashToLwcStyle(display.rsi.zoneLineStyle) : isMacroPaneKind(slot.kind) ? 2 : undefined;
           slot.priceLines = syncPriceLinesStyled(lineOwner, slot.priceLines, levels, zoneColor, showZones, zoneDash);
         }
         slot.loaded = true;
       }
       lastICalc = paneState.lastICalc;
       lastRsi = paneState.lastRsi;
-      lastKsExpect = paneState.lastKsExpect;
+      lastMacro = paneState.lastMacro;
       volume?.apply(input.volume, dataChanged || displayChanged);
       stage2?.apply({ supertrend: input.supertrend, donchian: input.donchian, bb: input.bb, rvwap: input.rvwap }, dataChanged || displayChanged);
       if (input.candles.length > 0 && dataChanged && (!prevRange || seriesChanged)) {
@@ -264,7 +268,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     lastCandles = null;
     lastICalc = null;
     lastRsi = null;
-    lastKsExpect = null;
+    lastMacro = {};
   }
   onUnmounted(dispose);
   return { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar, setTradeMarkers, scrollToDate };

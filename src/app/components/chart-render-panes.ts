@@ -9,9 +9,10 @@ import { LineSeries } from "lightweight-charts";
 import type { IndicatorPoint, RsPoint } from "@shared/indicators";
 import type { RsiProPoint } from "@shared/indicators-pro";
 import type { ObvICalcResult } from "@shared/obv-icalc";
-import type { KsExpectHistPoint } from "@shared/ks-expect-indicator";
+import type { MacroHistPoint } from "@shared/ks-expect-indicator";
+import { isMacroPaneKind, type MacroPaneKind } from "@shared/macro-hist-specs";
 import { regimeColor, type LowerPaneKind } from "./chart-theme";
-import { mansfieldBarColors, displayColor, currentDisplay, ksExpectBarColor } from "./chart-pane-styles";
+import { mansfieldBarColors, displayColor, currentDisplay, macroHistBarColor } from "./chart-pane-styles";
 
 export interface VisibleRange { from: number; to: number; }
 
@@ -39,14 +40,15 @@ export interface LowerDataInput {
   /** Pro Mansfield RS (акции MOEX с ленивым IMOEX) — режим rsMode === "mansfield". */
   mansfield: Array<{ date: string; mansfieldPct: number | null }> | null;
   rsMode: "mansfield" | "classic";
-  /** Гистограмма «Ожидание КС (к MA200)» — панель ks-expect. */
-  ksExpect: KsExpectHistPoint[] | null;
+  /** Макро-гистограммы «к MA200» по видам панелей (ключ = MacroPaneKind). */
+  macroPanes: Partial<Record<MacroPaneKind, MacroHistPoint[]>>;
 }
 
 export interface LowerPaneState {
   lastICalc: ObvICalcResult | null;
   lastRsi: RsiProPoint[] | null;
-  lastKsExpect: KsExpectHistPoint[] | null;
+  /** Последние уложенные ряды макро-гистограмм (сравнение по ссылке). */
+  lastMacro: Partial<Record<MacroPaneKind, MacroHistPoint[]>>;
 }
 
 /** SMA по числовому ряду (классический RS + SMA 50). */
@@ -103,12 +105,12 @@ export function applyLowerPaneData(
     })));
     return;
   }
-  if (kind === "ks-expect") {
-    const ks = input.ksExpect ?? [];
-    if (state.lastKsExpect === ks && !dataChanged) return;
-    state.lastKsExpect = ks;
-    (series[0] as unknown as { setData(data: unknown[]): void }).setData(ks.flatMap((p) =>
-      (p.hist === null ? [] : [{ time: p.date as Time, value: p.hist, color: ksExpectBarColor(p.hist, p.strengthening) }])));
+  if (isMacroPaneKind(kind)) {
+    const rows = input.macroPanes[kind] ?? [];
+    if (state.lastMacro[kind] === rows && !dataChanged) return;
+    state.lastMacro[kind] = rows;
+    (series[0] as unknown as { setData(data: unknown[]): void }).setData(rows.flatMap((p) =>
+      (p.hist === null ? [] : [{ time: p.date as Time, value: p.hist, color: macroHistBarColor(p.hist, p.strengthening) }])));
     return;
   }
   if (kind === "rsi") {

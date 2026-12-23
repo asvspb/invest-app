@@ -28,13 +28,16 @@ import { buildLegendIndicators, buildToasts, legendCandleOf, rsWindowsText as rs
 import { useChartSettings } from "./useChartSettings";
 import { resolveChartCandleColors } from "./chart-theme";
 import { getRvwapWindowForTf } from "@shared/chart-rvwap";
+import { MACRO_PANE_SPECS } from "@shared/macro-hist-specs";
 import { isSyntheticTicker } from "@shared/synthetic-series";
 const { ticker, loadedTicker, tf, setTf, provider, candles, loading, error, rsError, source, cached, stale, revalidating, lagDays, seriesKind, unit, splitAdjustments, synthetic, refresh, rsPoints, benchCandles, ensureBenchmark } = useChartData();
 const isSynthetic = computed(() => isSyntheticTicker(ticker.value));
 const isMoexShareNow = computed(() => /\.TQBR$/.test(ticker.value));
 const signalsOpen = ref(false);
-const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict, ksExpect, ksExpectUnavailable, refreshKsExpect } =
+const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict, macro } =
   useChartIndicators(candles, rsPoints, computed(() => hasRsPane(ticker.value)), benchCandles, signalsOpen, tf);
+const { macroByFlag, macroPanes, macroUnavailable, refreshMacroPanes } = macro;
+const activeMacroFlags = computed(() => MACRO_PANE_SPECS.filter((spec) => flags.value[spec.flag]).map((spec) => spec.flag));
 const { config: btConfig, patch: patchBt, resetConfig: resetBt, isOpen: btOpen, open: openBt, close: closeBt,
   showMarkers: btShowMarkers, result: btResult } = useChartBacktest(candles, tf, computed(() => ({
     supertrend: supertrend.value, donchian: donchian.value, ema20: ema20.value, sma200: sma200.value,
@@ -110,7 +113,7 @@ const chartInput = computed(() => ({
   supertrend: flags.value.supertrend ? supertrend.value : null, donchian: flags.value.donchian ? donchian.value : null,
   bb: flags.value.bb ? bb.value : null,
   rvwap: rvwap.value,
-  ksExpect: flags.value.ksExpect && ksExpect.value.length > 0 ? ksExpect.value : null,
+  macroPanes: macroPanes.value,
   seriesKind: seriesKind.value,
   unit: unit.value,
   tf: tf.value,
@@ -126,10 +129,10 @@ const activeIndex = computed((): number | null => {
 });
 /** Инкремент на `theme:changed`: цвета индикаторов в легенде идут из токенов. */
 const themeTick = ref(0);
-/** Кнопка «Обновить»: основной ряд синхронно + ряд «Ожидание КС» force-запросом. */
+/** Кнопка «Обновить»: основной ряд синхронно + включённые макро-панели force-запросом. */
 function onRefresh(): void {
   refresh(true);
-  if (flags.value.ksExpect) void refreshKsExpect();
+  void refreshMacroPanes();
 }
 const legendIndicators = computed((): LegendIndicator[] => {
   void themeTick.value;
@@ -149,7 +152,7 @@ const legendIndicators = computed((): LegendIndicator[] => {
     dcPosPct: donchian.value.at(-1)?.posPct ?? null, showDc: flags.value.donchian,
     bbPoint: bb.value[index] ?? null, showBb: flags.value.bb,
     mrsPct: mansfield.value[index]?.mansfieldPct ?? null, showMrs: rsShown.value && flags.value.rsMode === "mansfield",
-    ksExpectPoint: ksExpect.value[index] ?? null, showKsExpect: flags.value.ksExpect,
+    macroPoints: macroByFlag.value, activeMacroFlags: activeMacroFlags.value,
     unit: unit.value,
     pricePrecision: synthetic.value?.precision ?? (unit.value === "г" ? 3 : 2),
   });
@@ -161,7 +164,7 @@ function showAxis(toggleId: string): void { patch({ [toggleId]: !flags.value[tog
 const toasts = computed((): Toast[] => buildToasts({
   tool: tool.value, arity: tool.value ? DRAWING_TOOL_POINTS[tool.value] : undefined,
   draftCount: draft.value.length, selected: selectedId.value !== null,
-  obvUnavailable: flags.value.obv && obvICalc.value === null, ksExpectUnavailable: ksExpectUnavailable.value, rsShown: rsShown.value,
+  obvUnavailable: flags.value.obv && obvICalc.value === null, macroUnavailable: macroUnavailable.value, rsShown: rsShown.value,
   rsPeerName: rsPeer(ticker.value), rsWindows: rsWindowsText.value,
   customError: customError.value, error: error.value, rsError: rsError.value, drawingError: drawings.error.value,
 }));

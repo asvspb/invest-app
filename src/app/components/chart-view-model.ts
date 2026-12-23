@@ -8,8 +8,8 @@ import { formatDecimal } from "@shared/format";
 import type { ChartUnit } from "@shared/candles-aggregate";
 export interface LegendIndicator { label: string; value: number | null; color: string; hint?: string | null; precision?: 2 | 3; unit?: ChartUnit }
 
-/** Цвет точки легенды «КС−MA200» по знаку (токены темы, без hex-хардкода). */
-function ksExpectLegendColor(hist: number): string {
+/** Цвет точки легенды макро-гистограммы по знаку (токены темы, без hex-хардкода). */
+function macroLegendColor(hist: number): string {
   if (hist === 0) return readToken("--color-text-muted");
   const base = readToken(hist > 0 ? "--color-success" : "--color-danger");
   return hexToRgba(base, 0.85);
@@ -17,8 +17,9 @@ function ksExpectLegendColor(hist: number): string {
 import { hexToRgba } from "./chart-drawing-helpers";
 import { lowerColor, overlayColorByKey, readToken, regimeColor } from "./chart-theme";
 import type { ObvICalcResult } from "@shared/obv-icalc";
-import { formatInterpretation, KS_EXPECT_INTERPRETATION, MANSFIELD_INTERPRETATION, RSI_INTERPRETATION } from "@shared/indicator-interpretation";
-import type { KsExpectHistPoint } from "@shared/ks-expect-indicator";
+import { formatInterpretation, MANSFIELD_INTERPRETATION, RSI_INTERPRETATION } from "@shared/indicator-interpretation";
+import type { MacroHistPoint } from "@shared/ks-expect-indicator";
+import { MACRO_PANE_BY_FLAG, MACRO_PANE_SPECS, type MacroPaneFlag } from "@shared/macro-hist-specs";
 import { formatChartUnitValue } from "@shared/synthetic-series";
 import type { RsiProPoint, AtrProPoint, VolumeProPoint } from "@shared/indicators-pro";
 import type { RvwapPoint } from "@shared/chart-rvwap";
@@ -55,9 +56,10 @@ export interface LegendArgs {
   showMrs: boolean;
   rsiPoint: RsiProPoint | undefined;
   atrPoint: AtrProPoint | undefined;
-  /** Точка гистограммы «Ожидание КС» на баре (null = вне покрытия/выключено). */
-  ksExpectPoint: KsExpectHistPoint | null;
-  showKsExpect: boolean;
+  /** Выровненные макро-гистограммы по флагу (пустой ряд = выключено/нет данных). */
+  macroPoints: Partial<Record<MacroPaneFlag, MacroHistPoint[]>>;
+  /** Включённые сейчас макро-тумблеры (легенда показывает только их). */
+  activeMacroFlags: MacroPaneFlag[];
   /** Активный режим RSI (тренд вверх?) — для режимной интерпретации зон. */
   rsiUptrend: boolean;
   /** Единица измерения инструмента — переключает ATR % ↔ ATR п.п. */
@@ -120,15 +122,16 @@ export function buildLegendIndicators(args: LegendArgs): LegendIndicator[] {
     list.push({ label: "MRS", value: args.mrsPct, color: lowerColor("obv"),
       hint: formatInterpretation(MANSFIELD_INTERPRETATION, args.mrsPct, true) });
   }
-  if (args.showKsExpect) {
-    const pt = args.ksExpectPoint;
+  for (const spec of MACRO_PANE_SPECS) {
+    if (!args.activeMacroFlags.includes(spec.flag)) continue;
+    const pt = args.macroPoints[spec.flag]?.[index] ?? null;
     const hist = pt?.hist ?? null;
     const hint = pt && pt.hist !== null && pt.value !== null && pt.ma200 !== null
-      ? `Ожидание КС: ${formatChartUnitValue(pt.value, "п.п.", 2)} · MA200: ${formatChartUnitValue(pt.ma200, "п.п.", 2)} · Δ ${formatChartUnitValue(pt.hist, "п.п.", 2)} — ${formatInterpretation(KS_EXPECT_INTERPRETATION, pt.hist, true) ?? ""}`
+      ? `${spec.hintTitle}: ${formatChartUnitValue(pt.value, spec.valueUnit, 2)} · MA200: ${formatChartUnitValue(pt.ma200, spec.valueUnit, 2)} · Δ ${formatChartUnitValue(pt.hist, spec.histUnit, 2)} — ${formatInterpretation(spec.interpretation, pt.hist, true) ?? ""}`
       : null;
     list.push({
-      label: "КС−MA200", value: hist, unit: "п.п.", precision: 2,
-      color: pt && pt.hist !== null ? ksExpectLegendColor(pt.hist) : lowerColor("ks-expect"), hint,
+      label: spec.legendLabel, value: hist, unit: spec.histUnit, precision: 2,
+      color: pt && pt.hist !== null ? macroLegendColor(pt.hist) : lowerColor(spec.paneKind), hint,
     });
   }
   return list;
@@ -158,8 +161,8 @@ export interface ToastArgs {
   draftCount: number;
   selected: boolean;
   obvUnavailable: boolean;
-  /** Панель «Ожидание КС» включена, но ряд SYN:KS_EXPECT_1Y недоступен. */
-  ksExpectUnavailable: boolean;
+  /** Включённые макро-панели, чей дневной ряд недоступен (адресные тосты по флагу). */
+  macroUnavailable: MacroPaneFlag[];
   rsShown: boolean;
   rsPeerName: string;
   rsWindows: string;
@@ -179,7 +182,10 @@ export function buildToasts(args: ToastArgs): Toast[] {
     list.push({ id: "selected", error: false, text: "Перетащите точки · Del — удалить · Esc — снять выделение" });
   }
   if (args.obvUnavailable) list.push({ id: "obv", error: false, text: "Нет данных об объёме для данного инструмента" });
-  if (args.ksExpectUnavailable) list.push({ id: "ks-expect", error: false, text: "Данные «Ожидание КС» временно недоступны" });
+  for (const flag of args.macroUnavailable) {
+    const spec = MACRO_PANE_BY_FLAG.get(flag);
+    if (spec) list.push({ id: flag, error: false, text: spec.unavailableText });
+  }
   if (args.rsShown) {
     list.push({ id: "rs", error: false,
       text: `Относительная сила к ${args.rsPeerName}, старт = 100${args.rsWindows ? ` · ${args.rsWindows}` : ""}` });

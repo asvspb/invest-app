@@ -7,6 +7,7 @@ import type { ChartUnit } from "@shared/candles-aggregate";
 import { formatChartUnitValue } from "@shared/synthetic-series";
 import type { IndicatorPoint } from "@shared/indicators";
 import type { ChartSettings } from "@shared/chart-settings-types";
+import { isMacroPaneKind, MACRO_PANE_BY_KIND, type MacroPaneKind } from "@shared/macro-hist-specs";
 
 export type ChartSeries = ISeriesApi<"Candlestick"> | ISeriesApi<"Line">;
 
@@ -21,11 +22,13 @@ interface ChartTheme {
   surfaceSubtle: string;
 }
 
-export type LowerPaneKind = "obv-icalc" | "rsi" | "rs" | "ks-expect";
+export type LowerPaneKind = "obv-icalc" | "rsi" | "rs" | MacroPaneKind;
 
 /** Токен цвета нижней панели (для точки легенды). */
 export function lowerColor(kind: LowerPaneKind | "obv"): string {
-  const token = kind === "rsi" ? "--color-primary" : kind === "rs" ? "--color-fetch" : kind === "ks-expect" ? "--color-warning" : "--color-secondary";
+  const macroToken = isMacroPaneKind(kind) ? MACRO_PANE_BY_KIND.get(kind)?.dotColorToken : undefined;
+  const token = macroToken
+    ?? (kind === "rsi" ? "--color-primary" : kind === "rs" ? "--color-fetch" : kind === "ks-expect" ? "--color-warning" : "--color-secondary");
   return readToken(token);
 }
 
