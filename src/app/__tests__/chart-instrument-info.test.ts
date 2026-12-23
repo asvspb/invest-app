@@ -10,6 +10,7 @@ describe("chart-instrument-info", () => {
         expect(info, `нет описания для ${item.value}`).toBeDefined();
         expect(info!.title.length).toBeGreaterThan(3);
         expect(info!.description.length).toBeGreaterThan(60);
+        expect(info!.description).not.toContain("не заведено");
       }
     }
   });
