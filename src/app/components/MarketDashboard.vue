@@ -5,6 +5,7 @@ import { formatImpliedWeekDelta, impliedDeltaClass } from "@shared/implied-money
 import { useMarketSnapshot } from "./useMarketSnapshot";
 import SectorTrafficLight from "./SectorTrafficLight.vue";
 import MarketRatiosCard from "./MarketRatiosCard.vue";
+import MarketStressRadarCard from "./MarketStressRadarCard.vue";
 import SkeletonBlock from "./ui/SkeletonBlock.vue";
 import { openChartTicker } from "./chart-initial-ticker";
 
@@ -168,6 +169,8 @@ const weekDeltaTitle = computed(() => {
     </div>
 
     <SectorTrafficLight />
+
+    <MarketStressRadarCard :refresh-tick="ratiosTick" />
 
     <MarketRatiosCard :refresh-tick="ratiosTick" />
 

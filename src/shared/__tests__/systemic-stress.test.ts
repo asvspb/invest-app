@@ -11,7 +11,7 @@ import {
   medianLast,
   SYSTEMIC_STRESS_DISCLAIMER_RU,
   type MarketStressSnapshot,
-  type StressLevel,
+  type StressAxis,
 } from "../systemic-stress";
 
 /** Regex-замок нейтрального тона (A7): никаких торговых рекомендаций. */

@@ -230,3 +230,13 @@
 .market-ratio-guide-close { background: transparent; border: none; color: var(--color-text-muted);
   cursor: pointer; font-size: 1rem; line-height: 1; padding: 0.1rem; }
 .market-ratio-guide-close:hover { color: var(--color-text-primary); }
+
+.stress-radar-overall { display: flex; align-items: center; gap: 0.5rem; margin: 0.35rem 0 0.5rem;
+  font-size: 0.9rem; color: var(--color-text-primary); }
+.stress-radar-badge { font-size: 0.85rem; }
+.stress-radar-row { cursor: pointer; }
+.stress-radar-row:hover { background: var(--color-surface-subtle); }
+.stress-radar-label { display: block; color: var(--color-text-primary); }
+.stress-radar-actual { display: block; font-size: 0.78rem; color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums; }
+.stress-radar-disclaimer { margin-top: 0.45rem; }
