@@ -5,7 +5,7 @@
 
 type Context2D = CanvasRenderingContext2D;
 
-import { formatDecimal } from "@shared/format";
+import { formatChartUnitValue } from "@shared/synthetic-series";
 import { readToken } from "./chart-theme";
 import { FIB_BAND_WIDTH, fibLevels, type ChartDrawingTool, type DrawingPoint, type XY } from "@shared/chart-geometry";
 import { FILL_ALPHA, hexToRgba } from "./chart-drawing-helpers";
@@ -182,7 +182,6 @@ function drawFib(
 
   const flipped = p2.price > p1.price;
   const rows = fibLevels(p1, p2)
-    .filter((l) => l.price > 0)
     .map((l) => ({ ...l, y: priceY(l.price), color: fibZoneColor(l.ratio, flipped) }))
     .filter((l): l is typeof l & { y: number } => l.y !== null);
   if (rows.length === 0) {
@@ -223,7 +222,7 @@ function drawFib(
     line(context, { x: bandLeft, y: r.y }, { x: bandRight, y: r.y }, r.color, style.lineWidth);
     context.fillStyle = r.color;
     const ratioText = String(r.ratio).replace(".", ",");
-    context.fillText(`${ratioText} (${formatDecimal(r.price)})`, bandLeft - 6, r.y);
+    context.fillText(`${ratioText} (${formatChartUnitValue(r.price, "")})`, bandLeft - 6, r.y);
   }
   context.textBaseline = "alphabetic";
   if (style.withHandles) drawHandles(context, visual.xy, colors);

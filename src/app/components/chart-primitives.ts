@@ -48,7 +48,10 @@ class DrawingsRenderer implements IPrimitivePaneRenderer {
     this.owner.refresh();
     target.useMediaCoordinateSpace(({ context, mediaSize }) => {
       const { series } = param;
-      const priceY = (price: number): number | null => series.priceToCoordinate(price);
+      const priceY = (price: number): number | null => {
+        if (!Number.isFinite(price) || (!this.owner.allowNegative && price <= 0)) return null;
+        return series.priceToCoordinate(price);
+      };
       const lastDate = this.owner.lastBarDate;
       const lastBarX = lastDate ? param.chart.timeScale().timeToCoordinate(lastDate as Time) : null;
       const projection = lastBarX === null
@@ -84,6 +87,8 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
   };
   /** Selected (editable) shape id; the preview has id "". */
   selectedId: string | null = null;
+  /** Синтетические спреды (SYN:ZCYC_10Y2Y) допускают price <= 0; включается через setShapes. */
+  allowNegative = false;
 
   private readonly paneView = new DrawingsPaneView(this);
   private shapesList: ShapeInput[] = [];
@@ -118,8 +123,9 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
     this.requestRedraw();
   }
 
-  setShapes(shapes: ShapeInput[]): void {
+  setShapes(shapes: ShapeInput[], allowNegative: boolean = this.allowNegative): void {
     this.shapesList = shapes;
+    this.allowNegative = allowNegative;
     this.requestRedraw();
   }
 
@@ -210,7 +216,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive<Time> {
       const series = this.param.series;
       const levelYs: number[] = [];
       for (const level of fibLevels(p1, p2)) {
-        if (level.price <= 0) continue;
+        if (!Number.isFinite(level.price) || (!this.allowNegative && level.price <= 0)) continue;
         const ly = series.priceToCoordinate(level.price);
         if (ly !== null) levelYs.push(ly);
       }
