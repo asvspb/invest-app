@@ -110,26 +110,49 @@ describe("chart-synthetic routes & TD-49", () => {
   }, 20_000);
 
   it("S5: negative price drawing allowed on SYN:ZCYC_10Y2Y and rejected on IMOEX", async () => {
-    const payload = (ticker: string) => ({
+    const payload = (ticker: string, prices: number[]) => ({
       ticker,
       tool_type: "trendline",
-      points: [
-        { time: "2026-01-10", price: -2.5 },
-        { time: "2026-02-10", price: -1.5 },
-      ],
+      points: prices.map((price, i) => ({ time: `2026-0${i + 1}-10`, price })),
     });
-    const ok = await fetch(`${baseUrl}/api/chart/drawings`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload("SYN:ZCYC_10Y2Y")),
-    });
-    expect(ok.status).toBe(201);
+    const post = async (ticker: string, prices: number[]): Promise<Response> =>
+      fetch(`${baseUrl}/api/chart/drawings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload(ticker, prices)),
+      });
 
-    const bad = await fetch(`${baseUrl}/api/chart/drawings`, {
-      method: "POST",
+    // SYN:ZCYC_10Y2Y — отрицательные цены и ноль разрешены (POST → GET → PATCH).
+    const ok = await post("SYN:ZCYC_10Y2Y", [1.5, -3.5]);
+    expect(ok.status).toBe(201);
+    const created = (await ok.json()) as { id: string };
+    const list = await fetch(`${baseUrl}/api/chart/drawings?ticker=${encodeURIComponent("SYN:ZCYC_10Y2Y")}`);
+    expect(list.status).toBe(200);
+    const stored = (await list.json()) as { drawings: Array<{ id: string; points: Array<{ price: number }> }> };
+    const saved = stored.drawings.find((d) => d.id === created.id);
+    expect(saved?.points.map((p) => p.price)).toEqual([1.5, -3.5]);
+
+    const patched = await fetch(`${baseUrl}/api/chart/drawings/${created.id}`, {
+      method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload("IMOEX")),
+      body: JSON.stringify({ points: [{ time: "2026-01-10", price: 0 }, { time: "2026-02-10", price: -4.2 }] }),
     });
-    expect(bad.status).toBe(400);
+    expect(patched.status).toBe(200);
+    const patchedBody = (await patched.json()) as { points: Array<{ price: number }> };
+    expect(patchedBody.points.map((p) => p.price)).toEqual([0, -4.2]);
+
+    // IMOEX — отрицательные цены и ноль отклоняются (POST ×2 и PATCH существующего).
+    expect((await post("IMOEX", [0, 100])).status).toBe(400);
+    expect((await post("IMOEX", [-1.5, 100])).status).toBe(400);
+
+    const base = await post("IMOEX", [2400, 2600]);
+    expect(base.status).toBe(201);
+    const baseBody = (await base.json()) as { id: string };
+    const badPatch = await fetch(`${baseUrl}/api/chart/drawings/${baseBody.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ points: [{ time: "2026-01-10", price: -1 }, { time: "2026-02-10", price: 2600 }] }),
+    });
+    expect(badPatch.status).toBe(400);
   });
 });
