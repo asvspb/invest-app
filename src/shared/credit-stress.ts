@@ -31,7 +31,7 @@ export const MAX_HORIZON_YEARS = 30;
 /** База перевода дней в годы (план default-probability). */
 export const DAYS_PER_YEAR = 365.25;
 /** Границы допустимости рублёвой КБД по номиналу. */
-const RUB_FACE_UNITS: ReadonlySet<string> = new Set(["RUB", "SUR"]);
+export const RUB_FACE_UNITS: ReadonlySet<string> = new Set(["RUB", "SUR"]);
 const MS_PER_DAY = 86_400_000;
 
 export const CREDIT_STRESS_DISCLAIMER_RU =
@@ -182,7 +182,10 @@ export function evaluateBondCreditStress(
   const special = specialTypeReasonRu(input);
   if (special !== null) return notApplicableStress(special, zcycAsOf);
 
+  // Пут-оферта сокращает горизонт только когда она ещё впереди: offer > asOf
+  // и (раньше погашения или погашение неизвестно); прошедшая оферта игнорируется.
   const offerEffective = input.offerDate !== null && parseIso(input.offerDate) !== null
+    && input.offerDate! > asOfDate
     && (input.maturityDate === null || input.offerDate! < input.maturityDate);
   const effDate = offerEffective ? input.offerDate! : input.maturityDate;
   const effDays = diffIsoDays(effDate, asOfDate);

@@ -149,6 +149,17 @@ describe("B9 offer horizon", () => {
     expect(s.horizonYears!).toBeLessThan(2);
     expect(s.impliedCumulativePd).not.toBeNull();
   });
+  it("прошедшая оферта (offer < asOf < maturity) игнорируется: T до maturity, без offer_horizon", () => {
+    const s = evaluateBondCreditStress(
+      corpInput({ offerDate: "2025-06-01", maturityDate: "2028-01-01" }),
+      ZCYC,
+      AS_OF,
+    );
+    expect(flagIds(s)).not.toContain("offer_horizon");
+    expect(s.horizonYears).toBeCloseTo(730 / 365.25, 4);
+    // PD_cum от T≈2 при PD 0.0633 — не null, корректный (golden B2)
+    expect(s.impliedCumulativePd).toBe(0.1226);
+  });
 });
 
 // B10: T=0 → PD_cum null без NaN; закрытый рынок → без low_liquidity.

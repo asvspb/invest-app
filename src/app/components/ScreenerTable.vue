@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { formatNumber } from "@shared/format";
+import { CREDIT_STRESS_DISCLAIMER_RU } from "@shared/credit-stress";
 import { activateTab } from "../../ui/tabs";
 import type { ScreenerGroup, ScreenerItem } from "@shared/screener-types";
 import type { NetScenarioResult, ScreenerTaxMode } from "@shared/bond-net-scenarios";
@@ -42,7 +43,7 @@ const gspreadTitle = (item: ScreenerItem): string => {
   const pd1y = s.impliedAnnualPd !== null ? `${(s.impliedAnnualPd * 100).toFixed(2)} %` : "—";
   const pdCum = s.impliedCumulativePd !== null ? `${(s.impliedCumulativePd * 100).toFixed(2)} %` : "—";
   const flags = s.flags.length > 0 ? `\nФлаги: ${s.flags.map((f) => f.labelRu).join("; ")}` : "";
-  return `G-спред ${s.gSpreadBps} б.п. над КБД ЦБ\nImplied PD: 1г ${pd1y} · за ${s.horizonYears?.toFixed(2) ?? "—"} г. ${pdCum}${flags}\nРиск-нейтральная оценка рынка из кредитного спреда: включает премии за ликвидность и риск, не является истинной вероятностью дефолта.`;
+  return `G-спред ${s.gSpreadBps} б.п. над КБД ЦБ\nImplied PD: 1г ${pd1y} · за ${s.horizonYears?.toFixed(2) ?? "—"} г. ${pdCum}${flags}\n${CREDIT_STRESS_DISCLAIMER_RU}`;
 };
 
 const TAX_LABEL: Record<ScreenerTaxMode, string> = { standard: "Стандарт (13%)", ldv: "ЛДВ (≥3 л.)", iis3: "ИИС-3 (0%)" };

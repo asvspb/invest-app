@@ -2,7 +2,7 @@
 import { computed, onUnmounted, ref, watch } from "vue";
 import { apiRequestJson } from "../api-client";
 import {
-  evaluateBondCreditStress, type BondCreditStress, type CreditStressInput, type ZcycPoint,
+  RUB_FACE_UNITS, evaluateBondCreditStress, type BondCreditStress, type CreditStressInput, type ZcycPoint,
 } from "@shared/credit-stress";
 import type { MoneyMarketPayload } from "@shared/implied-money-rate";
 import type { BondIssDetails } from "@shared/types";
@@ -11,7 +11,6 @@ import BondCreditStressPanel from "./BondCreditStressPanel.vue";
 const API_URL = "/api/money-market/implied";
 const API_TIMEOUT_MS = 8_000;
 const CACHE_TTL_MS = 10 * 60_000;
-const RUB_FACE_UNITS: ReadonlySet<string> = new Set(["RUB", "SUR"]);
 
 /** RAM-кеш снимка КБД: один запрос на процесс страницы. */
 let cachedPayload: MoneyMarketPayload | null = null;
