@@ -3,8 +3,7 @@
  * Вынесено из ChartView.vue ради бюджета < 245 строк.
  */
 
-import { rsChangePct, type Candle, type IndicatorPoint, type RsPoint } from "@shared/indicators";
-import { formatDecimal } from "@shared/format";
+import { type Candle, type IndicatorPoint, type RsPoint } from "@shared/indicators";
 import type { ChartUnit } from "@shared/candles-aggregate";
 export interface LegendIndicator { label: string; value: number | null; color: string; hint?: string | null; precision?: 2 | 3; unit?: ChartUnit }
 
@@ -24,7 +23,6 @@ import { formatChartUnitValue } from "@shared/synthetic-series";
 import type { RsiProPoint, AtrProPoint, VolumeProPoint } from "@shared/indicators-pro";
 import type { RvwapPoint } from "@shared/chart-rvwap";
 
-const RS_SCANNER_DAYS = 214;
 /** Режим OBV-iCalc по-русски — метка в легенде (статус-панель Pine). */
 const ICALC_REGIME_RU = { "breakout-up": "Бычий пробой", "breakout-down": "Медвежий пробой", up: "Бычий", down: "Медвежий", neutral: "Нейтр." } as const;
 
@@ -137,22 +135,6 @@ export function buildLegendIndicators(args: LegendArgs): LegendIndicator[] {
   return list;
 }
 
-function fmtChange(change: number): string {
-  const sign = change > 0 ? "+" : change < 0 ? "−" : "";
-  return `${sign}${formatDecimal(Math.abs(change))} %`;
-}
-
-/** «RS … за 6 мес / за 30 нед» — изменение RS за календарные окна, %. */
-export function rsWindowsText(rsPoints: RsPoint[]): string {
-  const six = rsChangePct(rsPoints);
-  const scan = rsChangePct(rsPoints, RS_SCANNER_DAYS);
-  const parts = [
-    six !== null ? `за 6 мес: ${fmtChange(six)}` : "",
-    scan !== null ? `за 30 нед (окно сканера): ${fmtChange(scan)}` : "",
-  ].filter(Boolean);
-  return parts.join(" · ");
-}
-
 export interface Toast { id: string; text: string; error: boolean }
 
 export interface ToastArgs {
@@ -163,9 +145,6 @@ export interface ToastArgs {
   obvUnavailable: boolean;
   /** Включённые макро-панели, чей дневной ряд недоступен (адресные тосты по флагу). */
   macroUnavailable: MacroPaneFlag[];
-  rsShown: boolean;
-  rsPeerName: string;
-  rsWindows: string;
   customError: string;
   error: string;
   rsError: string;
@@ -185,10 +164,6 @@ export function buildToasts(args: ToastArgs): Toast[] {
   for (const flag of args.macroUnavailable) {
     const spec = MACRO_PANE_BY_FLAG.get(flag);
     if (spec) list.push({ id: flag, error: false, text: spec.unavailableText });
-  }
-  if (args.rsShown) {
-    list.push({ id: "rs", error: false,
-      text: `Относительная сила к ${args.rsPeerName}, старт = 100${args.rsWindows ? ` · ${args.rsWindows}` : ""}` });
   }
   for (const [id, text] of [["custom", args.customError], ["error", args.error], ["rs", args.rsError], ["drawing", args.drawingError]] as const) {
     if (text) list.push({ id, text, error: true });

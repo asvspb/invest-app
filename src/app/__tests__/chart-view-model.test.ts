@@ -59,7 +59,7 @@ const overlay = { key: "ema20", label: "EMA 20", points: overlayPoints, color: "
 function toastBase(over: Partial<ToastArgs>): ToastArgs {
   return {
     tool: null, arity: undefined, draftCount: 0, selected: false, obvUnavailable: false,
-    macroUnavailable: [], rsShown: false, rsPeerName: "", rsWindows: "",
+    macroUnavailable: [],
     customError: "", error: "", rsError: "", drawingError: "",
     ...over,
   };

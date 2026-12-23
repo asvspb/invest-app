@@ -23,6 +23,7 @@ import type { LiveQuote } from "@shared/quote-merge";
 import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, readToken, type CandleStyle, type ChartSeries, type LowerPaneKind, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
 import { applyLowerPaneData, restoreVisibleRange, seriesSignatureChanged, syncOverlays, type LowerPaneState } from "./chart-render-panes";
+import { syncPaneLabels } from "./chart-pane-labels";
 import { createLowerSeries, createVolumeHandle, currentDisplay, dashToLwcStyle, displayColor, isHistogramSlot, lowerPaneLevels, lowerPaneStyle, LOWER_PANE_KINDS, rsPaneLevels, syncPriceLinesStyled, type LowerSlot, type VolumeHandle } from "./chart-pane-styles";
 import { createFutureAxis, type FutureAxisController } from "./chart-axis-future";
 import { createFitController } from "./chart-render-fit";
@@ -52,6 +53,8 @@ export interface ChartRenderInput {
   rvwap: RvwapPoint[] | null;
   /** Макро-гистограммы «к MA200» по видам панелей (пусто = выключены/нет данных). */
   macroPanes: Partial<Record<MacroPaneKind, MacroHistPoint[]>>;
+  /** Имя бенчмарка для подписи панели RS (rsPeer от текущего тикера). */
+  rsPeerLabel?: string;
   seriesKind: ChartSeriesKind;
   unit: ChartUnit;
   tf: ChartTimeframe;
@@ -187,6 +190,10 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
       lastICalc = paneState.lastICalc;
       lastRsi = paneState.lastRsi;
       lastMacro = paneState.lastMacro;
+      // Подписи нижних панелей: только включённые kinds, топ по getHeight() панелей.
+      syncPaneLabels(el.value, chart,
+        lower.filter((s) => kinds.includes(s.kind)).map((s) => ({ paneIndex: s.paneIndex, kind: s.kind })),
+        input.rsPeerLabel ?? "");
       volume?.apply(input.volume, dataChanged || displayChanged);
       stage2?.apply({ supertrend: input.supertrend, donchian: input.donchian, bb: input.bb, rvwap: input.rvwap }, dataChanged || displayChanged);
       if (input.candles.length > 0 && dataChanged && (!prevRange || seriesChanged)) {
@@ -260,6 +267,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     overlaySlots.clear();
     lower.length = 0;
     divMarkers.clear();
+    syncPaneLabels(el.value, null, [], "");
     volume?.dispose();
     volume = null;
     tradeMarkers = null;

@@ -24,7 +24,7 @@ import { useChartVerticalPan } from "./useChartVerticalPan";
 import { useChartIndicators } from "./useChartIndicators";
 import { useChartBacktest, tradesToMarkers } from "./useChartBacktest";
 import ChartBacktestDrawer from "./ChartBacktestDrawer.vue";
-import { buildLegendIndicators, buildToasts, legendCandleOf, rsWindowsText as rsWindowsTextOf, type Toast } from "./chart-view-model";
+import { buildLegendIndicators, buildToasts, legendCandleOf, type Toast } from "./chart-view-model";
 import { useChartSettings } from "./useChartSettings";
 import { resolveChartCandleColors } from "./chart-theme";
 import { getRvwapWindowForTf } from "@shared/chart-rvwap";
@@ -114,6 +114,7 @@ const chartInput = computed(() => ({
   bb: flags.value.bb ? bb.value : null,
   rvwap: rvwap.value,
   macroPanes: macroPanes.value,
+  rsPeerLabel: rsPeer(ticker.value),
   seriesKind: seriesKind.value,
   unit: unit.value,
   tf: tf.value,
@@ -157,15 +158,13 @@ const legendIndicators = computed((): LegendIndicator[] => {
     pricePrecision: synthetic.value?.precision ?? (unit.value === "г" ? 3 : 2),
   });
 });
-const rsWindowsText = computed((): string => (rsShown.value ? rsWindowsTextOf(rsPoints.value) : ""));
 const legendCandle = computed(() => legendCandleOf(candles.value, activeIndex.value));
 interface Toast { id: string; text: string; error: boolean }
 function showAxis(toggleId: string): void { patch({ [toggleId]: !flags.value[toggleId as keyof typeof flags.value] }); } // toggle = имя флага
 const toasts = computed((): Toast[] => buildToasts({
   tool: tool.value, arity: tool.value ? DRAWING_TOOL_POINTS[tool.value] : undefined,
   draftCount: draft.value.length, selected: selectedId.value !== null,
-  obvUnavailable: flags.value.obv && obvICalc.value === null, macroUnavailable: macroUnavailable.value, rsShown: rsShown.value,
-  rsPeerName: rsPeer(ticker.value), rsWindows: rsWindowsText.value,
+  obvUnavailable: flags.value.obv && obvICalc.value === null, macroUnavailable: macroUnavailable.value,
   customError: customError.value, error: error.value, rsError: rsError.value, drawingError: drawings.error.value,
 }));
 /** Mount + `theme:changed`: chart and drawing colours come from tokens. */
