@@ -4,6 +4,7 @@
  */
 
 import type { BpifBenchmarkSummary, BpifRowMetrics } from "./screener-bpif";
+import type { BondCreditStress } from "./credit-stress";
 
 export type ScreenerGroup =
   | "ofz"
@@ -71,6 +72,8 @@ export interface ScreenerItem {
   secName?: string | null;
   /** Метрики мониторинга БПИФ (только group === "funds"). */
   bpif?: BpifRowMetrics;
+  /** Кредитный стресс облигации (corp_bonds — полная оценка; ofz/replacement — неприменимость). */
+  creditStress?: BondCreditStress;
 }
 
 export interface ScreenerCounts {

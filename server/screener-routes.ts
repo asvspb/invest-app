@@ -8,6 +8,9 @@ import { loadFundsBoard, loadGoldBoard, loadOfzBoard, loadReplacementBoard, load
 import { enrichFundsWithBpif } from "./screener-bpif-iss";
 import { loadBpifHistory, parseBpifHistoryQuery } from "./screener-bpif-history";
 import { loadEquitiesBoard, loadIndicesBoard } from "./screener-equities-iss";
+import { getDb } from "./db";
+import { readMoneyMarket } from "./money-market";
+import { enrichScreenerBondsCreditStress, type ZcycPoint } from "../src/shared/credit-stress";
 import { evaluateCorpRubCandidates, evaluateOfzCandidates, evaluateReplacementCandidates } from "../src/shared/screener-bonds";
 import { evaluateEquityCandidates } from "../src/shared/screener-equities";
 import { evaluateFundCandidates, evaluateGoldCandidates } from "../src/shared/screener-funds-gold";
@@ -30,6 +33,22 @@ function mskToday(): string {
   return new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
 }
 
+/** Снимок КБД для кредитного стресса; сбой БД не роняет /api/screener. */
+function readZcycSnapshot(): { points: ZcycPoint[]; asOf: string | null } {
+  try {
+    const market = readMoneyMarket(getDb());
+    return {
+      points: market.items
+        .filter((row) => row.ytmPercent !== null)
+        .map((row) => ({ tenorYears: row.tenorYears, ytmPercent: row.ytmPercent! })),
+      asOf: market.asOf,
+    };
+  } catch (err) {
+    console.error("ZCYC snapshot unavailable, credit stress skipped:", (err as Error).message);
+    return { points: [], asOf: null };
+  }
+}
+
 export function registerScreenerRoutes(app: Express): void {
   app.get("/api/screener", async (req: Request, res: Response) => {
     const groupRaw = typeof req.query.group === "string" ? req.query.group : "ofz";
@@ -48,15 +67,18 @@ export function registerScreenerRoutes(app: Express): void {
     };
 
     try {
+      const isBondGroup = group === "ofz" || group === "replacement" || group === "corp_bonds";
+      const zcyc = isBondGroup ? readZcycSnapshot() : null;
       if (group === "ofz") {
         const board = await loadOfzBoard(refresh);
-        res.json({ ...evaluateOfzCandidates(board.data, ctx), stale: board.stale });
+        const out = evaluateOfzCandidates(board.data, ctx);
+        res.json({ ...enrichScreenerBondsCreditStress(out, board.data, zcyc!.points, zcyc!.asOf), stale: board.stale });
         return;
       }
       if (group === "replacement") {
         const board = await loadReplacementBoard(refresh);
         const out = evaluateReplacementCandidates(board.data.rows, { ...ctx, fxRates: board.data.fxRates });
-        res.json({ ...out, stale: board.stale });
+        res.json({ ...enrichScreenerBondsCreditStress(out, board.data.rows, zcyc!.points, zcyc!.asOf), stale: board.stale });
         return;
       }
       if (group === "funds") {
@@ -73,7 +95,8 @@ export function registerScreenerRoutes(app: Express): void {
       }
       if (group === "corp_bonds") {
         const board = await loadTqcbBoard(refresh);
-        res.json({ ...evaluateCorpRubCandidates(board.data, ctx), stale: board.stale });
+        const out = evaluateCorpRubCandidates(board.data, ctx);
+        res.json({ ...enrichScreenerBondsCreditStress(out, board.data, zcyc!.points, zcyc!.asOf), stale: board.stale });
         return;
       }
       if (group === "equities") {
