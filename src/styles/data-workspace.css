@@ -202,6 +202,13 @@
 .ratio-badge-high { color: var(--color-warning); border-color: color-mix(in srgb, var(--color-warning) 45%, transparent); }
 .ratio-badge-extreme { color: var(--color-danger); border-color: color-mix(in srgb, var(--color-danger) 45%, transparent); }
 .ratio-badge-muted { color: var(--color-text-muted); }
+.market-ratio-level {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.72rem;
+  line-height: 1.25;
+  color: var(--color-text-muted);
+}
 
 @media (max-width: 640px) {
   .market-ratio-formula { display: none; }

@@ -53,7 +53,10 @@ function badgeClass(row: MarketRatioRow): string {
 function rowTitle(row: MarketRatioRow): string {
   if (row.error) return `${row.label}: ${row.error}`;
   const meta = `${row.shortLabel} (${row.formulaText}) · ${row.unitHint} · точек: ${row.sampleCount} (${row.windowYearsActual.toFixed(1)} г.)`;
-  return row.regimeNote ? `${meta}\n${row.regimeNote}\nКлик — открыть на «Графике».` : `${meta}\nКлик — открыть на «Графике».`;
+  const level = row.levelLabel ? `\nУровень: ${row.levelLabel}` : "";
+  return row.regimeNote
+    ? `${meta}${level}\n${row.regimeNote}\nКлик — открыть на «Графике».`
+    : `${meta}${level}\nКлик — открыть на «Графике».`;
 }
 
 function openRow(row: MarketRatioRow): void {
@@ -112,12 +115,12 @@ watch(() => props.refreshTick, () => { void load(true); });
 <template>
   <section class="data-section" data-testid="market-ratios-card">
     <div class="data-section-head">
-      <h3>Макро-рацио (5 лет)</h3>
+      <h3>Макро-рацио и индикаторы КС (5 лет)</h3>
       <span v-if="asOf" class="data-section-sub">на {{ asOf }} · клик открывает «График»</span>
     </div>
     <p v-if="loadError" class="data-empty">{{ loadError }}</p>
     <div v-else-if="items.length === 0 && loading" class="table-scroll">
-      <SkeletonBlock variant="table" :rows="4" />
+      <SkeletonBlock variant="table" :rows="6" />
     </div>
     <div v-else class="table-scroll">
       <table class="data-table">
@@ -165,6 +168,7 @@ watch(() => props.refreshTick, () => { void load(true); });
               <td class="num">{{ formatZScore(row.zScore) }}</td>
               <td>
                 <span class="ratio-badge" :class="badgeClass(row)">{{ row.regimeLabel }}</span>
+                <span v-if="row.levelLabel" class="market-ratio-level">{{ row.levelLabel }}</span>
               </td>
             </tr>
             <tr v-if="openGuide === row.ticker && getSyntheticGuide(row.ticker)"

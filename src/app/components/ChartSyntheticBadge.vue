@@ -27,8 +27,9 @@ const badgeText = computed((): string => {
 const tooltipText = computed((): string => {
   const s = props.stats;
   const head = `${s.shortLabel}: ${s.formulaText} (${s.unitHint})`;
+  const level = s.levelLabel ? `\nУровень: ${s.levelLabel}` : "";
   const sample = `Точек в окне: ${s.sampleCount} (${s.windowYearsActual.toFixed(1)} г.)`;
-  return s.regimeNote ? `${head}\n${s.regimeNote}\n${sample}` : `${head}\n${sample}`;
+  return s.regimeNote ? `${head}${level}\n${s.regimeNote}\n${sample}` : `${head}${level}\n${sample}`;
 });
 </script>
 
