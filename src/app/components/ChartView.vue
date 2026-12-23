@@ -28,7 +28,9 @@ import { buildLegendIndicators, buildToasts, legendCandleOf, rsWindowsText as rs
 import { useChartSettings } from "./useChartSettings";
 import { resolveChartCandleColors } from "./chart-theme";
 import { getRvwapWindowForTf } from "@shared/chart-rvwap";
-const { ticker, loadedTicker, tf, setTf, provider, candles, loading, error, rsError, source, cached, stale, revalidating, lagDays, seriesKind, unit, splitAdjustments, refresh, rsPoints, benchCandles, ensureBenchmark } = useChartData();
+import { isSyntheticTicker } from "@shared/synthetic-series";
+const { ticker, loadedTicker, tf, setTf, provider, candles, loading, error, rsError, source, cached, stale, revalidating, lagDays, seriesKind, unit, splitAdjustments, synthetic, refresh, rsPoints, benchCandles, ensureBenchmark } = useChartData();
+const isSynthetic = computed(() => isSyntheticTicker(ticker.value));
 const isMoexShareNow = computed(() => /\.TQBR$/.test(ticker.value));
 const signalsOpen = ref(false);
 const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict } =
@@ -69,8 +71,8 @@ function resetCandleStyle(): void { updateSection("candles", { upColor: null, do
 const maStyles = computed<Record<MaKey, MaStyle>>(() => {
   const ma = chartSettings.value.ma;
   return {
-    ema20: { color: ma.ema20.color ?? "var(--color-primary)", lineWidth: ma.ema20.lineWidth },
-    sma50: { color: ma.sma50.color ?? "var(--color-secondary)", lineWidth: ma.sma50.lineWidth },
+    ema20: { color: ma.ema20.color ?? "#2563eb", lineWidth: ma.ema20.lineWidth },
+    sma50: { color: ma.sma50.color ?? "#475569", lineWidth: ma.sma50.lineWidth },
     sma200: { color: ma.sma200.color ?? "#9d9220", lineWidth: ma.sma200.lineWidth },
   };
 });
@@ -85,10 +87,11 @@ const overlays = computed((): Overlay[] => {
     [flags.value.sma200, "sma200", "SMA 200", sma200.value],
   ];
   return defs.filter(([on]) => on).map(([, key, label, points]) =>
-    ({ key, label, points, style: maStyles.value[key as MaKey] ?? { color: "var(--color-primary)", lineWidth: 2 as const } }));
+    ({ key, label, points, style: maStyles.value[key as MaKey] ?? { color: "#2563eb", lineWidth: 2 as const } }));
 });
+watch(isSynthetic, (syn) => { if (syn && btOpen.value) closeBt(); });
 const lastBarDate = computed(() => candles.value.at(-1)?.date ?? "");
-const isMoexShare = computed(() => isMoexShareNow.value || !hasRsPane(ticker.value));
+const isMoexShare = computed(() => !isSynthetic.value && (isMoexShareNow.value || !hasRsPane(ticker.value)));
 const obvShown = computed(() => flags.value.obv && obvICalc.value !== null);
 const rsShown = computed(() => flags.value.rs && (flags.value.rsMode === "mansfield" ? mansfield.value.length > 0 : hasRsPane(ticker.value) && rsPoints.value.length > 0));
 // Ленивая подгрузка IMOEX: только Mansfield-режим на акциях MOEX (RS или Сигналы открыты).
@@ -224,7 +227,7 @@ watch(chartInput, (input) => {
         <ChartFloatingLegend :ticker="ticker" :loading="loading" :candle="legendCandle"
           :indicators="legendIndicators" :series-kind="seriesKind" :unit="unit"
           :stale="stale" :revalidating="revalidating" :last-trade-date="lastBarDate"
-          :split-adjustments="splitAdjustments"
+          :split-adjustments="splitAdjustments" :synthetic="synthetic"
           @open-settings="openSettings(null)" />
         <div ref="chartEl" class="tv-canvas" @dblclick="onCanvasDoubleClick"></div>
         <div v-if="!loading && candles.length === 0" class="tv-empty-state">

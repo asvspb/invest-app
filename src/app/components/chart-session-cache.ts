@@ -5,6 +5,7 @@
  */
 
 import type { Candle } from "@shared/indicators";
+import type { SyntheticStatsPayload } from "@shared/synthetic-series";
 
 /** Верхняя граница сессионного кеша: ключей `ticker|tf`, вытеснение по LRU. */
 export const MAX_SESSION_TICKERS = 20;
@@ -17,6 +18,8 @@ export interface SessionEntry {
   peer: Candle[];
   /** Флаг stale на момент записи ответа сервера. */
   stale: boolean;
+  /** Статистика 5Y для синтетических макро-рацио (SYN:*). */
+  synthetic?: SyntheticStatsPayload | null;
 }
 
 const cache = new Map<string, SessionEntry>();

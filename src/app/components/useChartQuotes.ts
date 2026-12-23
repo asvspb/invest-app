@@ -9,6 +9,7 @@ import { applyLiveBarInPlace, type LiveQuote } from "@shared/quote-merge";
 import { setLiveQuoteSource } from "./chart-live-source";
 import type { Candle } from "@shared/indicators";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
+import { isSyntheticTicker } from "@shared/synthetic-series";
 
 const POLL_INTERVAL_MS = 60_000;
 const FETCH_TIMEOUT_MS = 10_000;
@@ -66,7 +67,10 @@ export function useChartQuotes(input: UseChartQuotesInput): UseChartQuotesResult
   let controller: AbortController | null = null;
 
   function isPolling(): boolean {
-    return input.active.value && input.provider.value === "auto" && !document.hidden;
+    return input.active.value
+      && input.provider.value === "auto"
+      && !isSyntheticTicker(input.ticker.value)
+      && !document.hidden;
   }
 
   async function poll(): Promise<void> {
@@ -138,6 +142,12 @@ export function useChartQuotes(input: UseChartQuotesInput): UseChartQuotesResult
   watch([input.ticker, input.peer], () => {
     // Бейдж источника относится к прошлому тикеру — сбрасываем.
     setLiveQuoteSource("");
+    if (isSyntheticTicker(input.ticker.value)) {
+      nextPollAt.value = 0;
+      lane.value = "";
+      barUpdatedAt.value = 0;
+      return;
+    }
     void poll();
   });
   watch(input.active, (active) => {

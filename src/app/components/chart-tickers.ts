@@ -4,6 +4,7 @@
  */
 
 import type { ChartTimeframe } from "@shared/candles-aggregate";
+import { SYNTHETIC_SPECS } from "@shared/synthetic-series";
 
 export interface ChartTickerOption {
   value: string;
@@ -127,6 +128,10 @@ export const CHART_TICKER_GROUPS: ChartTickerGroup[] = [
       { value: "MTSS.TQBR", label: "МТС (MTSS) · Телеком" },
       { value: "MDMG.TQBR", label: "МД Медикал Груп (MDMG) · Здравоохранение" },
     ],
+  },
+  {
+    label: "Синтетика / Рацио",
+    items: SYNTHETIC_SPECS.map((s) => ({ value: s.ticker, label: s.label })),
   },
   {
     label: "Внешние",

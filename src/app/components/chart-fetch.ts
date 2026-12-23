@@ -7,6 +7,7 @@
 import type { Candle } from "@shared/indicators";
 import type { ChartSeriesKind, ChartTimeframe, ChartUnit } from "@shared/candles-aggregate";
 import type { SplitAdjustEvent } from "@shared/chart-split-adjust";
+import type { SyntheticStatsPayload } from "@shared/synthetic-series";
 
 const FETCH_TIMEOUT_MS = 30_000;
 /** Calendar days of daily history to request: enough bars for SMA-200 on every tf. */
@@ -29,6 +30,8 @@ export interface ChartResponse {
   unit?: ChartUnit;
   /** Корректировки истории на сплиты (TD-61); пустой/отсутствующий — их не было. */
   splitAdjustments?: SplitAdjustEvent[];
+  /** Статистика 5Y для синтетических макро-рацио (SYN:*). */
+  synthetic?: SyntheticStatsPayload;
 }
 
 export async function fetchChart(
@@ -41,7 +44,7 @@ export async function fetchChart(
   const suffix = force ? "&refresh=true" : "";
   const prov = provider !== "auto" ? `&provider=${encodeURIComponent(provider)}` : "";
   const resp = await fetch(
-    `/api/chart?ticker=${ticker}&tf=${tf}&days=${DAYS_BY_TF[tf]}${suffix}${prov}`,
+    `/api/chart?ticker=${encodeURIComponent(ticker)}&tf=${tf}&days=${DAYS_BY_TF[tf]}${suffix}${prov}`,
     { signal },
   );
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);

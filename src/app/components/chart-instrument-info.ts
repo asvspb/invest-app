@@ -6,6 +6,7 @@
  */
 
 import { EQUITY_INSTRUMENT_INFO } from "./chart-instrument-info-stocks";
+import { getSyntheticSpec } from "@shared/synthetic-series";
 
 export interface InstrumentInfo {
   /** Заголовок поповера (по умолчанию — тикер). */
@@ -175,6 +176,13 @@ export const INSTRUMENT_INFO: Record<string, InstrumentInfo> = {
 
 /** Описание для инструментов вне реестра: паттерн тикера + осмысленный fallback. */
 export function instrumentInfo(ticker: string): InstrumentInfo {
+  const syn = getSyntheticSpec(ticker);
+  if (syn) {
+    return {
+      title: `${syn.label} (${syn.unitHint})`,
+      description: `${syn.description} Формула: ${syn.formulaText} (ноги: ${syn.legs.join(", ")}). Дневные значения вычисляются на лету без записи в историю.`,
+    };
+  }
   const known = INSTRUMENT_INFO[ticker];
   if (known) return known;
   if (/^[A-Z0-9]{1,12}\.TQBR$/.test(ticker)) {

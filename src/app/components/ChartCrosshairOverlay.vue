@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { formatDecimal } from "@shared/format";
+import { formatChartUnitValue } from "@shared/synthetic-series";
 import type { ChartUnit } from "@shared/candles-aggregate";
 import type { CrosshairState } from "./useChartRender";
 
@@ -27,7 +27,7 @@ const formattedDate = computed((): string =>
 
 const formattedPrice = computed((): string =>
   props.crosshair && props.crosshair.price !== null && props.crosshair.y !== null
-    ? formatDecimal(props.crosshair.price) + (props.unit === "%" ? " %" : "")
+    ? formatChartUnitValue(props.crosshair.price, props.unit, props.unit === "г" ? 3 : 2)
     : "");
 </script>
 

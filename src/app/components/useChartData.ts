@@ -10,6 +10,7 @@ import { relativeStrength, type Candle } from "@shared/indicators";
 import type { ChartSeriesKind, ChartTimeframe, ChartUnit } from "@shared/candles-aggregate";
 import { hasRsPane, rsPeer } from "./chart-tickers";
 import type { SplitAdjustEvent } from "@shared/chart-split-adjust";
+import { isSyntheticTicker, type SyntheticStatsPayload } from "@shared/synthetic-series";
 import { hasCandlesChanged, REVALIDATE_DELAYS_MS, sessionCacheGet, sessionCacheSet } from "./chart-session-cache";
 import { fetchChart, loadImoexBenchmark, FETCH_TIMEOUT_MS, type ChartResponse } from "./chart-fetch";
 import {
@@ -50,6 +51,8 @@ export function useChartData() {
   const unit = ref<ChartUnit>("");
   /** Корректировки истории на сплиты (TD-61) — для бейджа «⇒ /k» в легенде. */
   const splitAdjustments = ref<SplitAdjustEvent[]>([]);
+  /** Статистика 5Y для синтетических макро-рацио (SYN:*). */
+  const synthetic = ref<SyntheticStatsPayload | null>(null);
 
   let controller: AbortController | null = null;
   let requestSeq = 0;
@@ -92,6 +95,7 @@ export function useChartData() {
     seriesKind.value = resp.seriesKind ?? "ohlc";
     unit.value = resp.unit ?? "";
     splitAdjustments.value = resp.splitAdjustments ?? [];
+    synthetic.value = resp.synthetic ?? null;
     if (resp.revalidating === true) {
       revalidating.value = true;
       scheduleRevalidate();
@@ -123,7 +127,12 @@ export function useChartData() {
 
   /** Записывает ответ в сессионный кеш и возвращает его свечи. */
   function cacheResponse(resp: ChartResponse, name: string): Candle[] {
-    sessionCacheSet(`${name}|${resp.tf}`, { candles: resp.points, peer: [], stale: resp.stale === true });
+    sessionCacheSet(`${name}|${resp.tf}`, {
+      candles: resp.points,
+      peer: [],
+      stale: resp.stale === true,
+      synthetic: resp.synthetic ?? null,
+    });
     return resp.points;
   }
 
@@ -207,12 +216,14 @@ export function useChartData() {
       revalidating.value = true;
       error.value = "";
       rsError.value = "";
+      synthetic.value = cachedEntry.synthetic ?? null;
       loadedTicker.value = t;
     } else {
       // Другой инструмент без кеша — старые свечи не показываем.
       candles.value = [];
       peer.value = [];
       splitAdjustments.value = [];
+      synthetic.value = null;
       revalidating.value = false;
       loadedTicker.value = "";
     }
@@ -254,7 +265,7 @@ export function useChartData() {
 
   watch(provider, (p) => {
     try { localStorage.setItem("chart-provider", p); } catch { /* ignore */ }
-    void refresh(true);
+    if (!isSyntheticTicker(ticker.value)) void refresh(true);
   });
 
   const benchCandles = ref<Candle[]>([]);
@@ -265,7 +276,7 @@ export function useChartData() {
 
   return {
     ticker, loadedTicker, tf, setTf, provider, candles, loading, error, rsError, source, cached, stale, revalidating,
-    splitAdjustments,
+    splitAdjustments, synthetic,
     lagDays, seriesKind, unit, refresh, rsPoints, benchCandles, ensureBenchmark,
   };
 }

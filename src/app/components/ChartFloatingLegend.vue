@@ -2,7 +2,9 @@
 import { computed, ref, watch } from "vue";
 import { formatDecimal } from "@shared/format";
 import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
+import { formatChartUnitValue, type SyntheticStatsPayload } from "@shared/synthetic-series";
 import { instrumentInfo } from "./chart-instrument-info";
+import ChartSyntheticBadge from "./ChartSyntheticBadge.vue";
 import { splitBadgeText, splitBadgeTooltip, type SplitAdjustEvent } from "@shared/chart-split-adjust";
 
 interface LegendCandle {
@@ -41,6 +43,8 @@ const props = defineProps<{
   lastTradeDate?: string;
   /** Корректировки истории на сплиты (TD-61) — бейдж «⇒ /k» рядом с тикером. */
   splitAdjustments?: SplitAdjustEvent[];
+  /** Статистика 5Y для синтетических макро-рацио (SYN:*). */
+  synthetic?: SyntheticStatsPayload | null;
 }>();
 
 /** OHLC in display order; a label and its value never split across lines. */
@@ -49,10 +53,15 @@ const OHLC_LABELS: Record<(typeof OHLC_KEYS)[number], string> = { open: "O", hig
 
 const isLine = computed((): boolean => props.seriesKind === "line");
 
-const closeClass = computed((): string => {
-  const chg = props.candle?.chgPct;
-  return chg !== null && chg !== undefined && chg < 0 ? "num-neg" : "num-pos";
-});
+const usesAbsSign = computed((): boolean => props.unit === "%" || props.unit === "п.п.");
+
+function signClass(candle: LegendCandle | null): string {
+  if (!candle) return "num-pos";
+  const delta = usesAbsSign.value ? candle.chgAbs : candle.chgPct;
+  return delta !== null && delta < 0 ? "num-neg" : "num-pos";
+}
+
+const closeClass = computed((): string => signClass(props.candle));
 
 const COMPACT_STEPS = [
   { limit: 1e9, suffix: "B" },
@@ -72,20 +81,22 @@ function signedPct(value: number): string {
   return (value > 0 ? "+" : value < 0 ? "−" : "") + formatDecimal(Math.abs(value)) + " %";
 }
 
-/** Для процентов изменение — в п.п., иначе — в % от предыдущего бара. */
+/** Для процентов и пунктов изменение — в п.п., иначе — в % от предыдущего бара. */
 const changeText = computed((): string => {
   const candle = props.candle;
   if (!candle) return "";
-  if (props.unit === "%" && candle.chgAbs !== null) {
+  if (usesAbsSign.value && candle.chgAbs !== null) {
     const sign = candle.chgAbs > 0 ? "+" : candle.chgAbs < 0 ? "−" : "";
     return `${sign}${formatDecimal(Math.abs(candle.chgAbs))} п.п.`;
   }
   return candle.chgPct !== null ? signedPct(candle.chgPct) : "";
 });
 
-const changeClass = computed((): string => {
-  const chg = props.candle?.chgPct;
-  return chg !== null && chg !== undefined && chg < 0 ? "num-neg" : "num-pos";
+const changeClass = computed((): string => signClass(props.candle));
+
+const lineCloseText = computed((): string => {
+  if (!props.candle) return "";
+  return formatChartUnitValue(props.candle.close, props.unit, props.synthetic?.precision ?? (props.unit === "г" ? 3 : 2));
 });
 
 const emit = defineEmits<{ openSettings: [] }>();
@@ -112,11 +123,12 @@ const splitTooltip = computed(() => splitBadgeTooltip(props.splitAdjustments ?? 
           :title="`Показан кеш, последний бар ${lastTradeDate || 'нет данных'}; «Обновить» — синхронное обновление`">(кеш)</span>
         <span v-if="splitBadge" class="tv-legend-cache"
           :title="splitTooltip">{{ splitBadge }}</span>
+        <ChartSyntheticBadge v-if="synthetic" :stats="synthetic" />
         <template v-if="candle">
           <span>{{ candle.date }}</span>
           <template v-if="isLine">
             <span class="tv-legend-pair">
-              <span :class="closeClass">{{ formatDecimal(candle.close) }}{{ unit === "%" ? " %" : "" }}</span>
+              <span :class="closeClass">{{ lineCloseText }}</span>
             </span>
           </template>
           <template v-else>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from "vue";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
+import { getSyntheticSpec, isSyntheticTicker } from "@shared/synthetic-series";
 import { CHART_TIMEFRAME_OPTIONS, normalizeCustomTicker } from "./chart-tickers";
 import { liveQuoteSource } from "./chart-live-source";
 import ChartIndicatorsPopover from "./ChartIndicatorsPopover.vue";
@@ -66,8 +67,12 @@ const SOURCE_LABELS: Record<string, string> = {
   binance_btc: "Binance BTCUSDT", fmp: "FMP", tiingo: "Tiingo", twelvedata: "Twelve Data",
   fred: "FRED", finnhub: "Finnhub", cbr: "ЦБ РФ", cbr_zcyc: "ЦБ РФ (КБД)",
   cbr_keyrate: "ЦБ РФ (ключевая ставка)",
+  synthetic: "Синтетика",
   sqlite: "SQLite (локальный кеш)",
 };
+
+const isSynthetic = computed((): boolean => isSyntheticTicker(props.ticker));
+const syntheticSpec = computed(() => getSyntheticSpec(props.ticker));
 
 const custom = ref(props.ticker), indicatorsOpen = ref(false), providerOpen = ref(false);
 // Единый источник поля ручного ввода: при смене тикера (селект/переход) поле показывает актуальный тикер.
@@ -82,8 +87,12 @@ const PROVIDERS: ReadonlyArray<{ value: string; label: string }> = [
 function selectProvider(val: string): void { providerOpen.value = false; emit("update:provider", val); }
 
 /** Пояснение в тултипе: последняя попытка и причина отставания. */
-const sourceTitle = computed((): string =>
-  [`Последний бар: ${props.lastTradeDate || "нет данных"}`, ...(props.lagDays >= 2 ? ["данные отстают: провайдер отвечает с задержкой или недоступен"] : [])].join(" · "));
+const sourceTitle = computed((): string => {
+  if (syntheticSpec.value) {
+    return `${syntheticSpec.value.formulaText} (${syntheticSpec.value.legs.join(", ")}) · последний бар: ${props.lastTradeDate || "нет данных"}`;
+  }
+  return [`Последний бар: ${props.lastTradeDate || "нет данных"}`, ...(props.lagDays >= 2 ? ["данные отстают: провайдер отвечает с задержкой или недоступен"] : [])].join(" · ");
+});
 
 const enabledCount = computed((): number =>
   Number(props.flags.ema20) + Number(props.flags.sma50) + Number(props.flags.sma200)
@@ -133,7 +142,7 @@ onUnmounted(() => { clearInterval(tickTimer); });
 const TIMER_RING_LEN = 2 * Math.PI * 8;
 const FRESH_FLASH_MS = 2_000;
 const timerFace = computed((): { offset: number; handX: number; handY: number; fresh: boolean } | null => {
-  if (props.provider !== "auto") return null;
+  if (props.provider !== "auto" || isSynthetic.value) return null;
   const slow = props.quoteLane === "slow" && props.barUpdatedAt > 0;
   const cycleStart = slow ? props.barUpdatedAt : props.nextPollAt - 60_000;
   if (cycleStart <= 0) return null;
@@ -168,6 +177,7 @@ const timerFace = computed((): { offset: number; handX: number; handY: number; f
       <span class="tv-sep" aria-hidden="true"></span>
       <div class="data-seg-group" role="group" aria-label="Тип графика">
         <button type="button" class="data-seg-btn" :class="{ 'data-seg-active': seriesKind === 'ohlc' }"
+          :disabled="isSynthetic" :title="isSynthetic ? 'Для синтетических рацио доступен только линейный график' : undefined"
           :aria-pressed="seriesKind === 'ohlc'" @click="emit('update:seriesKind', 'ohlc')">Свечи</button>
         <button type="button" class="data-seg-btn" :class="{ 'data-seg-active': seriesKind === 'line' }"
           :aria-pressed="seriesKind === 'line'" @click="emit('update:seriesKind', 'line')">Линия</button>
@@ -188,20 +198,23 @@ const timerFace = computed((): { offset: number; handX: number; handY: number; f
         <span class="tv-sig-dot" :class="verdict ?? ''" aria-hidden="true"></span> Сигналы
       </button>
       <button type="button" class="btn btn-secondary btn-sm" :aria-expanded="backtestOpen" aria-haspopup="true"
-        data-testid="chart-backtest-toggle" title="Тестер стратегий (бэктест Pro 5-Axis)"
-        @click="emit('update:backtestOpen', !backtestOpen)">
+        :disabled="isSynthetic"
+        data-testid="chart-backtest-toggle"
+        :title="isSynthetic ? 'Тестер недоступен для синтетических рацио' : 'Тестер стратегий (бэктест Pro 5-Axis)'"
+        @click="!isSynthetic && emit('update:backtestOpen', !backtestOpen)">
         <span v-if="showTradeMarkers" class="tv-sig-dot" style="background: var(--color-primary)" aria-hidden="true"></span> Тестер
       </button>
       <!-- stale — служебный признак в data-атрибуте: в интерфейсе не показываем. -->
       <div v-if="sourceText(source)" class="tv-indwrap tv-provwrap">
         <button type="button" class="tv-source tv-source-btn" data-testid="chart-source"
           :class="{ 'tv-source-late': lagDays >= 2 }" :data-stale="stale ? 'true' : undefined"
-          :title="sourceTitle" :aria-expanded="providerOpen" @click="providerOpen = !providerOpen">
+          :title="sourceTitle" :aria-expanded="isSynthetic ? undefined : providerOpen"
+          :disabled="isSynthetic" @click="!isSynthetic && (providerOpen = !providerOpen)">
           <span class="tv-source-text">{{ sourceText(source) }}</span>
           <span v-if="liveSourceText && liveSourceText !== sourceText(source)"
             class="tv-source-live" title="Источник последней живой котировки">{{ liveSourceText }}</span>
           <span v-if="lastBarText(lastTradeDate)">{{ lastBarText(lastTradeDate) }}</span>
-          <span aria-hidden="true">▾</span>
+          <span v-if="!isSynthetic" aria-hidden="true">▾</span>
         </button>
         <div v-if="providerOpen" class="tv-popover tv-popover-right" role="menu" aria-label="Провайдер котировок">
           <button v-for="p in PROVIDERS" :key="p.value" type="button" class="tv-popover-item tv-prov-item"

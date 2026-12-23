@@ -171,10 +171,20 @@ export function applyChartTheme(
   // Нижние панели красит chart-render-panes.lowerPaneStyle (useChartRender.applyTheme).
 }
 
-/** Формат оси цены: проценты — «17.27 %», обычные значения — два знака. */
+/** Формат оси цены: проценты — «17.27 %», пункты — «−3.55 п.п.», граммы — «0.329 г». */
 export function mainPriceFormat(unit: ChartUnit): PriceFormat {
   if (unit === "%") {
     return { type: "custom", formatter: (price: number) => `${price.toFixed(2)} %`, minMove: 0.01 };
+  }
+  if (unit === "п.п.") {
+    return {
+      type: "custom",
+      formatter: (price: number) => `${price < 0 ? "−" : ""}${Math.abs(price).toFixed(2)} п.п.`,
+      minMove: 0.01,
+    };
+  }
+  if (unit === "г") {
+    return { type: "custom", formatter: (price: number) => `${price.toFixed(3)} г`, minMove: 0.001 };
   }
   return { type: "price", precision: 2, minMove: 0.01 };
 }
