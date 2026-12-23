@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  formatInterpretation, ksExpectInterpretation, KS_EXPECT_INTERPRETATION, mansfieldInterpretation, MANSFIELD_INTERPRETATION,
-  rsiInterpretation, RSI_INTERPRETATION, VOLUME_INTERPRETATION,
+  formatInterpretation, keyRateInterpretation, KEY_RATE_INTERPRETATION, ksExpectInterpretation, KS_EXPECT_INTERPRETATION,
+  mansfieldInterpretation, MANSFIELD_INTERPRETATION, rsiInterpretation, RSI_INTERPRETATION,
+  VOLUME_INTERPRETATION, zcycSlopeInterpretation, ZCYC_SLOPE_INTERPRETATION,
 } from "../indicator-interpretation";
 
 describe("indicator-interpretation: справочные таблицы", () => {
@@ -59,5 +60,35 @@ describe("indicator-interpretation: справочные таблицы", () => 
     // замок ловит повелительные рекомендации; описательные существительные
     // («перепроданность», «продавцы») допускаются
     expect(all).not.toMatch(/покупай|продавай|фиксируй|сокращай|докупи|рекомендуем|советую|держите/i);
+  });
+
+  it("Ключевая ставка (к MA200): точные диапазоны ±0,5/±2,0 п.п., NaN → null", () => {
+    expect(KEY_RATE_INTERPRETATION).toHaveLength(5);
+    expect(keyRateInterpretation(2.5)?.rangeLabel).toBe("> +2,0");
+    expect(keyRateInterpretation(1.0)?.rangeLabel).toBe("+0,5…+2,0");
+    expect(keyRateInterpretation(0)?.rangeLabel).toBe("−0,5…+0,5");
+    expect(keyRateInterpretation(-1.0)?.rangeLabel).toBe("−2,0…−0,5");
+    expect(keyRateInterpretation(-2.5)?.rangeLabel).toBe("< −2,0");
+    expect(keyRateInterpretation(0)?.readingUptrend).toContain("плато");
+    expect(keyRateInterpretation(-2.5)?.readingDowntrend).toContain("снижения ключевой ставки");
+    expect(keyRateInterpretation(Number.NaN)).toBeNull();
+  });
+
+  it("Наклон КБД 10Y−2Y (к MA200): точные диапазоны ±0,25/±1,0 п.п., NaN → null", () => {
+    expect(ZCYC_SLOPE_INTERPRETATION).toHaveLength(5);
+    expect(zcycSlopeInterpretation(1.5)?.rangeLabel).toBe("> +1,0");
+    expect(zcycSlopeInterpretation(0.5)?.rangeLabel).toBe("+0,25…+1,0");
+    expect(zcycSlopeInterpretation(0)?.rangeLabel).toBe("−0,25…+0,25");
+    expect(zcycSlopeInterpretation(-0.5)?.rangeLabel).toBe("−1,0…−0,25");
+    expect(zcycSlopeInterpretation(-1.5)?.rangeLabel).toBe("< −1,0");
+    expect(zcycSlopeInterpretation(1.5)?.readingUptrend).toContain("укручение");
+    expect(zcycSlopeInterpretation(-1.5)?.readingDowntrend).toContain("уплощение");
+    expect(zcycSlopeInterpretation(Number.NaN)).toBeNull();
+  });
+
+  it("regex-замок: KEY_RATE и ZCYC_SLOPE — 0 совпадений с глаголами рекомендаций", () => {
+    const macro = [...KEY_RATE_INTERPRETATION, ...ZCYC_SLOPE_INTERPRETATION]
+      .map((row) => `${row.readingUptrend} ${row.readingDowntrend}`).join(" ");
+    expect(macro).not.toMatch(/покупай|продавай|фиксируй|сокращай|докупи|рекомендуем|советую|держите/i);
   });
 });

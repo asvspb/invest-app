@@ -5,7 +5,8 @@
 
 import { describe, expect, it } from "vitest";
 import type { Candle } from "../indicators";
-import { alignKsExpectHistogram, computeKsExpectHistogramDaily, type KsExpectHistPoint } from "../ks-expect-indicator";
+import { alignKsExpectHistogram, computeKsExpectHistogramDaily, HIST_ZERO_EPS, type KsExpectHistPoint } from "../ks-expect-indicator";
+import { isMacroPaneKind, MACRO_PANE_BY_FLAG, MACRO_PANE_BY_KIND, MACRO_PANE_SPECS } from "../macro-hist-specs";
 
 function dailyCloses(dates: string[], close: number | number[]): Candle[] {
   return dates.map((date, i) => ({ date, open: 0, high: 0, low: 0, close: Array.isArray(close) ? close[i]! : close }));
@@ -132,5 +133,43 @@ describe("ks-expect-indicator: гистограмма и выравнивани�
       expect(h).toBeCloseTo([0.5, 0.9, 0.4, 0.4, -0.3, -0.8][i]!, 6));
     // Не все false; carry-forward 2026-12-06 наследует флаг источника 2026-12-04 (false).
     expect(aligned.map((p) => p.strengthening)).toEqual([true, true, false, false, true, true]);
+  });
+});
+
+describe("ks-expect-indicator: обобщение макро-панелей (K10–K11)", () => {
+  it("K10 плато ступенчатой KEYRATE (IEEE 754): hist === 0 на 210 барах 16.0, ma200 в 1e-9 от 16.0", () => {
+    // 20 баров 21.0 + 20 баров 7.5 + 210 баров 16.0, period = 200: индекс 239 и далее —
+    // окно целиком из 16.0; остаток ±1e-15 должен отсекаться HIST_ZERO_EPS.
+    const closes = [
+      ...Array<number>(20).fill(21.0),
+      ...Array<number>(20).fill(7.5),
+      ...Array<number>(210).fill(16.0),
+    ];
+    const points = computeKsExpectHistogramDaily(dailyCloses(isoDates("2024-01-01", closes.length), closes), 200);
+    const at249 = points[249]!;
+    expect(Number.isFinite(at249.ma200)).toBe(true);
+    expect(Math.abs(at249.ma200! - 16.0)).toBeLessThan(HIST_ZERO_EPS);
+    expect(Object.is(at249.hist, 0)).toBe(true);
+    const at219 = points[219]!; // окно ещё содержит 20 баров 7.5 → hist > 0
+    expect(at219.hist).not.toBeNull();
+    expect(Math.abs(at219.hist!) < HIST_ZERO_EPS).toBe(false);
+    for (const p of points.slice(239)) expect(Object.is(p.hist, 0)).toBe(true);
+  });
+
+  it("K11 контракт реестра MACRO_PANE_SPECS: 3 записи, уникальные ключи, единицы и таблицы", () => {
+    expect(MACRO_PANE_SPECS).toHaveLength(3);
+    expect(new Set(MACRO_PANE_SPECS.map((s) => s.flag)).size).toBe(3);
+    expect(new Set(MACRO_PANE_SPECS.map((s) => s.paneKind)).size).toBe(3);
+    expect(new Set(MACRO_PANE_SPECS.map((s) => s.ticker)).size).toBe(3);
+    const keyRate = MACRO_PANE_BY_FLAG.get("keyRate");
+    expect(keyRate?.ticker).toBe("KEYRATE");
+    expect(keyRate?.valueUnit).toBe("%");
+    expect(keyRate?.histUnit).toBe("п.п.");
+    for (const spec of MACRO_PANE_SPECS) {
+      expect(spec.interpretation).toHaveLength(5);
+      expect(MACRO_PANE_BY_KIND.get(spec.paneKind)?.flag).toBe(spec.flag);
+      expect(isMacroPaneKind(spec.paneKind)).toBe(true);
+    }
+    expect(isMacroPaneKind("rsi")).toBe(false);
   });
 });

@@ -131,6 +131,72 @@ export function ksExpectInterpretation(value: number): ValueInterpretation | nul
   return pick(KS_EXPECT_INTERPRETATION, value);
 }
 
+/** Таблица «Ключевая ставка ЦБ (к MA200)»: KEYRATE − SMA 200, п.п.; строго описательно. */
+export const KEY_RATE_INTERPRETATION: ValueInterpretation[] = [
+  {
+    min: 2, max: 1001, rangeLabel: "> +2,0",
+    readingUptrend: "выраженно выше 200-дневной средней: фаза жёсткого повышения ключевой ставки ЦБ",
+    readingDowntrend: "выраженно выше 200-дневной средней: фаза жёсткого повышения ключевой ставки ЦБ",
+  },
+  {
+    min: 0.5, max: 2, rangeLabel: "+0,5…+2,0",
+    readingUptrend: "умеренно выше MA200: ключевая ставка удерживается выше среднего уровня последних ~10 мес.",
+    readingDowntrend: "умеренно выше MA200: ключевая ставка удерживается выше среднего уровня последних ~10 мес.",
+  },
+  {
+    min: -0.5, max: 0.5, rangeLabel: "−0,5…+0,5",
+    readingUptrend: "вблизи 200-дневной средней: фаза плато ключевой ставки",
+    readingDowntrend: "вблизи 200-дневной средней: фаза плато ключевой ставки",
+  },
+  {
+    min: -2, max: -0.5, rangeLabel: "−2,0…−0,5",
+    readingUptrend: "умеренно ниже MA200: ставка опускается ниже среднего уровня цикла",
+    readingDowntrend: "умеренно ниже MA200: ставка опускается ниже среднего уровня цикла",
+  },
+  {
+    min: -1001, max: -2, rangeLabel: "< −2,0",
+    readingUptrend: "выраженно ниже 200-дневной средней: активная фаза цикла снижения ключевой ставки ЦБ",
+    readingDowntrend: "выраженно ниже 200-дневной средней: активная фаза цикла снижения ключевой ставки ЦБ",
+  },
+];
+
+/** Таблица «Наклон КБД 10Y−2Y (к MA200)»: (RU10Y − RU02Y) − SMA 200, п.п.; строго описательно. */
+export const ZCYC_SLOPE_INTERPRETATION: ValueInterpretation[] = [
+  {
+    min: 1, max: 1001, rangeLabel: "> +1,0",
+    readingUptrend: "заметно круче 200-дневного тренда: выраженное укручение кривой ОФЗ (steepening)",
+    readingDowntrend: "заметно круче 200-дневного тренда: выраженное укручение кривой ОФЗ (steepening)",
+  },
+  {
+    min: 0.25, max: 1, rangeLabel: "+0,25…+1,0",
+    readingUptrend: "умеренно выше MA200: наклон кривой ОФЗ растёт относительно тренда",
+    readingDowntrend: "умеренно выше MA200: наклон кривой ОФЗ растёт относительно тренда",
+  },
+  {
+    min: -0.25, max: 0.25, rangeLabel: "−0,25…+0,25",
+    readingUptrend: "вблизи 200-дневной средней: устойчивый наклон кривой без явного сдвига",
+    readingDowntrend: "вблизи 200-дневной средней: устойчивый наклон кривой без явного сдвига",
+  },
+  {
+    min: -1, max: -0.25, rangeLabel: "−1,0…−0,25",
+    readingUptrend: "умеренно ниже MA200: кривая ОФЗ уплощается относительно тренда",
+    readingDowntrend: "умеренно ниже MA200: кривая ОФЗ уплощается относительно тренда",
+  },
+  {
+    min: -1001, max: -1, rangeLabel: "< −1,0",
+    readingUptrend: "заметно площе или глубже в инверсии относительно тренда: выраженное уплощение (flattening)",
+    readingDowntrend: "заметно площе или глубже в инверсии относительно тренда: выраженное уплощение (flattening)",
+  },
+];
+
+export function keyRateInterpretation(value: number): ValueInterpretation | null {
+  return pick(KEY_RATE_INTERPRETATION, value);
+}
+
+export function zcycSlopeInterpretation(value: number): ValueInterpretation | null {
+  return pick(ZCYC_SLOPE_INTERPRETATION, value);
+}
+
 /** Значение → строка таблицы (min включительно, max исключительно). */
 function pick(rows: ValueInterpretation[], value: number): ValueInterpretation | null {
   if (!Number.isFinite(value)) return null;
