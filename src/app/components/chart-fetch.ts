@@ -5,6 +5,7 @@
  */
 
 import type { Candle } from "@shared/indicators";
+import { KS_EXPECT_TICKER } from "@shared/ks-expect-indicator";
 import type { ChartSeriesKind, ChartTimeframe, ChartUnit } from "@shared/candles-aggregate";
 import type { SplitAdjustEvent } from "@shared/chart-split-adjust";
 import type { SyntheticStatsPayload } from "@shared/synthetic-series";
@@ -71,6 +72,36 @@ export async function loadImoexBenchmark(tf: ChartTimeframe, signal: AbortSignal
     })
     .finally(() => { imoexInFlight = null; });
   return imoexInFlight;
+}
+
+/** RAM-кеш дневного ряда «Ожидание КС»: сбой сети не залипает пустым. */
+let ksExpectCache: Candle[] | null = null;
+let ksExpectInFlight: Promise<Candle[]> | null = null;
+
+/** Сброс RAM-кеша «Ожидание КС» (для тестов/диагностики). */
+export function clearKsExpectCache(): void { ksExpectCache = null; }
+
+/**
+ * Ленивая загрузка SYN:KS_EXPECT_1Y (D) через /api/chart: RAM-кеш + in-flight дедуп,
+ * мягкий фолбэк (console.warn + []), пустой ответ в кеш не пишется.
+ */
+export async function loadKsExpectDaily(signal: AbortSignal, force = false): Promise<Candle[]> {
+  if (force) ksExpectCache = null;
+  const cached = ksExpectCache;
+  if (cached && cached.length > 0) return cached;
+  if (!force && ksExpectInFlight) return ksExpectInFlight;
+  const pending = fetchChart(KS_EXPECT_TICKER, "D", force, "auto", signal)
+    .then((resp) => {
+      if (resp.points.length > 0) ksExpectCache = resp.points;
+      return resp.points;
+    })
+    .catch((reason: unknown) => {
+      console.warn(`${KS_EXPECT_TICKER} недоступен (${String(reason)}) — панель «Ожидание КС» деградирует`);
+      return [] as Candle[];
+    })
+    .finally(() => { ksExpectInFlight = null; });
+  if (!force) ksExpectInFlight = pending;
+  return pending;
 }
 
 /** Таймаут клиентского запроса: больше, чем каскад внешних провайдеров. */

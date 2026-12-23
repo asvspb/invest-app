@@ -39,6 +39,8 @@ function argsBase(over: Partial<LegendArgs>): LegendArgs {
     showMrs: false,
     rsiPoint: undefined,
     atrPoint: undefined,
+    ksExpectPoint: null,
+    showKsExpect: false,
     rsiUptrend: true,
     ...over,
   };

@@ -6,10 +6,13 @@
  * через currentChartSettings(). Разгрузка chart-render-panes.ts (Этап 3A).
  */
 
-import { HistogramSeries, LineSeries, type IChartApi, type ISeriesApi, type LineStyle, type Time } from "lightweight-charts";
+import { HistogramSeries, LineSeries, type AutoscaleInfoProvider, type IChartApi, type ISeriesApi, type LineStyle, type Time } from "lightweight-charts";
 import type { VolumeProPoint } from "@shared/indicators-pro";
+import { formatChartUnitValue } from "@shared/synthetic-series";
 import { hexToRgba } from "./chart-drawing-helpers";
 import { readToken, type LowerPaneKind } from "./chart-theme";
+
+type AnySeries = ISeriesApi<"Line"> | ISeriesApi<"Histogram">;
 import { currentChartSettings } from "./useChartSettings";
 import type { ChartDisplaySettings, ChartLineDash } from "@shared/chart-settings-display";
 
@@ -68,7 +71,7 @@ export function dashToLwcStyle(dash: ChartLineDash | undefined): 0 | 1 | 2 {
  * (0 дублей, 0 removePriceLine), лишние снимаются, недостающие создаются.
  */
 export function syncPriceLinesStyled(
-  series: ISeriesApi<"Line">,
+  series: Pick<ISeriesApi<"Line">, "createPriceLine" | "removePriceLine">,
   current: PriceLine[],
   levels: number[],
   color: string,
@@ -119,6 +122,51 @@ export function mansfieldBarColors(display: ChartDisplaySettings | undefined): {
 
 // ——— Перенесено из chart-render-panes.ts (разгрузка Этапа 3A) ———
 
+/** Порядок нижних панелей «Графика» (единый для создания и включения). */
+export const LOWER_PANE_KINDS: readonly LowerPaneKind[] = ["obv-icalc", "rsi", "rs", "ks-expect"];
+
+/** Слоты с гистограммой (index 0): LineSeries-опции (lineWidth/lineStyle) им не слать. */
+export function isHistogramSlot(kind: LowerPaneKind, index: number): boolean {
+  return (kind === "rs" || kind === "ks-expect") && index === 0;
+}
+
+/** RSI: уровни 30/70 должны быть в кадре — автоскейл LWC не учитывает priceLines. */
+function rsiAutoscale(): AutoscaleInfoProvider {
+  return (baseImplementation) => {
+    const base = baseImplementation();
+    const min = Math.min(base?.priceRange?.minValue ?? 50, 30);
+    const max = Math.max(base?.priceRange?.maxValue ?? 50, 70);
+    return { priceRange: { minValue: min, maxValue: max } };
+  };
+}
+
+/** Создание серий нижней панели по виду (перенесено из useChartRender, разгрузка < 278). */
+export function createLowerSeries(chart: IChartApi, kind: LowerPaneKind, paneIndex: number): AnySeries[] {
+  if (kind === "ks-expect") {
+    return [chart.addSeries(HistogramSeries, {
+      base: 0, priceLineVisible: false,
+      priceFormat: { type: "custom", formatter: (price: number) => formatChartUnitValue(price, "п.п.", 2), minMove: 0.01 },
+    }, paneIndex)];
+  }
+  if (kind === "rs") {
+    return [
+      chart.addSeries(HistogramSeries, { priceLineVisible: false }, paneIndex),
+      chart.addSeries(LineSeries, lowerPaneStyle(kind, 1), paneIndex),
+      chart.addSeries(LineSeries, lowerPaneStyle(kind, 2), paneIndex),
+    ];
+  }
+  const series = Array.from({ length: lowerSeriesCount(kind) }, (_, j) => chart.addSeries(LineSeries, lowerPaneStyle(kind, j), paneIndex));
+  if (kind === "rsi") for (const item of series) item.applyOptions({ autoscaleInfoProvider: rsiAutoscale() });
+  return series;
+}
+
+/** Цвет бара гистограммы «Ожидание КС» — классический MACD (Вариант B владельца). */
+export function ksExpectBarColor(hist: number, strengthening: boolean): string {
+  if (hist === 0) return readToken("--color-text-muted");
+  const base = readToken(hist >= 0 ? "--color-success" : "--color-danger");
+  return strengthening ? base : hexToRgba(base, 0.45);
+}
+
 /** Сколько серий в панели: obv-icalc = линия+EMA+BB±, rsi = RSI+EMA9, остальные — одна. */
 export function lowerSeriesCount(kind: LowerPaneKind): number {
   return kind === "obv-icalc" ? 4 : kind === "rsi" ? 2 : kind === "rs" ? 3 : 1;
@@ -133,6 +181,7 @@ export function rsPaneLevels(rsMode: "mansfield" | "classic"): number[] {
 export function lowerPaneLevels(kind: LowerPaneKind, obvFlowPct: boolean): number[] {
   if (kind === "rsi") return [70, 50, 30];
   if (obvFlowPct && kind === "obv-icalc") return [0, 25, -25];
+  if (kind === "ks-expect") return [0];
   return [];
 }
 

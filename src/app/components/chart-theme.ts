@@ -21,11 +21,11 @@ interface ChartTheme {
   surfaceSubtle: string;
 }
 
-export type LowerPaneKind = "obv-icalc" | "rsi" | "rs";
+export type LowerPaneKind = "obv-icalc" | "rsi" | "rs" | "ks-expect";
 
 /** Токен цвета нижней панели (для точки легенды). */
 export function lowerColor(kind: LowerPaneKind | "obv"): string {
-  const token = kind === "rsi" ? "--color-primary" : kind === "rs" ? "--color-fetch" : "--color-secondary";
+  const token = kind === "rsi" ? "--color-primary" : kind === "rs" ? "--color-fetch" : kind === "ks-expect" ? "--color-warning" : "--color-secondary";
   return readToken(token);
 }
 

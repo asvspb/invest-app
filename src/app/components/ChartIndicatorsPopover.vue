@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import { INDICATOR_GUIDE, type IndicatorGuideCard } from "@shared/chart-indicator-guide-text";
 import type { ChartIndicatorFlags } from "./useChartIndicators";
-import { MANSFIELD_INTERPRETATION, RSI_INTERPRETATION, VOLUME_INTERPRETATION, type ValueInterpretation } from "@shared/indicator-interpretation";
+import { KS_EXPECT_INTERPRETATION, MANSFIELD_INTERPRETATION, RSI_INTERPRETATION, VOLUME_INTERPRETATION, type ValueInterpretation } from "@shared/indicator-interpretation";
 import type { MaKey, MaStyle } from "./ChartToolbar";
 import { RVWAP_WINDOW_PRESETS, type RvwapWindowPreset } from "@shared/chart-rvwap";
 
@@ -33,6 +33,7 @@ const AXIS_TITLES: Array<[string, string]> = [
   ["momentum", "Импульс"],
   ["volatility", "Волатильность"],
   ["rs", "Сила к рынку"],
+  ["macro", "Макро (ДКП)"],
 ];
 const guideById = new Map(INDICATOR_GUIDE.map((card) => [card.id, card]));
 
@@ -49,6 +50,7 @@ const ROWS: Row[] = [
   { flag: "supertrend", label: "Pro Supertrend", color: "--color-success", axis: "trend", plain: true, guide: guideById.get("supertrend") },
   { flag: "donchian", label: "Pro Donchian 55/20", color: "--color-fetch", axis: "trend", plain: true, guide: guideById.get("donchian") },
   { flag: "bb", label: "Pro BB + Squeeze", color: "--color-primary", axis: "volatility", plain: true, guide: guideById.get("bb") },
+  { flag: "ksExpect", label: "Ожидание КС (к MA200)", color: "--color-warning", axis: "macro", plain: true, guide: guideById.get("ksExpect") },
 ];
 
 const grouped = computed(() => AXIS_TITLES.map(([axis, label]) => ({ axis, label, rows: ROWS.filter((row) => row.axis === axis) })));
@@ -71,9 +73,10 @@ const INTERPRETATION_BY_FLAG: Record<string, ValueInterpretation[]> = {
   rsi: RSI_INTERPRETATION,
   rs: MANSFIELD_INTERPRETATION,
   volume: VOLUME_INTERPRETATION,
+  ksExpect: KS_EXPECT_INTERPRETATION,
 };
 
-const lowerPanes = computed(() => (props.flags.obv ? 1 : 0) + (props.flags.rsi ? 1 : 0) + (props.flags.rs ? 1 : 0));
+const lowerPanes = computed(() => (props.flags.obv ? 1 : 0) + (props.flags.rsi ? 1 : 0) + (props.flags.rs ? 1 : 0) + (props.flags.ksExpect ? 1 : 0));
 const tooManyPanes = computed(() => lowerPanes.value >= 3);
 const RVWAP_WINDOWS = RVWAP_WINDOW_PRESETS;
 const overlayLoad = computed(() => (props.flags.bb ? 1 : 0) + (props.flags.donchian ? 1 : 0) + (props.flags.rvwap ? 1 : 0));

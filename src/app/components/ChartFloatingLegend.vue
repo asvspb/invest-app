@@ -32,6 +32,8 @@ export interface LegendIndicator {
   hint: string | null;
   /** Знаков после запятой (ценовые оверлеи — 2|3), по умолчанию 2. */
   precision?: 2 | 3;
+  /** Единица значения (например «п.п.» у КС−MA200); пустая — безразмерное. */
+  unit?: ChartUnit;
 }
 
 const props = defineProps<{
@@ -156,7 +158,7 @@ const splitTooltip = computed(() => splitBadgeTooltip(props.splitAdjustments ?? 
         <span v-for="item in indicators" :key="item.label" class="tv-legend-ind"
           :title="item.hint ?? undefined">
           <span :style="{ color: item.color }">{{ item.label }}</span>
-          {{ item.value === null ? "—" : formatChartUnitValue(item.value, "", item.precision ?? 2) }}</span>
+          {{ item.value === null ? "—" : formatChartUnitValue(item.value, item.unit ?? "", item.precision ?? 2) }}</span>
       </div>
     </div>
     <!-- Вне плашек: у плашек backdrop-filter создаёт свой stacking-контекст,

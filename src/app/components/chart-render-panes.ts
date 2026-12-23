@@ -9,8 +9,9 @@ import { LineSeries } from "lightweight-charts";
 import type { IndicatorPoint, RsPoint } from "@shared/indicators";
 import type { RsiProPoint } from "@shared/indicators-pro";
 import type { ObvICalcResult } from "@shared/obv-icalc";
+import type { KsExpectHistPoint } from "@shared/ks-expect-indicator";
 import { regimeColor, type LowerPaneKind } from "./chart-theme";
-import { mansfieldBarColors, displayColor, currentDisplay } from "./chart-pane-styles";
+import { mansfieldBarColors, displayColor, currentDisplay, ksExpectBarColor } from "./chart-pane-styles";
 
 export interface VisibleRange { from: number; to: number; }
 
@@ -38,11 +39,14 @@ export interface LowerDataInput {
   /** Pro Mansfield RS (акции MOEX с ленивым IMOEX) — режим rsMode === "mansfield". */
   mansfield: Array<{ date: string; mansfieldPct: number | null }> | null;
   rsMode: "mansfield" | "classic";
+  /** Гистограмма «Ожидание КС (к MA200)» — панель ks-expect. */
+  ksExpect: KsExpectHistPoint[] | null;
 }
 
 export interface LowerPaneState {
   lastICalc: ObvICalcResult | null;
   lastRsi: RsiProPoint[] | null;
+  lastKsExpect: KsExpectHistPoint[] | null;
 }
 
 /** SMA по числовому ряду (классический RS + SMA 50). */
@@ -97,6 +101,14 @@ export function applyLowerPaneData(
       position: d.kind === "bull" ? "belowBar" : "aboveBar", shape: d.kind === "bull" ? "arrowUp" : "arrowDown",
       color: regimeColor(d.kind === "bull" ? "breakout-up" : "breakout-down"), text: d.kind === "bull" ? "Bull" : "Bear",
     })));
+    return;
+  }
+  if (kind === "ks-expect") {
+    const ks = input.ksExpect ?? [];
+    if (state.lastKsExpect === ks && !dataChanged) return;
+    state.lastKsExpect = ks;
+    (series[0] as unknown as { setData(data: unknown[]): void }).setData(ks.flatMap((p) =>
+      (p.hist === null ? [] : [{ time: p.date as Time, value: p.hist, color: ksExpectBarColor(p.hist, p.strengthening) }])));
     return;
   }
   if (kind === "rsi") {

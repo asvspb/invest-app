@@ -3,8 +3,10 @@
  * и отчёта «Сигналов». Вынесено из ChartView.vue в рамках Этапа 1 (разгрузка).
  */
 
-import { computed, ref, watch, type Ref } from "vue";
+import { computed, onUnmounted, ref, watch, type Ref } from "vue";
 import { calculateEMA, calculateSMA, type Candle, type IndicatorPoint, type RsPoint } from "@shared/indicators";
+import { alignKsExpectHistogram, computeKsExpectHistogramDaily, type KsExpectHistPoint } from "@shared/ks-expect-indicator";
+import { loadKsExpectDaily } from "./chart-fetch";
 import { atrPro, rsiPro, volumePro, type AtrProPoint, type RsiProPoint, type VolumeProPoint } from "@shared/indicators-pro";
 import { calculateObvICalc, OBV_ICALC_DEFAULTS, type ObvICalcResult } from "@shared/obv-icalc";
 import { buildSignalReport, type SignalReport } from "@shared/chart-signal-guide";
@@ -34,6 +36,8 @@ export interface ChartIndicatorFlags {
   donchian: boolean;
   bb: boolean;
   rvwap: boolean;
+  /** Панель «Ожидание КС (к MA200)»: SYN:KS_EXPECT_1Y минус SMA 200. */
+  ksExpect: boolean;
   rvwapWindow: RvwapWindowPreset;
   /** Панель RS: Mansfield % (вокруг 0) или классический RS + SMA 50. */
   rsMode: "mansfield" | "classic";
@@ -45,7 +49,7 @@ export const DEFAULT_FLAGS: ChartIndicatorFlags = {
   volume: true, obv: false, rsi: false, atr: true, rs: true,
   obvFlowPct: false, obvClassic: false, obvVolCap: true, obvInvert: false,
   supertrend: false, donchian: false, bb: false,
-  rvwap: false, rvwapWindow: 63, rsMode: "mansfield",
+  rvwap: false, rvwapWindow: 63, ksExpect: false, rsMode: "mansfield",
 };
 
 const STORAGE_KEY = "invest.chart.indicators.v1";
@@ -90,6 +94,12 @@ export interface ChartIndicatorsApi {
   signalReport: Ref<SignalReport | null>;
   /** Точка на кнопке «Сигналы»: фоновый вердикт при закрытой панели. */
   signalVerdict: Ref<SignalVerdict | null>;
+  /** Выровненная на бары тикера гистограмма «Ожидание КС» (пустой ряд = выключено). */
+  ksExpect: Ref<KsExpectHistPoint[]>;
+  /** Панель включена, но ряд SYN:KS_EXPECT_1Y пуст (сбой сети/нет покрытия). */
+  ksExpectUnavailable: Ref<boolean>;
+  /** Принудительная перезагрузка ряда «Ожидание КС» (кнопка «Обновить»). */
+  refreshKsExpect(): Promise<void>;
 }
 
 /** Все Pro-ряды считаются на одном проходе по candles → < 5 мс на 1500 баров. */
@@ -212,5 +222,29 @@ export function useChartIndicators(
     if (signalPanelOpen.value) signalVerdict.value = report?.verdict ?? null;
   });
 
-  return { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict };
+  // ——— Панель «Ожидание КС (к MA200)»: ленивая загрузка SYN:KS_EXPECT_1Y (D) ———
+  const ksExpectDaily = ref<Candle[]>([]);
+  const ksExpectLoaded = ref(false);
+  let ksCtl: AbortController | null = null;
+  async function loadKsExpect(force = false): Promise<void> {
+    ksCtl?.abort();
+    const ctl = new AbortController();
+    ksCtl = ctl;
+    const rows = await loadKsExpectDaily(ctl.signal, force);
+    if (ctl.signal.aborted) return;
+    ksExpectDaily.value = rows;
+    ksExpectLoaded.value = true;
+  }
+  watch(() => flags.value.ksExpect, (on) => {
+    if (on && ksExpectDaily.value.length === 0) void loadKsExpect(false);
+  }, { immediate: true });
+  onUnmounted(() => { ksCtl?.abort(); });
+  // Дневная гистограмма считается один раз на загруженный ряд (не на смену тикера/ТФ).
+  const ksExpectDailyHist = computed(() => computeKsExpectHistogramDaily(ksExpectDaily.value));
+  const ksExpect = computed(() => (flags.value.ksExpect
+    ? alignKsExpectHistogram(candles.value, ksExpectDailyHist.value, tf.value) : []));
+  const ksExpectUnavailable = computed(() =>
+    flags.value.ksExpect && ksExpectLoaded.value && ksExpectDaily.value.length === 0);
+
+  return { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict, ksExpect, ksExpectUnavailable, refreshKsExpect: () => loadKsExpect(true) };
 }

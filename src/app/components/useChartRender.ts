@@ -6,7 +6,7 @@
 
 import { onUnmounted, ref, shallowRef, type Ref } from "vue";
 import {
-  CandlestickSeries, LineSeries, HistogramSeries, createChart, createSeriesMarkers,
+  CandlestickSeries, LineSeries, createChart, createSeriesMarkers,
   type IChartApi, type ISeriesApi, type ISeriesMarkersPluginApi,
   type MouseEventParams, type SeriesMarker, type Time,
 } from "lightweight-charts";
@@ -18,11 +18,12 @@ import type { RvwapPoint } from "@shared/chart-rvwap";
 import { createStage2Overlays, type Stage2Handle } from "./chart-render-overlays";
 import type { ObvICalcResult } from "@shared/obv-icalc";
 import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
+import type { KsExpectHistPoint } from "@shared/ks-expect-indicator";
 import type { LiveQuote } from "@shared/quote-merge";
-import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, type CandleStyle, type ChartSeries, type LowerPaneKind, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
+import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, readToken, type CandleStyle, type ChartSeries, type LowerPaneKind, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
 import { applyLowerPaneData, restoreVisibleRange, seriesSignatureChanged, syncOverlays, type LowerPaneState } from "./chart-render-panes";
-import { createVolumeHandle, currentDisplay, dashToLwcStyle, displayColor, lowerPaneLevels, lowerPaneStyle, lowerSeriesCount, rsPaneLevels, syncPriceLinesStyled, type VolumeHandle } from "./chart-pane-styles";
+import { createLowerSeries, createVolumeHandle, currentDisplay, dashToLwcStyle, displayColor, isHistogramSlot, lowerPaneLevels, lowerPaneStyle, LOWER_PANE_KINDS, rsPaneLevels, syncPriceLinesStyled, type VolumeHandle } from "./chart-pane-styles";
 import { createFutureAxis, type FutureAxisController } from "./chart-axis-future";
 import { createFitController } from "./chart-render-fit";
 import { createChartViewSync } from "./chart-view-sync";
@@ -49,6 +50,8 @@ export interface ChartRenderInput {
   donchian: DonchianPoint[] | null;
   bb: BollingerPoint[] | null;
   rvwap: RvwapPoint[] | null;
+  /** Гистограмма «Ожидание КС (к MA200)»: null = панель выключена/нет данных. */
+  ksExpect: KsExpectHistPoint[] | null;
   seriesKind: ChartSeriesKind;
   unit: ChartUnit;
   tf: ChartTimeframe;
@@ -74,6 +77,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   let mainKind: ChartSeriesKind = "ohlc";
   let lastCandleStyle: CandleStyle | undefined, lastCandles: ChartRenderInput["candles"] | null = null;
   let lastICalc: ObvICalcResult | null = null, lastRsi: RsiProPoint[] | null = null;
+  let lastKsExpect: KsExpectHistPoint[] | null = null;
   const overlaySlots = new Map<OverlayKey, OverlaySlot>();
   const lower: LowerSlot[] = [];
   const divMarkers = new Map<LowerPaneKind, ISeriesMarkersPluginApi<Time>>();
@@ -94,25 +98,13 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   /** Нижние панели включаются/выключаются на месте; сами панели создаются один раз. */
   function ensureLower(kinds: LowerPaneKind[]): void {
     if (!chart) return;
-    for (const kind of ["obv-icalc", "rsi", "rs"] as LowerPaneKind[]) {
+    for (const kind of LOWER_PANE_KINDS) {
       let slot = lower.find((item) => item.kind === kind);
       if (!slot) {
         const paneIndex = chart.panes().length;
         // Серии всегда видимы: включение/выключение — ТОЛЬКО на панели (регресс 40d661b/201abbf).
-        const series = Array.from({ length: lowerSeriesCount(kind) }, (_, j) => (kind === "rs" && j === 0
-          ? chart!.addSeries(HistogramSeries, { priceLineVisible: false }, paneIndex)
-          : chart!.addSeries(LineSeries, lowerPaneStyle(kind, j), paneIndex)));
+        const series = createLowerSeries(chart, kind, paneIndex);
         if (kind === "obv-icalc") divMarkers.set(kind, createSeriesMarkers<Time>(series[0]!, []));
-        // RSI: уровни 30/70 должны быть в кадре — автоскейл LWC не учитывает priceLines.
-        if (kind === "rsi") {
-          const includeZones = (base: { priceRange?: { minValue: number; maxValue: number } } | null) => {
-            const min = Math.min(base?.priceRange?.minValue ?? 50, 30);
-            const max = Math.max(base?.priceRange?.maxValue ?? 50, 70);
-            return { priceRange: { minValue: min, maxValue: max } };
-          };
-          series[0]?.applyOptions({ autoscaleInfoProvider: includeZones });
-          series[1]?.applyOptions({ autoscaleInfoProvider: includeZones });
-        }
         chart.panes()[paneIndex]?.setStretchFactor(LOWER_STRETCH);
         chart.panes()[paneIndex]?.setVisible(false);
         slot = { kind, series, paneIndex, loaded: false, priceLines: [] };
@@ -157,6 +149,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     if (input.rsi !== null) kinds.push("rsi");
     // Панель rs работает в двух режимах: классическая пара или Mansfield (IMOEX).
     if (input.rs !== null || input.mansfield !== null) kinds.push("rs");
+    if (input.ksExpect !== null && input.ksExpect.some((p) => p.hist !== null)) kinds.push("ks-expect");
     viewSync.runMuted(() => {
       if (dataChanged || kindChanged) {
         if (mainKind === "line") {
@@ -176,8 +169,8 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
       ensureLower(kinds);
       series.applyOptions({ priceFormat: mainPriceFormat(input.unit) });
       syncOverlays(chart!, overlaySlots, input.overlays, dataChanged);
-      const lowerData = { obv: null, obvICalc: input.obvICalc, obvFlowPct: input.obvFlowPct, rsi: input.rsi, rs: input.rs, mansfield: input.mansfield, rsMode: input.rsMode };
-      const paneState: LowerPaneState = { lastICalc, lastRsi };
+      const lowerData = { obv: null, obvICalc: input.obvICalc, obvFlowPct: input.obvFlowPct, rsi: input.rsi, rs: input.rs, mansfield: input.mansfield, rsMode: input.rsMode, ksExpect: input.ksExpect };
+      const paneState: LowerPaneState = { lastICalc, lastRsi, lastKsExpect };
       for (const slot of lower) {
         if (!kinds.includes(slot.kind)) continue;
         // obv-icalc/rsi пересчитываются по ссылке результата (флаги меняют объект без смены свечей).
@@ -188,14 +181,15 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
         if (lineOwner) {
           const display = currentDisplay();
           const showZones = slot.kind === "rsi" ? display.rsi.showZones : slot.kind === "obv-icalc" ? display.obv.showZones : slot.kind === "rs" ? display.rs.showZeroLine : true;
-          const zoneColor = slot.kind === "rsi" ? displayColor(display.rsi.lineColor, "--color-text-muted") : lowerPaneStyle(slot.kind, 2).color;
-          const zoneDash = slot.kind === "rsi" ? dashToLwcStyle(display.rsi.zoneLineStyle) : undefined;
+          const zoneColor = slot.kind === "rsi" ? displayColor(display.rsi.lineColor, "--color-text-muted") : slot.kind === "ks-expect" ? readToken("--color-text-muted") : lowerPaneStyle(slot.kind, 2).color;
+          const zoneDash = slot.kind === "rsi" ? dashToLwcStyle(display.rsi.zoneLineStyle) : slot.kind === "ks-expect" ? 2 : undefined;
           slot.priceLines = syncPriceLinesStyled(lineOwner, slot.priceLines, levels, zoneColor, showZones, zoneDash);
         }
         slot.loaded = true;
       }
       lastICalc = paneState.lastICalc;
       lastRsi = paneState.lastRsi;
+      lastKsExpect = paneState.lastKsExpect;
       volume?.apply(input.volume, dataChanged || displayChanged);
       stage2?.apply({ supertrend: input.supertrend, donchian: input.donchian, bb: input.bb, rvwap: input.rvwap }, dataChanged || displayChanged);
       if (input.candles.length > 0 && dataChanged && (!prevRange || seriesChanged)) {
@@ -254,7 +248,8 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   function applyTheme(): void {
     if (!chart) return;
     applyChartTheme(chart, candleSeries, lineSeries, overlaySlots.values(), lastCandleStyle, mainKind !== "line");
-    for (const slot of lower) slot.series.forEach((s, j) => s.applyOptions(lowerPaneStyle(slot.kind, j)));
+    // Гистограммам (rs/ks-expect index 0) LineSeries-опции не слать — цвет красится данными.
+    for (const slot of lower) slot.series.forEach((s, j) => { if (!isHistogramSlot(slot.kind, j)) s.applyOptions(lowerPaneStyle(slot.kind, j)); });
   }
   function dispose(): void {
     api.value = null;
@@ -276,6 +271,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     lastCandles = null;
     lastICalc = null;
     lastRsi = null;
+    lastKsExpect = null;
   }
   onUnmounted(dispose);
   return { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar, setTradeMarkers, scrollToDate };

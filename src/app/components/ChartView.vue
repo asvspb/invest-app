@@ -33,7 +33,7 @@ const { ticker, loadedTicker, tf, setTf, provider, candles, loading, error, rsEr
 const isSynthetic = computed(() => isSyntheticTicker(ticker.value));
 const isMoexShareNow = computed(() => /\.TQBR$/.test(ticker.value));
 const signalsOpen = ref(false);
-const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict } =
+const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict, ksExpect, ksExpectUnavailable, refreshKsExpect } =
   useChartIndicators(candles, rsPoints, computed(() => hasRsPane(ticker.value)), benchCandles, signalsOpen, tf);
 const { config: btConfig, patch: patchBt, resetConfig: resetBt, isOpen: btOpen, open: openBt, close: closeBt,
   showMarkers: btShowMarkers, result: btResult } = useChartBacktest(candles, tf, computed(() => ({
@@ -110,10 +110,12 @@ const chartInput = computed(() => ({
   supertrend: flags.value.supertrend ? supertrend.value : null, donchian: flags.value.donchian ? donchian.value : null,
   bb: flags.value.bb ? bb.value : null,
   rvwap: rvwap.value,
+  ksExpect: flags.value.ksExpect && ksExpect.value.length > 0 ? ksExpect.value : null,
   seriesKind: seriesKind.value,
   unit: unit.value,
   tf: tf.value,
-  styleEpoch: styleEpoch.value,
+  // themeTick: при смене темы HistogramSeries (rs/ks-expect) перекрашиваются в новые токены.
+  styleEpoch: styleEpoch.value + themeTick.value,
 }));
 const dateIndex = computed(() => new Map(candles.value.map((c, i) => [c.date, i])));
 const rsByDate = computed(() => new Map(rsPoints.value.map((p: RsPoint) => [p.date, p.value])));
@@ -124,6 +126,11 @@ const activeIndex = computed((): number | null => {
 });
 /** Инкремент на `theme:changed`: цвета индикаторов в легенде идут из токенов. */
 const themeTick = ref(0);
+/** Кнопка «Обновить»: основной ряд синхронно + ряд «Ожидание КС» force-запросом. */
+function onRefresh(): void {
+  refresh(true);
+  if (flags.value.ksExpect) void refreshKsExpect();
+}
 const legendIndicators = computed((): LegendIndicator[] => {
   void themeTick.value;
   const index = activeIndex.value;
@@ -142,6 +149,7 @@ const legendIndicators = computed((): LegendIndicator[] => {
     dcPosPct: donchian.value.at(-1)?.posPct ?? null, showDc: flags.value.donchian,
     bbPoint: bb.value[index] ?? null, showBb: flags.value.bb,
     mrsPct: mansfield.value[index]?.mansfieldPct ?? null, showMrs: rsShown.value && flags.value.rsMode === "mansfield",
+    ksExpectPoint: ksExpect.value[index] ?? null, showKsExpect: flags.value.ksExpect,
     unit: unit.value,
     pricePrecision: synthetic.value?.precision ?? (unit.value === "г" ? 3 : 2),
   });
@@ -153,7 +161,7 @@ function showAxis(toggleId: string): void { patch({ [toggleId]: !flags.value[tog
 const toasts = computed((): Toast[] => buildToasts({
   tool: tool.value, arity: tool.value ? DRAWING_TOOL_POINTS[tool.value] : undefined,
   draftCount: draft.value.length, selected: selectedId.value !== null,
-  obvUnavailable: flags.value.obv && obvICalc.value === null, rsShown: rsShown.value,
+  obvUnavailable: flags.value.obv && obvICalc.value === null, ksExpectUnavailable: ksExpectUnavailable.value, rsShown: rsShown.value,
   rsPeerName: rsPeer(ticker.value), rsWindows: rsWindowsText.value,
   customError: customError.value, error: error.value, rsError: rsError.value, drawingError: drawings.error.value,
 }));
@@ -223,7 +231,7 @@ watch(chartInput, (input) => {
       :ma-styles="maStyles" @update:ma-style="updateMaStyle" @patch="patch"
       v-model:custom-error="customError" :loading="loading" :source="source"
       :cached="cached" :stale="stale" :revalidating="revalidating" :lag-days="lagDays" :last-trade-date="lastBarDate" :next-poll-at="nextPollAt" :quote-lane="quoteLane" :bar-updated-at="barUpdatedAt"
-      @refresh="refresh(true)" />
+      @refresh="onRefresh()" />
     <div class="tv-body">
       <div class="tv-stage">
         <ChartFloatingLegend :ticker="ticker" :loading="loading" :candle="legendCandle"

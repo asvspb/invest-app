@@ -6,10 +6,20 @@
 import { rsChangePct, type Candle, type IndicatorPoint, type RsPoint } from "@shared/indicators";
 import { formatDecimal } from "@shared/format";
 import type { ChartUnit } from "@shared/candles-aggregate";
-export interface LegendIndicator { label: string; value: number | null; color: string; hint?: string | null; precision?: 2 | 3 }
-import { lowerColor, overlayColorByKey, regimeColor } from "./chart-theme";
+export interface LegendIndicator { label: string; value: number | null; color: string; hint?: string | null; precision?: 2 | 3; unit?: ChartUnit }
+
+/** Цвет точки легенды «КС−MA200» по знаку (токены темы, без hex-хардкода). */
+function ksExpectLegendColor(hist: number): string {
+  if (hist === 0) return readToken("--color-text-muted");
+  const base = readToken(hist > 0 ? "--color-success" : "--color-danger");
+  return hexToRgba(base, 0.85);
+}
+import { hexToRgba } from "./chart-drawing-helpers";
+import { lowerColor, overlayColorByKey, readToken, regimeColor } from "./chart-theme";
 import type { ObvICalcResult } from "@shared/obv-icalc";
-import { formatInterpretation, MANSFIELD_INTERPRETATION, RSI_INTERPRETATION } from "@shared/indicator-interpretation";
+import { formatInterpretation, KS_EXPECT_INTERPRETATION, MANSFIELD_INTERPRETATION, RSI_INTERPRETATION } from "@shared/indicator-interpretation";
+import type { KsExpectHistPoint } from "@shared/ks-expect-indicator";
+import { formatChartUnitValue } from "@shared/synthetic-series";
 import type { RsiProPoint, AtrProPoint, VolumeProPoint } from "@shared/indicators-pro";
 import type { RvwapPoint } from "@shared/chart-rvwap";
 
@@ -45,6 +55,9 @@ export interface LegendArgs {
   showMrs: boolean;
   rsiPoint: RsiProPoint | undefined;
   atrPoint: AtrProPoint | undefined;
+  /** Точка гистограммы «Ожидание КС» на баре (null = вне покрытия/выключено). */
+  ksExpectPoint: KsExpectHistPoint | null;
+  showKsExpect: boolean;
   /** Активный режим RSI (тренд вверх?) — для режимной интерпретации зон. */
   rsiUptrend: boolean;
   /** Единица измерения инструмента — переключает ATR % ↔ ATR п.п. */
@@ -107,6 +120,17 @@ export function buildLegendIndicators(args: LegendArgs): LegendIndicator[] {
     list.push({ label: "MRS", value: args.mrsPct, color: lowerColor("obv"),
       hint: formatInterpretation(MANSFIELD_INTERPRETATION, args.mrsPct, true) });
   }
+  if (args.showKsExpect) {
+    const pt = args.ksExpectPoint;
+    const hist = pt?.hist ?? null;
+    const hint = pt && pt.hist !== null && pt.value !== null && pt.ma200 !== null
+      ? `Ожидание КС: ${formatChartUnitValue(pt.value, "п.п.", 2)} · MA200: ${formatChartUnitValue(pt.ma200, "п.п.", 2)} · Δ ${formatChartUnitValue(pt.hist, "п.п.", 2)} — ${formatInterpretation(KS_EXPECT_INTERPRETATION, pt.hist, true) ?? ""}`
+      : null;
+    list.push({
+      label: "КС−MA200", value: hist, unit: "п.п.", precision: 2,
+      color: pt && pt.hist !== null ? ksExpectLegendColor(pt.hist) : lowerColor("ks-expect"), hint,
+    });
+  }
   return list;
 }
 
@@ -134,6 +158,8 @@ export interface ToastArgs {
   draftCount: number;
   selected: boolean;
   obvUnavailable: boolean;
+  /** Панель «Ожидание КС» включена, но ряд SYN:KS_EXPECT_1Y недоступен. */
+  ksExpectUnavailable: boolean;
   rsShown: boolean;
   rsPeerName: string;
   rsWindows: string;
@@ -153,6 +179,7 @@ export function buildToasts(args: ToastArgs): Toast[] {
     list.push({ id: "selected", error: false, text: "Перетащите точки · Del — удалить · Esc — снять выделение" });
   }
   if (args.obvUnavailable) list.push({ id: "obv", error: false, text: "Нет данных об объёме для данного инструмента" });
+  if (args.ksExpectUnavailable) list.push({ id: "ks-expect", error: false, text: "Данные «Ожидание КС» временно недоступны" });
   if (args.rsShown) {
     list.push({ id: "rs", error: false,
       text: `Относительная сила к ${args.rsPeerName}, старт = 100${args.rsWindows ? ` · ${args.rsWindows}` : ""}` });
