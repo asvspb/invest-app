@@ -33,7 +33,9 @@ function nullPoint(date: string): KsExpectHistPoint {
 }
 
 function copyPoint(src: KsExpectHistPoint, date: string): KsExpectHistPoint {
-  return { date, value: src.value, ma200: src.ma200, hist: src.hist, strengthening: false };
+  // as-of копия — тот же дневной режим импульса: флаг наследуется от источника
+  // (D-бары совпадают с дневными датами; W/M/Y перекрашивается своим markStrength).
+  return { date, value: src.value, ma200: src.ma200, hist: src.hist, strengthening: src.strengthening };
 }
 
 /**

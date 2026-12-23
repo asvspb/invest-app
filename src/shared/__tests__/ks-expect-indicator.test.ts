@@ -115,4 +115,22 @@ describe("ks-expect-indicator: гистограмма и выравнивани�
       expect(p.value === null || Number.isFinite(p.value)).toBe(true);
     }
   });
+
+  it("K9 наследование strengthening на D: точные и carry-forward бары берут флаг из src", () => {
+    // SMA(2) на close [0,1,2.8,3.6,3.0,1.4,1.0] → hist [_,0.5,0.9,0.4,-0.3,-0.8,-0.2],
+    // флаги markStrength [_,true,true,false,true,true,false].
+    const closes = [0, 1, 2.8, 3.6, 3.0, 1.4, 1.0];
+    const dates = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09"];
+    const ksDailyHist = computeKsExpectHistogramDaily(
+      closes.map((c, i) => ({ date: dates[i]!, open: 0, high: 0, low: 0, close: c })), 2);
+    expect(ksDailyHist.slice(1).map((p) => p.strengthening)).toEqual([true, true, false, true, true, false]);
+    // Бары asset с теми же датами + один carry-forward (2026-12-06 отстаёт от 2026-12-04 на 2 ≤ 14).
+    const assetDates = ["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-06", "2026-12-07", "2026-12-08"];
+    const aligned = alignKsExpectHistogram(dailyCloses(assetDates, 100), ksDailyHist, "D");
+    expect(aligned.map((p) => p.date)).toEqual(assetDates);
+    aligned.map((p) => p.hist).forEach((h, i) =>
+      expect(h).toBeCloseTo([0.5, 0.9, 0.4, 0.4, -0.3, -0.8][i]!, 6));
+    // Не все false; carry-forward 2026-12-06 наследует флаг источника 2026-12-04 (false).
+    expect(aligned.map((p) => p.strengthening)).toEqual([true, true, false, false, true, true]);
+  });
 });

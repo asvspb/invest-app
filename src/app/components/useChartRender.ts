@@ -10,7 +10,6 @@ import {
   type IChartApi, type ISeriesApi, type ISeriesMarkersPluginApi,
   type MouseEventParams, type SeriesMarker, type Time,
 } from "lightweight-charts";
-type AnySeries = ISeriesApi<"Line"> | ISeriesApi<"Histogram">;
 import type { IndicatorPoint, RsPoint } from "@shared/indicators";
 import type { RsiProPoint, VolumeProPoint } from "@shared/indicators-pro";
 import type { BollingerPoint, DonchianPoint, SupertrendPoint } from "@shared/chart-trend-indicators";
@@ -23,7 +22,7 @@ import type { LiveQuote } from "@shared/quote-merge";
 import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, readToken, type CandleStyle, type ChartSeries, type LowerPaneKind, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
 import { applyLowerPaneData, restoreVisibleRange, seriesSignatureChanged, syncOverlays, type LowerPaneState } from "./chart-render-panes";
-import { createLowerSeries, createVolumeHandle, currentDisplay, dashToLwcStyle, displayColor, isHistogramSlot, lowerPaneLevels, lowerPaneStyle, LOWER_PANE_KINDS, rsPaneLevels, syncPriceLinesStyled, type VolumeHandle } from "./chart-pane-styles";
+import { createLowerSeries, createVolumeHandle, currentDisplay, dashToLwcStyle, displayColor, isHistogramSlot, lowerPaneLevels, lowerPaneStyle, LOWER_PANE_KINDS, rsPaneLevels, syncPriceLinesStyled, type LowerSlot, type VolumeHandle } from "./chart-pane-styles";
 import { createFutureAxis, type FutureAxisController } from "./chart-axis-future";
 import { createFitController } from "./chart-render-fit";
 import { createChartViewSync } from "./chart-view-sync";
@@ -59,12 +58,6 @@ export interface ChartRenderInput {
   ticker?: string;
   /** Счётчик изменений настроек отображения: инкремент заставляет apply*() обновить стили. */
   styleEpoch?: number;
-}
-interface LowerSlot {
-  kind: LowerPaneKind;
-  series: AnySeries[];
-  paneIndex: number; loaded: boolean;
-  priceLines: ReturnType<ISeriesApi<"Line">["createPriceLine"]>[];
 }
 export interface ChartRenderApi { chart: IChartApi; series: ChartSeries; }
 export function useChartRender(el: Ref<HTMLDivElement | null>) {

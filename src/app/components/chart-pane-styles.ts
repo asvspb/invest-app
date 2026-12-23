@@ -13,6 +13,14 @@ import { hexToRgba } from "./chart-drawing-helpers";
 import { readToken, type LowerPaneKind } from "./chart-theme";
 
 type AnySeries = ISeriesApi<"Line"> | ISeriesApi<"Histogram">;
+
+/** Слот нижней панели: вид, серии, видимость и кеш price-линий (владелец — useChartRender). */
+export interface LowerSlot {
+  kind: LowerPaneKind;
+  series: AnySeries[];
+  paneIndex: number; loaded: boolean;
+  priceLines: ReturnType<ISeriesApi<"Line">["createPriceLine"]>[];
+}
 import { currentChartSettings } from "./useChartSettings";
 import type { ChartDisplaySettings, ChartLineDash } from "@shared/chart-settings-display";
 
