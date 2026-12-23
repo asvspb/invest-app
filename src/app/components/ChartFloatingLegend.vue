@@ -28,6 +28,8 @@ export interface LegendIndicator {
   color: string;
   /** Интерпретация значения для тултипа (справка RSI/Mansfield), null = нет. */
   hint: string | null;
+  /** Знаков после запятой (ценовые оверлеи — 2|3), по умолчанию 2. */
+  precision?: 2 | 3;
 }
 
 const props = defineProps<{
@@ -144,7 +146,7 @@ const splitTooltip = computed(() => splitBadgeTooltip(props.splitAdjustments ?? 
         <span v-for="item in indicators" :key="item.label" class="tv-legend-ind"
           :title="item.hint ?? undefined">
           <span :style="{ color: item.color }">{{ item.label }}</span>
-          {{ item.value === null ? "—" : formatDecimal(item.value) }}</span>
+          {{ item.value === null ? "—" : formatChartUnitValue(item.value, "", item.precision ?? 2) }}</span>
       </div>
     </div>
     <!-- Вне плашек: у плашек backdrop-filter создаёт свой stacking-контекст,

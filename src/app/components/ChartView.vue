@@ -142,6 +142,8 @@ const legendIndicators = computed((): LegendIndicator[] => {
     dcPosPct: donchian.value.at(-1)?.posPct ?? null, showDc: flags.value.donchian,
     bbPoint: bb.value[index] ?? null, showBb: flags.value.bb,
     mrsPct: mansfield.value[index]?.mansfieldPct ?? null, showMrs: rsShown.value && flags.value.rsMode === "mansfield",
+    unit: unit.value,
+    pricePrecision: synthetic.value?.precision ?? (unit.value === "г" ? 3 : 2),
   });
 });
 const rsWindowsText = computed((): string => (rsShown.value ? rsWindowsTextOf(rsPoints.value) : ""));

@@ -5,7 +5,8 @@
 
 import { rsChangePct, type Candle, type IndicatorPoint, type RsPoint } from "@shared/indicators";
 import { formatDecimal } from "@shared/format";
-export interface LegendIndicator { label: string; value: number | null; color: string; hint?: string | null }
+import type { ChartUnit } from "@shared/candles-aggregate";
+export interface LegendIndicator { label: string; value: number | null; color: string; hint?: string | null; precision?: 2 | 3 }
 import { lowerColor, overlayColorByKey, regimeColor } from "./chart-theme";
 import type { ObvICalcResult } from "@shared/obv-icalc";
 import { formatInterpretation, MANSFIELD_INTERPRETATION, RSI_INTERPRETATION } from "@shared/indicator-interpretation";
@@ -46,13 +47,18 @@ export interface LegendArgs {
   atrPoint: AtrProPoint | undefined;
   /** Активный режим RSI (тренд вверх?) — для режимной интерпретации зон. */
   rsiUptrend: boolean;
+  /** Единица измерения инструмента — переключает ATR % ↔ ATR п.п. */
+  unit?: ChartUnit;
+  /** Знаков после запятой у ценовых оверлеев (EMA/SMA/RVWAP/ST); безразмерные индикаторы — 2. */
+  pricePrecision?: 2 | 3;
 }
 
 export function buildLegendIndicators(args: LegendArgs): LegendIndicator[] {
   const index = args.index;
   if (index === null) return [];
+  const p = args.pricePrecision ?? 2;
   const list: LegendIndicator[] = args.overlays.map((item) => ({
-    label: item.label, value: item.points[index]?.value ?? null, color: item.color,
+    label: item.label, value: item.points[index]?.value ?? null, color: item.color, precision: p,
   }));
   const lastVolume = args.volume.at(-1);
   if (args.showVolume && lastVolume) {
@@ -69,7 +75,7 @@ export function buildLegendIndicators(args: LegendArgs): LegendIndicator[] {
       const sig = `${z >= 0 ? "+" : "−"}${Math.abs(z).toFixed(1)}σ`;
       const skew = rvPoint.volSkewTone === "accum_low" ? " · накоп.↓" : rvPoint.volSkewTone === "overhead_high" ? " · навес↑" : "";
       const cap = rvPoint.isCapped ? " (CAP)" : "";
-      list.push({ label: `${prefix}(${args.rvwapWindow}) ${sig}${skew}${cap}`, value: rvPoint.value, color: overlayColorByKey("ema20") });
+      list.push({ label: `${prefix}(${args.rvwapWindow}) ${sig}${skew}${cap}`, value: rvPoint.value, color: overlayColorByKey("ema20"), precision: p });
     }
   }
   const obvPoint = args.showObv ? args.obvICalc?.points[index] : undefined;
@@ -82,9 +88,19 @@ export function buildLegendIndicators(args: LegendArgs): LegendIndicator[] {
     list.push({ label: "RSI 14", value: rsiValue, color: overlayColorByKey("ema20"),
       hint: rsiValue !== null ? formatInterpretation(RSI_INTERPRETATION, rsiValue, args.rsiUptrend) : null });
   }
-  if (args.showAtr) list.push({ label: "ATR %", value: args.atrPoint?.atrPct ?? null, color: overlayColorByKey("sma50") });
+  const isRateUnit = args.unit === "п.п." || args.unit === "%";
+  if (args.showAtr) {
+    list.push(isRateUnit
+      ? { label: "ATR п.п.", value: args.atrPoint?.robustAtr ?? null, color: overlayColorByKey("sma50") }
+      : { label: "ATR %", value: args.atrPoint?.atrPct ?? null, color: overlayColorByKey("sma50") });
+  }
   if (args.showRs && !args.showMrs) list.push({ label: "RS", value: args.rsByDate.get(args.date) ?? null, color: lowerColor("rs") });
-  if (args.showSt && args.stPoint) list.push({ label: `ST ${args.stPoint.dir === 1 ? "▲" : "▼"}`, value: args.stPoint.value, color: args.stPoint.dir === 1 ? overlayColorByKey("ema20") : lowerColor("rs") });
+  if (args.showSt && args.stPoint) {
+    list.push({
+      label: `ST ${args.stPoint.dir === 1 ? "▲" : "▼"}`, value: args.stPoint.value, precision: p,
+      color: args.stPoint.dir === 1 ? overlayColorByKey("ema20") : lowerColor("rs"),
+    });
+  }
   if (args.showDc && args.dcPosPct !== null) list.push({ label: "DC", value: args.dcPosPct, color: overlayColorByKey("sma50") });
   if (args.showBb && args.bbPoint) list.push({ label: `BB %B${args.bbPoint.isSqueeze ? " (SQZ)" : ""}`, value: args.bbPoint.percentB, color: overlayColorByKey("ema20") });
   if (args.showMrs && args.mrsPct !== null) {
