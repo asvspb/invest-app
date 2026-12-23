@@ -3,7 +3,7 @@
  * Константы без логики — чтобы chart-signal-guide.ts остался в бюджете строк.
  */
 
-export type AxisId = "trend" | "volatility" | "momentum" | "volume" | "rs";
+export type AxisId = "trend" | "volatility" | "momentum" | "volume" | "rs" | "macro";
 
 export const AXIS_LABELS: Record<AxisId, string> = {
   trend: "Тренд",
@@ -11,6 +11,7 @@ export const AXIS_LABELS: Record<AxisId, string> = {
   momentum: "Импульс",
   volume: "Объём и деньги",
   rs: "Сила к рынку",
+  macro: "Макро (ДКП)",
 };
 
 export interface IndicatorGuideCard {
@@ -76,6 +77,12 @@ export const INDICATOR_GUIDE: IndicatorGuideCard[] = [
     summary: "Относительная сила к SMA соотношения с бенчмарком — центрирована вокруг 0 и не зависит от даты старта графика.",
     howToRead: "Столбцы выше 0 — бумага в фазе обгона рынка, ниже — отставания. Пересечение нуля снизу вверх — смена лидерства.",
     pairsWith: "Тренд (покупать лидеров в растущем режиме), объём (подтверждение лидерства).",
+  },
+  {
+    id: "ksExpect", axis: "macro", label: "Ожидание КС (к MA200)",
+    summary: "Синтетический ряд «Ожидание рынка по КС» (RU01Y − KEYRATE) минус его 200-дневная средняя — гистограмма вокруг нулевой линии.",
+    howToRead: "Столбец выше 0 — годовая доходность выше своей средней: рынок закладывает более жёсткую ДКП; ниже 0 — смягчение ожиданий по ставке.",
+    pairsWith: "Кривая КБД (RU01Y), ключевая ставка ЦБ, карточка на «Рынке».",
   },
   {
     id: "supertrend", axis: "trend", label: "Pro Supertrend",

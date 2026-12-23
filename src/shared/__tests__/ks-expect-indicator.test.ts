@@ -1,0 +1,118 @@
+/**
+ * @fileoverview Golden-кейсы K1–K8 панели «Ожидание КС (к MA200)» — ТЗ архлидера,
+ * эталоны не подгоняются под код.
+ */
+
+import { describe, expect, it } from "vitest";
+import type { Candle } from "../indicators";
+import { alignKsExpectHistogram, computeKsExpectHistogramDaily, type KsExpectHistPoint } from "../ks-expect-indicator";
+
+function dailyCloses(dates: string[], close: number | number[]): Candle[] {
+  return dates.map((date, i) => ({ date, open: 0, high: 0, low: 0, close: Array.isArray(close) ? close[i]! : close }));
+}
+
+function isoDates(start: string, count: number): string[] {
+  const out: string[] = [];
+  const cursor = new Date(`${start}T00:00:00Z`);
+  for (let i = 0; i < count; i += 1) {
+    out.push(cursor.toISOString().slice(0, 10));
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return out;
+}
+
+describe("ks-expect-indicator: гистограмма и выравнивание (K1–K8)", () => {
+  it("K1 прогрев SMA(200): индексы 0..198 — null, 199 — hist = 0 (не -0)", () => {
+    const points = computeKsExpectHistogramDaily(dailyCloses(isoDates("2025-01-01", 205), -1.0));
+    expect(points).toHaveLength(205);
+    for (let i = 0; i < 199; i += 1) {
+      expect(points[i]!.ma200).toBeNull();
+      expect(points[i]!.hist).toBeNull();
+      expect(points[i]!.strengthening).toBe(false);
+    }
+    expect(points[199]!.ma200).toBe(-1.0);
+    expect(points[199]!.hist).toBe(0); // Object.is внутри toBe отбраковал бы -0
+    expect(points[204]!.ma200).toBe(-1.0);
+    expect(points[204]!.hist).toBe(0);
+  });
+
+  it("K2 период 3, close [-2,0,+2,+1]: hist +2.0 при ma200 = 0 (нет NaN/Infinity), затем 0.0", () => {
+    const points = computeKsExpectHistogramDaily(
+      dailyCloses(["2026-01-01", "2026-01-02", "2026-01-05", "2026-01-06"], [-2.0, 0.0, 2.0, 1.0]), 3);
+    expect(points[0]!.hist).toBeNull();
+    expect(points[1]!.hist).toBeNull();
+    expect(points[2]!.ma200).toBe(0);
+    expect(points[2]!.hist).toBe(2.0);
+    expect(Number.isFinite(points[2]!.hist!)).toBe(true);
+    expect(points[3]!.ma200).toBe(1.0);
+    expect(points[3]!.hist).toBe(0.0);
+  });
+
+  it("K3 strengthening: [+,+,+,-,-,-] усиливаемость → [true,true,false,true,true,false]", () => {
+    const hist: number[] = [0.5, 0.9, 0.4, -0.3, -0.8, -0.2];
+    // SMA(2): hist[i] = (close[i] − close[i-1]) / 2 → близкие к накопленным приращениям.
+    const closes = [0, 1, 2.8, 3.6, 3.0, 1.4, 1.0];
+    const points = computeKsExpectHistogramDaily(
+      closes.map((c, i) => ({ date: `2026-01-0${i + 1}`, open: 0, high: 0, low: 0, close: c })), 2);
+    expect(points[0]!.hist).toBeNull(); // прогрев SMA(2)
+    expect(points.slice(1).map((p) => p.strengthening)).toEqual([true, true, false, true, true, false]);
+    points.slice(1).forEach((p, i) => expect(p.hist).toBeCloseTo(hist[i]!, 6));
+  });
+
+  it("K4 инвариант дат DataLayer (молодая акция): даты строго из assetCandles", () => {
+    const assetDates = isoDates("2026-12-01", 5);
+    const ksDaily = dailyCloses(isoDates("2025-01-01", 300), -0.5);
+    const aligned = alignKsExpectHistogram(dailyCloses(assetDates, 95), computeKsExpectHistogramDaily(ksDaily), "D");
+    expect(aligned).toHaveLength(5);
+    expect(aligned.map((p) => p.date)).toEqual(assetDates);
+  });
+
+  it("K5 as-of для xauusd/btc.v: суббота подтягивает пятничный hist (diffDays = 1 ≤ 14)", () => {
+    const ksDailyHist: KsExpectHistPoint[] = [{ date: "2026-12-18", value: -0.8, ma200: 0, hist: -0.8, strengthening: true }];
+    const aligned = alignKsExpectHistogram(
+      dailyCloses(["2026-12-19"], 2000), ksDailyHist, "D");
+    expect(aligned[0]!.date).toBe("2026-12-19");
+    expect(aligned[0]!.hist).toBe(-0.8);
+    expect(aligned[0]!.value).toBe(-0.8);
+  });
+
+  it("K6 устаревший as-of (30 дн > 14): value/ma200/hist = null", () => {
+    const ksDailyHist: KsExpectHistPoint[] = [{ date: "2026-11-01", value: 0.4, ma200: 0.1, hist: 0.3, strengthening: true }];
+    const aligned = alignKsExpectHistogram(dailyCloses(["2026-12-01"], 100), ksDailyHist, "D");
+    expect(aligned[0]!.value).toBeNull();
+    expect(aligned[0]!.ma200).toBeNull();
+    expect(aligned[0]!.hist).toBeNull();
+  });
+
+  it("K7 агрегация на W и M: последний дневной бар бакета переносится (−1.25)", () => {
+    const days = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"];
+    const ksDailyHist: KsExpectHistPoint[] = days.map((date, i) => ({
+      date, value: i === 4 ? -1.25 : 0.1, ma200: 0, hist: i === 4 ? -1.25 : 0.1, strengthening: false,
+    }));
+    // W: бакет = понедельник 2026-12-14.
+    const weekly = alignKsExpectHistogram(dailyCloses(["2026-12-14"], 100), ksDailyHist, "W");
+    expect(weekly[0]!.date).toBe("2026-12-14");
+    expect(weekly[0]!.hist).toBe(-1.25);
+    // M: бакет = 2026-12-01, не пустой.
+    const monthly = alignKsExpectHistogram(dailyCloses(["2026-12-01"], 100), ksDailyHist, "M");
+    expect(monthly[0]!.date).toBe("2026-12-01");
+    expect(monthly[0]!.hist).toBe(-1.25);
+    expect(monthly[0]!.value).toBe(-1.25);
+  });
+
+  it("K8 пустые входы и NaN: без исключений и без NaN в выходе", () => {
+    expect(computeKsExpectHistogramDaily([])).toEqual([]);
+    const aligned = alignKsExpectHistogram([], [{ date: "2026-01-01", value: 0, ma200: 0, hist: 0, strengthening: false }], "D");
+    expect(aligned).toEqual([]);
+    expect(alignKsExpectHistogram(dailyCloses(["2026-01-02"], 5), [], "D")).toEqual([
+      { date: "2026-01-02", value: null, ma200: null, hist: null, strengthening: false }]);
+    const nanPoints = computeKsExpectHistogramDaily(
+      dailyCloses(["2026-01-01", "2026-01-02", "2026-01-05", "2026-01-06"], [Number.NaN, 1, 2, 3]), 2);
+    expect(nanPoints[0]!.value).toBeNull();
+    expect(nanPoints[0]!.hist).toBeNull();
+    for (const p of nanPoints) {
+      expect(p.hist === null || Number.isFinite(p.hist)).toBe(true);
+      expect(p.value === null || Number.isFinite(p.value)).toBe(true);
+    }
+  });
+});

@@ -41,6 +41,8 @@ export interface AxisState {
 /** Веса осей: направленные 85 (Тренд 40 / Импульс 20 / RS 15 / Объём 10) + Волатильность 0. */
 export const AXIS_WEIGHTS: Record<AxisId, number> = {
   trend: 40, momentum: 20, volatility: 0, rs: 15, volume: 10,
+  // «macro» в сводке не участвует (mkAxis("macro") не вызывается) — вес 0 для полноты типа.
+  macro: 0,
 };
 
 export type InsightKind = "confirm" | "opportunity" | "warning" | "conflict";

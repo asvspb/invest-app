@@ -16,10 +16,13 @@ import { isFlatMarket } from "./chart-signal-guide";
 /** toggleId оси → чекбокс слоя на графике. */
 const TOGGLE_BY_AXIS: Record<AxisId, string> = {
   trend: "sma200", volatility: "atr", momentum: "rsi", volume: "obv", rs: "rs",
+  // «macro» — ось только справочная (Ожидание КС), в отчёте Сигналов не строится.
+  macro: "ksExpect",
 };
 
 const AXIS_ROLES: Record<AxisId, AxisState["role"]> = {
   trend: "primary", momentum: "primary", volatility: "modifier", rs: "primary", volume: "filter",
+  macro: "modifier",
 };
 
 const DIST_ATR_STRETCH = 2.0;

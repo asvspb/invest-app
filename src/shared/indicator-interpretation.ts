@@ -98,6 +98,39 @@ export const VOLUME_INTERPRETATION: ValueInterpretation[] = [
   },
 ];
 
+/** Таблица «Ожидание КС (к MA200)»: SYN:KS_EXPECT_1Y − SMA 200, п.п. вокруг нуля; без рекомендаций. */
+export const KS_EXPECT_INTERPRETATION: ValueInterpretation[] = [
+  {
+    min: 1, max: 1001, rangeLabel: "> +1,0",
+    readingUptrend: "заметно жёстче 200-дневного тренда — рынок закладывает усиление жёсткости ДКП",
+    readingDowntrend: "заметно жёстче 200-дневного тренда — рынок закладывает усиление жёсткости ДКП",
+  },
+  {
+    min: 0.25, max: 1, rangeLabel: "+0,25…+1,0",
+    readingUptrend: "умеренно выше MA200 — ожидания по ставке сдвигаются вверх",
+    readingDowntrend: "умеренно выше MA200 — ожидания по ставке сдвигаются вверх",
+  },
+  {
+    min: -0.25, max: 0.25, rangeLabel: "−0,25…+0,25",
+    readingUptrend: "вблизи 200-дневной средней — устойчивая фаза без явного сдвига ожиданий",
+    readingDowntrend: "вблизи 200-дневной средней — устойчивая фаза без явного сдвига ожиданий",
+  },
+  {
+    min: -1, max: -0.25, rangeLabel: "−1,0…−0,25",
+    readingUptrend: "умеренно ниже MA200 — ожидания по ставке смягчаются относительно тренда",
+    readingDowntrend: "умеренно ниже MA200 — ожидания по ставке смягчаются относительно тренда",
+  },
+  {
+    min: -1001, max: -1, rangeLabel: "< −1,0",
+    readingUptrend: "заметно мягче 200-дневного тренда — рынок активно закладывает цикл снижения КС",
+    readingDowntrend: "заметно мягче 200-дневного тренда — рынок активно закладывает цикл снижения КС",
+  },
+];
+
+export function ksExpectInterpretation(value: number): ValueInterpretation | null {
+  return pick(KS_EXPECT_INTERPRETATION, value);
+}
+
 /** Значение → строка таблицы (min включительно, max исключительно). */
 function pick(rows: ValueInterpretation[], value: number): ValueInterpretation | null {
   if (!Number.isFinite(value)) return null;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  formatInterpretation, mansfieldInterpretation, MANSFIELD_INTERPRETATION,
+  formatInterpretation, ksExpectInterpretation, KS_EXPECT_INTERPRETATION, mansfieldInterpretation, MANSFIELD_INTERPRETATION,
   rsiInterpretation, RSI_INTERPRETATION, VOLUME_INTERPRETATION,
 } from "../indicator-interpretation";
 
@@ -34,6 +34,18 @@ describe("indicator-interpretation: справочные таблицы", () => 
     expect(formatInterpretation(VOLUME_INTERPRETATION, 0.4, true)).toContain("тонкий объём");
   });
 
+  it("Ожидание КС: 5 диапазонов в п.п. вокруг нуля", () => {
+    expect(KS_EXPECT_INTERPRETATION).toHaveLength(5);
+    expect(ksExpectInterpretation(1.4)?.rangeLabel).toBe("> +1,0");
+    expect(ksExpectInterpretation(1)?.rangeLabel).toBe("> +1,0");
+    expect(ksExpectInterpretation(0.5)?.readingUptrend).toContain("сдвигаются вверх");
+    expect(ksExpectInterpretation(0)?.rangeLabel).toBe("−0,25…+0,25");
+    expect(ksExpectInterpretation(-0.5)?.readingDowntrend).toContain("смягчаются");
+    expect(ksExpectInterpretation(-1.2)?.rangeLabel).toBe("< −1,0");
+    expect(ksExpectInterpretation(-1.2)?.readingUptrend).toContain("цикл снижения КС");
+    expect(ksExpectInterpretation(Number.NaN)).toBeNull();
+  });
+
   it("формат: значение и режим в одной строке; NaN → null", () => {
     const text = formatInterpretation(RSI_INTERPRETATION, 68, true);
     expect(text).toContain("60–80");
@@ -42,7 +54,7 @@ describe("indicator-interpretation: справочные таблицы", () => 
   });
 
   it("regex-замок: в таблицах нет торговых рекомендаций", () => {
-    const all = [...RSI_INTERPRETATION, ...MANSFIELD_INTERPRETATION, ...VOLUME_INTERPRETATION]
+    const all = [...RSI_INTERPRETATION, ...MANSFIELD_INTERPRETATION, ...VOLUME_INTERPRETATION, ...KS_EXPECT_INTERPRETATION]
       .map((row) => `${row.readingUptrend} ${row.readingDowntrend}`).join(" ");
     // замок ловит повелительные рекомендации; описательные существительные
     // («перепроданность», «продавцы») допускаются
