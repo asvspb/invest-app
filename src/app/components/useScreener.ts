@@ -78,12 +78,12 @@ function countGrades(items: ScreenerItem[]): ScreenerCounts {
 }
 
 export type ScreenerSortKey =
-  | "default" | "score" | "yield" | "maturity" | "lot" | "volume" | "spread"
+  | "default" | "score" | "yield" | "maturity" | "lot" | "volume" | "spread" | "gspread"
   | "coupon" | "rate" | "period" | "simple" | "effective" | "duration";
 
 /** Ключи, для которых первый клик сортирует по убыванию. */
 const SORT_DESC_FIRST = new Set<ScreenerSortKey>([
-  "score", "yield", "volume", "spread", "lot", "coupon", "rate", "period", "simple", "effective",
+  "score", "yield", "volume", "spread", "gspread", "lot", "coupon", "rate", "period", "simple", "effective",
 ]);
 
 function sortValue(
@@ -99,6 +99,7 @@ function sortValue(
     case "lot": return item.lotCostRub;
     case "volume": return item.dailyVolumeRub;
     case "spread": return item.spreadBps;
+    case "gspread": return item.creditStress?.applicable ? item.creditStress.gSpreadBps : null;
     case "coupon": return item.couponValueRub ?? null;
     case "rate": return item.couponRatePercent ?? null;
     case "period": return scenarios.get(item.secid)?.periodYieldPercent ?? null;

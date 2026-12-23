@@ -14,6 +14,7 @@ import BondPortfolioHandoff from "./BondPortfolioHandoff.vue";
 import BondPriceHistoryCard from "./BondPriceHistoryCard.vue";
 import BondDetailsModal from "./BondDetailsModal.vue";
 import BondInfoCard from "./BondInfoCard.vue";
+import BondCreditStressCard from "./BondCreditStressCard.vue";
 import DateInput from "./DateInput.vue";
 import { parseFormattedNumber } from "@shared/format";
 import { isFloaterBondType } from "@shared/floater-model";
@@ -231,6 +232,7 @@ onUnmounted(() => { if (debounceTimer !== null) clearTimeout(debounceTimer); });
       <div class="calc-result">
         <BondInfoCard v-if="loadedBond" :bond="loadedBond" :asset-class-label="assetClassLabel"
           :unsupported="isUnsupportedCurrency" />
+        <BondCreditStressCard v-if="loadedBond" :bond="loadedBond" />
         <BondFxResultPanel v-if="isFxMode" :result="fxResult" :scenarios="fxScenarios" @open-details="openDetails" />
         <BondResultPanel v-else :result="result" @open-details="openDetails" />
         <BondPortfolioHandoff v-if="loadedBond && result && !isFxMode" :bond="loadedBond"

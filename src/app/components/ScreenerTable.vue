@@ -31,7 +31,19 @@ function openBondCalc(secid: string): void {
   activateTab("bonds");
   requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("bond:open", { detail: { secid } })));
 }
-const columnCount = computed(() => (isRubBond.value ? 16 : isBond.value ? 15 : 7));
+const isCorpBonds = computed(() => props.group === "corp_bonds");
+const columnCount = computed(() => (isCorpBonds.value ? 17 : isRubBond.value ? 16 : isBond.value ? 15 : 7));
+
+const SEVERITY_CLASS: Record<string, string> = { high: "scr-gspread-high", elevated: "scr-gspread-elevated", calm: "scr-gspread-calm", na: "" };
+/** Tooltip колонки «G-спред»: спред, implied PD и дисклеймер риск-нейтральной оценки. */
+const gspreadTitle = (item: ScreenerItem): string => {
+  const s = item.creditStress;
+  if (!s?.applicable) return "G-спред над КБД неприменим";
+  const pd1y = s.impliedAnnualPd !== null ? `${(s.impliedAnnualPd * 100).toFixed(2)} %` : "—";
+  const pdCum = s.impliedCumulativePd !== null ? `${(s.impliedCumulativePd * 100).toFixed(2)} %` : "—";
+  const flags = s.flags.length > 0 ? `\nФлаги: ${s.flags.map((f) => f.labelRu).join("; ")}` : "";
+  return `G-спред ${s.gSpreadBps} б.п. над КБД ЦБ\nImplied PD: 1г ${pd1y} · за ${s.horizonYears?.toFixed(2) ?? "—"} г. ${pdCum}${flags}\nРиск-нейтральная оценка рынка из кредитного спреда: включает премии за ликвидность и риск, не является истинной вероятностью дефолта.`;
+};
 
 const TAX_LABEL: Record<ScreenerTaxMode, string> = { standard: "Стандарт (13%)", ldv: "ЛДВ (≥3 л.)", iis3: "ИИС-3 (0%)" };
 const taxLabel = computed(() => TAX_LABEL[props.taxMode ?? "standard"]);
@@ -160,6 +172,8 @@ watch(() => props.items, () => {
           <th class="num scr-sortable" @click="emit('sort', 'simple')" title="Доходность за период ÷ срок в годах, без сложного процента; завышает на длинных сроках">Год. прост.{{ arrow("simple") }}</th>
           <th class="num scr-sortable" @click="emit('sort', 'effective')" title="Годизация по сложному проценту: (итог/вложено)^(365/дней)−1; корректно для сравнения с YTM">Год. эфф.{{ arrow("effective") }}</th>
         </template>
+        <th v-if="isCorpBonds" class="num scr-sortable" @click="emit('sort', 'gspread')"
+          title="Кредитный спред доходности над КБД ЦБ (б.п.): клик — сортировка по убыванию, ховер — implied PD и дисклеймер">G-спред{{ arrow("gspread") }}</th>
         <th class="num scr-sortable" @click="emit('sort', 'yield')" :title="isBond ? 'Брутто-доходность к погашению от MOEX, без налога и реинвеста' : undefined">{{ yieldColTitle(props.group) }}{{ arrow("yield") }}</th>
         <th v-if="isBond" class="num scr-sortable" @click="emit('sort', 'lot')">{{ col5Title(props.group) }}{{ arrow("lot") }}</th>
         <th v-else class="num">{{ col5Title(props.group) }}</th>
@@ -199,6 +213,11 @@ watch(() => props.items, () => {
           <td class="num tabular-nums" :title="isReplacement ? 'не считается: купоны в валюте' : 'Доходность за период ÷ срок в годах, без сложного процента; завышает на длинных сроках'">{{ fmtPct(netScenarios?.get(item.secid)?.simpleAnnualPercent) }}</td>
           <td class="num tabular-nums" :title="isReplacement ? 'не считается: купоны в валюте' : 'Годизация по сложному проценту: (итог/вложено)^(365/дней)−1; корректно для сравнения с YTM'">{{ fmtPct(netScenarios?.get(item.secid)?.effectiveAnnualPercent) }}</td>
         </template>
+        <td v-if="isCorpBonds" class="num tabular-nums" :title="gspreadTitle(item)">
+          <span v-if="item.creditStress?.applicable && item.creditStress.gSpreadBps !== null"
+            :class="SEVERITY_CLASS[item.creditStress.severity]">{{ item.creditStress.gSpreadBps }}</span>
+          <span v-else class="scr-gspread-na" title="Рублёвая КБД к бумаге неприменима">—</span>
+        </td>
         <td class="num tabular-nums" :title="isBond ? 'Брутто-доходность к погашению от MOEX, без налога и реинвеста' : undefined">
           <template v-if="props.group === 'equities'">{{ fmtSignedPct(item.rs6mPercent) }}</template>
           <template v-else>{{ item.yieldOrTerPercent !== null ? item.yieldOrTerPercent.toFixed(2) : "—" }}</template>

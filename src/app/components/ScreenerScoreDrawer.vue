@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import AppDrawer from "./ui/AppDrawer.vue";
+import BondCreditStressPanel from "./BondCreditStressPanel.vue";
 import type { ProvenanceTag, ScreenerItem } from "@shared/screener-types";
 
 const props = defineProps<{
@@ -68,6 +69,10 @@ const subtitle = computed(() =>
             </div>
           </div>
         </div>
+      </section>
+
+      <section v-if="props.item.creditStress" class="scr-drawer-sec">
+        <BondCreditStressPanel :stress="props.item.creditStress" />
       </section>
 
       <section v-if="props.item.group !== 'indices'" class="scr-drawer-sec">

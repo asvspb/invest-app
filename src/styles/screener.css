@@ -247,3 +247,51 @@
 .bpif-annual { display: block; font-size: 0.64rem; color: var(--color-text-muted); }
 .bpif-chart-col { width: 3rem; text-align: center; }
 .bpif-hint { margin: 0.5rem 0 0; font-size: 0.72rem; color: var(--color-text-muted); }
+
+/* Кредитный стресс (Контур B, docs/plan-default-probability.md): колонка G-спред
+   и панель риск-нейтральной PD — на существующих токенах, обе темы. */
+.scr-gspread-high { color: var(--color-danger); font-weight: 600; }
+.scr-gspread-elevated { color: var(--color-warning); font-weight: 600; }
+.scr-gspread-calm { color: var(--color-text-secondary); }
+.scr-gspread-na { color: var(--color-text-muted); }
+
+.credit-stress { font-size: 0.85rem; }
+.credit-stress h4 { margin: 0 0 0.5rem; }
+.credit-stress-na { color: var(--color-text-muted); margin: 0; }
+.credit-stress-sev-calm { color: var(--color-text-secondary); }
+.credit-stress-sev-elevated { color: var(--color-warning); }
+.credit-stress-sev-high { color: var(--color-danger); }
+.credit-stress-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.25rem 1rem; margin: 0 0 0.5rem; }
+.credit-stress-kv dt { color: var(--color-text-muted); font-size: 0.72rem; }
+.credit-stress-kv dd { margin: 0; }
+.credit-stress-muted { color: var(--color-text-muted); font-size: 0.72rem; font-weight: 400; }
+.credit-stress-recovery { display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.5rem; }
+.credit-stress-r-btn {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-hover);
+  color: var(--color-text-secondary);
+  border-radius: var(--radius-sm);
+  padding: 0.1rem 0.5rem;
+  cursor: pointer;
+  font-size: 0.75rem;
+}
+.credit-stress-r-btn-active {
+  color: var(--color-primary);
+  border-color: var(--color-primary-border);
+  background: var(--color-primary-light);
+  font-weight: 600;
+}
+.credit-stress-flags { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-bottom: 0.5rem; }
+.credit-stress-flag {
+  font-size: 0.66rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  cursor: help;
+  white-space: nowrap;
+}
+.credit-stress-flag-info { color: var(--color-primary); background: var(--color-primary-light); border-color: var(--color-primary-border); }
+.credit-stress-flag-warn { color: var(--color-warning); background: var(--color-warning-light); border-color: var(--color-warning-border); }
+.credit-stress-flag-high { color: var(--color-danger); background: var(--color-danger-light); border-color: var(--color-danger-border); }
+.credit-stress-disclaimer { margin: 0; font-size: 0.7rem; color: var(--color-text-muted); }
+.credit-stress-card { padding: 0.75rem 1rem; margin-bottom: 0.75rem; }
