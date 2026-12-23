@@ -8,7 +8,7 @@ import { percentileMidRank } from "./indicators";
 import { alignSyntheticLegs } from "./synthetic-join";
 import { SYNTHETIC_SPECS, type SyntheticOp, type SyntheticSpec } from "./synthetic-specs";
 
-export { SYNTHETIC_SPECS, type SyntheticOp, type SyntheticSpec } from "./synthetic-specs";
+export { SYNTHETIC_SPECS, type SyntheticLevelZone, type SyntheticOp, type SyntheticSpec } from "./synthetic-specs";
 
 export const GRAMS_PER_TROY_OZ = 31.1034768;
 export const SYNTHETIC_DIV_EPS = 1e-12;
@@ -54,6 +54,7 @@ export interface SyntheticStatsPayload {
   windowYearsActual: number;
   shortWindow: boolean;
   legs: string[];
+  levelLabel?: string;
 }
 
 const SPEC_BY_TICKER = new Map(SYNTHETIC_SPECS.map((spec) => [spec.ticker, spec]));
@@ -68,6 +69,16 @@ export function isSyntheticTicker(ticker: string): boolean {
 
 export function isSyntheticNegativeAllowed(ticker: string): boolean {
   return SPEC_BY_TICKER.get(ticker)?.allowsNegative === true;
+}
+
+/** Уровневая подпись по декларативным зонам п.п.; без levelZones или нечислового значения — undefined. */
+export function resolveLevelLabel(spec: SyntheticSpec, value: number): string | undefined {
+  if (!spec.levelZones || !Number.isFinite(value)) return undefined;
+  for (const zone of spec.levelZones) {
+    if ((zone.lt !== undefined && value < zone.lt) || (zone.lte !== undefined && value <= zone.lte)) return zone.label;
+    if (zone.lt === undefined && zone.lte === undefined) return zone.label;
+  }
+  return undefined;
 }
 
 function normalizeZero(value: number, precision: number): number {
@@ -199,6 +210,7 @@ function insufficientStats(
     regimeLabel: string;
     sampleCount: number;
     windowYearsActual: number;
+    levelLabel?: string;
   },
 ): SyntheticStatsPayload {
   return {
@@ -229,6 +241,7 @@ export function computeSyntheticStats(
     !spec.allowsNegative && prev && prev.close > SYNTHETIC_DIV_EPS
       ? (last.close / prev.close - 1) * 100
       : null;
+  const levelLabel = resolveLevelLabel(spec, last.close);
 
   const lastMs = Date.parse(`${last.date}T00:00:00Z`);
   const cutoff = new Date(lastMs - SYNTHETIC_STATS_WINDOW_DAYS * MS_PER_DAY)
@@ -243,6 +256,7 @@ export function computeSyntheticStats(
     return insufficientStats(spec, {
       date: last.date, value: last.close, changeAbs, changePct,
       regimeLabel: "Мало истории", sampleCount, windowYearsActual,
+      ...(levelLabel ? { levelLabel } : {}),
     });
   }
 
@@ -265,5 +279,6 @@ export function computeSyntheticStats(
     sampleCount,
     windowYearsActual,
     shortWindow: sampleCount < SYNTHETIC_FULL_WINDOW_POINTS,
+    ...(levelLabel ? { levelLabel } : {}),
   };
 }

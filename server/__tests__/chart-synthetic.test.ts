@@ -79,7 +79,7 @@ describe("chart-synthetic routes & TD-49", () => {
     expect(res.status).toBe(400);
   });
 
-  it("S4: /api/market/ratios returns all 4 items even when one leg is missing", async () => {
+  it("S4: /api/market/ratios returns all 6 items, missing-leg fallback preserved, levelLabel present", async () => {
     const realFetch = globalThis.fetch;
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -92,15 +92,24 @@ describe("chart-synthetic routes & TD-49", () => {
       seedFresh(db, "IMOEX", makeSeries("2026-01-01", 100, () => 2800));
       seedFresh(db, "xauusd", makeSeries("2026-01-01", 100, () => 2650));
       seedFresh(db, "USDRUB.CBR", makeSeries("2026-01-01", 100, () => 100));
+      seedFresh(db, "RU01Y", makeSeries("2026-01-01", 100, () => 14.46));
+      seedFresh(db, "KEYRATE", makeSeries("2026-01-01", 100, () => 14.0));
+      seedFresh(db, "RUSFAR", makeSeries("2026-01-01", 100, () => 13.82));
 
       const res = await fetch(`${baseUrl}/api/market/ratios`);
       expect(res.status).toBe(200);
       const body = (await res.json()) as {
-        items: Array<{ ticker: string; value: number | null; error?: string }>;
+        items: Array<{ ticker: string; value: number | null; error?: string; levelLabel?: string }>;
       };
-      expect(body.items).toHaveLength(4);
+      expect(body.items).toHaveLength(6);
       const zcyc = body.items.find((i) => i.ticker === "SYN:ZCYC_10Y2Y");
       expect(zcyc?.value).toBeCloseTo(-3.5, 5);
+      const ksExpect = body.items.find((i) => i.ticker === "SYN:KS_EXPECT_1Y");
+      expect(ksExpect?.value).toBeCloseTo(0.46, 5);
+      expect(ksExpect?.levelLabel).toBe("Ожидание паузы КС");
+      const liq = body.items.find((i) => i.ticker === "SYN:LIQ_SPREAD");
+      expect(liq?.value).toBeCloseTo(-0.18, 5);
+      expect(liq?.levelLabel).toBe("Профицит ликвидности");
       const xauBrent = body.items.find((i) => i.ticker === "SYN:XAU_BRENT");
       expect(xauBrent?.value).toBeNull();
       expect(xauBrent?.error).toBeDefined();
@@ -154,5 +163,9 @@ describe("chart-synthetic routes & TD-49", () => {
       body: JSON.stringify({ points: [{ time: "2026-01-10", price: -1 }, { time: "2026-02-10", price: 2600 }] }),
     });
     expect(badPatch.status).toBe(400);
+
+    // SYN:LIQ_SPREAD — отрицательная цена рисунка разрешена (levelZones-спред).
+    const liq = await post("SYN:LIQ_SPREAD", [-0.18, -0.2]);
+    expect(liq.status).toBe(201);
   });
 });

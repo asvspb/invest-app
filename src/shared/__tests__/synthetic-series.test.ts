@@ -27,12 +27,19 @@ function mustSpec(ticker: string) {
   return spec;
 }
 
+/** 60 точек с последним значением `last` (границы levelLabel); серия константная — важен только last. */
+function statsAtLast(spec: ReturnType<typeof mustSpec>, last: number) {
+  return computeSyntheticStats(spec, makeRange("2026-01-01", 60, () => last));
+}
+
 describe("synthetic-series core", () => {
   it("whitelist checks and negative flag", () => {
     expect(isSyntheticTicker("SYN:XAU_BRENT")).toBe(true);
     expect(isSyntheticTicker("SYN:UNKNOWN")).toBe(false);
     expect(isSyntheticNegativeAllowed("SYN:ZCYC_10Y2Y")).toBe(true);
     expect(isSyntheticNegativeAllowed("SYN:XAU_BRENT")).toBe(false);
+    expect(isSyntheticTicker("SYN:KS_EXPECT_1Y") && isSyntheticTicker("SYN:LIQ_SPREAD")).toBe(true);
+    expect(isSyntheticNegativeAllowed("SYN:KS_EXPECT_1Y") && isSyntheticNegativeAllowed("SYN:LIQ_SPREAD")).toBe(true);
   });
 
   it("K1: SYN:XAU_BRENT ratio and flat OHLC", () => {
@@ -187,6 +194,72 @@ describe("synthetic-series core", () => {
     const st = computeSyntheticStats(spec, [...old, ...recent]);
     expect(st.sampleCount).toBe(60);
     expect(st.percentile).toBe(99.2);
+  });
+
+  it("K12: SYN:KS_EXPECT_1Y spread series and levelZones boundaries", () => {
+    const spec = mustSpec("SYN:KS_EXPECT_1Y");
+    const pts = computeSyntheticDailySeries(spec, {
+      RU01Y: [candle("2026-12-21", 14.4), candle("2026-12-22", 14.46)],
+      KEYRATE: [candle("2026-12-21", 14.0), candle("2026-12-22", 14.0)],
+    });
+    expect(pts[0]?.close).toBeCloseTo(0.4, 6);
+    expect(pts[1]?.close).toBeCloseTo(0.46, 6);
+    expect([pts[0]?.open, pts[0]?.high, pts[0]?.low]).toEqual([pts[0]!.close, pts[0]!.close, pts[0]!.close]);
+    const stats = computeSyntheticStats(spec, pts);
+    expect(stats.changeAbs).toBeCloseTo(0.06, 6);
+    expect(stats.changePct).toBeNull();
+    expect(formatChartUnitValue(0.46, "п.п.", 2)).toBe("0.46 п.п.");
+
+    const levelAt = (last: number) => statsAtLast(spec, last).levelLabel;
+    expect(levelAt(-0.51)).toBe("Ожидание снижения КС");
+    expect(levelAt(-0.5)).toBe("Ожидание паузы КС");
+    expect(levelAt(0.46)).toBe("Ожидание паузы КС");
+    expect(levelAt(0.8)).toBe("Ожидание паузы КС");
+    expect(levelAt(0.81)).toBe("Риск повышения КС");
+
+    const one = computeSyntheticStats(spec, [candle("2026-12-22", -0.51)]);
+    expect([one.levelLabel, one.regime]).toEqual(["Ожидание снижения КС", "insufficient"]);
+  });
+
+  it("K13: SYN:LIQ_SPREAD spread and levelZones boundaries", () => {
+    const spec = mustSpec("SYN:LIQ_SPREAD");
+    const pts = computeSyntheticDailySeries(spec, {
+      RUSFAR: [candle("2026-12-22", 13.82)],
+      KEYRATE: [candle("2026-12-22", 14.0)],
+    });
+    expect(pts[0]?.close).toBeCloseTo(-0.18, 6);
+    expect(formatChartUnitValue(-0.18, "п.п.", 2)).toBe("−0.18 п.п.");
+
+    const levelAt = (last: number) => statsAtLast(spec, last).levelLabel;
+    expect(levelAt(-0.18)).toBe("Профицит ликвидности");
+    expect(levelAt(-0.11)).toBe("Профицит ликвидности");
+    expect(levelAt(-0.1)).toBe("Баланс ликвидности");
+    expect(levelAt(0)).toBe("Баланс ликвидности");
+    expect(levelAt(0.15)).toBe("Баланс ликвидности");
+    expect(levelAt(0.16)).toBe("Дефицит ликвидности");
+  });
+
+  it("K14: exact join drops KEYRATE-lagging date (no fake spike)", () => {
+    const spec = mustSpec("SYN:LIQ_SPREAD");
+    const pts = computeSyntheticDailySeries(spec, {
+      RUSFAR: [candle("2026-12-18", 13.82), candle("2026-12-21", 15.85)],
+      KEYRATE: [candle("2026-12-18", 14.0)],
+    });
+    expect(pts.map((p) => [p.date, p.close])).toEqual([["2026-12-18", expect.closeTo(-0.18, 6)]]);
+  });
+
+  it("K15: short history keeps levelLabel; empty series has none", () => {
+    const spec = mustSpec("SYN:KS_EXPECT_1Y");
+    const short = computeSyntheticStats(spec, makeRange("2026-01-01", 30, () => -0.75));
+    expect([short.regime, short.percentile, short.zScore, short.shortWindow]).toEqual(["insufficient", null, null, true]);
+    expect(short.levelLabel).toBe("Ожидание снижения КС");
+
+    const empty = computeSyntheticStats(spec, []);
+    expect([empty.value, empty.regime]).toEqual([null, "insufficient"]);
+    expect(empty.levelLabel).toBeUndefined();
+
+    const ratioStats = computeSyntheticStats(mustSpec("SYN:XAU_BRENT"), makeRange("2026-01-01", 60, (i) => i + 1));
+    expect(ratioStats.levelLabel).toBeUndefined();
   });
 
   it("F1: formatChartUnitValue keeps precision on empty unit", () => {

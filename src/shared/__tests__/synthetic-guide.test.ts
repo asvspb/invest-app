@@ -16,6 +16,12 @@ function guideText(ticker: string): string {
 }
 
 describe("synthetic-guide", () => {
+  it("SYNTHETIC_SPECS содержит 6 записей, включая оба новых ставочных тикера", () => {
+    expect(SYNTHETIC_SPECS).toHaveLength(6);
+    expect(SYNTHETIC_SPECS.map((s) => s.ticker)).toContain("SYN:KS_EXPECT_1Y");
+    expect(SYNTHETIC_SPECS.map((s) => s.ticker)).toContain("SYN:LIQ_SPREAD");
+  });
+
   it("покрытие 1-к-1 с SYNTHETIC_SPECS: каждый тикер найден, лишних ключей нет", () => {
     for (const spec of SYNTHETIC_SPECS) {
       expect(getSyntheticGuide(spec.ticker), `нет памятки для ${spec.ticker}`).not.toBeNull();

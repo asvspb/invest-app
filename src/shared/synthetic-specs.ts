@@ -8,6 +8,13 @@ import type { ChartUnit } from "./candles-aggregate";
 
 export type SyntheticOp = "ratio" | "product" | "spread" | "imoex_gold_g";
 
+/** Экономическая зона уровня спреда (п.п.); без lt/lte — завершающая зона («всё выше»). */
+export interface SyntheticLevelZone {
+  lt?: number;
+  lte?: number;
+  label: string;
+}
+
 export interface SyntheticSpec {
   ticker: string;
   label: string;
@@ -23,7 +30,16 @@ export interface SyntheticSpec {
   allowsNegative: boolean;
   description: string;
   regimeNotes: { low: string; normal: string; high: string };
+  /** Декларативные пороги уровня в п.п.; для 4 базовых тикеров не задаётся (levelLabel остаётся undefined). */
+  levelZones?: readonly SyntheticLevelZone[];
 }
+
+// Пороги levelZones SYN:KS_EXPECT_1Y (п.п.): < −0.5 — ожидание снижения КС, ≤ +0.8 — пауза.
+export const KS_EXPECT_CUT_LT = -0.5;
+export const KS_EXPECT_PAUSE_LTE = 0.8;
+// Пороги levelZones SYN:LIQ_SPREAD (п.п.): < −0.10 — профицит ликвидности, ≤ +0.15 — баланс.
+export const LIQ_SURPLUS_LT = -0.1;
+export const LIQ_NEUTRAL_LTE = 0.15;
 
 export const SYNTHETIC_SPECS: readonly SyntheticSpec[] = [
   {
@@ -103,5 +119,53 @@ export const SYNTHETIC_SPECS: readonly SyntheticSpec[] = [
       normal: "Наклон кривой ОФЗ в пределах исторического диапазона.",
       high: "Крутая положительная кривая: премия за длинный срок выше средней.",
     },
+  },
+  {
+    ticker: "SYN:KS_EXPECT_1Y",
+    label: "Ожидание рынка по КС (1Y ОФЗ − КС)",
+    shortLabel: "Ожидание КС (1Y)",
+    formulaText: "RU01Y − KEYRATE",
+    legs: ["RU01Y", "KEYRATE"],
+    op: "spread",
+    unit: "п.п.",
+    unitHint: "п.п.",
+    precision: 2,
+    allowsNegative: true,
+    description:
+      "Разница между доходностью 1-летних ОФЗ (КБД ЦБ) и ключевой ставкой ЦБ РФ; отражает закладываемую долговым рынком траекторию КС на горизонте 6–12 месяцев с учётом небольшой срочной премии.",
+    regimeNotes: {
+      low: "1Y ОФЗ заметно ниже КС: рынок закладывает цикл снижения ставки ЦБ.",
+      normal: "Спред 1Y ОФЗ к КС в пределах исторического диапазона (режим паузы/плато).",
+      high: "1Y ОФЗ существенно выше КС: рынок закладывает риск ужесточения ДКП.",
+    },
+    levelZones: [
+      { lt: KS_EXPECT_CUT_LT, label: "Ожидание снижения КС" },
+      { lte: KS_EXPECT_PAUSE_LTE, label: "Ожидание паузы КС" },
+      { label: "Риск повышения КС" },
+    ],
+  },
+  {
+    ticker: "SYN:LIQ_SPREAD",
+    label: "Спред ликвидности (RUSFAR − КС)",
+    shortLabel: "Ликвидность (RUSFAR−КС)",
+    formulaText: "RUSFAR − KEYRATE",
+    legs: ["RUSFAR", "KEYRATE"],
+    op: "spread",
+    unit: "п.п.",
+    unitHint: "п.п.",
+    precision: 2,
+    allowsNegative: true,
+    description:
+      "Разница между ставкой обеспеченных overnight-денег на МосБирже (RUSFAR) и ключевой ставкой ЦБ РФ; показывает баланс свободной рублёвой ликвидности в банковской системе и трансмиссию решений ЦБ.",
+    regimeNotes: {
+      low: "RUSFAR заметно ниже КС: выраженный профицит рублёвой ликвидности на межбанке.",
+      normal: "Спред RUSFAR к КС в пределах исторического диапазона.",
+      high: "RUSFAR выше КС: сжатие рублёвой ликвидности или ожидание повышения ставки.",
+    },
+    levelZones: [
+      { lt: LIQ_SURPLUS_LT, label: "Профицит ликвидности" },
+      { lte: LIQ_NEUTRAL_LTE, label: "Баланс ликвидности" },
+      { label: "Дефицит ликвидности" },
+    ],
   },
 ];
