@@ -209,7 +209,7 @@ onUnmounted(() => {
   top: -6px;
   z-index: 1;
   padding: 6px 8px 3px;
-  background: var(--color-surface);
+  background: var(--color-surface-subtle);
   font-size: 0.74rem;
   font-weight: 600;
   letter-spacing: 0.03em;
