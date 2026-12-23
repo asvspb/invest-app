@@ -125,7 +125,7 @@
   - `B2` Корпорат `YTM=18.00%`, `ZCYC(2.0)=14.20%`, `T=2.0`, `price=96%`, `R=0.40`: `gSpreadBps=380`, `PD_1y=0.0633`, `PD_cum=0.1226`, `severity="calm"`.
   - `B3` Смена `R` для `+3.80 п.п.`: `R=0.20 → 0.0475`, `R=0.60 → 0.0950`.
   - `B4` Отрицательный спред `YTM=13.50%` vs `14.20%` → `gSpreadBps=-70`, `PD_1y=0`, `PD_cum=0`.
-  - `B5` ВДО `YTM=26%` (`+1180 б.п.`), `price=68%`, `T=1.5`, `vol=300k` → `PD_1y=0.1967`, `PD_cum=0.2797`, флаги `extreme_spread + deep_discount + low_liquidity`, `severity="high"`.
+  - `B5` ВДО `YTM=26%` (`+1180 б.п.`), `price=68%`, `T=1.5` (547/365.25 л.), `vol=300k` → `PD_1y=0.1967`, `PD_cum=0.2796`, флаги `extreme_spread + deep_discount + low_liquidity`, `severity="high"`. *(Эталон уточнён архлидером 23.12.2026: было 0.2797 — опечатка.)*
   - `B6` Длинный фикс `price=65%`, `T=10`, `gSpreadBps=180` → **0** ценовых флагов, `severity="calm"`.
   - `B7` Кап `PD ≤ 1.0`: спред `+70 п.п.` при `R=0.40` → `PD_1y=1`, `PD_cum=1`.
   - `B8` Спецтипы (`ofz`, `USD`, флоатер, линкер, `YTM=null`) → `applicable=false, severity="na"`.
