@@ -143,6 +143,8 @@ export function useChartQuotes(input: UseChartQuotesInput): UseChartQuotesResult
     // Бейдж источника относится к прошлому тикеру — сбрасываем.
     setLiveQuoteSource("");
     if (isSyntheticTicker(input.ticker.value)) {
+      controller?.abort();
+      controller = null;
       nextPollAt.value = 0;
       lane.value = "";
       barUpdatedAt.value = 0;

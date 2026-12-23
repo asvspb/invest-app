@@ -1,14 +1,20 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { formatDecimal, formatRate } from "@shared/format";
 import { formatImpliedWeekDelta, impliedDeltaClass } from "@shared/implied-money-rate";
 import { useMarketSnapshot } from "./useMarketSnapshot";
 import SectorTrafficLight from "./SectorTrafficLight.vue";
+import MarketRatiosCard from "./MarketRatiosCard.vue";
 import SkeletonBlock from "./ui/SkeletonBlock.vue";
 import { openChartTicker } from "./chart-initial-ticker";
 
 const { MOEX_CODES, keyRate, cbrRates, metals, moneyMarket, moex, moexMeta, lastUpdated, refreshing, refreshAll } =
   useMarketSnapshot();
+const ratiosTick = ref(0);
+const refreshAllWithRatios = (): void => {
+  ratiosTick.value += 1;
+  refreshAll();
+};
 
 const METAL_NAMES: Record<string, string> = { Au: "Золото", Ag: "Серебро", Pt: "Платина", Pd: "Палладий" };
 const KEY_RATE_TICKER = "KEYRATE";
@@ -87,7 +93,7 @@ const weekDeltaTitle = computed(() => {
         </p>
       </div>
       <div class="data-actions">
-        <button type="button" class="btn btn-secondary btn-sm" :disabled="refreshing" @click="refreshAll">
+        <button type="button" class="btn btn-secondary btn-sm" :disabled="refreshing" @click="refreshAllWithRatios">
           {{ refreshing ? "Обновление…" : "Обновить" }}
         </button>
       </div>
@@ -162,6 +168,8 @@ const weekDeltaTitle = computed(() => {
     </div>
 
     <SectorTrafficLight />
+
+    <MarketRatiosCard :refresh-tick="ratiosTick" />
 
     <section class="data-section">
       <div class="data-section-head">

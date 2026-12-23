@@ -216,7 +216,7 @@ const timerFace = computed((): { offset: number; handX: number; handY: number; f
           <span v-if="lastBarText(lastTradeDate)">{{ lastBarText(lastTradeDate) }}</span>
           <span v-if="!isSynthetic" aria-hidden="true">▾</span>
         </button>
-        <div v-if="providerOpen" class="tv-popover tv-popover-right" role="menu" aria-label="Провайдер котировок">
+        <div v-if="providerOpen && !isSynthetic" class="tv-popover tv-popover-right" role="menu" aria-label="Провайдер котировок">
           <button v-for="p in PROVIDERS" :key="p.value" type="button" class="tv-popover-item tv-prov-item"
             :class="{ 'tv-prov-active': provider === p.value }" role="menuitem"
             @click="selectProvider(p.value)">{{ p.label }}</button>

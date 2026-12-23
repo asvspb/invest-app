@@ -4,6 +4,7 @@
 
 import { ColorType, CrosshairMode, LineStyle, PriceScaleMode, type IChartApi, type ISeriesApi, type LineData, type PriceFormat, type Time, type WhitespaceData } from "lightweight-charts";
 import type { ChartUnit } from "@shared/candles-aggregate";
+import { formatChartUnitValue } from "@shared/synthetic-series";
 import type { IndicatorPoint } from "@shared/indicators";
 import type { ChartSettings } from "@shared/chart-settings-types";
 
@@ -173,18 +174,11 @@ export function applyChartTheme(
 
 /** Формат оси цены: проценты — «17.27 %», пункты — «−3.55 п.п.», граммы — «0.329 г». */
 export function mainPriceFormat(unit: ChartUnit): PriceFormat {
-  if (unit === "%") {
-    return { type: "custom", formatter: (price: number) => `${price.toFixed(2)} %`, minMove: 0.01 };
-  }
-  if (unit === "п.п.") {
-    return {
-      type: "custom",
-      formatter: (price: number) => `${price < 0 ? "−" : ""}${Math.abs(price).toFixed(2)} п.п.`,
-      minMove: 0.01,
-    };
+  if (unit === "%" || unit === "п.п.") {
+    return { type: "custom", formatter: (price: number) => formatChartUnitValue(price, unit, 2), minMove: 0.01 };
   }
   if (unit === "г") {
-    return { type: "custom", formatter: (price: number) => `${price.toFixed(3)} г`, minMove: 0.001 };
+    return { type: "custom", formatter: (price: number) => formatChartUnitValue(price, unit, 3), minMove: 0.001 };
   }
   return { type: "price", precision: 2, minMove: 0.01 };
 }
