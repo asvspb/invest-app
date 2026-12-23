@@ -2,7 +2,6 @@
 name: 'invest-reviewer'
 description: 'invest-reviewer: независимый ревьюер приложения invest-app — параноид-ревью коммитов кодера против ТЗ, с собственным перезапуском всех гейтов. Кода не пишет.'
 color: red
-model: 'account:zai-start-plan/GLM-5.4'
 thoughtLevel: high
 injectAgentsMd: true
 ---

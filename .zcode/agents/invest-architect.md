@@ -2,7 +2,6 @@
 name: 'invest-architect'
 description: 'invest-architect: Architect & TechLead приложения invest-app — аудит, blast radius, план и ТЗ для кодера, параноид-ревью. Кода не пишет.'
 color: blue
-model: 'account:zai-start-plan/GLM-5.4'
 thoughtLevel: high
 injectAgentsMd: true
 ---

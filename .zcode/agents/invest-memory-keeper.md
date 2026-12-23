@@ -2,7 +2,6 @@
 name: 'invest-memory-keeper'
 description: 'invest-memory-keeper: ведёт документы памяти invest-app (ARCHLEAD-MEMORY.md, tech-debt.md, журналы) — без кода, без приватных сумм и секретов.'
 color: yellow
-model: 'account:zai-start-plan/GLM-5.4'
 thoughtLevel: medium
 injectAgentsMd: true
 ---
