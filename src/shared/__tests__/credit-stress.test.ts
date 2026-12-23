@@ -91,10 +91,9 @@ describe("B5 VDO high severity", () => {
     );
     expect(s.gSpreadBps).toBe(1180);
     expect(s.impliedAnnualPd).toBe(0.1967);
-    // НАХОДКА: golden плана 0.2797 арифметически недостижим при формуле плана
-    // (T = 547/365.25 = 1.49760, PD от raw 0.196667 → 0.2796; при базе 365 → 0.2798).
-    // Расхождение 1 в 4-м знаке — допустимая погрешность, эталон сохранён с допуском.
-    expect(s.impliedCumulativePd).toBeCloseTo(0.2797, 3);
+    // Эталон уточнён архлидером 23.12.2026 (94d2f4e): T = 547/365.25 = 1.49760,
+    // PD от raw 0.196667 → 0.2796 точно; точный ассерт вместо допуска 0.2797.
+    expect(s.impliedCumulativePd).toBeCloseTo(0.2796, 4);
     expect(flagIds(s)).toEqual(expect.arrayContaining(["extreme_spread", "deep_discount", "low_liquidity"]));
     expect(s.severity).toBe("high");
   });
