@@ -31,6 +31,7 @@ import { MACRO_PANE_SPECS } from "@shared/macro-hist-specs";
 import { isSyntheticTicker } from "@shared/synthetic-series";
 import { CHART_VP_UI_TEXT, DEFAULT_CHART_VP, type ChartVolumeProfileSettings } from "@shared/chart-settings-vp";
 import { useChartVolumeProfile } from "./useChartVolumeProfile";
+import { useChartSyntheticLevels } from "./useChartSyntheticLevels";
 import { useChartVpPicker } from "./useChartVpPicker"; import { VP_EVENTS } from "./chart-vp-events";
 const { ticker, loadedTicker, tf, setTf, provider, candles, loading, error, rsError, source, cached, stale, revalidating, lagDays, seriesKind, unit, splitAdjustments, synthetic, refresh, rsPoints, benchCandles, ensureBenchmark } = useChartData();
 const isSynthetic = computed(() => isSyntheticTicker(ticker.value));
@@ -141,6 +142,7 @@ const activeIndex = computed((): number | null => {
 });
 /** Инкремент на `theme:changed`: цвета индикаторов в легенде идут из токенов. */
 const themeTick = ref(0);
+useChartSyntheticLevels(api, synthetic, themeTick); // референсные уровни SYN:* (0, P10/P50/P90)
 /** Кнопка «Обновить»: основной ряд синхронно + включённые макро-панели force-запросом. */
 function onRefresh(): void {
   refresh(true);

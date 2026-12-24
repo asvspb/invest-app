@@ -12,6 +12,9 @@ import type { MarketStressSnapshot } from "../../src/shared/systemic-stress";
 const LEGS = [
   "xauusd", "cb.f", "USDRUB.CBR", "IMOEX",
   "RU10Y", "RU02Y", "RU01Y", "KEYRATE", "RUSFAR",
+  // Ноги Этапа M1 (SYN:CU_XAU / SYN:XAU_XAG / SYN:EQ_BOND_TR): без засева
+  // loadMarketRatiosSnapshot уходит в сеть за пределами таймаута теста.
+  "xagusd", "hg.f", "MCFTR", "RUGBITR3Y",
 ] as const;
 
 const POINT_COUNT = 40;
@@ -41,6 +44,10 @@ function seedAllLegs(db: Database.Database): void {
     RU01Y: (i) => 15.5 + i * 0.005,
     KEYRATE: () => 16.5,
     RUSFAR: () => 16.6,
+    xagusd: () => 31,
+    "hg.f": () => 5.389,
+    MCFTR: () => 7150,
+    RUGBITR3Y: () => 625,
   };
   for (const leg of LEGS) {
     const fn = legValue[leg];
