@@ -130,7 +130,7 @@ export const CHART_DISPLAY_UI_TEXT = {
   STYLE_LABEL: "Стиль",
   VOLUME_MODE_LABEL: "Вид объёма",
   VOLUME_MODE_VOLUME: "Объём",
-  VOLUME_MODE_RVOL: "RVOL (×)",
+  VOLUME_MODE_RVOL: "RVOL (кратность)",
   DASH_SOLID: "Сплошная",
   DASH_DASHED: "Пунктир",
   DASH_DOTTED: "Точки",

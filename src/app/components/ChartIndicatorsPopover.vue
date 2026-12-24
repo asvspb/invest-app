@@ -178,7 +178,8 @@ const overlayOverloaded = computed(() => overlayLoad.value >= 2);
           <button type="button" class="data-seg-btn" :class="{ 'data-seg-active': volumeMode === 'volume' }"
             data-testid="volume-mode-volume" @click="setVolumeMode('volume')">Объём</button>
           <button type="button" class="data-seg-btn" :class="{ 'data-seg-active': volumeMode === 'rvol' }"
-            data-testid="volume-mode-rvol" @click="setVolumeMode('rvol')">RVOL ×</button>
+            data-testid="volume-mode-rvol" title="Кратность объёма к устойчивой базе (1× / 1.8×)"
+            @click="setVolumeMode('rvol')">RVOL</button>
         </div>
       </div>
     </div>
