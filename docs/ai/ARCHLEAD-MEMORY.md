@@ -487,3 +487,10 @@ Markdown
   4. Вне scope ТЗ: `quote-slow-lane.ts` (`fetchStooqSlow`) для slow-тикера `hg.f` не проходит через медный guard — при fallback на Stooq возможна котировка ~450 при истории ~4.5; кандидат в техдолг (TD-73) или следующий батч.
 - **Находки вне scope (не чинились):** ручной ввод `SYN:*` в «свой тикер» отклоняется существующей валидацией; stale-тост «показан кеш (synthetic)» показывается как INFO при нормальном synthetic-ответе.
 - **Статус:** пущено, ждёт приёмки удалённого архлидера; P2-решения (тримминг строк / фикс `medianOf` / TD-73) — за ним.
+
+## Приёмка M1 и микро-фикс P2 #2/#4 (2026-12-25)
+
+- **Этап M1 ПРИНЯТ архлидером** на `3de573c`; P2 #2 (`medianOf` при n=1) + P2 #4 (`quote-slow-lane` для `hg.f`) закрыты одним поимённым коммитом `c5a56fe` (`fix(macro): fix medianOf(n=1) and apply copper scale guard in quote-slow-lane`): `medianOf` возвращает `hi` при нечётной длине (без `!`/`as any`); `server/quote-slow-lane.ts` 179 строк — `scaleSlowBar(ticker, source, bar)` вокруг `normalizeExternalCandleScale(ticker, source, [bar])[0]` в try/catch (`console.warn` + `null` при шкале `>= 2000`), прогнан через все 4 ветки (yahoo/fmp/twelvedata/stooq); yahoo-ветка сохранила перебор хостов при пустом ответе (`if (last) return scaleSlowBar(...)`). `external-candles-scale.test.ts` 136 строк: +2 кейса (n=1 `[480]→[4.8]` с volume, `[9500]→throws`; `fetchSlowLaneQuote("hg.f")` на Stooq `480 ¢/lb → 4.8 $/lb`, `9500 $/tonne → null`). Гейты: typecheck ×2 = 0, `pnpm test` = **180 файлов / 1759 тестов**, build OK, docs:check OK.
+- **P2 #1** (152/178/213 строк) — решено не трогать (далеко под <300, AGENTS §6.6/§6.1); **P2 #3** (`market-stress.test.ts` в коммите B) — оставлено как есть, на будущее: полный `pnpm test` строго до каждого промежуточного коммита.
+- **Смежные находки (не чинились):** `fetchStooqSlow` не парсит volume из CSV (для `hg.f` slow-lane со stooq без объёма); `isHostCoolingDown` в тестах разделяет модульное состояние `http.ts` между тест-файлами процесса.
+- **Дальше:** ТЗ на Этап M2 (ширина рынка РФ + `SYN:EXPORT_DOMESTIC`) — ожидается от архлидера.
