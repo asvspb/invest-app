@@ -7,6 +7,7 @@ import type { ChartUnit } from "@shared/candles-aggregate";
 import { formatChartUnitValue } from "@shared/synthetic-series";
 import type { IndicatorPoint } from "@shared/indicators";
 import type { ChartSettings } from "@shared/chart-settings-types";
+import type { ChartVolumeProfileSettings } from "@shared/chart-settings-vp";
 import { isMacroPaneKind, MACRO_PANE_BY_KIND, type MacroPaneKind } from "@shared/macro-hist-specs";
 
 export type ChartSeries = ISeriesApi<"Candlestick"> | ISeriesApi<"Line">;
@@ -209,7 +210,7 @@ const PALETTE_PRESETS: Record<string, Record<"light" | "dark", { up: string; dow
 };
 
 /** Текущая дом-тема root'а (data-theme из theme.ts; fallback dark). */
-function domThemeNow(): "light" | "dark" {
+export function domThemeNow(): "light" | "dark" {
   const theme = document.documentElement.getAttribute("data-theme");
   return theme === "light" ? "light" : "dark";
 }
@@ -219,6 +220,34 @@ function domThemeNow(): "light" | "dark" {
  * пресет по дом-теме → null (поля «Авто» адаптируются к теме в applyChartTheme).
  * null-цвета НЕ перезаписываются — тема адаптирует их сама, кастомы не стираются.
  */
+export interface VolumeProfileColors {
+  up: string;
+  down: string;
+  poc: string;
+  va: string;
+  text: string;
+}
+
+function tokenOr(name: string, fallback: string): string {
+  const value = readToken(name);
+  return value && value !== "transparent" ? value : fallback;
+}
+
+/** Цвета Volume Profile: пользовательские #rrggbb сохраняются, null («Авто») — из токенов темы. */
+export function resolveVolumeProfileColors(
+  domTheme: "light" | "dark" = domThemeNow(),
+  vp: ChartVolumeProfileSettings,
+): VolumeProfileColors {
+  const light = domTheme === "light";
+  return {
+    up: vp.upColor ?? tokenOr("--color-success", light ? "#0a7f4f" : "#26a69a"),
+    down: vp.downColor ?? tokenOr("--color-danger", light ? "#c62828" : "#ef5350"),
+    poc: vp.pocColor ?? tokenOr("--color-warning", light ? "#b45309" : "#f59e0b"),
+    va: vp.vaColor ?? tokenOr("--color-primary", light ? "#1d4ed8" : "#60a5fa"),
+    text: tokenOr("--color-text-muted", light ? "#64748b" : "#94a3b8"),
+  };
+}
+
 export function resolveChartCandleColors(settings: ChartSettings, domTheme: "light" | "dark" = domThemeNow()): CandleStyle {
   const c = settings.candles;
   const style: CandleStyle = {};

@@ -30,6 +30,8 @@ import { resolveChartCandleColors } from "./chart-theme";
 import { getRvwapWindowForTf } from "@shared/chart-rvwap";
 import { MACRO_PANE_SPECS } from "@shared/macro-hist-specs";
 import { isSyntheticTicker } from "@shared/synthetic-series";
+import { DEFAULT_CHART_VP, type ChartVolumeProfileSettings } from "@shared/chart-settings-vp";
+import { useChartVolumeProfile } from "./useChartVolumeProfile";
 const { ticker, loadedTicker, tf, setTf, provider, candles, loading, error, rsError, source, cached, stale, revalidating, lagDays, seriesKind, unit, splitAdjustments, synthetic, refresh, rsPoints, benchCandles, ensureBenchmark } = useChartData();
 const isSynthetic = computed(() => isSyntheticTicker(ticker.value));
 const isMoexShareNow = computed(() => /\.TQBR$/.test(ticker.value));
@@ -60,6 +62,9 @@ const { tool, selectedId, selectedColor, selectedOpacity, selectedTool, draft } 
 useChartVerticalPan({ api, el: chartEl, tool });
 // TD-центр настроек: свечи/MA живут в settings (В1), рендер — resolveChartCandleColors.
 const { settings: chartSettings, updateSection } = useChartSettings();
+const vpSettings = computed<ChartVolumeProfileSettings>(() => chartSettings.value.volumeProfile ?? DEFAULT_CHART_VP);
+const { primitive: vpPrimitive, legend: vpLegend, onLiveTick: onVpLiveTick, refreshTheme: refreshVpTheme } =
+  useChartVolumeProfile({ api, candles, tf, ticker: loadedTicker, settings: vpSettings });
 const styleEpoch = ref(0);
 watch(() => chartSettings.value.display, () => { styleEpoch.value += 1; }, { deep: true });
 const candleStyle = computed<CandleStyle>(() => resolveChartCandleColors(chartSettings.value));
@@ -121,6 +126,7 @@ const chartInput = computed(() => ({
   tf: tf.value,
   // themeTick: при смене темы HistogramSeries (rs/ks-expect) перекрашиваются в новые токены.
   styleEpoch: styleEpoch.value + themeTick.value,
+  vpPrimitive,
 }));
 const dateIndex = computed(() => new Map(candles.value.map((c, i) => [c.date, i])));
 const rsByDate = computed(() => new Map(rsPoints.value.map((p: RsPoint) => [p.date, p.value])));
@@ -170,7 +176,7 @@ const toasts = computed((): Toast[] => buildToasts({
   customError: customError.value, error: error.value, rsError: rsError.value, drawingError: drawings.error.value,
 }));
 /** Mount + `theme:changed`: chart and drawing colours come from tokens. */
-function applyAllTheme(): void { applyTheme(); drawings.applyDrawingTheme(); themeTick.value++; }
+function applyAllTheme(): void { applyTheme(); drawings.applyDrawingTheme(); refreshVpTheme(); themeTick.value++; }
 const tabActive = ref(false); // активная вкладка «График» = авто-пуллинг котировок
 function onTabChanged(event: Event): void {
   const active = (event as CustomEvent<{ tab: string }>).detail?.tab === "chart";
@@ -201,7 +207,7 @@ const { nextPollAt, lane: quoteLane, barUpdatedAt } = useChartQuotes({
   tf,
   // Живой бар: ряд слит в useChartQuotes — точечно обновляем серию.
   onQuote: (name: string, quote: LiveQuote) => {
-    if (name === ticker.value) updateLastBar(quote);
+    if (name === ticker.value) { updateLastBar(quote); onVpLiveTick(name, quote); }
   },
 });
 onMounted(() => {
@@ -242,6 +248,7 @@ watch(chartInput, (input) => {
           :indicators="legendIndicators" :series-kind="seriesKind" :unit="unit"
           :stale="stale" :revalidating="revalidating" :last-trade-date="lastBarDate"
           :split-adjustments="splitAdjustments" :synthetic="synthetic"
+          :vp-note="vpLegend.text"
           @open-settings="openSettings(null)" />
         <div ref="chartEl" class="tv-canvas" @dblclick="onCanvasDoubleClick"></div>
         <div v-if="!loading && candles.length === 0" class="tv-empty-state">

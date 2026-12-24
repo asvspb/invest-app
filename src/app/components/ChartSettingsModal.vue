@@ -7,6 +7,8 @@ import ChartSettingsAppearance from "./ChartSettingsAppearance.vue";
 import ChartSettingsDrawings from "./ChartSettingsDrawings.vue";
 import ChartSettingsAnalysis from "./ChartSettingsAnalysis.vue";
 import ChartSettingsDisplay from "./ChartSettingsDisplay.vue";
+import ChartSettingsVolumeProfile from "./ChartSettingsVolumeProfile.vue";
+import { CHART_VP_UI_TEXT } from "@shared/chart-settings-vp";
 
 const props = defineProps<{ open: boolean; section: string | null }>();
 const emit = defineEmits<{ close: [] }>();
@@ -49,6 +51,7 @@ const tabs = computed(() => [
   { key: "drawings", label: CHART_SETTINGS_UI_TEXT.SECTION_DRAWINGS },
   { key: "analysis", label: CHART_SETTINGS_UI_TEXT.SECTION_SIGNALS },
   { key: "display", label: CHART_DISPLAY_UI_TEXT.SECTION_OVERLAYS + " · " + CHART_DISPLAY_UI_TEXT.SECTION_PANES },
+  { key: "volumeProfile", label: CHART_VP_UI_TEXT.SECTION_TITLE },
 ]);
 const active = ref<string>(props.section ?? "candles");
 </script>
@@ -69,6 +72,7 @@ const active = ref<string>(props.section ?? "candles");
         <ChartSettingsAppearance v-if="active === 'candles'" />
         <ChartSettingsDrawings v-else-if="active === 'drawings'" />
         <ChartSettingsAnalysis v-else-if="active === 'analysis'" />
+        <ChartSettingsVolumeProfile v-else-if="active === 'volumeProfile'" />
         <ChartSettingsDisplay v-else />
       </div>
       <div class="chart-settings-foot">

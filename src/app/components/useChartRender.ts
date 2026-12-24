@@ -7,7 +7,7 @@
 import { onUnmounted, ref, shallowRef, type Ref } from "vue";
 import {
   CandlestickSeries, LineSeries, createChart, createSeriesMarkers,
-  type IChartApi, type ISeriesApi, type ISeriesMarkersPluginApi,
+  type IChartApi, type ISeriesApi, type ISeriesMarkersPluginApi, type ISeriesPrimitive,
   type MouseEventParams, type SeriesMarker, type Time,
 } from "lightweight-charts";
 import type { IndicatorPoint, RsPoint } from "@shared/indicators";
@@ -28,6 +28,7 @@ import { createLowerSeries, createVolumeHandle, currentDisplay, dashToLwcStyle, 
 import { createFutureAxis, type FutureAxisController } from "./chart-axis-future";
 import { createFitController } from "./chart-render-fit";
 import { createChartViewSync } from "./chart-view-sync";
+import { syncVpPrimitive } from "./chart-vp-attach";
 import { crosshairStateOf, type CrosshairState } from "./chart-render-crosshair";
 export type { CrosshairState } from "./chart-render-crosshair";
 const MAIN_STRETCH = 4, LOWER_STRETCH = 1;
@@ -64,6 +65,8 @@ export interface ChartRenderInput {
   ticker?: string;
   /** Счётчик изменений настроек отображения: инкремент заставляет apply*() обновить стили. */
   styleEpoch?: number;
+  /** Примитив Volume Profile (attach/detach на основной серии). */
+  vpPrimitive?: ISeriesPrimitive<Time> | null;
 }
 export interface ChartRenderApi { chart: IChartApi; series: ChartSeries; }
 export function useChartRender(el: Ref<HTMLDivElement | null>) {
@@ -85,6 +88,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   let tradeMarkers: ISeriesMarkersPluginApi<Time> | null = null;
   let futureAxis: FutureAxisController | null = null;
   let lastStyleEpoch: number | undefined = undefined;
+  let attachedVp: ISeriesPrimitive<Time> | null = null;
   const viewSync = createChartViewSync();
   const fitter = createFitController(() => chart, () => lastCandles, (fn) => viewSync.runMuted(fn));
   function mainSeries(): ChartSeries | null { return mainKind === "line" ? lineSeries : candleSeries; }
@@ -116,8 +120,8 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   }
   function ensureMainSeries(kind: ChartSeriesKind): void {
     if (!chart || (kind === mainKind && mainSeries())) return;
-    if (candleSeries) { chart.removeSeries(candleSeries); candleSeries = null; }
-    if (lineSeries) { chart.removeSeries(lineSeries); lineSeries = null; }
+    if (candleSeries) { chart.removeSeries(candleSeries); candleSeries = null; attachedVp = null; }
+    if (lineSeries) { chart.removeSeries(lineSeries); lineSeries = null; attachedVp = null; }
     mainKind = kind;
     // У линии нативная горизонталь выключена — её рисует оверлей на уровне значения ряда.
     chart.applyOptions({ crosshair: { horzLine: { visible: kind !== "line" } } });
@@ -134,6 +138,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     const kindChanged = mainKind !== prevKind;
     const series = mainSeries();
     if (!series) return;
+    attachedVp = syncVpPrimitive(series, attachedVp, input.vpPrimitive ?? null);
     const timeScale = chart.timeScale();
     const prevRange = timeScale.getVisibleLogicalRange();
     const dataChanged = input.candles !== lastCandles;
@@ -274,6 +279,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     volume = null;
     tradeMarkers = null;
     stage2 = null;
+    attachedVp = null;
     fitter.cancel();
     lastCandles = null;
     lastICalc = null;

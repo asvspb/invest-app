@@ -6,6 +6,9 @@ import { MANSFIELD_INTERPRETATION, RSI_INTERPRETATION, VOLUME_INTERPRETATION, ty
 import { MACRO_PANE_SPECS } from "@shared/macro-hist-specs";
 import type { MaKey, MaStyle } from "./ChartToolbar";
 import { RVWAP_WINDOW_PRESETS, type RvwapWindowPreset } from "@shared/chart-rvwap";
+import { CHART_VP_UI_TEXT, DEFAULT_CHART_VP, type ChartVolumeProfileSettings } from "@shared/chart-settings-vp";
+import type { VpMode } from "@shared/volume-profile-types";
+import { useChartSettings } from "./useChartSettings";
 
 const props = defineProps<{
   flags: ChartIndicatorFlags;
@@ -62,6 +65,9 @@ const ROWS: Row[] = [
 
 const grouped = computed(() => AXIS_TITLES.map(([axis, label]) => ({ axis, label, rows: ROWS.filter((row) => row.axis === axis) })));
 const openGuide = ref<string | null>(null);
+const { settings: chartSettings, updateSection } = useChartSettings();
+const vp = computed<ChartVolumeProfileSettings>(() => chartSettings.value.volumeProfile ?? DEFAULT_CHART_VP);
+function patchVp(part: Partial<ChartVolumeProfileSettings>): void { updateSection("volumeProfile", part); }
 
 function toggleGuide(id: string): void {
   openGuide.value = openGuide.value === id ? null : id;
@@ -165,6 +171,31 @@ const overlayOverloaded = computed(() => overlayLoad.value >= 2);
         </template>
       </div>
     </div>
+    <div class="tv-popover-axis">Профиль объёма</div>
+    <div class="tv-popover-item">
+      <label class="tv-popover-label">
+        <input type="checkbox" :checked="vp.enabled" data-testid="vp-popover-toggle"
+          @change="patchVp({ enabled: !vp.enabled })" />
+        <span class="tv-dot" style="background: var(--color-primary)" aria-hidden="true"></span>
+        Volume Profile
+      </label>
+      <button type="button" class="tv-ind-help" :aria-expanded="openGuide === 'vp'"
+        aria-label="Справка: Volume Profile" @click="toggleGuide('vp')">?</button>
+      <div v-if="openGuide === 'vp'" class="tv-ind-guide">
+        <strong>Профиль объёма: где торговался объём</strong>
+        <span>POC — цена максимального объёма, Value Area — зона ~70% объёма. VPVR — по видимому окну, FRVP — по выбранным датам, SVP — по сессиям.</span>
+        <span>{{ CHART_VP_UI_TEXT.DISCLAIMER }}</span>
+      </div>
+    </div>
+    <label v-if="vp.enabled" class="tv-popover-sub tv-popover-label">
+      Режим
+      <select class="tv-ma-width" :value="vp.mode" aria-label="Режим Volume Profile" data-testid="vp-popover-mode"
+        @change="patchVp({ mode: ($event.target as HTMLSelectElement).value as VpMode })">
+        <option value="vpvr">VPVR</option>
+        <option value="frvp">FRVP</option>
+        <option value="svp">SVP</option>
+      </select>
+    </label>
     <label class="tv-popover-sub tv-popover-label">
       <input type="checkbox" :checked="flags.rsMode === 'mansfield'" @change="emit('patch', { rsMode: flags.rsMode === 'mansfield' ? 'classic' : 'mansfield' })" />
       RS: Mansfield % (иначе классика + SMA 50)

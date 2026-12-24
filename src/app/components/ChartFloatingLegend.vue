@@ -51,6 +51,8 @@ const props = defineProps<{
   splitAdjustments?: SplitAdjustEvent[];
   /** Статистика 5Y для синтетических макро-рацио (SYN:*). */
   synthetic?: SyntheticStatsPayload | null;
+  /** Строка Volume Profile (POC/VA) или «нет данных об объёме»; пусто — выключен. */
+  vpNote?: string;
 }>();
 
 /** OHLC in display order; a label and its value never split across lines. */
@@ -159,6 +161,7 @@ const splitTooltip = computed(() => splitBadgeTooltip(props.splitAdjustments ?? 
           :title="item.hint ?? undefined">
           <span :style="{ color: item.color }">{{ item.label }}</span>
           {{ item.value === null ? "—" : formatChartUnitValue(item.value, item.unit ?? "", item.precision ?? 2) }}</span>
+        <span v-if="vpNote" class="tv-legend-vp" data-testid="chart-vp-legend">{{ vpNote }}</span>
       </div>
     </div>
     <!-- Вне плашек: у плашек backdrop-filter создаёт свой stacking-контекст,

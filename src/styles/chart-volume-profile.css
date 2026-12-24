@@ -1,0 +1,7 @@
+/* Volume Profile (VPVR/FRVP/SVP): легенда, настройки, пикер. Без правок chart-workspace.css. */
+.tv-legend-vp { font-size: 0.78rem; color: var(--color-text-muted); white-space: nowrap; }
+.chart-settings-vp .chart-settings-row > span:first-child { min-width: 11rem; }
+.chart-settings-vp .chart-settings-row select { width: 14rem; }
+.chart-settings-vp-fixed { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0.3rem 0; }
+.chart-settings-vp-fixed input[type="date"] { width: 9.5rem; }
+.tv-canvas.vp-picking { cursor: crosshair; }
