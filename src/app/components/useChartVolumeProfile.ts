@@ -107,11 +107,12 @@ export function useChartVolumeProfile(input: UseChartVolumeProfileInput): UseCha
     lastKey = key;
     const daily = dailyTicker === input.ticker.value ? dailyRef.value : [];
     const visible = startIdx <= endIdx ? all.slice(startIdx, endIdx + 1) : [];
-    const nextLayout = current.mode === "vpvr"
+    const built = current.mode === "vpvr"
       ? buildVpvrLayout(visible, daily, input.tf.value, current)
       : current.mode === "frvp"
         ? buildFrvpLayout(all, daily, input.tf.value, current, pickerDates())
         : buildSvpLayout(visible, daily, input.tf.value, current);
+    const nextLayout: VpLayout = { segments: built.segments, pickerDates: pickerDates() };
     applyState(current, nextLayout);
     legend.value = vpLegendOf(nextLayout, current.mode);
   }
@@ -173,7 +174,8 @@ export function useChartVolumeProfile(input: UseChartVolumeProfileInput): UseCha
   watch(input.candles, schedule);
   watch(input.tf, () => { schedule(); void ensureDaily(input.ticker.value); });
   watch(input.ticker, () => { dailyRef.value = []; dailyTicker = ""; schedule(); void ensureDaily(input.ticker.value); }, { immediate: true });
-  watch(input.settings, () => { schedule(); void ensureDaily(input.ticker.value); }, { deep: true });
+  watch(input.settings, schedule, { deep: true });
+  watch(() => settings().enabled, () => { void ensureDaily(input.ticker.value); });
   watch(pickerDates, schedule);
 
   onUnmounted(() => {

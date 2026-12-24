@@ -42,7 +42,8 @@ class VpRenderer implements IPrimitivePaneRenderer {
   draw(target: RenderTarget): void {
     const param = this.owner.param;
     const state = this.owner.state;
-    if (!param || !state || !state.settings.enabled || state.layout.segments.length === 0) return;
+    if (!param || !state || !state.settings.enabled) return;
+    if (state.layout.segments.length === 0 && state.layout.pickerDates.length === 0) return;
     target.useMediaCoordinateSpace(({ context, mediaSize }) => {
       const { settings, colors, layout } = state;
       const segments: VpDrawSegment[] = [];

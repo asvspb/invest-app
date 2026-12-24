@@ -32,6 +32,7 @@ import { MACRO_PANE_SPECS } from "@shared/macro-hist-specs";
 import { isSyntheticTicker } from "@shared/synthetic-series";
 import { DEFAULT_CHART_VP, type ChartVolumeProfileSettings } from "@shared/chart-settings-vp";
 import { useChartVolumeProfile } from "./useChartVolumeProfile";
+import { useChartVpPicker } from "./useChartVpPicker"; import { VP_EVENTS } from "./chart-vp-events";
 const { ticker, loadedTicker, tf, setTf, provider, candles, loading, error, rsError, source, cached, stale, revalidating, lagDays, seriesKind, unit, splitAdjustments, synthetic, refresh, rsPoints, benchCandles, ensureBenchmark } = useChartData();
 const isSynthetic = computed(() => isSyntheticTicker(ticker.value));
 const isMoexShareNow = computed(() => /\.TQBR$/.test(ticker.value));
@@ -63,8 +64,12 @@ useChartVerticalPan({ api, el: chartEl, tool });
 // TD-центр настроек: свечи/MA живут в settings (В1), рендер — resolveChartCandleColors.
 const { settings: chartSettings, updateSection } = useChartSettings();
 const vpSettings = computed<ChartVolumeProfileSettings>(() => chartSettings.value.volumeProfile ?? DEFAULT_CHART_VP);
+const { picking: vpPicking, pendingDates: vpPendingDates } = useChartVpPicker({
+  api, el: chartEl, candles,
+  commit: (fixedRange) => updateSection("volumeProfile", { fixedRange, mode: "frvp", enabled: true }),
+});
 const { primitive: vpPrimitive, legend: vpLegend, onLiveTick: onVpLiveTick, refreshTheme: refreshVpTheme } =
-  useChartVolumeProfile({ api, candles, tf, ticker: loadedTicker, settings: vpSettings });
+  useChartVolumeProfile({ api, candles, tf, ticker: loadedTicker, settings: vpSettings, pickerDates: vpPendingDates });
 const styleEpoch = ref(0);
 watch(() => chartSettings.value.display, () => { styleEpoch.value += 1; }, { deep: true });
 const candleStyle = computed<CandleStyle>(() => resolveChartCandleColors(chartSettings.value));
@@ -186,6 +191,7 @@ function onTabChanged(event: Event): void {
 function afterLayout(): void { requestAnimationFrame(() => { fit(); drawings.requestRedraw(); }); }
 /** Приоритет Escape: панель Сигналов/поповер → рисунки → fullscreen. */
 /** Приоритет Escape: поповер (сам) → шторка Тестера → Сигналы → fullscreen. */
+function closeSettingsForPick(): void { settingsOpen.value = false; }
 function onFullscreenEscape(event: KeyboardEvent): void {
   if (event.key !== "Escape") return;
   if (btOpen.value) { closeBt(); return; }
@@ -218,11 +224,13 @@ onMounted(() => {
   document.addEventListener("theme:changed", applyAllTheme);
   document.addEventListener("tab:changed", onTabChanged);
   window.addEventListener("keydown", onFullscreenEscape);
+  window.addEventListener(VP_EVENTS.PICK, closeSettingsForPick);
 });
 onUnmounted(() => {
   document.removeEventListener("theme:changed", applyAllTheme);
   document.removeEventListener("tab:changed", onTabChanged);
   window.removeEventListener("keydown", onFullscreenEscape);
+  window.removeEventListener(VP_EVENTS.PICK, closeSettingsForPick);
 });
 watch(isFullscreen, afterLayout);
 watch([ticker, tf], resetPriceScale);
@@ -250,7 +258,7 @@ watch(chartInput, (input) => {
           :split-adjustments="splitAdjustments" :synthetic="synthetic"
           :vp-note="vpLegend.text"
           @open-settings="openSettings(null)" />
-        <div ref="chartEl" class="tv-canvas" @dblclick="onCanvasDoubleClick"></div>
+        <div ref="chartEl" class="tv-canvas" :class="{ 'vp-picking': vpPicking }" @dblclick="onCanvasDoubleClick"></div>
         <div v-if="!loading && candles.length === 0" class="tv-empty-state">
           <p>{{ error || `Нет торговых данных для ${ticker} за выбранный период` }}</p>
           <button class="btn btn-secondary btn-sm" type="button" @click="refresh(true)">Обновить</button>

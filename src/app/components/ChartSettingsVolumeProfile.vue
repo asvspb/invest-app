@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import {
-  CHART_VP_UI_TEXT as T, DEFAULT_CHART_VP, type ChartVolumeProfileSettings,
+  CHART_VP_UI_TEXT as T, DEFAULT_CHART_VP, type ChartVolumeProfileSettings, type VpFixedRange,
 } from "@shared/chart-settings-vp";
-import type { VpMode } from "@shared/volume-profile-types";
+import type { VpMode, VpSessionPeriod, VpTimezone } from "@shared/volume-profile-types";
+import { parseIsoDate } from "@shared/bond-dates";
+import { VP_EVENTS } from "./chart-vp-events";
 import { useChartSettings } from "./useChartSettings";
 
 const { settings, updateSection } = useChartSettings();
@@ -26,6 +28,36 @@ const MODES: Array<{ value: VpMode; label: string }> = [
   { value: "frvp", label: T.MODE_FRVP },
   { value: "svp", label: T.MODE_SVP },
 ];
+const SESSION_PERIODS: Array<{ value: VpSessionPeriod; label: string }> = [
+  { value: "month", label: T.SESSION_MONTH },
+  { value: "quarter", label: T.SESSION_QUARTER },
+  { value: "year", label: T.SESSION_YEAR },
+  { value: "day", label: T.SESSION_DAY },
+  { value: "moex_main", label: T.SESSION_MOEX_MAIN },
+  { value: "moex_evening", label: T.SESSION_MOEX_EVENING },
+];
+const TIMEZONES: Array<{ value: VpTimezone; label: string }> = [
+  { value: "Europe/Moscow", label: "Europe/Moscow (MSK)" },
+  { value: "UTC", label: "UTC" },
+];
+const PRESETS: Array<{ months: number; label: string }> = [
+  { months: 1, label: "1М" }, { months: 3, label: "3М" }, { months: 6, label: "6М" }, { months: 12, label: "1Г" },
+];
+const fromDraft = ref(vp.value.fixedRange?.fromDate ?? "");
+const toDraft = ref(vp.value.fixedRange?.toDate ?? "");
+watch(() => vp.value.fixedRange, (range) => {
+  fromDraft.value = range?.fromDate ?? "";
+  toDraft.value = range?.toDate ?? "";
+});
+function applyFixedDraft(): void {
+  const from = fromDraft.value, to = toDraft.value;
+  if (parseIsoDate(from) === null || parseIsoDate(to) === null) return;
+  const range: VpFixedRange = from <= to ? { fromDate: from, toDate: to } : { fromDate: to, toDate: from };
+  patch({ fixedRange: range });
+}
+function emitVpEvent(name: string, detail?: Record<string, unknown>): void {
+  window.dispatchEvent(new CustomEvent(name, { detail }));
+}
 </script>
 
 <template>
@@ -111,6 +143,38 @@ const MODES: Array<{ value: VpMode; label: string }> = [
         <input type="checkbox" :checked="vp.showAxisLabels"
           @change="patch({ showAxisLabels: ($event.target as HTMLInputElement).checked })" />
       </label>
+      <template v-if="vp.mode === 'frvp'">
+        <div class="chart-settings-vp-fixed">
+          <label>{{ T.FIXED_FROM }} <input type="date" :value="fromDraft" @change="fromDraft = ($event.target as HTMLInputElement).value; applyFixedDraft()" /></label>
+          <label>{{ T.FIXED_TO }} <input type="date" :value="toDraft" @change="toDraft = ($event.target as HTMLInputElement).value; applyFixedDraft()" /></label>
+        </div>
+        <div class="chart-settings-vp-fixed">
+          <button type="button" class="btn btn-secondary btn-sm" data-testid="vp-pick"
+            :title="T.FIXED_PICK_ACTIVE" @click="emitVpEvent(VP_EVENTS.PICK)">{{ T.FIXED_PICK }}</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-testid="vp-pick-visible"
+            @click="emitVpEvent(VP_EVENTS.PICK_VISIBLE)">{{ T.FIXED_VISIBLE }}</button>
+          <button type="button" class="btn btn-secondary btn-sm" @click="patch({ fixedRange: null })">{{ T.FIXED_CLEAR }}</button>
+        </div>
+        <div class="chart-settings-vp-fixed">
+          <span>{{ T.FIXED_PRESET_PREFIX }}</span>
+          <button v-for="p in PRESETS" :key="p.months" type="button" class="btn btn-secondary btn-sm"
+            @click="emitVpEvent(VP_EVENTS.PRESET, { months: p.months })">{{ p.label }}</button>
+        </div>
+      </template>
+      <template v-if="vp.mode === 'svp'">
+        <label class="chart-settings-row"><span>{{ T.SESSION_PERIOD }}</span>
+          <select class="form-control form-select" :value="vp.sessionPeriod"
+            @change="patch({ sessionPeriod: ($event.target as HTMLSelectElement).value as VpSessionPeriod })">
+            <option v-for="p in SESSION_PERIODS" :key="p.value" :value="p.value">{{ p.label }}</option>
+          </select>
+        </label>
+        <label class="chart-settings-row"><span>{{ T.TIMEZONE }}</span>
+          <select class="form-control form-select" :value="vp.timezone"
+            @change="patch({ timezone: ($event.target as HTMLSelectElement).value as VpTimezone })">
+            <option v-for="z in TIMEZONES" :key="z.value" :value="z.value">{{ z.label }}</option>
+          </select>
+        </label>
+      </template>
     </div>
 
     <div class="chart-settings-tool">
