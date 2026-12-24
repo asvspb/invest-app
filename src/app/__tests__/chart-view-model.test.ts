@@ -182,3 +182,29 @@ describe("buildToasts: macroUnavailable", () => {
     expect(buildToasts(toastBase({})).filter((t) => !t.error)).toHaveLength(0);
   });
 });
+
+describe("buildLegendIndicators: объём следует за курсором (V / RVOL / CAP)", () => {
+  const volumes = Array.from({ length: 30 }, (_, i) => ({
+    date: `2026-11-${String((i % 28) + 1).padStart(2, "0")}`,
+    volume: 1000 + i,
+    base: 1000,
+    rvol: i / 10,
+    tier: "normal" as const,
+    isUp: true,
+    isCapped: i === 5,
+  }));
+
+  it("индекс 5 читает volume[5], а не последний бар; isCapped → (×0.5 CAP)", () => {
+    const list = buildLegendIndicators(argsBase({ index: 5, volume: volumes, showVolume: true }));
+    const v = list.find((item) => item.label.startsWith("V"));
+    expect(v?.value).toBe(1005);
+    expect(v?.label).toBe("V (×0.5 CAP)");
+  });
+
+  it("закрытый бар без CAP → V (×2.9) на индексе 29", () => {
+    const list = buildLegendIndicators(argsBase({ index: 29, volume: volumes, showVolume: true }));
+    const v = list.find((item) => item.label.startsWith("V"));
+    expect(v?.value).toBe(1029);
+    expect(v?.label).toBe("V (×2.9)");
+  });
+});

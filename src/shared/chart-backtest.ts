@@ -7,6 +7,7 @@
 
 import { calculateEMA, calculateSMA, type Candle, type IndicatorPoint } from "./indicators";
 import { atrPro, rsiPro, volumePro, type AtrProPoint, type RsiProPoint, type VolumeProPoint } from "./indicators-pro";
+import { getRvolPeriodForTf } from "./volume-rvol";
 import { calculateObvICalc, type ObvICalcResult } from "./obv-icalc";
 import { donchianPro, supertrendPro, type DonchianPoint, type SupertrendPoint } from "./chart-trend-indicators";
 import { computeBacktestMetrics } from "./chart-backtest-metrics";
@@ -55,7 +56,7 @@ export function runProBacktest(
   // После TR внешние индикаторы невалидны; Mansfield RS привязан к датам — его сохраняем.
   const ctx = resolveSeries(candles, isTotalReturnAdjusted(tr.meta)
     ? (indicators.mansfieldByDate ? { mansfieldByDate: indicators.mansfieldByDate } : {})
-    : indicators, periods);
+    : indicators, periods, tf);
   const shortHistoryFallback = config.useSma200Filter && candles.length < periods.sma200 + WARMUP_HEADROOM;
   const sma200Series = shortHistoryFallback ? calculateSMA(candles, periods.sma50) : ctx.sma200;
   const simCtx: SignalCtx = { ...ctx, sma200: sma200Series };
@@ -145,7 +146,7 @@ function warmStartIndex(candles: Candle[], ctx: SignalCtx, useSma200Filter: bool
   return start;
 }
 
-function resolveSeries(candles: Candle[], ind: BacktestIndicators, periods: ReturnType<typeof getBacktestPeriods>) {
+function resolveSeries(candles: Candle[], ind: BacktestIndicators, periods: ReturnType<typeof getBacktestPeriods>, tf: ChartTf) {
   return {
     st: ind.supertrend ?? supertrendPro(candles),
     dc: ind.donchian ?? donchianPro(candles, periods.dcEntry, periods.dcExit),
@@ -153,7 +154,7 @@ function resolveSeries(candles: Candle[], ind: BacktestIndicators, periods: Retu
     sma200: ind.sma200 ?? calculateSMA(candles, periods.sma200),
     rsi: ind.rsi ?? rsiPro(candles),
     atr: ind.atr ?? atrPro(candles, 14, periods.rankWin),
-    volume: ind.volume ?? volumePro(candles),
+    volume: ind.volume ?? volumePro(candles, getRvolPeriodForTf(tf)),
     obv: ind.obv !== undefined ? ind.obv : calculateObvICalc(candles),
     mansfield: ind.mansfieldByDate,
     hasVolBars: causalHasVol(candles),

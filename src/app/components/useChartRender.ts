@@ -24,7 +24,8 @@ import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, readToken, typ
 import type { ChartTimeframe } from "@shared/candles-aggregate";
 import { applyLowerPaneData, restoreVisibleRange, seriesSignatureChanged, syncOverlays, type LowerPaneState } from "./chart-render-panes";
 import { syncPaneLabels } from "./chart-pane-labels";
-import { createLowerSeries, createVolumeHandle, currentDisplay, dashToLwcStyle, displayColor, isHistogramSlot, lowerPaneLevels, lowerPaneStyle, LOWER_PANE_KINDS, rsPaneLevels, syncPriceLinesStyled, type LowerSlot, type VolumeHandle } from "./chart-pane-styles";
+import { createLowerSeries, currentDisplay, dashToLwcStyle, displayColor, isHistogramSlot, lowerPaneLevels, lowerPaneStyle, LOWER_PANE_KINDS, rsPaneLevels, syncPriceLinesStyled, type LowerSlot } from "./chart-pane-styles";
+import { createVolumeHandle, type VolumeHandle } from "./chart-volume-handle";
 import { createFutureAxis, type FutureAxisController } from "./chart-axis-future";
 import { createFitController } from "./chart-render-fit";
 import { createChartViewSync } from "./chart-view-sync";
@@ -88,6 +89,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   let tradeMarkers: ISeriesMarkersPluginApi<Time> | null = null;
   let futureAxis: FutureAxisController | null = null;
   let lastStyleEpoch: number | undefined = undefined;
+  let lastTf: ChartTimeframe = "D";
   let attachedVp: ISeriesPrimitive<Time> | null = null;
   const viewSync = createChartViewSync();
   const fitter = createFitController(() => chart, () => lastCandles, (fn) => viewSync.runMuted(fn));
@@ -147,6 +149,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     const displayChanged = input.styleEpoch !== undefined && input.styleEpoch !== lastStyleEpoch;
     lastStyleEpoch = input.styleEpoch ?? lastStyleEpoch;
     lastCandles = input.candles;
+    lastTf = input.tf;
     lastCandleStyle = input.candleStyle;
     const kinds: LowerPaneKind[] = [];
     if (input.obvICalc !== null) kinds.push("obv-icalc");
@@ -213,7 +216,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     viewSync.setContext(input.ticker ?? "", input.tf, input.candles);
   }
   /** Точечное обновление последнего бара живой котировкой — без setData и сброса масштаба. */
-  function updateLastBar(bar: LiveQuote): void {
+  function updateLastBar(bar: LiveQuote, volumePoint?: VolumeProPoint | null): void {
     const series = mainSeries();
     if (!series) return;
     viewSync.runMuted(() => {
@@ -226,6 +229,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
       else (series as ISeriesApi<"Candlestick">).update(point);
       if (axisGrew && scale && prevRange) restoreVisibleRange(scale, prevRange);
     });
+    volume?.updateLast(volumePoint ?? null, lastTf);
   }
   function mount(): void {
     const container = el.value;
@@ -261,6 +265,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     applyChartTheme(chart, candleSeries, lineSeries, overlaySlots.values(), lastCandleStyle, mainKind !== "line");
     // Гистограммам (rs/ks-expect index 0) LineSeries-опции не слать — цвет красится данными.
     for (const slot of lower) slot.series.forEach((s, j) => { if (!isHistogramSlot(slot.kind, j)) s.applyOptions(lowerPaneStyle(slot.kind, j)); });
+    volume?.applyTheme();
   }
   function dispose(): void {
     api.value = null;

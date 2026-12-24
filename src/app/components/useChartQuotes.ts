@@ -31,6 +31,11 @@ interface QuoteResponse {
   }>;
 }
 
+/** Живая котировка с сырым дневным объёмом (display-only, не пишется в историю). */
+export interface ChartLiveQuote extends LiveQuote {
+  liveVolume?: number;
+}
+
 export interface UseChartQuotesInput {
   /** Открытый тикер графика. */
   ticker: Ref<string>;
@@ -45,7 +50,7 @@ export interface UseChartQuotesInput {
   /** Таймфрейм ряда: определяет бакет при слиянии. */
   tf: Ref<ChartTimeframe>;
   /** Колбэк живого бара (точечное обновление серии). */
-  onQuote: (ticker: string, quote: LiveQuote) => void;
+  onQuote: (ticker: string, quote: ChartLiveQuote) => void;
 }
 
 
@@ -106,7 +111,10 @@ export function useChartQuotes(input: UseChartQuotesInput): UseChartQuotesResult
           const merged = applyLiveBarInPlace(input.candles.value, quote, input.tf.value);
           // В серию отдаём только слитый бар: сырой дневной quote с другой
           // шкалой даты (W/M/Y-бакет) LWC не примет, а пустой ряд — крашнет.
-          if (merged) input.onQuote(quote.ticker, { ...quote, ...merged });
+          if (merged) {
+            const live = raw.volume !== undefined ? { liveVolume: raw.volume } : {};
+            input.onQuote(quote.ticker, { ...quote, ...merged, ...live });
+          }
           continue;
         }
         input.onQuote(quote.ticker, quote);

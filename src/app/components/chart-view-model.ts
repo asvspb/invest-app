@@ -75,10 +75,11 @@ export function buildLegendIndicators(args: LegendArgs): LegendIndicator[] {
   const list: LegendIndicator[] = args.overlays.map((item) => ({
     label: item.label, value: item.points[index]?.value ?? null, color: item.color, precision: p,
   }));
-  const lastVolume = args.volume.at(-1);
-  if (args.showVolume && lastVolume) {
-    const rvolText = lastVolume.rvol !== null ? ` (×${lastVolume.rvol.toFixed(1)})` : "";
-    list.push({ label: `V${rvolText}`, value: lastVolume.volume, color: lowerColor("rs") });
+  const volumePoint = args.volume[index];
+  if (args.showVolume && volumePoint) {
+    const parts = [volumePoint.rvol !== null ? `×${volumePoint.rvol.toFixed(1)}` : "", volumePoint.isCapped ? "CAP" : ""].filter(Boolean);
+    const suffix = parts.length > 0 ? ` (${parts.join(" ")})` : "";
+    list.push({ label: `V${suffix}`, value: volumePoint.volume, color: lowerColor("rs") });
   }
   const rvPoint = args.showRvwap ? args.rvwap?.[index] : undefined;
   if (args.showRvwap && args.rvwap) {

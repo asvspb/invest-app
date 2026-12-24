@@ -13,6 +13,8 @@ import { bollingerSqueezePro, donchianPro, mansfieldRs, supertrendPro, type Boll
 import { getRvwapWindowForTf, rollingVwapPro, RVWAP_WINDOW_PRESETS, type RvwapPoint, type RvwapWindowPreset } from "@shared/chart-rvwap";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
 import { useChartMacroPanes, type ChartMacroPanesApi } from "./useChartMacroPanes";
+import { applyLiveVolumeOverride, getRvolPeriodForTf, type LiveVolumeOverride } from "@shared/volume-rvol";
+import type { ChartLiveQuote } from "./useChartQuotes";
 
 export interface ChartIndicatorFlags {
   ema20: boolean;
@@ -101,6 +103,8 @@ export interface ChartIndicatorsApi {
   signalVerdict: Ref<SignalVerdict | null>;
   /** Универсальный конвейер макро-гистограмм (Ожидание КС / КС ЦБ / Наклон КБД). */
   macro: ChartMacroPanesApi;
+  /** Живой тик: display-only оверлей объёма последнего бара (без записи в историю). */
+  onVolumeLiveTick(quote: ChartLiveQuote): void;
 }
 
 /** Все Pro-ряды считаются на одном проходе по candles → < 5 мс на 1500 баров. */
@@ -145,7 +149,15 @@ export function useChartIndicators(
   const mansfield = computed(() => (benchCandles.value.length > 0 ? mansfieldRs(candles.value, benchCandles.value) : []));
   const rsi = computed(() => rsiPro(candles.value));
   const atr = computed(() => atrPro(candles.value));
-  const volume = computed(() => volumePro(candles.value));
+  const liveOverride = ref<LiveVolumeOverride | null>(null);
+  watch([candles, tf], () => { liveOverride.value = null; });
+  const volume = computed(() => applyLiveVolumeOverride(
+    volumePro(candles.value, getRvolPeriodForTf(tf.value)), liveOverride.value, tf.value,
+  ));
+  function onVolumeLiveTick(quote: ChartLiveQuote): void {
+    if (!Number.isFinite(quote.open) || !Number.isFinite(quote.close)) return;
+    liveOverride.value = { date: quote.date, volume: quote.liveVolume, isUp: quote.close >= quote.open };
+  }
   // Лениво: 0 нагрузки, пока слой выключен; окно адаптируется к ТФ (D/W/M/Y).
   const rvwap = computed<RvwapPoint[] | null>(() => {
     if (!flags.value.rvwap) return null;
@@ -226,5 +238,5 @@ export function useChartIndicators(
   // ——— Макро-гистограммы «к MA200»: ленивый фетч и выравнивание делегированы ———
   const macro = useChartMacroPanes(flags, candles, tf);
 
-  return { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict, macro };
+  return { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict, macro, onVolumeLiveTick };
 }

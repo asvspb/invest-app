@@ -37,7 +37,7 @@ const { ticker, loadedTicker, tf, setTf, provider, candles, loading, error, rsEr
 const isSynthetic = computed(() => isSyntheticTicker(ticker.value));
 const isMoexShareNow = computed(() => /\.TQBR$/.test(ticker.value));
 const signalsOpen = ref(false);
-const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict, macro } =
+const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict, macro, onVolumeLiveTick } =
   useChartIndicators(candles, rsPoints, computed(() => hasRsPane(ticker.value)), benchCandles, signalsOpen, tf);
 const { macroByFlag, macroPanes, macroUnavailable, refreshMacroPanes } = macro;
 const activeMacroFlags = computed(() => MACRO_PANE_SPECS.filter((spec) => flags.value[spec.flag]).map((spec) => spec.flag));
@@ -213,7 +213,11 @@ const { nextPollAt, lane: quoteLane, barUpdatedAt } = useChartQuotes({
   tf,
   // Живой бар: ряд слит в useChartQuotes — точечно обновляем серию.
   onQuote: (name: string, quote: LiveQuote) => {
-    if (name === ticker.value) { updateLastBar(quote); onVpLiveTick(name, quote); }
+    if (name === ticker.value) {
+      onVolumeLiveTick(quote);
+      updateLastBar(quote, volume.value.at(-1) ?? null);
+      onVpLiveTick(name, quote);
+    }
   },
 });
 onMounted(() => {

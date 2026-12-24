@@ -6,8 +6,7 @@
  * через currentChartSettings(). Разгрузка chart-render-panes.ts (Этап 3A).
  */
 
-import { HistogramSeries, LineSeries, type AutoscaleInfoProvider, type IChartApi, type ISeriesApi, type LineStyle, type Time } from "lightweight-charts";
-import type { VolumeProPoint } from "@shared/indicators-pro";
+import { HistogramSeries, LineSeries, type AutoscaleInfoProvider, type IChartApi, type ISeriesApi, type LineStyle } from "lightweight-charts";
 import { formatChartUnitValue } from "@shared/synthetic-series";
 import { isMacroPaneKind, MACRO_PANE_BY_KIND, MACRO_PANE_SPECS } from "@shared/macro-hist-specs";
 import { hexToRgba } from "./chart-drawing-helpers";
@@ -216,51 +215,5 @@ export function lowerPaneStyle(kind: LowerPaneKind, index: number): {
     color, lineWidth, priceLineVisible: false,
     lineStyle: index >= 2 ? 2 : undefined,
     priceFormat: kind === "rsi" ? priceFormat : kind === "rs" ? priceFormat : volumeFormat,
-  };
-}
-
-
-
-/** RVOL-гистограмма + линия устойчивой базы на pane 0 (шкала "volume", нижние 18 %). */
-export interface VolumeHandle {
-  apply(points: VolumeProPoint[] | null, dataChanged: boolean): void;
-  dispose(): void;
-}
-
-export function createVolumeHandle(chart: IChartApi): VolumeHandle {
-  const histogram = chart.addSeries(HistogramSeries, { priceScaleId: "volume", priceLineVisible: false, lastValueVisible: false }, 0);
-  const base = chart.addSeries(LineSeries, { lineWidth: 1, priceScaleId: "volume", priceLineVisible: false, crosshairMarkerVisible: false, lastValueVisible: false }, 0);
-  chart.priceScale("volume").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-  let lastPoints: VolumeProPoint[] | null = null;
-  let loaded = false;
-  return {
-    apply(points, dataChanged): void {
-      if (points === null) {
-        // Выключенный объём: сначала чистим данные, потом прячем серии.
-        if (loaded) {
-          histogram.setData([]);
-          base.setData([]);
-        }
-        histogram.applyOptions({ visible: false });
-        base.applyOptions({ visible: false });
-        lastPoints = null;
-        loaded = false;
-        return;
-      }
-      histogram.applyOptions({ visible: true });
-      base.applyOptions({ visible: true });
-      if (loaded && !dataChanged && points === lastPoints) return;
-      lastPoints = points;
-      loaded = true;
-      histogram.setData(points.map((p) => {
-        const tier = p.tier === "high" ? "high" : p.tier === "low" ? "low" : "mid";
-        return { time: p.date as Time, value: p.volume, color: volumeBarColor(p.isUp, tier, currentDisplay()) };
-      }));
-      base.setData(points.filter((p) => p.base !== null).map((p) => ({ time: p.date as Time, value: p.base! })));
-    },
-    dispose(): void {
-      chart.removeSeries(histogram);
-      chart.removeSeries(base);
-    },
   };
 }
