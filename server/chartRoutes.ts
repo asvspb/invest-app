@@ -13,6 +13,7 @@ import { aggregateForTimeframe, isSupportedTicker, loadChartSeries } from "./cha
 import { loadSyntheticChartSeries, registerMarketRatiosRoute } from "./chart-synthetic";
 import { isSyntheticTicker } from "../src/shared/synthetic-series";
 import { loadDividends } from "./chart-dividends";
+import { fetchExternalDaily, hasUsableVolume, isExternalTicker } from "./external-candles";
 import { loadRuonia } from "./ruonia";
 import { bucketKey, CHART_TIMEFRAMES, type ChartTimeframe, type DailyCandle } from "../src/shared/candles-aggregate";
 
@@ -108,6 +109,25 @@ export function registerChartRoutes(app: Express, db?: Database.Database): void 
     } catch (err) {
       console.error(`Chart ${ticker} failed:`, (err as Error).message);
       res.status(502).json({ error: "chart data unavailable" });
+    }
+  });
+
+  /** Read-only preflight: доступность volume-провайдера для внешнего тикера; в БД ничего не пишет. */
+  app.get("/api/chart/probe", async (req: Request, res: Response) => {
+    const ticker = req.query.ticker;
+    if (typeof ticker !== "string" || !isExternalTicker(ticker)) {
+      res.status(400).json({ ok: false, error: "unsupported external ticker" });
+      return;
+    }
+    const from = cutoffDate(new Date().toISOString().slice(0, 10), 30);
+    try {
+      const result = await fetchExternalDaily(ticker, from);
+      res.json({
+        ok: true, ticker, source: result.source, bars: result.candles.length,
+        hasUsableVolume: hasUsableVolume(result.candles),
+      });
+    } catch (err) {
+      res.status(503).json({ ok: false, ticker, error: (err as Error).message });
     }
   });
 

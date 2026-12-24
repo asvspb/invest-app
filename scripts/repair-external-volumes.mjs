@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
  * INC-002: аудит и ручная очистка объёмов внешних тикеров в chart_candles_daily.
- * По умолчанию --dry-run (read-only). Запись — только --apply --confirm-apply --ticker <t>.
+ * По умолчанию --dry-run (read-only). Запись — только --apply --confirm-apply --ticker <t>
+ * (с preflight /api/chart/probe, если не указан --allow-manual-provider/--skip-preflight).
+ * Точечный откат: --restore-ticker <t> --from-backup <file> --apply --confirm-apply.
  * Живую data/invest.db чистит владелец по чек-листу ТЗ (после pnpm db:backup).
  */
 import fs from "node:fs";
@@ -16,13 +18,22 @@ const TICKERS = {
 const BACKUP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 function parseArgs(argv) {
-  const args = { dryRun: true, apply: false, confirmApply: false, skipBackupCheck: false, db: "data/invest.db", ticker: null };
+  const args = {
+    dryRun: true, apply: false, confirmApply: false, skipBackupCheck: false,
+    allowManualProvider: false, skipPreflight: false, db: "data/invest.db", ticker: null,
+    probeUrl: null, restoreTicker: null, fromBackup: null,
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === "--dry-run") args.dryRun = true;
     else if (a === "--apply") { args.apply = true; args.dryRun = false; }
     else if (a === "--confirm-apply") args.confirmApply = true;
     else if (a === "--skip-backup-check") args.skipBackupCheck = true;
+    else if (a === "--allow-manual-provider") args.allowManualProvider = true;
+    else if (a === "--skip-preflight") args.skipPreflight = true;
+    else if (a === "--probe-url") args.probeUrl = argv[++i] ?? "";
+    else if (a === "--restore-ticker") args.restoreTicker = argv[++i] ?? null;
+    else if (a === "--from-backup") args.fromBackup = argv[++i] ?? null;
     else if (a === "--db") args.db = argv[++i] ?? "";
     else if (a === "--ticker") args.ticker = argv[++i] ?? null;
     else { console.error(`[repair] unknown argument: ${a}`); process.exit(1); }
@@ -85,15 +96,17 @@ function dryRun(db) {
   }
 }
 
-function freshBackupExists(cwd) {
-  // Совместимость: BACKUP_DIR (как scripts/backup-db.mjs), backups/ и старый data/backups/.
-  const dirs = [
+function backupDirs(cwd) {
+  return [
     process.env.BACKUP_DIR ? path.resolve(cwd, process.env.BACKUP_DIR) : null,
     path.join(cwd, "backups"),
     path.join(cwd, "data", "backups"),
   ].filter(Boolean);
+}
+
+function freshBackupExists(cwd) {
   const now = Date.now();
-  return dirs.some((dir) => {
+  return backupDirs(cwd).some((dir) => {
     if (!fs.existsSync(dir)) return false;
     return fs.readdirSync(dir).some((name) => {
       if (!/^invest-.*\.db$/.test(name)) return false;
@@ -102,14 +115,55 @@ function freshBackupExists(cwd) {
   });
 }
 
-function applyCleanup(dbPath, ticker, skipBackupCheck, cwd) {
+function latestBackupFile(cwd) {
+  let best = null;
+  let bestMtime = -1;
+  for (const dir of backupDirs(cwd)) {
+    if (!fs.existsSync(dir)) continue;
+    for (const name of fs.readdirSync(dir)) {
+      if (!/^invest-.*\.db$/.test(name)) continue;
+      const file = path.join(dir, name);
+      try {
+        const mtime = fs.statSync(file).mtimeMs;
+        if (mtime > bestMtime) { best = file; bestMtime = mtime; }
+      } catch { /* skip unreadable */ }
+    }
+  }
+  return best;
+}
+
+async function runProbe(ticker, probeUrl) {
+  try {
+    const resp = await fetch(`${probeUrl}?ticker=${encodeURIComponent(ticker)}`, { signal: AbortSignal.timeout(12_000) });
+    if (!resp.ok) return { ok: false, reason: `probe HTTP ${resp.status}` };
+    const body = await resp.json();
+    if (!body || body.ok !== true) return { ok: false, reason: `probe: ${body?.error ?? "failed"}` };
+    if (TICKERS[ticker].volume && body.hasUsableVolume !== true) {
+      return { ok: false, reason: `probe source ${body.source} returned bars without usable volume` };
+    }
+    return { ok: true, source: body.source };
+  } catch (error) {
+    return { ok: false, reason: String(error).slice(0, 200) };
+  }
+}
+
+async function applyCleanup(dbPath, ticker, args, cwd, probeUrl) {
   if (!ticker || !Object.prototype.hasOwnProperty.call(TICKERS, ticker)) {
     console.error(`[repair] --apply requires --ticker <${Object.keys(TICKERS).join("|")}>`);
     process.exit(1);
   }
-  if (!skipBackupCheck && !freshBackupExists(cwd)) {
+  if (!args.skipBackupCheck && !freshBackupExists(cwd)) {
     console.error("[repair] fresh backup in backups/ (younger than 24h) not found — run pnpm db:backup first");
     process.exit(1);
+  }
+  if (!args.allowManualProvider && !args.skipPreflight) {
+    const probe = await runProbe(ticker, probeUrl);
+    if (!probe.ok) {
+      console.error(`[repair] preflight blocked cleanup of ${ticker}: ${probe.reason}`);
+      console.error("[repair] wait for a volume provider or use --allow-manual-provider (refill via ?provider=tv) / --skip-preflight");
+      process.exit(1);
+    }
+    console.log(`[repair] preflight ok: ${ticker} source=${probe.source}`);
   }
   const db = new Database(dbPath);
   try {
@@ -121,18 +175,80 @@ function applyCleanup(dbPath, ticker, skipBackupCheck, cwd) {
     const removed = write();
     console.log(`[repair] ${ticker}: removed chart_candles_daily=${removed.candles} chart_feed_meta=${removed.meta}`);
     console.log(`[repair] refill: curl -s "http://localhost:7777/api/chart?ticker=${ticker}&tf=D&refresh=1" | head -c 300`);
+    const backup = latestBackupFile(cwd);
+    if (backup) {
+      const rel = path.relative(cwd, backup) || backup;
+      console.log(`[repair] rollback: node scripts/repair-external-volumes.mjs --restore-ticker ${ticker}`
+        + ` --from-backup ${rel} --apply --confirm-apply --db ${dbPath}`);
+    }
   } finally {
     db.close();
   }
 }
 
+function restoreTicker(dbPath, ticker, backupPath, cwd) {
+  if (!ticker || !Object.prototype.hasOwnProperty.call(TICKERS, ticker)) {
+    console.error(`[repair] --restore-ticker requires <${Object.keys(TICKERS).join("|")}>`);
+    process.exit(1);
+  }
+  const backupFile = path.resolve(cwd, backupPath ?? "");
+  if (!backupPath || !fs.existsSync(backupFile)) {
+    console.error(`[repair] backup file not found: ${backupPath}`);
+    process.exit(1);
+  }
+  if (!fs.existsSync(dbPath)) {
+    console.error(`[repair] database not found: ${dbPath}`);
+    process.exit(1);
+  }
+  const src = new Database(backupFile, { readonly: true, fileMustExist: true });
+  let dst = null;
+  try {
+    const candles = src.prepare(
+      "SELECT source, trade_date, open, high, low, close, volume FROM chart_candles_daily WHERE ticker = ? ORDER BY trade_date",
+    ).all(ticker);
+    if (candles.length === 0) {
+      console.error(`[repair] backup has 0 chart_candles_daily rows for ${ticker} — aborting restore`);
+      process.exit(1);
+    }
+    const meta = src.prepare(
+      "SELECT source, last_fetched_at, last_trade_date, status, history_complete FROM chart_feed_meta WHERE ticker = ?",
+    ).get(ticker);
+    dst = new Database(dbPath);
+    const write = dst.transaction(() => {
+      dst.prepare("DELETE FROM chart_candles_daily WHERE ticker = ?").run(ticker);
+      dst.prepare("DELETE FROM chart_feed_meta WHERE ticker = ?").run(ticker);
+      const insCandle = dst.prepare(
+        "INSERT INTO chart_candles_daily (ticker, source, trade_date, open, high, low, close, volume) VALUES (?,?,?,?,?,?,?,?)",
+      );
+      for (const c of candles) insCandle.run(ticker, c.source, c.trade_date, c.open, c.high, c.low, c.close, c.volume);
+      if (meta) {
+        dst.prepare(
+          "INSERT INTO chart_feed_meta (ticker, source, last_fetched_at, last_trade_date, status, history_complete) VALUES (?,?,?,?,?,?)",
+        ).run(ticker, meta.source, meta.last_fetched_at, meta.last_trade_date, meta.status, meta.history_complete);
+      }
+    });
+    write();
+    console.log(`[repair] ${ticker}: restored chart_candles_daily=${candles.length} chart_feed_meta=${meta ? 1 : 0} from ${backupPath}`);
+  } finally {
+    src.close();
+    dst?.close();
+  }
+}
+
 const args = parseArgs(process.argv.slice(2));
-if (args.apply) {
+if (args.restoreTicker) {
+  if (!args.apply || !args.confirmApply) {
+    console.error("[repair] --restore-ticker requires --apply --confirm-apply");
+    process.exit(1);
+  }
+  restoreTicker(args.db, args.restoreTicker, args.fromBackup, process.cwd());
+} else if (args.apply) {
   if (!args.confirmApply) {
     console.error("[repair] --apply requires --confirm-apply");
     process.exit(1);
   }
-  applyCleanup(args.db, args.ticker, args.skipBackupCheck, process.cwd());
+  const probeUrl = args.probeUrl || `http://127.0.0.1:${process.env.PORT || 7777}/api/chart/probe`;
+  await applyCleanup(args.db, args.ticker, args, process.cwd(), probeUrl);
 } else {
   const db = openDb(args.db);
   try { dryRun(db); } finally { db.close(); }

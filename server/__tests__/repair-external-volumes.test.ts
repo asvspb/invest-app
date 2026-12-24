@@ -32,6 +32,7 @@ beforeEach(() => {
   ins.run("xauusd", "twelvedata", "2026-12-21", 1, 2, 1, 2, null);
   ins.run("xagusd", "twelvedata", "2026-12-21", 1, 2, 1, 2, null);
   ins.run("dx.f", "yahoo", "2026-12-21", 1, 2, 1, 2, null);
+  ins.run("btc.v", "tradingview", "2026-12-20", 1, 2, 1, 2, 1000); // воскресенье — норма для крипты
   db.prepare("INSERT INTO chart_feed_meta (ticker, source, last_fetched_at, last_trade_date, status, history_complete) VALUES ('xauusd','twelvedata','2026-12-21','2026-12-21','ok',0)").run();
   db.prepare("INSERT INTO chart_drawings (id, ticker, tool_type, points_json, created_at, updated_at) VALUES ('d1','xauusd','trend','[]','2026-12-21','2026-12-21')").run();
   db.close();
@@ -57,7 +58,7 @@ describe("repair-external-volumes.mjs", () => {
   });
 
   it("S7c: --apply --confirm-apply удаляет только указанный тикер (candles+meta), drawings целы", () => {
-    const res = run(["--db", dbPath, "--apply", "--confirm-apply", "--ticker", "xauusd", "--skip-backup-check"]);
+    const res = run(["--db", dbPath, "--apply", "--confirm-apply", "--ticker", "xauusd", "--skip-backup-check", "--skip-preflight"]);
     expect(res.ok).toBe(true);
     expect(res.out).toMatch(/removed chart_candles_daily=2 chart_feed_meta=1/);
     expect(res.out).toMatch(/\/api\/chart\?ticker=xauusd&tf=D&refresh=1/);
@@ -73,7 +74,7 @@ describe("repair-external-volumes.mjs", () => {
     const backups = path.join(dir, "backups-ok");
     fs.mkdirSync(backups, { recursive: true });
     fs.writeFileSync(path.join(backups, "invest-2026-12-24T18-00-00.db"), "backup");
-    const res = run(["--db", dbPath, "--apply", "--confirm-apply", "--ticker", "xauusd"], { BACKUP_DIR: backups }, dir);
+    const res = run(["--db", dbPath, "--apply", "--confirm-apply", "--ticker", "xauusd", "--skip-preflight"], { BACKUP_DIR: backups }, dir);
     expect(res.ok).toBe(true);
     expect(res.out).toMatch(/removed chart_candles_daily=2/);
   });
@@ -83,5 +84,54 @@ describe("repair-external-volumes.mjs", () => {
       { BACKUP_DIR: path.join(dir, "empty-backups") }, dir);
     expect(res.ok).toBe(false);
     expect(res.out).toMatch(/fresh backup/i);
+  });
+});
+
+describe("repair-external-volumes: preflight, allow-manual-provider, restore, btc.v", () => {
+  it("R1: preflight block — недоступный probe отменяет удаление", () => {
+    const res = run(["--db", dbPath, "--apply", "--confirm-apply", "--ticker", "xauusd", "--skip-backup-check",
+      "--probe-url", "http://127.0.0.1:1/api/chart/probe"], {}, dir);
+    expect(res.ok).toBe(false);
+    expect(res.out).toMatch(/preflight blocked cleanup/);
+    const db = new Database(dbPath, { readonly: true });
+    expect((db.prepare("SELECT COUNT(*) n FROM chart_candles_daily WHERE ticker='xauusd'").get() as { n: number }).n).toBe(2);
+    db.close();
+  });
+
+  it("R2: --allow-manual-provider пропускает preflight без сервера", () => {
+    const res = run(["--db", dbPath, "--apply", "--confirm-apply", "--ticker", "xauusd", "--skip-backup-check", "--allow-manual-provider"]);
+    expect(res.ok).toBe(true);
+    expect(res.out).toMatch(/removed chart_candles_daily=2/);
+  });
+
+  it("R3: --restore-ticker восстанавливает candles+meta тикера из бэкапа, не трогая другие", () => {
+    const bak = path.join(dir, "invest-bak.db");
+    fs.copyFileSync(dbPath, bak);
+    const clean = run(["--db", dbPath, "--apply", "--confirm-apply", "--ticker", "xauusd", "--skip-backup-check", "--skip-preflight"]);
+    expect(clean.ok).toBe(true);
+    expect(run(["--db", dbPath, "--restore-ticker", "xauusd"]).ok).toBe(false);
+    const res = run(["--db", dbPath, "--restore-ticker", "xauusd", "--from-backup", bak, "--apply", "--confirm-apply"]);
+    expect(res.ok).toBe(true);
+    expect(res.out).toMatch(/restored chart_candles_daily=2 chart_feed_meta=1/);
+    const db = new Database(dbPath, { readonly: true });
+    expect((db.prepare("SELECT COUNT(*) n FROM chart_candles_daily WHERE ticker='xauusd'").get() as { n: number }).n).toBe(2);
+    expect((db.prepare("SELECT COUNT(*) n FROM chart_feed_meta WHERE ticker='xauusd'").get() as { n: number }).n).toBe(1);
+    expect((db.prepare("SELECT COUNT(*) n FROM chart_candles_daily WHERE ticker='xagusd'").get() as { n: number }).n).toBe(1);
+    expect((db.prepare("SELECT COUNT(*) n FROM chart_drawings WHERE ticker='xauusd'").get() as { n: number }).n).toBe(1);
+    db.close();
+  });
+
+  it("R3b: --restore-ticker из бэкапа с 0 строками тикера отклоняется", () => {
+    const bak = path.join(dir, "invest-empty.db");
+    const bdb = new Database(bak); applyChartSchema(bdb); bdb.close();
+    const res = run(["--db", dbPath, "--restore-ticker", "xauusd", "--from-backup", bak, "--apply", "--confirm-apply"]);
+    expect(res.ok).toBe(false);
+    expect(res.out).toMatch(/0 chart_candles_daily rows/);
+  });
+
+  it("R4: btc.v с воскресным баром в --dry-run даёт OK", () => {
+    const res = run(["--db", dbPath, "--dry-run"]);
+    expect(res.ok).toBe(true);
+    expect(res.out).toMatch(/btc\.v: OK/);
   });
 });

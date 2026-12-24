@@ -15,8 +15,8 @@
 | Композаблы | 41 |
 | CSS-файлы | 30 |
 | Таблицы SQLite | 17 |
-| API-маршруты | 57 |
-| Тест-файлы | 177 (shared 112, server 46, app 18, other 1) |
+| API-маршруты | 58 |
+| Тест-файлы | 178 (shared 112, server 47, app 18, other 1) |
 
 ## Вкладки
 
@@ -73,6 +73,7 @@
 - `GET /api/chart`
 - `GET /api/chart/dividends`
 - `GET /api/chart/drawings`
+- `GET /api/chart/probe`
 - `GET /api/fc/forecasts`
 - `GET /api/fc/observations`
 - `GET /api/fc/score`

@@ -14,7 +14,7 @@ import {
   type ChartUnit,
   type DailyCandle,
 } from "../src/shared/candles-aggregate";
-import { fetchExternalByProvider, fetchExternalDaily, isExternalTicker } from "./external-candles";
+import { fetchExternalByProvider, fetchExternalDaily, isExternalTicker, isPriceOnlyDegradedExternal } from "./external-candles";
 import { fetchMoexDaily, isMoexFxTicker, isMoexIndexTicker, isTqbrTicker, MOEX_INDEX_HISTORY_START } from "./chart-moex";
 import {
   CBR_FX_SOURCE,
@@ -167,15 +167,21 @@ async function fetchFreshAndPersist(
     // Sort before writing: the provider's row order is not guaranteed, and the
     // last trade date must be derived from the store, not from the response.
     const candles = [...fresh.candles].sort((a, b) => a.date.localeCompare(b.date));
+    const priceOnlyDegraded = isPriceOnlyDegradedExternal(ticker, candles);
     if (!alreadyWritten) {
+      // Правило A: пустой volume-тикер (после очистки) не засевается price-only рядом.
+      if (priceOnlyDegraded && !provider && readLastTradeDate(db, ticker) === null) {
+        throw new Error(`refusing to seed empty volume-expected ticker ${ticker} from price-only source ${fresh.source}`);
+      }
       writeDailyCandles(db, ticker, fresh.source, candles);
       const lastDate = readLastTradeDate(db, ticker);
       // Провайдер не отдал ничего старше запрошенного начала — истории больше нет.
       const firstFresh = candles[0]?.date ?? "";
       const exhausted = firstFresh !== "" && firstFresh > from
         && Date.parse(`${firstFresh}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 7 * MS_PER_DAY;
+      // Правило B: price-only fallback не поднимает history_complete на непустом тикере.
       writeFeedMeta(db, ticker, fresh.source, lastDate, "ok", new Date().toISOString(),
-        readFeedMeta(db, ticker)?.history_complete === 1 || exhausted);
+        readFeedMeta(db, ticker)?.history_complete === 1 || (!priceOnlyDegraded && exhausted));
     }
     const merged = splitAdjusted(ticker, fresh.source, readDailyCandles(db, ticker));
     return {

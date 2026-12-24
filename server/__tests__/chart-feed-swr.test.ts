@@ -9,7 +9,7 @@ import { writeDailyCandles, writeFeedMeta } from "../chart-store";
 let pending: Array<{ resolve: (r: Response) => void; reject: (e: unknown) => void }> = [];
 
 const csv = (dates: string[]): string =>
-  ["Date,Open,High,Low,Close", ...dates.map((d) => `${d},1,1,1,1`)].join("\n");
+  ["Date,Open,High,Low,Close,Volume", ...dates.map((d) => `${d},1,1,1,1,100`)].join("\n");
 
 const yahooJson = (dates: string[]): string => JSON.stringify({
   chart: { result: [{

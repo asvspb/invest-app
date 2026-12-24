@@ -44,6 +44,12 @@ export function hasUsableVolume(
   return volumeBarCount(candles) / candles.length >= minCoverage;
 }
 
+/** true — тикер ожидает объём, но провайдер отдал ряд без пригодного объёма. */
+export function isPriceOnlyDegradedExternal(ticker: string, candles: readonly DailyCandle[]): boolean {
+  const spec = EXTERNAL_TICKERS[ticker];
+  return Boolean(spec?.expectsVolume && !hasUsableVolume(candles));
+}
+
 function warnVolumeMissing(
   ticker: string, source: ExternalFetchResult["source"], candles: readonly DailyCandle[], tryingNext: boolean,
 ): void {
