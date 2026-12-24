@@ -20,10 +20,12 @@ const CENTS_PER_DOLLAR = 100;
 function medianOf(values: number[]): number | null {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
-  const lo = sorted[mid - 1];
   const hi = sorted[mid];
-  if (lo === undefined || hi === undefined) return null;
-  return sorted.length % 2 === 1 ? hi : (lo + hi) / 2;
+  if (hi === undefined) return null;
+  if (sorted.length % 2 === 1) return hi;
+  const lo = sorted[mid - 1];
+  if (lo === undefined) return null;
+  return (lo + hi) / 2;
 }
 
 /**

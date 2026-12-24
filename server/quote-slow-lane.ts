@@ -5,6 +5,7 @@
  */
 
 import { fetchWithTimeout, isHostCoolingDown } from "./http";
+import { normalizeExternalCandleScale } from "./external-candles";
 import { EXTERNAL_TICKERS } from "./external-candles-spec";
 import { consumeQuota } from "./quote-providers";
 import type { DailyCandle } from "../src/shared/candles-aggregate";
@@ -24,6 +25,20 @@ export function newestByDate<T extends { date: string }>(rows: T[]): T | null {
     if (!best || row.date > best.date) best = row;
   }
   return best;
+}
+
+/**
+ * Нормализация шкалы последнего бара (медь hg.f: ¢/lb → $/lb; $/tonne — отказ).
+ * Несовместимая шкала → null, чтобы каскад перешёл к следующему провайдеру.
+ */
+function scaleSlowBar(ticker: string, source: string, bar: DailyCandle | null): DailyCandle | null {
+  if (!bar) return null;
+  try {
+    return normalizeExternalCandleScale(ticker, source, [bar])[0] ?? null;
+  } catch (error) {
+    console.warn(`Quote slow ${source} ${ticker}: scale rejected — ${(error as Error).message}`);
+    return null;
+  }
 }
 
 /** Yahoo: короткий диапазон, отдаёт последние бары. */
@@ -51,7 +66,7 @@ async function fetchYahooSlow(symbol: string, ticker: string): Promise<DailyCand
         rows.push({ date: new Date(t * 1000).toISOString().slice(0, 10), open: o, high: h, low: l, close: c });
       }
       const last = newestByDate(rows);
-      if (last) return last;
+      if (last) return scaleSlowBar(ticker, "yahoo", last);
     } catch (error) {
       console.warn(`Quote slow yahoo ${ticker}:`, (error as Error).message);
     }
@@ -79,7 +94,7 @@ async function fetchFmpSlow(symbol: string, ticker: string): Promise<DailyCandle
       if (!item?.date || o === null || h === null || l === null || c === null) continue;
       rows.push({ date: item.date.slice(0, 10), open: o, high: h, low: l, close: c });
     }
-    return newestByDate(rows);
+    return scaleSlowBar(ticker, "fmp", newestByDate(rows));
   } catch (error) {
     console.warn(`Quote slow fmp ${ticker}:`, (error as Error).message);
     return null;
@@ -109,7 +124,7 @@ async function fetchTwelveDataSlow(symbol: string, ticker: string): Promise<Dail
       if (!row?.datetime || o === null || h === null || l === null || c === null) continue;
       rows.push({ date: row.datetime.slice(0, 10), open: o, high: h, low: l, close: c });
     }
-    return newestByDate(rows);
+    return scaleSlowBar(ticker, "twelvedata", newestByDate(rows));
   } catch (error) {
     console.warn(`Quote slow twelvedata ${ticker}:`, (error as Error).message);
     return null;
@@ -135,7 +150,7 @@ async function fetchStooqSlow(symbol: string, ticker: string): Promise<DailyCand
       if (!cells[0] || o === null || h === null || l === null || c === null) continue;
       rows.push({ date: cells[0].slice(0, 10), open: o, high: h, low: l, close: c });
     }
-    return newestByDate(rows);
+    return scaleSlowBar(ticker, "stooq", newestByDate(rows));
   } catch (error) {
     console.warn(`Quote slow stooq ${ticker}:`, (error as Error).message);
     return null;

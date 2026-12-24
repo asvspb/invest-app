@@ -1,11 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DailyCandle } from "../../src/shared/candles-aggregate";
 import {
   COPPER_CENTS_MIN, COPPER_TICKER, COPPER_TONNE_MIN,
   normalizeExternalCandleScale,
 } from "../external-candles-parse";
 import { fetchExternalByProvider } from "../external-candles";
+import { fetchSlowLaneQuote } from "../quote-slow-lane";
 import { fetchStooq } from "../external-candles-providers";
+import { resetQuotaUsage } from "../quote-providers";
 
 vi.mock("../external-candles-providers", () => ({
   fetchYahoo: vi.fn(async () => { throw new Error("yahoo unavailable (test)"); }),
@@ -71,5 +73,64 @@ describe("normalizeExternalCandleScale (copper scale guard)", () => {
   it("проброс через fetchExternalByProvider: $/tonne отклоняет провайдера ошибкой", async () => {
     vi.mocked(fetchStooq).mockResolvedValue(flatCloses([9400, 9600]));
     await expect(fetchExternalByProvider(COPPER_TICKER, null, "stooq")).rejects.toThrow(/unexpected scale/i);
+  });
+});
+
+describe("normalizeExternalCandleScale — n = 1 (медиана одиночного бара)", () => {
+  it("одиночный бар ¢/lb [480] → [4.8], volume сохранён", () => {
+    const candles = flatCloses([480], 77);
+    const out = normalizeExternalCandleScale(COPPER_TICKER, "stooq", candles);
+    expect(out.map((c) => c.close)).toEqual([4.8]);
+    expect(out.map((c) => c.open)).toEqual([4.8]);
+    expect(out.every((c) => c.volume === 77)).toBe(true);
+  });
+
+  it("одиночный бар $/tonne [9500] → throws /unexpected scale/i", () => {
+    expect(() => normalizeExternalCandleScale(COPPER_TICKER, "stooq", flatCloses([9500], 77)))
+      .toThrow(/unexpected scale/i);
+  });
+});
+
+describe("fetchSlowLaneQuote (hg.f) — guard шкалы в каскаде медленной полосы", () => {
+  const savedEnv = { ...process.env };
+
+  function stooqCsv(close: string): Response {
+    const body = `Date,Open,High,Low,Close,Volume\n2026-12-24,${close},${close},${close},${close},4321\n`;
+    return new Response(body, { status: 200, headers: { "Content-Type": "text/csv" } });
+  }
+
+  beforeEach(() => {
+    resetQuotaUsage();
+    vi.restoreAllMocks();
+    delete process.env.FMP_API_KEY;
+    delete process.env.TWELVEDATA;
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    process.env = { ...savedEnv };
+    resetQuotaUsage();
+  });
+
+  it("Stooq отдаёт ¢/lb (480) → каскад возвращает $/lb (4.8)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes("yahoo")) return new Response("{}", { status: 200 });
+      if (url.includes("stooq.com")) return stooqCsv("480");
+      return new Response("{}", { status: 500 });
+    }));
+    const bar = await fetchSlowLaneQuote(COPPER_TICKER);
+    expect(bar).not.toBeNull();
+    expect(bar?.close).toBe(4.8);
+    expect(bar?.high).toBe(4.8);
+  });
+
+  it("Stooq отдаёт $/tonne (9500) → бар отброшен, каскад завершается null", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes("yahoo")) return new Response("{}", { status: 200 });
+      if (url.includes("stooq.com")) return stooqCsv("9500");
+      return new Response("{}", { status: 500 });
+    }));
+    const bar = await fetchSlowLaneQuote(COPPER_TICKER);
+    expect(bar).toBeNull();
   });
 });
