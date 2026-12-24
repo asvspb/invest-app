@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {setYahooMinGapMs, 
   EXTERNAL_TICKERS,
   fetchExternalDaily,
+  hasUsableVolume,
   isExternalTicker,
   parseStooqCsv,
   parseYahooChart,
@@ -208,5 +209,75 @@ describe("external-candles: whitelist и fallback", () => {
       if (prevKey === undefined) delete process.env.TIINGO_API_KEY;
       else process.env.TIINGO_API_KEY = prevKey;
     }
+  });
+});
+
+describe("external-candles: политика объёма (expectsVolume)", () => {
+  const realFetch = globalThis.fetch;
+  const env = { TWELVEDATA: process.env.TWELVEDATA, FMP_API_KEY: process.env.FMP_API_KEY };
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    setYahooMinGapMs(0);
+    process.env.TWELVEDATA = "test";
+    process.env.FMP_API_KEY = "test";
+  });
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    for (const key of ["TWELVEDATA", "FMP_API_KEY"] as const) {
+      if (env[key] === undefined) delete process.env[key]; else process.env[key] = env[key];
+    }
+  });
+  const urlOf = (input: RequestInfo | URL): string => typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+  const yahooJson = (vol: number | null): string => JSON.stringify({
+    chart: { result: [{ timestamp: [1_767_225_600], indicators: { quote: [{ open: [1], high: [2], low: [0.5], close: [1.5], volume: [vol] }] } }] },
+  });
+  const twelveJson = JSON.stringify({ status: "ok", values: [{ datetime: "2026-12-10", open: "1", high: "2", low: "0.5", close: "1.5" }] });
+
+  it("hasUsableVolume: пустой/малое покрытие → false, >=50% → true", () => {
+    expect(hasUsableVolume([])).toBe(false);
+    const w = (v?: number) => ({ date: "2026-12-10", open: 1, high: 1, low: 1, close: 1, ...(v !== undefined ? { volume: v } : {}) });
+    expect(hasUsableVolume([w(5), w(5)])).toBe(true);
+    expect(hasUsableVolume([w(5), w(), w(), w(5), w()])).toBe(false);
+    expect(hasUsableVolume([w(5), w(), w(), w(5), w()], 0.3)).toBe(true);
+  });
+
+  it("S4: провайдер без объёма (twelvedata) пропускается → stooq с объёмом + warn", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = urlOf(input);
+      if (url.startsWith("https://stooq.com")) {
+        return new Response("Date,Open,High,Low,Close,Volume\n2026-12-10,1,2,0.5,1.5,1200", { status: 200 });
+      }
+      if (url.includes("api.twelvedata.com")) return new Response(twelveJson, { status: 200 });
+      return new Response("Server Error", { status: 500 });
+    }) as typeof fetch;
+    const result = await fetchExternalDaily("xauusd", null);
+    expect(result.source).toBe("stooq");
+    expect(warn.mock.calls.some((c) => String(c[0]).includes("without usable volume"))).toBe(true);
+  });
+
+  it("S5: все объёмные упали → price-only fallback twelvedata + warn", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = urlOf(input);
+      if (url.includes("api.twelvedata.com")) return new Response(twelveJson, { status: 200 });
+      return new Response("Server Error", { status: 500 });
+    }) as typeof fetch;
+    const result = await fetchExternalDaily("xauusd", null);
+    expect(result.source).toBe("twelvedata");
+    expect(warn.mock.calls.some((c) => String(c[0]).includes("price-only fallback twelvedata"))).toBe(true);
+  });
+
+  it("S6: dx.f (expectsVolume: false) принимает ряд без объёма без warn", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      if (urlOf(input).includes("financialmodelingprep.com")) {
+        return new Response(JSON.stringify([{ date: "2026-12-10", open: 1, high: 2, low: 0.5, close: 1.5 }]), { status: 200 });
+      }
+      return new Response("Server Error", { status: 500 });
+    }) as typeof fetch;
+    const result = await fetchExternalDaily("dx.f", null);
+    expect(result.source).toBe("fmp");
+    expect(warn).not.toHaveBeenCalled();
   });
 });

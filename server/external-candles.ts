@@ -24,9 +24,41 @@ export interface ExternalFetchResult {
   source: "stooq" | "yahoo" | "twelvedata" | "fmp" | "tiingo" | "finnhub" | "fred" | "moex_forts";
 }
 
+/** Минимальная доля баров с объёмом > 0, чтобы считать ряд объёмным. */
+export const MIN_VOLUME_COVERAGE = 0.5;
+
+function volumeBarCount(candles: readonly DailyCandle[]): number {
+  let n = 0;
+  for (const c of candles) {
+    if (c.volume !== undefined && Number.isFinite(c.volume) && c.volume > 0) n += 1;
+  }
+  return n;
+}
+
+/** Достаточно ли в ряду баров с пригодным объёмом (>= minCoverage). */
+export function hasUsableVolume(
+  candles: readonly DailyCandle[],
+  minCoverage = MIN_VOLUME_COVERAGE,
+): boolean {
+  if (candles.length === 0) return false;
+  return volumeBarCount(candles) / candles.length >= minCoverage;
+}
+
+function warnVolumeMissing(
+  ticker: string, source: ExternalFetchResult["source"], candles: readonly DailyCandle[], tryingNext: boolean,
+): void {
+  const tail = tryingNext ? ", trying next provider" : "";
+  console.warn(
+    `[external-candles] ${ticker}: provider ${source} returned ${candles.length} bars`
+    + ` without usable volume (${volumeBarCount(candles)}/${candles.length})${tail}`,
+  );
+}
+
 /**
  * Daily candles for a whitelisted external ticker: Yahoo → Tiingo → FMP →
  * Twelve Data → Stooq → (Brent) MOEX FORTS → FRED → Finnhub.
+ * При expectsVolume провайдер без объёма пропускается (сохраняется как
+ * price-only fallback, если все объёмные источники упали).
  * Throws when all sources fail — the caller then serves stale cache.
  */
 export async function fetchExternalByProvider(
@@ -36,14 +68,19 @@ export async function fetchExternalByProvider(
 ): Promise<ExternalFetchResult> {
   const spec = EXTERNAL_TICKERS[ticker];
   if (!spec) throw new Error(`unknown external ticker ${ticker}`);
-  if (provider === "yahoo") return { candles: await fetchYahoo(spec, from), source: "yahoo" };
-  if (provider === "fmp") return { candles: await fetchFmp(spec), source: "fmp" };
-  if (provider === "twelvedata") return { candles: await fetchTwelveData(spec), source: "twelvedata" };
-  if (provider === "stooq") return { candles: await fetchStooq(spec), source: "stooq" };
-  if (provider === "fred") return { candles: await fetchFred(spec, from), source: "fred" };
-  if (provider === "tiingo") return { candles: await fetchTiingoCrypto(spec, from), source: "tiingo" };
-  if (provider === "moex" && ticker === "cb.f") return { candles: await fetchMoexBrent(from), source: "moex_forts" };
-  return fetchExternalDaily(ticker, from);
+  let result: ExternalFetchResult | null = null;
+  if (provider === "yahoo") result = { candles: await fetchYahoo(spec, from), source: "yahoo" };
+  else if (provider === "fmp") result = { candles: await fetchFmp(spec), source: "fmp" };
+  else if (provider === "twelvedata") result = { candles: await fetchTwelveData(spec), source: "twelvedata" };
+  else if (provider === "stooq") result = { candles: await fetchStooq(spec), source: "stooq" };
+  else if (provider === "fred") result = { candles: await fetchFred(spec, from), source: "fred" };
+  else if (provider === "tiingo") result = { candles: await fetchTiingoCrypto(spec, from), source: "tiingo" };
+  else if (provider === "moex" && ticker === "cb.f") result = { candles: await fetchMoexBrent(from), source: "moex_forts" };
+  else return fetchExternalDaily(ticker, from);
+  if (spec.expectsVolume && !hasUsableVolume(result.candles)) {
+    warnVolumeMissing(ticker, result.source, result.candles, false);
+  }
+  return result;
 }
 
 export async function fetchExternalDaily(
@@ -53,42 +90,47 @@ export async function fetchExternalDaily(
   const spec: ExternalTickerSpec | undefined = EXTERNAL_TICKERS[ticker];
   if (!spec) throw new Error(`unknown external ticker ${ticker}`);
   let yahooError: Error | null = null;
+  let priceOnlyFallback: ExternalFetchResult | null = null;
+  const accept = (candles: DailyCandle[], source: ExternalFetchResult["source"]): ExternalFetchResult | null => {
+    if (candles.length === 0) return null;
+    if (!spec.expectsVolume || hasUsableVolume(candles)) return { candles, source };
+    warnVolumeMissing(ticker, source, candles, true);
+    if (!priceOnlyFallback) priceOnlyFallback = { candles, source };
+    return null;
+  };
   try {
-    return { candles: await fetchYahoo(spec, from), source: "yahoo" };
-  } catch (error) {
-    yahooError = error as Error;
-  }
+    const ok = accept(await fetchYahoo(spec, from), "yahoo");
+    if (ok) return ok;
+  } catch (error) { yahooError = error as Error; }
   if (spec.tiingoCrypto) {
-    try {
-      return { candles: await fetchTiingoCrypto(spec, from), source: "tiingo" };
-    } catch { /* fall through */ }
+    try { const ok = accept(await fetchTiingoCrypto(spec, from), "tiingo"); if (ok) return ok; } catch { /* fall through */ }
   }
-  try {
-    return { candles: await fetchFmp(spec), source: "fmp" };
-  } catch { /* fall through */ }
-  try {
-    return { candles: await fetchTwelveData(spec), source: "twelvedata" };
-  } catch { /* fall through */ }
-  const isRateLimit = /HTTP 429/.test(yahooError.message);
+  try { const ok = accept(await fetchFmp(spec), "fmp"); if (ok) return ok; } catch { /* fall through */ }
+  try { const ok = accept(await fetchTwelveData(spec), "twelvedata"); if (ok) return ok; } catch { /* fall through */ }
+  const isRateLimit = yahooError !== null && /HTTP 429/.test(yahooError.message);
   if (!isRateLimit) {
-    try {
-      return { candles: await fetchStooq(spec), source: "stooq" };
-    } catch { /* fall through */ }
+    try { const ok = accept(await fetchStooq(spec), "stooq"); if (ok) return ok; } catch { /* fall through */ }
   }
   if (ticker === "cb.f") {
-    try {
-      return { candles: await fetchMoexBrent(from), source: "moex_forts" };
-    } catch { /* fall through */ }
+    try { const ok = accept(await fetchMoexBrent(from), "moex_forts"); if (ok) return ok; } catch { /* fall through */ }
   }
-  try {
-    return { candles: await fetchFred(spec, from), source: "fred" };
-  } catch { /* fall through */ }
-  try {
-    return { candles: await fetchFinnhub(spec, from), source: "finnhub" };
-  } catch (finnhubError) {
+  try { const ok = accept(await fetchFred(spec, from), "fred"); if (ok) return ok; } catch { /* fall through */ }
+  try { const ok = accept(await fetchFinnhub(spec, from), "finnhub"); if (ok) return ok; } catch (finnhubError) {
+    if (priceOnlyFallback) {
+      const fallback = priceOnlyFallback as ExternalFetchResult;
+      console.warn(`[external-candles] ${ticker}: all volume-capable providers failed, using price-only fallback ${fallback.source}`);
+      return fallback;
+    }
     const stooqPart = isRateLimit ? "skipped: rate limit" : "failed";
     throw new Error(
-      `external ${ticker}: yahoo failed (${yahooError.message}), stooq (${stooqPart}), finnhub (${(finnhubError as Error).message})`,
+      `external ${ticker}: yahoo failed (${yahooError?.message ?? "failed"}), stooq (${stooqPart}), finnhub (${(finnhubError as Error).message})`,
     );
   }
+  if (priceOnlyFallback) {
+    const fallback = priceOnlyFallback as ExternalFetchResult;
+    console.warn(`[external-candles] ${ticker}: all volume-capable providers failed, using price-only fallback ${fallback.source}`);
+    return fallback;
+  }
+  const stooqPart = isRateLimit ? "skipped: rate limit" : "failed";
+  throw new Error(`external ${ticker}: yahoo failed (${yahooError?.message ?? "failed"}), stooq (${stooqPart}), finnhub (unavailable)`);
 }

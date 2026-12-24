@@ -86,10 +86,20 @@ export function writeDailyCandles(
   candles: DailyCandle[],
 ): number {
   if (candles.length === 0) return 0;
+  // Гард объёма: входящий NULL/<=0 не затирает существующий volume > 0 и его source;
+  // входящий volume > 0 лечит дыры и переводит source на нового провайдера.
   const insert = db.prepare(
-    "INSERT OR REPLACE INTO chart_candles_daily"
+    "INSERT INTO chart_candles_daily"
     + " (ticker, source, trade_date, open, high, low, close, volume)"
-    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    + " ON CONFLICT(ticker, trade_date) DO UPDATE SET"
+    + " open = excluded.open, high = excluded.high, low = excluded.low, close = excluded.close,"
+    + " volume = CASE WHEN (excluded.volume IS NULL OR excluded.volume <= 0)"
+    + " AND chart_candles_daily.volume IS NOT NULL AND chart_candles_daily.volume > 0"
+    + " THEN chart_candles_daily.volume ELSE excluded.volume END,"
+    + " source = CASE WHEN (excluded.volume IS NULL OR excluded.volume <= 0)"
+    + " AND chart_candles_daily.volume IS NOT NULL AND chart_candles_daily.volume > 0"
+    + " THEN chart_candles_daily.source ELSE excluded.source END",
   );
   const write = db.transaction((rows: DailyCandle[]) => {
     for (const row of rows) {
