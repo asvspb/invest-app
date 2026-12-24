@@ -14,6 +14,7 @@ import {
 import type { RawBondCandidate, RawFundCandidate, RawGoldSpot } from "../src/shared/screener-types";
 
 const ISS_ROOT = "http://iss.moex.com/iss";
+const ISS_TIMEOUT_MS = 20_000;
 const SCREENER_TTL_MS = 15 * 60_000;
 
 interface BoardCache<T> {
@@ -86,7 +87,7 @@ export async function loadCached<T>(
 }
 
 async function fetchIssJson(path: string): Promise<unknown> {
-  const resp = await fetchWithTimeout(`${ISS_ROOT}${path}`);
+  const resp = await fetchWithTimeout(`${ISS_ROOT}${path}`, { timeoutMs: ISS_TIMEOUT_MS });
   if (!resp.ok) throw new Error(`MOEX ISS HTTP ${resp.status}`);
   return resp.json();
 }
