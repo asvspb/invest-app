@@ -22,3 +22,9 @@ export function resolveHashTarget(rawHash: string, validTabs: ReadonlySet<string
   if (alias && validTabs.has(alias.tab)) return { tab: alias.tab, subtab: alias.subtab, redirected: true };
   return null;
 }
+
+/** Заголовок страницы: "<Раздел> — iCalc" (пустой раздел → "iCalc"). */
+export function formatPageTitle(title: string): string {
+  const clean = title.replace(/\s+/g, " ").trim();
+  return clean ? `${clean} — iCalc` : "iCalc";
+}

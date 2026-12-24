@@ -1,4 +1,4 @@
-import { resolveHashTarget } from "./tab-hash";
+import { formatPageTitle, resolveHashTarget } from "./tab-hash";
 
 const STORAGE_COLLAPSED_KEY = "icalc:sidebar-collapsed";
 const DESKTOP_MEDIA = "(min-width: 1024px)";
@@ -30,12 +30,10 @@ function findNavItem(tabId: string): HTMLElement | null {
 }
 
 function updateBreadcrumb(target: HTMLElement | null): void {
-  const groupEl = document.querySelector<HTMLElement>('[data-shell="breadcrumb-group"]');
   const titleEl = document.querySelector<HTMLElement>('[data-shell="breadcrumb-title"]');
-  if (groupEl) groupEl.textContent = target?.dataset.groupLabel ?? "";
-  if (titleEl) {
-    titleEl.textContent = target?.dataset.title ?? target?.textContent?.trim() ?? "";
-  }
+  const title = target?.dataset.title ?? target?.textContent?.trim() ?? "";
+  if (titleEl) titleEl.textContent = title;
+  document.title = formatPageTitle(title);
 }
 
 function setActiveTab(tabId: string, syncHash = false, subtab?: string): void {

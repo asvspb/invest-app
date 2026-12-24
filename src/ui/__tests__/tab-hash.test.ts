@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveHashTarget } from "../tab-hash";
+import { formatPageTitle, resolveHashTarget } from "../tab-hash";
 
 const valid = new Set(["chart", "market", "screener", "book", "portfolio", "advisor", "bank", "bonds"]);
 
@@ -22,5 +22,14 @@ describe("tab-hash: разрешение hash-адреса вкладки", () =
 
   it("#ladder без действующей вкладки bonds → null", () => {
     expect(resolveHashTarget("#ladder", new Set(["chart", "bank"]))).toBeNull();
+  });
+});
+
+describe("tab-hash: заголовок страницы", () => {
+  it("formatPageTitle: раздел + iCalc, пустой → iCalc, пробелы схлопываются", () => {
+    expect(formatPageTitle("График")).toBe("График — iCalc");
+    expect(formatPageTitle("  Книга   прогнозов ")).toBe("Книга прогнозов — iCalc");
+    expect(formatPageTitle("")).toBe("iCalc");
+    expect(formatPageTitle("   ")).toBe("iCalc");
   });
 });
