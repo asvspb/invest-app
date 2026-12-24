@@ -48,8 +48,16 @@ export function applyLiveVolumeOverride(
   if (!override || points.length === 0) return points;
   const last = points[points.length - 1]!;
   if (tf === "D") {
-    if (override.date !== last.date) return points;
+    if (override.date < last.date) return points;
     const lv = override.volume;
+    if (override.date > last.date) {
+      if (lv === undefined || !Number.isFinite(lv) || lv <= 0) return points;
+      const rvol = last.base !== null && last.base > 0 ? lv / last.base : null;
+      return [...points, {
+        date: override.date, volume: lv, base: last.base, rvol, tier: tierOf(rvol),
+        isUp: override.isUp, isCapped: false,
+      }];
+    }
     if (lv === undefined || !Number.isFinite(lv) || lv <= 0) {
       if (last.volume <= 0) return points.slice(0, -1);
       if (last.isUp === override.isUp) return points;

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { VolumeProPoint } from "../indicators-pro";
-import { applyLiveVolumeOverride, getRvolPeriodForTf } from "../volume-rvol";
+import { evaluateConfluence, type ConfluenceContext } from "../chart-confluence";
+import {
+  applyLiveVolumeOverride, applyRvolPace, computeBarPace, effectiveRvol, getRvolPeriodForTf,
+} from "../volume-rvol";
 
 function point(date: string, over: Partial<VolumeProPoint> = {}): VolumeProPoint {
   return {
@@ -55,7 +58,6 @@ describe("volume-rvol: display-only live-оверлей объёма", () => {
   });
 });
 
-import { computeBarPace, applyRvolPace, effectiveRvol } from "../volume-rvol";
 
 const but = (over: Partial<VolumeProPoint> = {}): VolumeProPoint => ({
   date: "2026-12-23", volume: 100, base: 100, rvol: 1, tier: "normal", isUp: true, isCapped: false, ...over,
@@ -144,5 +146,31 @@ describe("volume-rvol: effectiveRvol", () => {
     expect(effectiveRvol(but({ isIncomplete: true, rvol: 0.2, paceGuard: true }))).toBeNull();
     expect(effectiveRvol(but({ isIncomplete: true, rvol: 2.0, paceGuard: true }))).toBe(2.0);
     expect(effectiveRvol(undefined)).toBeNull();
+  });
+});
+
+describe("evaluateConfluence: неполный бар не штрафуется weak_rally_conflict", () => {
+  const baseCtx = (over: Partial<ConfluenceContext>): ConfluenceContext => ({
+    axes: [], close: 100, ema: 99, sma200v: 90, rsi: 60, rsiSlope: 1, rsi20Ago: 58, close20Ago: 95,
+    maxHigh20: 105, minLow20: 90, distAtr: 0.5, volRank: 40, isFlat: false,
+    hasVolume: true, volumeTone: "bullish", flowZScore: 0.8, rvol: 1.2, volumeIncomplete: false,
+    supertrend: null, donchian: null, bb: null, mansfieldPct: null, ...over,
+  });
+
+  it("rvol 0.4 + rsiSlope < 0 у максимума: конфликт есть на закрытом баре и подавлен на неполном", () => {
+    const closed = baseCtx({ close: 104, maxHigh20: 105, ema: 99, rvol: 0.4, rsiSlope: -1, volumeIncomplete: false });
+    expect(evaluateConfluence(closed).map((i) => i.id)).toContain("weak_rally_conflict");
+    const incomplete = baseCtx({ close: 104, maxHigh20: 105, ema: 99, rvol: 0.4, rsiSlope: -1, volumeIncomplete: true });
+    expect(evaluateConfluence(incomplete).map((i) => i.id)).not.toContain("weak_rally_conflict");
+  });
+});
+
+describe("volume-rvol: новый дневной бар с liveVolume (задел под VOLTODAY)", () => {
+  it("D override.date > last.date и lv>0 → добавляет бар с base = last.base", () => {
+    const series = [point("2026-12-23", { volume: 90, base: 120 })];
+    const out = applyLiveVolumeOverride(series, { date: "2026-12-24", volume: 240, isUp: true }, "D");
+    expect(out).toHaveLength(2);
+    expect(out[1]).toMatchObject({ date: "2026-12-24", volume: 240, base: 120, rvol: 2.0, tier: "high", isUp: true });
+    expect(series).toHaveLength(1);
   });
 });

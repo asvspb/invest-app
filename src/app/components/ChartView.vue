@@ -14,8 +14,7 @@ import type { CandleStyle } from "./chart-theme";
 import ChartToolRail from "./ChartToolRail.vue";
 import ChartDrawingStyleBar from "./ChartDrawingStyleBar.vue";
 import { hasRsPane, rsPeer } from "./chart-tickers";
-import { useChartQuotes } from "./useChartQuotes";
-import type { LiveQuote } from "@shared/quote-merge";
+import { useChartQuotes, type ChartLiveQuote } from "./useChartQuotes";
 import { lowerColor } from "./chart-theme";
 import { useChartData } from "./useChartData";
 import { useChartDrawings } from "./useChartDrawings";
@@ -212,7 +211,7 @@ const { nextPollAt, lane: quoteLane, barUpdatedAt } = useChartQuotes({
   candles,
   tf,
   // Живой бар: ряд слит в useChartQuotes — точечно обновляем серию.
-  onQuote: (name: string, quote: LiveQuote) => {
+  onQuote: (name: string, quote: ChartLiveQuote) => {
     if (name === ticker.value) {
       onVolumeLiveTick(quote);
       updateLastBar(quote, volume.value.at(-1) ?? null);

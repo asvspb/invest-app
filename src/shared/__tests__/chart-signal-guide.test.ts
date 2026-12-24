@@ -293,12 +293,3 @@ describe("Ремедиация 5-Axis A2 (fix A01–A08, F9–F13)", () => {
     expect(overallVerdict(axes, hot, isExtremeOverheat(mkCtx(3.5))).verdict).toBe("caution");
   });
 });
-
-describe("evaluateConfluence: неполный бар не штрафуется weak_rally_conflict", () => {
-  it("rvol 0.4 + rsiSlope < 0 у максимума: конфликт есть на закрытом баре и подавлен на неполном", () => {
-    const closed = baseCtx({ close: 104, maxHigh20: 105, ema: 99, rvol: 0.4, rsiSlope: -1, volumeIncomplete: false });
-    expect(evaluateConfluence(closed).map((i) => i.id)).toContain("weak_rally_conflict");
-    const incomplete = baseCtx({ close: 104, maxHigh20: 105, ema: 99, rvol: 0.4, rsiSlope: -1, volumeIncomplete: true });
-    expect(evaluateConfluence(incomplete).map((i) => i.id)).not.toContain("weak_rally_conflict");
-  });
-});

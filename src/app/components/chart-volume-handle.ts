@@ -42,10 +42,11 @@ function barValue(p: VolumeProPoint, mode: ChartVolumeDisplayMode): number {
   return mode === "rvol" ? Math.min(displayRvolOf(p), RVOL_VISUAL_CAP) : p.volume;
 }
 
-const rvolAutoscale: AutoscaleInfoProvider = (original): AutoscaleInfo => {
+const rvolAutoscale: AutoscaleInfoProvider = (original): AutoscaleInfo | null => {
   const info = original();
-  const max = Math.max(info?.priceRange?.maxValue ?? 0, RVOL_SCALE_MIN_MAX);
-  return { priceRange: { minValue: 0, maxValue: max }, ...(info?.margins ? { margins: info.margins } : {}) };
+  if (info === null) return null;
+  const max = Math.max(info.priceRange?.maxValue ?? 0, RVOL_SCALE_MIN_MAX);
+  return { priceRange: { minValue: 0, maxValue: max }, ...(info.margins ? { margins: info.margins } : {}) };
 };
 
 export function createVolumeHandle(chart: IChartApi): VolumeHandle {
@@ -113,13 +114,15 @@ export function createVolumeHandle(chart: IChartApi): VolumeHandle {
   return {
     apply(points, dataChanged): void {
       const mode = modeNow();
-      if (points === null) {
+      if (points === null || points.length === 0) {
         if (loaded) {
           histogram.setData([]);
           base.setData([]);
         }
         histogram.applyOptions({ visible: false });
         base.applyOptions({ visible: false });
+        refLow.applyOptions({ lineVisible: false });
+        refHigh.applyOptions({ lineVisible: false });
         lastPoints = null;
         lastMode = null;
         loaded = false;
