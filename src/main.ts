@@ -25,6 +25,7 @@ import "./styles/chart-backtest.css";
 import "./styles/chart-feed-state.css";
 import "./styles/chart-volume-profile.css";
 import "./styles/ui-polish.css";
+import "./styles/market-breadth.css";
 
 import {
   mountAdvisorCalculator,

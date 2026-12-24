@@ -1,0 +1,78 @@
+/* Ширина рынка РФ (Этап M2): карточка MarketBreadthCard. Обе темы — через токены tokens.css. */
+
+.breadth-head-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+
+.breadth-warming { font-size: 12px; color: var(--color-text-muted); }
+
+.breadth-guide-toggle {
+  width: 22px; height: 22px; border-radius: 50%;
+  border: 1px solid var(--color-border);
+  background: transparent; color: var(--color-text-secondary);
+  cursor: pointer; font-size: 12px; line-height: 1;
+}
+
+.breadth-guide-toggle:hover { color: var(--color-text-primary); border-color: var(--color-text-secondary); }
+
+.breadth-guide {
+  margin: 8px 0 4px; padding: 10px 12px;
+  border: 1px solid var(--color-border); border-radius: 8px;
+  background: var(--color-surface-subtle);
+  font-size: 12.5px; line-height: 1.5; color: var(--color-text-secondary);
+}
+
+.breadth-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.breadth-kpi { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+
+.breadth-kpi-label {
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+
+.breadth-kpi-value {
+  font-size: 18px; font-weight: 600; white-space: nowrap;
+  color: var(--color-text-primary);
+}
+
+.breadth-bar { height: 6px; border-radius: 3px; background: var(--color-surface-hover); overflow: hidden; }
+
+.breadth-bar-fill {
+  height: 100%; border-radius: 3px;
+  background: var(--color-primary);
+  transition: width 0.3s ease;
+}
+
+.breadth-footer {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+  margin-top: 12px; font-size: 12px;
+}
+
+.breadth-badge {
+  padding: 2px 10px; border-radius: 999px; font-weight: 600;
+  border: 1px solid var(--color-border);
+}
+
+.breadth-badge-divergence {
+  color: var(--color-warning);
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-light);
+}
+
+.breadth-badge-aligned {
+  color: var(--color-success);
+  border-color: var(--color-success-border);
+  background: var(--color-success-light);
+}
+
+.breadth-badge-muted { color: var(--color-text-secondary); }
+
+.breadth-link { color: var(--color-primary); text-decoration: none; }
+
+.breadth-link:hover { text-decoration: underline; }
+
+.breadth-asof { color: var(--color-text-muted); margin-left: auto; }
