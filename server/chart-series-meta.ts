@@ -20,6 +20,6 @@ export function seriesMetaFor(ticker: string): ChartSeriesMeta {
   if (isCbrZcycTicker(ticker) || isCbrKeyRateTicker(ticker)) return { seriesKind: "line", unit: "%" };
   // RUSFAR — ставка о/н (% годовых): линия без суффикса «%» на шкале (числа 14.11 и т.п.).
   if (ticker === "RUSFAR") return { seriesKind: "line", unit: "" };
-  if (isCbrFxTicker(ticker) || ticker === "MCFTR" || ticker === "MREFTR") return { seriesKind: "line", unit: "" };
+  if (isCbrFxTicker(ticker) || ticker === "MCFTR" || ticker === "MREFTR" || ticker === "RUGBITR3Y") return { seriesKind: "line", unit: "" };
   return { seriesKind: "ohlc", unit: "" };
 }

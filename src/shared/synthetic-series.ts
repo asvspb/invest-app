@@ -5,6 +5,7 @@
 
 import type { ChartUnit, DailyCandle } from "./candles-aggregate";
 import { percentileMidRank } from "./indicators";
+import { computeSyntheticQuantiles } from "./synthetic-quantiles";
 import { alignSyntheticLegs } from "./synthetic-join";
 import { SYNTHETIC_SPECS, type SyntheticOp, type SyntheticSpec } from "./synthetic-specs";
 
@@ -47,6 +48,10 @@ export interface SyntheticStatsPayload {
   changePct: number | null;
   percentile: number | null;
   zScore: number | null;
+  /** 5Y-квантили (Type-7), то же окно, что percentile/zScore; null при малой истории. */
+  p10: number | null;
+  p50: number | null;
+  p90: number | null;
   regime: SyntheticRegime;
   regimeLabel: string;
   regimeNote: string;
@@ -104,14 +109,14 @@ export function formatChartUnitValue(
   return `${sign}${fracPart !== undefined ? `${withSep}.${fracPart}` : withSep}`;
 }
 
-function evalSyntheticOp(op: SyntheticOp, values: number[]): number | null {
+function evalSyntheticOp(op: SyntheticOp, values: number[], scale = 1): number | null {
   const a = values[0];
   const b = values[1];
   if (a === undefined || b === undefined) return null;
   let result: number;
   if (op === "ratio") {
     if (a <= 0 || b <= 0 || Math.abs(b) <= SYNTHETIC_DIV_EPS) return null;
-    result = a / b;
+    result = (a / b) * scale;
   } else if (op === "product") {
     if (a <= 0 || b <= 0) return null;
     result = a * b;
@@ -133,7 +138,7 @@ export function computeSyntheticDailySeries(
 ): DailyCandle[] {
   const out: DailyCandle[] = [];
   for (const row of alignSyntheticLegs(spec, legSeriesMap)) {
-    const v = evalSyntheticOp(spec.op, row.values);
+    const v = evalSyntheticOp(spec.op, row.values, spec.scale ?? 1);
     if (v === null) continue;
     out.push({ date: row.date, open: v, high: v, low: v, close: v });
   }
@@ -218,6 +223,9 @@ function insufficientStats(
     ...partial,
     percentile: null,
     zScore: null,
+    p10: null,
+    p50: null,
+    p90: null,
     regime: "insufficient",
     regimeNote: "",
     shortWindow: true,
@@ -261,6 +269,7 @@ export function computeSyntheticStats(
   }
 
   const values = win.map((p) => p.close);
+  const quantiles = computeSyntheticQuantiles(values, SYNTHETIC_MIN_STATS_POINTS);
   const percentile = Number(percentileMidRank(values, last.close).toFixed(1));
   const zScore = computeSampleZScore(values, last.close, !spec.allowsNegative);
   const cls = classifyRegime(spec, percentile);
@@ -273,6 +282,7 @@ export function computeSyntheticStats(
     changePct,
     percentile,
     zScore,
+    ...quantiles,
     regime: cls.regime,
     regimeLabel: cls.label,
     regimeNote: cls.note,

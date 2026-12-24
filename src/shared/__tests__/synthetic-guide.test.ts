@@ -16,10 +16,14 @@ function guideText(ticker: string): string {
 }
 
 describe("synthetic-guide", () => {
-  it("SYNTHETIC_SPECS содержит 6 записей, включая оба новых ставочных тикера", () => {
-    expect(SYNTHETIC_SPECS).toHaveLength(6);
+  it("SYNTHETIC_SPECS содержит 9 записей, включая ставочные и M1-рацио", () => {
+    expect(SYNTHETIC_SPECS).toHaveLength(9);
     expect(SYNTHETIC_SPECS.map((s) => s.ticker)).toContain("SYN:KS_EXPECT_1Y");
     expect(SYNTHETIC_SPECS.map((s) => s.ticker)).toContain("SYN:LIQ_SPREAD");
+    const tickers = SYNTHETIC_SPECS.map((s) => s.ticker);
+    expect(tickers).toContain("SYN:CU_XAU");
+    expect(tickers).toContain("SYN:XAU_XAG");
+    expect(tickers).toContain("SYN:EQ_BOND_TR");
   });
 
   it("покрытие 1-к-1 с SYNTHETIC_SPECS: каждый тикер найден, лишних ключей нет", () => {

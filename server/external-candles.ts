@@ -13,10 +13,13 @@ import {
   fetchFinnhub, fetchFmp, fetchFred, fetchMoexBrent, fetchStooq,
   fetchTiingoCrypto, fetchTwelveData, fetchYahoo,
 } from "./external-candles-providers";
+import { normalizeExternalCandleScale } from "./external-candles-parse";
 import type { DailyCandle } from "../src/shared/candles-aggregate";
 
 export { EXTERNAL_TICKERS, isExternalTicker, type ExternalTickerSpec } from "./external-candles-spec";
-export { parseStooqCsv, parseYahooChart, yahooPeriod1, yahooPeriod2 } from "./external-candles-parse";
+export {
+  normalizeExternalCandleScale, parseStooqCsv, parseYahooChart, yahooPeriod1, yahooPeriod2,
+} from "./external-candles-parse";
 export { setYahooMinGapMs } from "./external-candles-providers";
 
 export interface ExternalFetchResult {
@@ -83,6 +86,8 @@ export async function fetchExternalByProvider(
   else if (provider === "tiingo") result = { candles: await fetchTiingoCrypto(spec, from), source: "tiingo" };
   else if (provider === "moex" && ticker === "cb.f") result = { candles: await fetchMoexBrent(from), source: "moex_forts" };
   else return fetchExternalDaily(ticker, from);
+  // Шкальный guard меди (¢/lb → $/lb; $/tonne → Error): до проверки объёма и возврата.
+  result.candles = normalizeExternalCandleScale(ticker, result.source, result.candles);
   if (spec.expectsVolume && !hasUsableVolume(result.candles)) {
     warnVolumeMissing(ticker, result.source, result.candles, false);
   }
@@ -98,10 +103,13 @@ export async function fetchExternalDaily(
   let yahooError: Error | null = null;
   let priceOnlyFallback: ExternalFetchResult | null = null;
   const accept = (candles: DailyCandle[], source: ExternalFetchResult["source"]): ExternalFetchResult | null => {
-    if (candles.length === 0) return null;
-    if (!spec.expectsVolume || hasUsableVolume(candles)) return { candles, source };
-    warnVolumeMissing(ticker, source, candles, true);
-    if (!priceOnlyFallback) priceOnlyFallback = { candles, source };
+    // Шкальный guard меди: throw здесь перехватывается try/catch ветки провайдера
+    // и даёт шанс следующему провайдеру каскада (§1.1 ТЗ M1).
+    const normalized = normalizeExternalCandleScale(ticker, source, candles);
+    if (normalized.length === 0) return null;
+    if (!spec.expectsVolume || hasUsableVolume(normalized)) return { candles: normalized, source };
+    warnVolumeMissing(ticker, source, normalized, true);
+    if (!priceOnlyFallback) priceOnlyFallback = { candles: normalized, source };
     return null;
   };
   try {

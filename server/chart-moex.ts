@@ -9,6 +9,9 @@ import type { DailyCandle } from "../src/shared/candles-aggregate";
 
 export const MOEX_INDEX_TICKERS = [
   "IMOEX", "RGBI", "RTSI", "MCFTR",
+  // Индекс ОФЗ полной доходности 1–3 г. (TR): плоские бары O=H=L=C, борд RTSI;
+  // нога SYN:EQ_BOND_TR (Этап M1).
+  "RUGBITR3Y",
   // Секторные индексы (ICS): только живые — MOEXTL не публикуется с 2026-03,
   // тикера MOEXIN в ISS нет (промышленность индексом не считается).
   "MOEXEU", "MOEXIT", "MOEXOG", "MOEXMM", "MOEXFN", "MOEXCN", "MOEXCH", "MOEXINN",

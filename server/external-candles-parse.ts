@@ -8,6 +8,51 @@ import type { DailyCandle } from "../src/shared/candles-aggregate";
 const STOOQ_HEADER = "Date,Open,High,Low,Close";
 const MS_PER_DAY = 86_400_000;
 
+/** Тикер меди (COMEX) — единственный, чья шкала гуляет между провайдерами. */
+export const COPPER_TICKER = "hg.f";
+/** Ниже — уже $/lb (Yahoo), трогать не нужно. */
+export const COPPER_CENTS_MIN = 50;
+/** От и выше — несовместимая шкала ($/tonne ~9500), ряд портить нельзя. */
+export const COPPER_TONNE_MIN = 2000;
+const CENTS_PER_DOLLAR = 100;
+
+/** Медиана массива (нечёт — середина, чёт — среднее двух середин); пусто → null. */
+function medianOf(values: number[]): number | null {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const lo = sorted[mid - 1];
+  const hi = sorted[mid];
+  if (lo === undefined || hi === undefined) return null;
+  return sorted.length % 2 === 1 ? hi : (lo + hi) / 2;
+}
+
+/**
+ * Единая шкала меди: детект по медиане close, а не по имени провайдера.
+ * `¢/lb` (медиана [50, 2000)) → OHLC / 100 (volume не трогается);
+ * `>= 2000` — несовместимая шкала → Error, чтобы провайдер был пропущен каскадом.
+ */
+export function normalizeExternalCandleScale(
+  ticker: string, source: string, candles: readonly DailyCandle[],
+): DailyCandle[] {
+  if (ticker !== COPPER_TICKER || candles.length === 0) return [...candles];
+  const median = medianOf(candles.map((c) => c.close).filter(Number.isFinite));
+  if (median === null || median < COPPER_CENTS_MIN) return [...candles];
+  if (median >= COPPER_TONNE_MIN) {
+    throw new Error(`hg.f (${source}): unexpected scale — median close ${median}, incompatible units`);
+  }
+  console.warn(
+    `[external-candles] ${COPPER_TICKER} (${source}): cents/lb detected`
+    + ` (median close ${median}), dividing OHLC by ${CENTS_PER_DOLLAR}`,
+  );
+  return candles.map((c) => ({
+    ...c,
+    open: c.open / CENTS_PER_DOLLAR,
+    high: c.high / CENTS_PER_DOLLAR,
+    low: c.low / CENTS_PER_DOLLAR,
+    close: c.close / CENTS_PER_DOLLAR,
+  }));
+}
+
 /** Stooq CSV → candles. Throws when the payload is not a valid CSV table. */
 export function parseStooqCsv(text: string): DailyCandle[] {
   const lines = text.split("\n").map((line) => line.trim()).filter((line) => line.length > 0);
