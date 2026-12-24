@@ -5,6 +5,7 @@
  */
 
 import { SYNTHETIC_M1_GUIDES } from "./synthetic-guide-m1";
+import { SYNTHETIC_M2_GUIDES } from "./synthetic-guide-m2";
 import { SYNTHETIC_RATE_GUIDES } from "./synthetic-guide-rates";
 
 export interface SyntheticGuideScenario {
@@ -30,6 +31,7 @@ export interface SyntheticGuide {
 export const SYNTHETIC_GUIDES: Readonly<Record<string, SyntheticGuide>> = {
   ...SYNTHETIC_RATE_GUIDES,
   ...SYNTHETIC_M1_GUIDES,
+  ...SYNTHETIC_M2_GUIDES,
   "SYN:XAU_BRENT": {
     ticker: "SYN:XAU_BRENT",
     summary:

@@ -79,7 +79,7 @@ describe("chart-synthetic routes & TD-49", () => {
     expect(res.status).toBe(400);
   });
 
-  it("S4: /api/market/ratios returns all 9 items, missing-leg fallback preserved, levelLabel present", async () => {
+  it("S4: /api/market/ratios returns all 10 items, missing-leg fallback preserved, levelLabel present", async () => {
     const realFetch = globalThis.fetch;
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -99,13 +99,19 @@ describe("chart-synthetic routes & TD-49", () => {
       seedFresh(db, "hg.f", makeSeries("2026-01-01", 100, () => 5.389));
       seedFresh(db, "MCFTR", makeSeries("2026-01-01", 100, () => 7150));
       seedFresh(db, "RUGBITR3Y", makeSeries("2026-01-01", 100, () => 625));
+      // Ноги Этапа M2 (SYN:EXPORT_DOMESTIC): golden ED1 — 100.00
+      seedFresh(db, "MOEXOG", makeSeries("2026-01-01", 100, () => 8000));
+      seedFresh(db, "MOEXMM", makeSeries("2026-01-01", 100, () => 2000));
+      seedFresh(db, "MOEXFN", makeSeries("2026-01-01", 100, () => 4000));
+      seedFresh(db, "MOEXEU", makeSeries("2026-01-01", 100, () => 2000));
+      seedFresh(db, "MOEXCN", makeSeries("2026-01-01", 100, () => 8000));
 
       const res = await fetch(`${baseUrl}/api/market/ratios`);
       expect(res.status).toBe(200);
       const body = (await res.json()) as {
         items: Array<{ ticker: string; value: number | null; error?: string; levelLabel?: string; p10: number | null; p50: number | null; p90: number | null }>;
       };
-      expect(body.items).toHaveLength(9);
+      expect(body.items).toHaveLength(10);
       const zcyc = body.items.find((i) => i.ticker === "SYN:ZCYC_10Y2Y");
       expect(zcyc?.value).toBeCloseTo(-3.5, 5);
       const ksExpect = body.items.find((i) => i.ticker === "SYN:KS_EXPECT_1Y");
@@ -122,6 +128,9 @@ describe("chart-synthetic routes & TD-49", () => {
       expect(cuXau?.p50).not.toBeNull();
       expect(body.items.find((i) => i.ticker === "SYN:XAU_XAG")?.value).toBeCloseTo(85.4839, 3);
       expect(body.items.find((i) => i.ticker === "SYN:EQ_BOND_TR")?.value).toBeCloseTo(11.44, 5);
+      const exportDomestic = body.items.find((i) => i.ticker === "SYN:EXPORT_DOMESTIC");
+      expect(exportDomestic?.value).toBeCloseTo(100, 5);
+      expect(exportDomestic?.p50).not.toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }

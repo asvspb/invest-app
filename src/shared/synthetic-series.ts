@@ -6,13 +6,12 @@
 import type { ChartUnit, DailyCandle } from "./candles-aggregate";
 import { percentileMidRank } from "./indicators";
 import { computeSyntheticQuantiles } from "./synthetic-quantiles";
-import { alignSyntheticLegs } from "./synthetic-join";
-import { SYNTHETIC_SPECS, type SyntheticOp, type SyntheticSpec } from "./synthetic-specs";
+import { alignSyntheticLegs, evalSyntheticOp, GRAMS_PER_TROY_OZ, SYNTHETIC_DIV_EPS } from "./synthetic-join";
+import { SYNTHETIC_SPECS, type SyntheticSpec } from "./synthetic-specs";
 
 export { SYNTHETIC_SPECS, type SyntheticLevelZone, type SyntheticOp, type SyntheticSpec } from "./synthetic-specs";
 
-export const GRAMS_PER_TROY_OZ = 31.1034768;
-export const SYNTHETIC_DIV_EPS = 1e-12;
+export { GRAMS_PER_TROY_OZ, SYNTHETIC_DIV_EPS };
 export const SYNTHETIC_STD_EPS = 1e-12;
 export const SYNTHETIC_STATS_WINDOW_DAYS = 1826;
 export const SYNTHETIC_MIN_STATS_POINTS = 60;
@@ -109,36 +108,13 @@ export function formatChartUnitValue(
   return `${sign}${fracPart !== undefined ? `${withSep}.${fracPart}` : withSep}`;
 }
 
-function evalSyntheticOp(op: SyntheticOp, values: number[], scale = 1): number | null {
-  const a = values[0];
-  const b = values[1];
-  if (a === undefined || b === undefined) return null;
-  let result: number;
-  if (op === "ratio") {
-    if (a <= 0 || b <= 0 || Math.abs(b) <= SYNTHETIC_DIV_EPS) return null;
-    result = (a / b) * scale;
-  } else if (op === "product") {
-    if (a <= 0 || b <= 0) return null;
-    result = a * b;
-  } else if (op === "spread") {
-    result = a - b;
-  } else {
-    const c = values[2];
-    if (c === undefined || a <= 0 || b <= 0 || c <= 0) return null;
-    const denom = (b * c) / GRAMS_PER_TROY_OZ;
-    if (denom <= SYNTHETIC_DIV_EPS) return null;
-    result = a / denom;
-  }
-  return Number.isFinite(result) ? result : null;
-}
-
 export function computeSyntheticDailySeries(
   spec: SyntheticSpec,
   legSeriesMap: Record<string, DailyCandle[] | undefined>,
 ): DailyCandle[] {
   const out: DailyCandle[] = [];
   for (const row of alignSyntheticLegs(spec, legSeriesMap)) {
-    const v = evalSyntheticOp(spec.op, row.values, spec.scale ?? 1);
+    const v = evalSyntheticOp(spec.op, row.values, spec.scale ?? 1, spec.numeratorCount);
     if (v === null) continue;
     out.push({ date: row.date, open: v, high: v, low: v, close: v });
   }

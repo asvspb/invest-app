@@ -6,7 +6,7 @@
 
 import type { ChartUnit } from "./candles-aggregate";
 
-export type SyntheticOp = "ratio" | "product" | "spread" | "imoex_gold_g";
+export type SyntheticOp = "ratio" | "product" | "spread" | "imoex_gold_g" | "basket_ratio";
 
 /** Экономическая зона уровня спреда (п.п.); без lt/lte — завершающая зона («всё выше»). */
 export interface SyntheticLevelZone {
@@ -20,12 +20,14 @@ export interface SyntheticSpec {
   label: string;
   shortLabel: string;
   formulaText: string;
-  legs: readonly [string, string] | readonly [string, string, string];
+  legs: readonly string[];
   /** Ноги с as-of join по календарю ЦБ РФ (курс на следующий будний день). Остальные — строгий exact join. */
   asOfLegs?: readonly string[];
   op: SyntheticOp;
   /** Множитель результата (только op "ratio"); по умолчанию 1. SYN:CU_XAU = 1000. */
   scale?: number;
+  /** Число ног числителя (только op "basket_ratio"); остальные ноги — знаменатель. */
+  numeratorCount?: number;
   unit: ChartUnit;
   unitHint: string;
   precision: 2 | 3;
@@ -226,6 +228,27 @@ export const SYNTHETIC_SPECS: readonly SyntheticSpec[] = [
       low: "Акции дешевы против коротких ОФЗ: высокая премия за риск или жёсткая ДКП.",
       normal: "Баланс акций и коротких ОФЗ в пределах исторического диапазона.",
       high: "Акции дороги против коротких ОФЗ: сжатая премия за риск рынка акций.",
+    },
+  },
+  {
+    ticker: "SYN:EXPORT_DOMESTIC",
+    label: "Экспорт / Внутренний контур (геом. ×100)",
+    shortLabel: "Экспорт / Внутр.",
+    formulaText: "√(MOEXOG·MOEXMM) / ∛(MOEXFN·MOEXEU·MOEXCN) × 100",
+    legs: ["MOEXOG", "MOEXMM", "MOEXFN", "MOEXEU", "MOEXCN"],
+    op: "basket_ratio",
+    numeratorCount: 2,
+    scale: 100,
+    unit: "",
+    unitHint: "индекс (геом. ×100)",
+    precision: 2,
+    allowsNegative: false,
+    description:
+      "Отношение геометрических средних секторных индексов экспортёров (нефтегаз, металлы) к внутреннему контуру (финансы, электроэнергетика, потребсектор), ×100. Показывает перекос сырьевого экспорта и внутреннего спроса: геометрическое среднее даёт ногам равный лог-вес и не зависит от даты старта расчёта.",
+    regimeNotes: {
+      low: "Экспортный контур дешев относительно внутреннего: давление на сырьевую выручку или переоценка внутреннего спроса.",
+      normal: "Баланс экспортного и внутреннего контуров в пределах исторического диапазона.",
+      high: "Экспортный контур дорог относительно внутреннего: сырьевой цикл доминирует над внутренним спросом.",
     },
   },
 ];

@@ -15,6 +15,8 @@ const LEGS = [
   // Ноги Этапа M1 (SYN:CU_XAU / SYN:XAU_XAG / SYN:EQ_BOND_TR): без засева
   // loadMarketRatiosSnapshot уходит в сеть за пределами таймаута теста.
   "xagusd", "hg.f", "MCFTR", "RUGBITR3Y",
+  // Ноги Этапа M2 (SYN:EXPORT_DOMESTIC): секторные индексы MOEX.
+  "MOEXOG", "MOEXMM", "MOEXFN", "MOEXEU", "MOEXCN",
 ] as const;
 
 const POINT_COUNT = 40;
@@ -48,6 +50,11 @@ function seedAllLegs(db: Database.Database): void {
     "hg.f": () => 5.389,
     MCFTR: () => 7150,
     RUGBITR3Y: () => 625,
+    MOEXOG: () => 8000,
+    MOEXMM: () => 2000,
+    MOEXFN: () => 4000,
+    MOEXEU: () => 2000,
+    MOEXCN: () => 8000,
   };
   for (const leg of LEGS) {
     const fn = legValue[leg];

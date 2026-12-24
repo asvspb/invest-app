@@ -16,14 +16,19 @@ function guideText(ticker: string): string {
 }
 
 describe("synthetic-guide", () => {
-  it("SYNTHETIC_SPECS содержит 9 записей, включая ставочные и M1-рацио", () => {
-    expect(SYNTHETIC_SPECS).toHaveLength(9);
+  it("SYNTHETIC_SPECS содержит 10 записей, включая ставочные, M1-рацио и M2-корзину", () => {
+    expect(SYNTHETIC_SPECS).toHaveLength(10);
     expect(SYNTHETIC_SPECS.map((s) => s.ticker)).toContain("SYN:KS_EXPECT_1Y");
     expect(SYNTHETIC_SPECS.map((s) => s.ticker)).toContain("SYN:LIQ_SPREAD");
     const tickers = SYNTHETIC_SPECS.map((s) => s.ticker);
     expect(tickers).toContain("SYN:CU_XAU");
     expect(tickers).toContain("SYN:XAU_XAG");
     expect(tickers).toContain("SYN:EQ_BOND_TR");
+    const m2 = SYNTHETIC_SPECS.find((s) => s.ticker === "SYN:EXPORT_DOMESTIC");
+    expect(m2).toBeDefined();
+    expect(m2!.legs).toEqual(["MOEXOG", "MOEXMM", "MOEXFN", "MOEXEU", "MOEXCN"]);
+    expect(m2!.numeratorCount).toBe(2);
+    expect(m2!.scale).toBe(100);
   });
 
   it("покрытие 1-к-1 с SYNTHETIC_SPECS: каждый тикер найден, лишних ключей нет", () => {

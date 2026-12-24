@@ -9,9 +9,11 @@
  */
 
 import type { DailyCandle } from "./candles-aggregate";
-import type { SyntheticSpec } from "./synthetic-specs";
+import type { SyntheticOp, SyntheticSpec } from "./synthetic-specs";
 
 export const AS_OF_MAX_LAG_DAYS = 14;
+export const GRAMS_PER_TROY_OZ = 31.1034768;
+export const SYNTHETIC_DIV_EPS = 1e-12;
 const MS_PER_DAY = 86_400_000;
 
 interface AsOfRow { date: string; ms: number; close: number }
@@ -106,4 +108,55 @@ export function alignSyntheticLegs(
     if (complete) out.push({ date, values });
   }
   return out;
+}
+
+function geomMean(xs: readonly number[]): number | null {
+  if (xs.length === 0) return null;
+  let sumLn = 0;
+  for (const x of xs) {
+    if (!(x > SYNTHETIC_DIV_EPS)) return null;
+    sumLn += Math.log(x);
+  }
+  const v = Math.exp(sumLn / xs.length);
+  return Number.isFinite(v) ? v : null;
+}
+
+/**
+ * Операция над выровненными ногами (перенесено из synthetic-series.ts, Этап M2):
+ * basket_ratio — отношение геометрических средних первых numeratorCount ног
+ * к остальным, ×scale. Инвариантно к дате старта (равные лог-веса).
+ */
+export function evalSyntheticOp(
+  op: SyntheticOp,
+  values: number[],
+  scale = 1,
+  numeratorCount?: number,
+): number | null {
+  const a = values[0];
+  const b = values[1];
+  if (a === undefined || b === undefined) return null;
+  let result: number;
+  if (op === "ratio") {
+    if (a <= 0 || b <= 0 || Math.abs(b) <= SYNTHETIC_DIV_EPS) return null;
+    result = (a / b) * scale;
+  } else if (op === "product") {
+    if (a <= 0 || b <= 0) return null;
+    result = a * b;
+  } else if (op === "spread") {
+    result = a - b;
+  } else if (op === "basket_ratio") {
+    const k = numeratorCount ?? 1;
+    if (!(k > 0) || k >= values.length) return null;
+    const num = geomMean(values.slice(0, k));
+    const den = geomMean(values.slice(k));
+    if (num === null || den === null || Math.abs(den) <= SYNTHETIC_DIV_EPS) return null;
+    result = (num / den) * scale;
+  } else {
+    const c = values[2];
+    if (c === undefined || a <= 0 || b <= 0 || c <= 0) return null;
+    const denom = (b * c) / GRAMS_PER_TROY_OZ;
+    if (denom <= SYNTHETIC_DIV_EPS) return null;
+    result = a / denom;
+  }
+  return Number.isFinite(result) ? result : null;
 }
