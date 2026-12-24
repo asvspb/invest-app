@@ -201,6 +201,20 @@ describe("buildLegendIndicators: объём следует за курсором
     expect(v?.label).toBe("V (×0.5 CAP)");
   });
 
+  it("неполный вне guard: V (×0.5 → ~×1.6, неполн.) и guard: V (×0.2, неполн.)", () => {
+    const pBase = volumes[0]!;
+    const list1 = buildLegendIndicators(argsBase({
+      index: 0, showVolume: true,
+      volume: [{ ...pBase, volume: 400, rvol: 0.5, isIncomplete: true, paceRvol: 1.6, paceGuard: false }],
+    }));
+    expect(list1.find((item) => item.label.startsWith("V"))?.label).toBe("V (×0.5 → ~×1.6, неполн.)");
+    const list2 = buildLegendIndicators(argsBase({
+      index: 0, showVolume: true,
+      volume: [{ ...pBase, volume: 200, rvol: 0.2, isIncomplete: true, paceRvol: null, paceGuard: true }],
+    }));
+    expect(list2.find((item) => item.label.startsWith("V"))?.label).toBe("V (×0.2, неполн.)");
+  });
+
   it("закрытый бар без CAP → V (×2.9) на индексе 29", () => {
     const list = buildLegendIndicators(argsBase({ index: 29, volume: volumes, showVolume: true }));
     const v = list.find((item) => item.label.startsWith("V"));

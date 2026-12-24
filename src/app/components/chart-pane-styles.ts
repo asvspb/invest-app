@@ -22,7 +22,7 @@ export interface LowerSlot {
   priceLines: ReturnType<ISeriesApi<"Line">["createPriceLine"]>[];
 }
 import { currentChartSettings } from "./useChartSettings";
-import type { ChartDisplaySettings, ChartLineDash } from "@shared/chart-settings-display";
+import { DEFAULT_CHART_DISPLAY, type ChartDisplaySettings, type ChartLineDash } from "@shared/chart-settings-display";
 
 type PriceLine = ReturnType<ISeriesApi<"Line">["createPriceLine"]>;
 
@@ -55,17 +55,20 @@ function paneLineWidth(kind: LowerPaneKind, display: ChartDisplaySettings): numb
   return null;
 }
 
-/** Секция display с гарантией дефолтов (старый v1 без display). */
+/** Секция display с гарантией дефолтов (старый v1 без display или частичный объект). */
 export function currentDisplay(): ChartDisplaySettings {
-  return currentChartSettings().display ?? {
-    supertrend: { bullColor: null, bearColor: null, lineWidth: 2, lineStyle: "solid" },
-    donchian: { entryColor: null, exitColor: null, lineWidth: 1, exitLineStyle: "dashed" },
-    bb: { lineColor: null, lineWidth: 1, lineStyle: "solid" },
-    volume: { upColor: null, downColor: null },
-    obv: { lineColor: null, maColor: null, bandColor: null, lineWidth: 2, showBands: true, showZones: true },
-    rsi: { lineColor: null, signalColor: null, lineWidth: 2, showZones: true, zoneLineStyle: "dashed" },
-    rs: { posColor: null, negColor: null, classicColor: null, smaColor: null, lineWidth: 2, showZeroLine: true },
-    rvwap: { color: null, lineWidth: 2, showBand1: true, showBand2: true },
+  const d = currentChartSettings().display;
+  if (!d) return DEFAULT_CHART_DISPLAY;
+  const def = DEFAULT_CHART_DISPLAY;
+  return {
+    supertrend: { ...def.supertrend, ...(d.supertrend ?? {}) },
+    donchian: { ...def.donchian, ...(d.donchian ?? {}) },
+    bb: { ...def.bb, ...(d.bb ?? {}) },
+    volume: { ...def.volume, ...(d.volume ?? {}) },
+    obv: { ...def.obv, ...(d.obv ?? {}) },
+    rsi: { ...def.rsi, ...(d.rsi ?? {}) },
+    rs: { ...def.rs, ...(d.rs ?? {}) },
+    rvwap: { ...def.rvwap, ...(d.rvwap ?? {}) },
   };
 }
 

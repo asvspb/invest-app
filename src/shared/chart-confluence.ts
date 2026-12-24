@@ -5,6 +5,7 @@
 
 import { calculateSMA } from "./indicators";
 import { isFlatMarket, lastDistAtr, type AxisState, type AxisTone, type SignalInputs } from "./chart-signal-guide";
+import { effectiveRvol } from "./volume-rvol";
 
 export type InsightKind = "confirm" | "opportunity" | "warning" | "conflict";
 
@@ -50,7 +51,10 @@ export interface ConfluenceContext {
   volumeTone: AxisTone;
   /** Стационарный z-score потока OBV (не зависит от режима графика). */
   flowZScore: number | null;
+  /** Эффективный RVOL: raw на закрытом баре, paceRvol вне guard, в guard только high. */
   rvol: number | null;
+  /** Текущий бар неполный (pace-нормализация активна) — штраф за слабый RVOL запрещён. */
+  volumeIncomplete: boolean;
   /** Pro Supertrend: последняя точка (для стопа и направления). */
   supertrend: { value: number; dir: 1 | -1 } | null;
   /** Pro Donchian: последний бар (bullBreak / posPct). */
@@ -72,6 +76,7 @@ export function buildConfluenceContext(inputs: SignalInputs, axes: AxisState[]):
   const ema = ema20.at(-1)?.value ?? null;
   const rsiNow = rsi.at(-1)?.value ?? null;
   const rsi20 = rsi.at(-1 - RSI20_LOOKBACK)?.value ?? null;
+  const lastVol = volume.at(-1);
   return {
     axes,
     close,
@@ -89,7 +94,8 @@ export function buildConfluenceContext(inputs: SignalInputs, axes: AxisState[]):
     hasVolume: obv !== null,
     volumeTone: axes.find((a) => a.id === "volume")?.tone ?? "unavailable",
     flowZScore: obv?.points.at(-1)?.flowZScore ?? null,
-    rvol: volume.at(-1)?.rvol ?? null,
+    rvol: effectiveRvol(lastVol),
+    volumeIncomplete: lastVol?.isIncomplete === true,
     supertrend: (() => {
       const st = inputs.supertrend?.at(-1);
       return st && st.value !== null ? { value: st.value, dir: st.dir } : null;
@@ -132,7 +138,7 @@ export function evaluateConfluence(ctx: ConfluenceContext): ConfluenceInsight[] 
   }
   if (close >= ctx.maxHigh20 * 0.99 && ema !== null && close > ema) {
     const conflict = (ctx.hasVolume && ctx.volumeTone === "bearish")
-      || (ctx.hasVolume && ctx.rvol !== null && ctx.rvol < 0.65 && (ctx.rsiSlope ?? 0) < 0)
+      || (ctx.hasVolume && !ctx.volumeIncomplete && ctx.rvol !== null && ctx.rvol < 0.65 && (ctx.rsiSlope ?? 0) < 0)
       || (rsi !== null && ctx.rsi20Ago !== null && rsi < ctx.rsi20Ago - 4 && ctx.close20Ago !== null && close > ctx.close20Ago * 1.02);
     if (conflict) out.push({ id: "weak_rally_conflict", kind: "conflict", title: "Конфликт цены и потока", detail: "Признаки выдыхания у максимумов: цена наверху, но объём (RVOL / Clean OBV) или импульс ослабевают — рост хуже подтверждён деньгами." });
   }

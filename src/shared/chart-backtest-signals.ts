@@ -100,7 +100,9 @@ export function signalAt(i: number, candles: Candle[], ctx: SignalCtx, config: B
   const ema = ctx.ema20[i]?.value ?? null;
   const sma200 = ctx.sma200[i]?.value ?? null;
   const distAtr = distAtrAt(close, ema, ctx.atr[i]);
-  const rvol = ctx.volume[i]?.rvol ?? null;
+  const volPoint = ctx.volume[i];
+  const rvol = volPoint?.rvol ?? null;
+  const volIncomplete = volPoint?.isIncomplete === true;
   const volRank = ctx.atr[i]?.volRank ?? null;
   const obvPoint = ctx.obv?.points[i];
   const mansfieldPct = ctx.mansfield?.get(candles[i]!.date) ?? null;
@@ -109,7 +111,7 @@ export function signalAt(i: number, candles: Candle[], ctx: SignalCtx, config: B
   const sma200Long = !config.useSma200Filter || (sma200 !== null ? close > sma200 : true);
   // Анти-отток: блокируем Long только при ЯВНОМ оттоке; нейтральный flow не мешает.
   const obvLong = !config.useObvFilter || !hasVol || !isObvBearishOutflow(obvPoint);
-  const rvolOk = !config.useRvolFilter || !hasVol || (rvol ?? 1) >= RVOL_BREAKOUT;
+  const rvolOk = !config.useRvolFilter || !hasVol || volIncomplete || (rvol ?? 1) >= RVOL_BREAKOUT;
   const antiChLong = !config.useAntiChase || ((distAtr ?? 0) <= ANTI_CHASE_ATR && (rsiValue ?? 50) < 75);
   const flatBreakOk = !config.useFlatFilter || !hasVol
     || !isFlatNow(ctx, i) || !((volRank ?? 50) < FLAT_VOL_RANK) || (rvol ?? 0) >= FLAT_RVOL_ESCAPE;

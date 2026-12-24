@@ -30,7 +30,7 @@ function baseCtx(over: Partial<ConfluenceContext>): ConfluenceContext {
   return {
     axes: [], close: 100, ema: 99, sma200v: 90, rsi: 60, rsiSlope: 1, rsi20Ago: 58, close20Ago: 95,
     maxHigh20: 105, minLow20: 90, distAtr: 0.5, volRank: 40, isFlat: false,
-    hasVolume: true, volumeTone: "bullish", flowZScore: 0.8, rvol: 1.2,
+    hasVolume: true, volumeTone: "bullish", flowZScore: 0.8, rvol: 1.2, volumeIncomplete: false,
     supertrend: null, donchian: null, bb: null, mansfieldPct: null, ...over,
   };
 }
@@ -291,5 +291,14 @@ describe("Ремедиация 5-Axis A2 (fix A01–A08, F9–F13)", () => {
     expect(overallVerdict(axes, ok, isExtremeOverheat(mkCtx(2.2))).verdict).toBe("bullish");
     const hot = evaluateConfluence(mkCtx(3.5));
     expect(overallVerdict(axes, hot, isExtremeOverheat(mkCtx(3.5))).verdict).toBe("caution");
+  });
+});
+
+describe("evaluateConfluence: неполный бар не штрафуется weak_rally_conflict", () => {
+  it("rvol 0.4 + rsiSlope < 0 у максимума: конфликт есть на закрытом баре и подавлен на неполном", () => {
+    const closed = baseCtx({ close: 104, maxHigh20: 105, ema: 99, rvol: 0.4, rsiSlope: -1, volumeIncomplete: false });
+    expect(evaluateConfluence(closed).map((i) => i.id)).toContain("weak_rally_conflict");
+    const incomplete = baseCtx({ close: 104, maxHigh20: 105, ema: 99, rvol: 0.4, rsiSlope: -1, volumeIncomplete: true });
+    expect(evaluateConfluence(incomplete).map((i) => i.id)).not.toContain("weak_rally_conflict");
   });
 });

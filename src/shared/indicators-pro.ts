@@ -36,6 +36,10 @@ export interface VolumeProPoint {
   tier: "high" | "normal" | "low";
   isUp: boolean;
   isCapped: boolean;
+  /** Pace-нормализация неполного текущего бара (Этап B); только последний бар. */
+  paceRvol?: number | null;
+  isIncomplete?: boolean;
+  paceGuard?: boolean;
 }
 
 export const RVOL_HIGH = 1.8;

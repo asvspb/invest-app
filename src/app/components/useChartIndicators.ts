@@ -13,7 +13,7 @@ import { bollingerSqueezePro, donchianPro, mansfieldRs, supertrendPro, type Boll
 import { getRvwapWindowForTf, rollingVwapPro, RVWAP_WINDOW_PRESETS, type RvwapPoint, type RvwapWindowPreset } from "@shared/chart-rvwap";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
 import { useChartMacroPanes, type ChartMacroPanesApi } from "./useChartMacroPanes";
-import { applyLiveVolumeOverride, getRvolPeriodForTf, type LiveVolumeOverride } from "@shared/volume-rvol";
+import { applyLiveVolumeOverride, applyRvolPace, getRvolPeriodForTf, type LiveVolumeOverride } from "@shared/volume-rvol";
 import type { ChartLiveQuote } from "./useChartQuotes";
 
 export interface ChartIndicatorFlags {
@@ -150,12 +150,15 @@ export function useChartIndicators(
   const rsi = computed(() => rsiPro(candles.value));
   const atr = computed(() => atrPro(candles.value));
   const liveOverride = ref<LiveVolumeOverride | null>(null);
-  watch([candles, tf], () => { liveOverride.value = null; });
-  const volume = computed(() => applyLiveVolumeOverride(
-    volumePro(candles.value, getRvolPeriodForTf(tf.value)), liveOverride.value, tf.value,
+  const paceNow = ref(new Date());
+  watch([candles, tf], () => { liveOverride.value = null; paceNow.value = new Date(); });
+  const volume = computed(() => applyRvolPace(
+    applyLiveVolumeOverride(volumePro(candles.value, getRvolPeriodForTf(tf.value)), liveOverride.value, tf.value),
+    tf.value, paceNow.value,
   ));
   function onVolumeLiveTick(quote: ChartLiveQuote): void {
     if (!Number.isFinite(quote.open) || !Number.isFinite(quote.close)) return;
+    paceNow.value = new Date();
     liveOverride.value = { date: quote.date, volume: quote.liveVolume, isUp: quote.close >= quote.open };
   }
   // Лениво: 0 нагрузки, пока слой выключен; окно адаптируется к ТФ (D/W/M/Y).

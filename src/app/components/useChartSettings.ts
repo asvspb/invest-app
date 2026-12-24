@@ -11,6 +11,7 @@ import {
 import {
   DEFAULT_CHART_SETTINGS, type ChartSettings, type ChartSettingsSection,
 } from "@shared/chart-settings-types";
+import { DEFAULT_CHART_DISPLAY } from "@shared/chart-settings-display";
 
 const settings = ref<ChartSettings>(loadOrMigrateChartSettings());
 let writeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -38,6 +39,10 @@ export function useChartSettings() {
   }
 
   function resetSection(section: ChartSettingsSection): void {
+    if (section === "display") {
+      settings.value = { ...settings.value, display: { ...DEFAULT_CHART_DISPLAY } };
+      return;
+    }
     settings.value = { ...settings.value, [section]: { ...DEFAULT_CHART_SETTINGS[section] } };
   }
 

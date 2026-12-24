@@ -33,9 +33,13 @@ export interface ChartDisplayBb {
   lineStyle: ChartLineDash;
 }
 
+export type ChartVolumeDisplayMode = "volume" | "rvol";
+
 export interface ChartDisplayVolume {
   upColor: string | null;
   downColor: string | null;
+  /** Вид оверлея объёма: сырой объём или кратности RVOL (×). */
+  mode: ChartVolumeDisplayMode;
 }
 
 export interface ChartDisplayObv {
@@ -86,7 +90,7 @@ export const DEFAULT_CHART_DISPLAY: ChartDisplaySettings = {
   supertrend: { bullColor: null, bearColor: null, lineWidth: 2, lineStyle: "solid" },
   donchian: { entryColor: null, exitColor: null, lineWidth: 1, exitLineStyle: "dashed" },
   bb: { lineColor: null, lineWidth: 1, lineStyle: "solid" },
-  volume: { upColor: null, downColor: null },
+  volume: { upColor: null, downColor: null, mode: "volume" },
   obv: { lineColor: null, maColor: null, bandColor: null, lineWidth: 2, showBands: true, showZones: true },
   rsi: { lineColor: null, signalColor: null, lineWidth: 2, showZones: true, zoneLineStyle: "dashed" },
   rs: { posColor: null, negColor: null, classicColor: null, smaColor: null, lineWidth: 2, showZeroLine: true },
@@ -124,6 +128,9 @@ export const CHART_DISPLAY_UI_TEXT = {
   SHOW_BAND_2: "Полоса ±2σ",
   WIDTH_LABEL: "Толщина",
   STYLE_LABEL: "Стиль",
+  VOLUME_MODE_LABEL: "Вид объёма",
+  VOLUME_MODE_VOLUME: "Объём",
+  VOLUME_MODE_RVOL: "RVOL (×)",
   DASH_SOLID: "Сплошная",
   DASH_DASHED: "Пунктир",
   DASH_DOTTED: "Точки",
@@ -163,7 +170,7 @@ export function sanitizeDisplay(raw: Record<string, unknown>): ChartDisplaySetti
     supertrend: { bullColor: hex(st.bullColor), bearColor: hex(st.bearColor), lineWidth: width(st.lineWidth, d.supertrend.lineWidth), lineStyle: dash(st.lineStyle, d.supertrend.lineStyle) },
     donchian: { entryColor: hex(dc.entryColor), exitColor: hex(dc.exitColor), lineWidth: width(dc.lineWidth, d.donchian.lineWidth), exitLineStyle: dash(dc.exitLineStyle, d.donchian.exitLineStyle) },
     bb: { lineColor: hex(bb.lineColor), lineWidth: width(bb.lineWidth, d.bb.lineWidth), lineStyle: dash(bb.lineStyle, d.bb.lineStyle) },
-    volume: { upColor: hex(vol.upColor), downColor: hex(vol.downColor) },
+    volume: { upColor: hex(vol.upColor), downColor: hex(vol.downColor), mode: vol.mode === "rvol" ? "rvol" : "volume" },
     obv: { lineColor: hex(obv.lineColor), maColor: hex(obv.maColor), bandColor: hex(obv.bandColor), lineWidth: width(obv.lineWidth, d.obv.lineWidth), showBands: bool(obv.showBands, d.obv.showBands), showZones: bool(obv.showZones, d.obv.showZones) },
     rsi: { lineColor: hex(rsi.lineColor), signalColor: hex(rsi.signalColor), lineWidth: width(rsi.lineWidth, d.rsi.lineWidth), showZones: bool(rsi.showZones, d.rsi.showZones), zoneLineStyle: dash(rsi.zoneLineStyle, d.rsi.zoneLineStyle) },
     rs: { posColor: hex(rs.posColor), negColor: hex(rs.negColor), classicColor: hex(rs.classicColor), smaColor: hex(rs.smaColor), lineWidth: width(rs.lineWidth, d.rs.lineWidth), showZeroLine: bool(rs.showZeroLine, d.rs.showZeroLine) },

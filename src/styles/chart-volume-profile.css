@@ -5,3 +5,4 @@
 .chart-settings-vp-fixed { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0.3rem 0; }
 .chart-settings-vp-fixed input[type="date"] { width: 9.5rem; }
 .tv-canvas.vp-picking { cursor: crosshair; }
+.tv-vp-modes { display: flex; gap: 0.3rem; align-items: center; }

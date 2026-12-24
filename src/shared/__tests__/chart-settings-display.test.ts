@@ -22,6 +22,12 @@ describe("chart-settings-display: тест-замок схемы (0 период
     expect(violations).toEqual([]);
   });
 
+  it("volume.mode по умолчанию volume; rvol проходит allowlist, мусор → volume", () => {
+    expect(DEFAULT_CHART_DISPLAY.volume.mode).toBe("volume");
+    expect(sanitizeDisplay({ volume: { mode: "rvol" } }).volume.mode).toBe("rvol");
+    expect(sanitizeDisplay({ volume: { mode: "pie" } }).volume.mode).toBe("volume");
+  });
+
   it("значения по умолчанию — null-цвета (Авто) и безопасные ширины/стили", () => {
     expect(DEFAULT_CHART_DISPLAY.rsi.lineColor).toBeNull();
     expect(DEFAULT_CHART_DISPLAY.supertrend.lineWidth).toBe(2);

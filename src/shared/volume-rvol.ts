@@ -63,3 +63,137 @@ export function applyLiveVolumeOverride(
   if (key !== last.date || last.isUp === override.isUp) return points;
   return replaceLast(points, { ...last, isUp: override.isUp });
 }
+
+// ─── Этап B: pace-нормализация неполного бара ───────────────────────────────
+
+const MSK_OFFSET_MIN = 180;
+const SESSION_START_MIN = 600; // 10:00 MSK
+const SESSION_END_MIN = 1140; // 19:00 MSK (торги до 18:59)
+const SESSION_DURATION_MIN = 540;
+const D_PACE_GUARD_MIN = 30; // 10:00–10:29 MSK — темп не проектируем
+const MAX_PACE_MULT = 6.0;
+const MIN_PACE_FRACTION = 1 / MAX_PACE_MULT;
+const WEEK_TRADING_DAYS = 5;
+const WEEK_GUARD_DAYS = 0.5;
+const MONTH_GUARD_WEEKDAYS = 1;
+const YEAR_GUARD_WEEKDAYS = 5;
+
+export interface BarPace {
+  isIncomplete: boolean;
+  paceGuard: boolean;
+  /** Доля истёкшего торгового времени (0..1); null у закрытого бара/guard. */
+  elapsedFraction: number | null;
+}
+
+interface MskMoment { date: string; year: number; month: number; day: number; dow: number; minutes: number; }
+
+function pad2(n: number): string { return String(n).padStart(2, "0"); }
+
+function mskMoment(now: Date): MskMoment {
+  const d = new Date(now.getTime() + MSK_OFFSET_MIN * 60_000);
+  const year = d.getUTCFullYear();
+  const month = d.getUTCMonth() + 1;
+  const day = d.getUTCDate();
+  return {
+    date: `${year}-${pad2(month)}-${pad2(day)}`, year, month, day, dow: d.getUTCDay(),
+    minutes: d.getUTCHours() * 60 + d.getUTCMinutes(),
+  };
+}
+
+function isWeekday(year: number, month: number, day: number): boolean {
+  const dow = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return dow >= 1 && dow <= 5;
+}
+
+function weekdaysInMonth(year: number, month: number): number {
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  let count = 0;
+  for (let d = 1; d <= days; d += 1) if (isWeekday(year, month, d)) count += 1;
+  return count;
+}
+
+function weekdaysBeforeInMonth(year: number, month: number, day: number): number {
+  let count = 0;
+  for (let d = 1; d < day; d += 1) if (isWeekday(year, month, d)) count += 1;
+  return count;
+}
+
+function weekdaysInYear(year: number): number {
+  let count = 0;
+  for (let m = 1; m <= 12; m += 1) count += weekdaysInMonth(year, m);
+  return count;
+}
+
+function weekdaysBeforeInYear(m: MskMoment): number {
+  let count = 0;
+  for (let month = 1; month < m.month; month += 1) count += weekdaysInMonth(m.year, month);
+  return count + weekdaysBeforeInMonth(m.year, m.month, m.day);
+}
+
+const CLOSED_PACE: BarPace = { isIncomplete: false, paceGuard: false, elapsedFraction: null };
+
+function incomplete(guard: boolean, fraction: number | null): BarPace {
+  return { isIncomplete: true, paceGuard: guard, elapsedFraction: guard ? null : fraction };
+}
+
+// shortcut: праздники РФ не вычитаются из будних дней M/Y (погрешность ≤ 5%), часы MOEX 10:00–18:59 MSK применяются и к не-MOEX инструментам на D → docs/tech-debt.md
+/** Доля истёкшего торгового времени последнего бара (MSK = UTC+3, без Intl). */
+export function computeBarPace(tf: ChartTimeframe, lastDate: string, now: Date): BarPace {
+  const m = mskMoment(now);
+  const dayFrac = Math.min(1, Math.max(0, (m.minutes - SESSION_START_MIN) / SESSION_DURATION_MIN));
+  if (tf === "D") {
+    if (lastDate !== m.date || m.minutes >= SESSION_END_MIN) return CLOSED_PACE;
+    const elapsedMin = m.minutes - SESSION_START_MIN;
+    if (m.minutes < SESSION_START_MIN || elapsedMin < D_PACE_GUARD_MIN) return incomplete(true, null);
+    return incomplete(false, elapsedMin / SESSION_DURATION_MIN);
+  }
+  if (tf === "W") {
+    if (m.dow === 0 || m.dow === 6 || lastDate !== bucketKey(m.date, "W")
+      || (m.dow === 5 && m.minutes >= SESSION_END_MIN)) return CLOSED_PACE;
+    const elapsedDays = (m.dow - 1) + dayFrac;
+    if (elapsedDays < WEEK_GUARD_DAYS) return incomplete(true, null);
+    return incomplete(false, elapsedDays / WEEK_TRADING_DAYS);
+  }
+  if (tf === "M") {
+    if (lastDate !== bucketKey(m.date, "M")) return CLOSED_PACE;
+    const total = weekdaysInMonth(m.year, m.month);
+    const elapsed = weekdaysBeforeInMonth(m.year, m.month, m.day) + (isWeekday(m.year, m.month, m.day) ? dayFrac : 0);
+    if (elapsed >= total || total <= 0) return CLOSED_PACE;
+    if (elapsed < MONTH_GUARD_WEEKDAYS) return incomplete(true, null);
+    return incomplete(false, elapsed / total);
+  }
+  if (lastDate !== bucketKey(m.date, "Y")) return CLOSED_PACE;
+  const total = weekdaysInYear(m.year);
+  const elapsed = weekdaysBeforeInYear(m) + (isWeekday(m.year, m.month, m.day) ? dayFrac : 0);
+  if (elapsed >= total || total <= 0) return CLOSED_PACE;
+  if (elapsed < YEAR_GUARD_WEEKDAYS) return incomplete(true, null);
+  return incomplete(false, elapsed / total);
+}
+
+/** Применяет pace к последнему бару: поля isIncomplete/paceRvol/paceGuard и tier без штрафа low. */
+export function applyRvolPace(points: VolumeProPoint[], tf: ChartTimeframe, now: Date): VolumeProPoint[] {
+  if (points.length === 0) return points;
+  const pace = computeBarPace(tf, points[points.length - 1]!.date, now);
+  return points.map((p, i, arr) => {
+    if (i < arr.length - 1) return { ...p, isIncomplete: false, paceRvol: null, paceGuard: false };
+    if (!pace.isIncomplete) return { ...p, isIncomplete: false, paceRvol: null, paceGuard: false };
+    if (pace.paceGuard) {
+      const tier = p.rvol !== null && p.rvol >= RVOL_HIGH ? "high" : "normal";
+      return { ...p, isIncomplete: true, paceGuard: true, paceRvol: null, tier };
+    }
+    const fraction = Math.max(pace.elapsedFraction ?? 0, MIN_PACE_FRACTION);
+    const paceRvol = p.rvol !== null ? p.rvol / fraction : null;
+    const effective = Math.max(p.rvol ?? 0, paceRvol ?? 0);
+    const tier = effective >= RVOL_HIGH ? "high" : "normal";
+    return { ...p, isIncomplete: true, paceGuard: false, paceRvol, tier };
+  });
+}
+
+/** Эффективный RVOL для сигналов: raw → paceRvol → в guard только high, иначе null. */
+export function effectiveRvol(point: VolumeProPoint | null | undefined): number | null {
+  if (!point) return null;
+  if (!point.isIncomplete) return point.rvol ?? null;
+  if (point.paceRvol !== null && point.paceRvol !== undefined) return point.paceRvol;
+  if (point.paceGuard) return (point.rvol ?? 0) >= RVOL_HIGH ? (point.rvol ?? null) : null;
+  return point.rvol ?? null;
+}

@@ -54,3 +54,95 @@ describe("volume-rvol: display-only live-оверлей объёма", () => {
     expect(applyLiveVolumeOverride(weekly, { date: "2026-12-28", volume: 200, isUp: false }, "W")).toBe(weekly);
   });
 });
+
+import { computeBarPace, applyRvolPace, effectiveRvol } from "../volume-rvol";
+
+const but = (over: Partial<VolumeProPoint> = {}): VolumeProPoint => ({
+  date: "2026-12-23", volume: 100, base: 100, rvol: 1, tier: "normal", isUp: true, isCapped: false, ...over,
+});
+const paced = (tf: "D" | "W" | "M" | "Y", date: string, now: string, over: Partial<VolumeProPoint> = {}) =>
+  applyRvolPace([but({ date, ...over })], tf, new Date(now))[0]!;
+
+describe("volume-rvol: pace-нормализация D", () => {
+  it("10:15 MSK (guard): isIncomplete, paceGuard, paceRvol=null, tier normal даже при rvol 0.2", () => {
+    const p = paced("D", "2026-12-23", "2026-12-23T07:15:00Z", { rvol: 0.2, tier: "low" });
+    expect(p).toMatchObject({ isIncomplete: true, paceGuard: true, paceRvol: null, tier: "normal" });
+  });
+
+  it("10:30 MSK: 30/540 клампится к 1/6 → paceRvol = 0.25 / (1/6) = 1.5, tier normal", () => {
+    const p = paced("D", "2026-12-23", "2026-12-23T07:30:00Z", { rvol: 0.25 });
+    expect(p.paceRvol).toBeCloseTo(1.5, 4);
+    expect(p).toMatchObject({ isIncomplete: true, paceGuard: false, tier: "normal" });
+  });
+
+  it("14:30 MSK (half): 0.8→1.6 normal; 0.95→1.9 high; 0.2→0.4 normal (штраф low подавлен)", () => {
+    const now = "2026-12-23T11:30:00Z";
+    expect(paced("D", "2026-12-23", now, { rvol: 0.8 }).paceRvol).toBeCloseTo(1.6, 6);
+    expect(paced("D", "2026-12-23", now, { rvol: 0.8 }).tier).toBe("normal");
+    expect(paced("D", "2026-12-23", now, { rvol: 0.95 })).toMatchObject({ tier: "high" });
+    expect(paced("D", "2026-12-23", now, { rvol: 0.95 }).paceRvol).toBeCloseTo(1.9, 6);
+    const low = paced("D", "2026-12-23", now, { rvol: 0.2, tier: "low" });
+    expect(low.paceRvol).toBeCloseTo(0.4, 6);
+    expect(low.tier).toBe("normal");
+  });
+
+  it("19:05 MSK (после закрытия): закрыт, tier low сохраняется", () => {
+    const p = paced("D", "2026-12-23", "2026-12-23T16:05:00Z", { rvol: 0.4, tier: "low" });
+    expect(p).toMatchObject({ isIncomplete: false, paceRvol: null, paceGuard: false, tier: "low" });
+  });
+
+  it("вчерашний бар закрыт", () => {
+    const p = paced("D", "2026-12-22", "2026-12-23T08:00:00Z", { rvol: 0.4, tier: "low" });
+    expect(p).toMatchObject({ isIncomplete: false, tier: "low" });
+  });
+
+  it("новостной прорыв в guard (rvol 2.0): tier high", () => {
+    const p = paced("D", "2026-12-23", "2026-12-23T07:15:00Z", { rvol: 2.0 });
+    expect(p).toMatchObject({ isIncomplete: true, paceGuard: true, paceRvol: null, tier: "high" });
+  });
+});
+
+describe("volume-rvol: pace-нормализация W/M/Y", () => {
+  it("W Пн 12:00 MSK: elapsedDays≈0.222 < 0.5 → guard; tier normal", () => {
+    const pace = computeBarPace("W", "2026-12-21", new Date("2026-12-21T09:00:00Z"));
+    expect(pace).toMatchObject({ isIncomplete: true, paceGuard: true, elapsedFraction: null });
+    expect(paced("W", "2026-12-21", "2026-12-21T09:00:00Z", { rvol: 0.3, tier: "low" }).tier).toBe("normal");
+  });
+
+  it("W Ср 14:30 MSK: elapsedDays = 2.5/5 = 0.5 → paceRvol = 1.8, tier high", () => {
+    const p = paced("W", "2026-12-21", "2026-12-23T11:30:00Z", { rvol: 0.9 });
+    expect(p.paceRvol).toBeCloseTo(1.8, 6);
+    expect(p).toMatchObject({ isIncomplete: true, paceGuard: false, tier: "high" });
+  });
+
+  it("W Сб (2026-12-26): закрыт", () => {
+    const p = paced("W", "2026-12-21", "2026-12-26T10:00:00Z", { rvol: 1 });
+    expect(p).toMatchObject({ isIncomplete: false, paceRvol: null });
+  });
+
+  it("M 2026-12-14 14:30 MSK: 9.5 / 23 ≈ 0.413043 → paceRvol ≈ 1.2105", () => {
+    const p = paced("M", "2026-12-01", "2026-12-14T11:30:00Z", { rvol: 0.5 });
+    expect(p.isIncomplete).toBe(true);
+    expect(p.paceRvol).toBeCloseTo(0.5 / (9.5 / 23), 3);
+    expect(p.paceRvol).toBeCloseTo(1.2105, 3);
+  });
+
+  it("Y 2026-01-05 12:00 MSK → guard; 2026-07-01 14:30 MSK (129.5/261, rvol 0.9) → paceRvol ≈ 1.8139, high", () => {
+    const guard = computeBarPace("Y", "2026-01-01", new Date("2026-01-05T09:00:00Z"));
+    expect(guard).toMatchObject({ isIncomplete: true, paceGuard: true });
+    const p = paced("Y", "2026-01-01", "2026-07-01T11:30:00Z", { rvol: 0.9 });
+    expect(p.paceRvol).toBeCloseTo(0.9 / (129.5 / 261), 3);
+    expect(p.paceRvol).toBeCloseTo(1.8139, 3);
+    expect(p.tier).toBe("high");
+  });
+});
+
+describe("volume-rvol: effectiveRvol", () => {
+  it("закрытый → raw; paceRvol → pace; guard low → null; guard high → rvol", () => {
+    expect(effectiveRvol(but({ rvol: 0.4 }))).toBe(0.4);
+    expect(effectiveRvol(but({ isIncomplete: true, rvol: 0.5, paceRvol: 1.6 }))).toBe(1.6);
+    expect(effectiveRvol(but({ isIncomplete: true, rvol: 0.2, paceGuard: true }))).toBeNull();
+    expect(effectiveRvol(but({ isIncomplete: true, rvol: 2.0, paceGuard: true }))).toBe(2.0);
+    expect(effectiveRvol(undefined)).toBeNull();
+  });
+});

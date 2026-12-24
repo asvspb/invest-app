@@ -146,8 +146,15 @@ function volumeAxis(obv: ObvICalcResult | null, volume: VolumeProPoint[]): AxisS
   if (obv === null || obv.points.length === 0)
     return mkAxis("volume", "unavailable", "Нет данных об объёме", "Оценка строится по цене, тренду, RSI и ATR%");
   const point = obv.points.at(-1)!;
-  const rvol = volume.at(-1)?.rvol ?? null;
-  const rvolText = rvol !== null ? ` · RVOL ×${rvol.toFixed(1)}` : "";
+  const volPoint = volume.at(-1);
+  const rvol = volPoint?.rvol ?? null;
+  let rvolText = rvol !== null ? ` · RVOL ×${rvol.toFixed(1)}` : "";
+  if (rvol !== null && volPoint?.isIncomplete) {
+    if (volPoint.paceGuard) rvolText = ` · RVOL ×${rvol.toFixed(1)} (бар не закрыт)`;
+    else if (volPoint.paceRvol !== null && volPoint.paceRvol !== undefined) {
+      rvolText = ` · RVOL ×${rvol.toFixed(1)} (темп ~×${volPoint.paceRvol.toFixed(1)}, неполн.)`;
+    } else rvolText = ` · RVOL ×${rvol.toFixed(1)} (неполн.)`;
+  }
   const cappedText = point.isCapped ? " · Аномальный объём последнего бара сглажен фильтром ×3" : "";
   const z = point.flowZScore;
   const zText = `поток z = ${z === null ? "—" : z > 0 ? "+" : z < 0 ? "−" : ""}${z === null ? "" : Math.abs(z).toFixed(2)}σ${rvolText}${cappedText}`;

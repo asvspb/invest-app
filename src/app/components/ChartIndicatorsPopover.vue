@@ -68,6 +68,11 @@ const openGuide = ref<string | null>(null);
 const { settings: chartSettings, updateSection } = useChartSettings();
 const vp = computed<ChartVolumeProfileSettings>(() => chartSettings.value.volumeProfile ?? DEFAULT_CHART_VP);
 function patchVp(part: Partial<ChartVolumeProfileSettings>): void { updateSection("volumeProfile", part); }
+const volumeMode = computed(() => chartSettings.value.display?.volume.mode ?? "volume");
+function setVolumeMode(mode: "volume" | "rvol"): void {
+  const volume = chartSettings.value.display?.volume ?? { upColor: null, downColor: null, mode: "volume" };
+  updateSection("display", { volume: { ...volume, mode } });
+}
 
 function toggleGuide(id: string): void {
   openGuide.value = openGuide.value === id ? null : id;
@@ -169,6 +174,12 @@ const overlayOverloaded = computed(() => overlayLoad.value >= 2);
             Инвертировать Bull/Bear
           </label>
         </template>
+        <div v-if="row.flag === 'volume' && flags.volume" class="tv-popover-sub tv-vp-modes" role="group" aria-label="Вид объёма">
+          <button type="button" class="data-seg-btn" :class="{ 'data-seg-active': volumeMode === 'volume' }"
+            data-testid="volume-mode-volume" @click="setVolumeMode('volume')">Объём</button>
+          <button type="button" class="data-seg-btn" :class="{ 'data-seg-active': volumeMode === 'rvol' }"
+            data-testid="volume-mode-rvol" @click="setVolumeMode('rvol')">RVOL ×</button>
+        </div>
       </div>
     </div>
     <div class="tv-popover-axis">Профиль объёма</div>

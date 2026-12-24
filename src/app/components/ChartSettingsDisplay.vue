@@ -140,6 +140,13 @@ function onDash(set: (part: Record<string, unknown>) => void, event: Event): voi
           @input="onColor(setVolume, 'downColor', $event)">
         <button type="button" class="link-btn" @click="onAuto(setVolume, 'downColor')">{{ CHART_DISPLAY_UI_TEXT.COLOR_AUTO }}</button>
       </label>
+      <label class="chart-settings-row"><span>{{ CHART_DISPLAY_UI_TEXT.VOLUME_MODE_LABEL }}</span>
+        <select class="form-control form-select chart-settings-width" :value="settings.display?.volume.mode ?? 'volume'"
+          data-testid="volume-display-mode" @change="setVolume({ mode: ($event.target as HTMLSelectElement).value })">
+          <option value="volume">{{ CHART_DISPLAY_UI_TEXT.VOLUME_MODE_VOLUME }}</option>
+          <option value="rvol">{{ CHART_DISPLAY_UI_TEXT.VOLUME_MODE_RVOL }}</option>
+        </select>
+      </label>
     </div>
 
     <div class="chart-settings-tool">

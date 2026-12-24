@@ -68,6 +68,23 @@ export interface LegendArgs {
   pricePrecision?: 2 | 3;
 }
 
+/** Подпись объёма в легенде: V (×rvol), неполный бар с темпом/guard, CAP. */
+export function volumeLegendLabel(p: VolumeProPoint): string {
+  const cap = p.isCapped ? "CAP" : "";
+  if (p.isIncomplete === true) {
+    const parts: string[] = [];
+    if (p.rvol !== null) {
+      const arrow = p.paceRvol !== null && p.paceRvol !== undefined ? ` → ~×${p.paceRvol.toFixed(1)}` : "";
+      parts.push(`×${p.rvol.toFixed(1)}${arrow}`);
+    }
+    if (cap) parts.push(cap);
+    parts.push("неполн.");
+    return `V (${parts.join(", ")})`;
+  }
+  const inner = [p.rvol !== null ? `×${p.rvol.toFixed(1)}` : "", cap].filter(Boolean).join(" ");
+  return inner ? `V (${inner})` : "V";
+}
+
 export function buildLegendIndicators(args: LegendArgs): LegendIndicator[] {
   const index = args.index;
   if (index === null) return [];
@@ -77,9 +94,7 @@ export function buildLegendIndicators(args: LegendArgs): LegendIndicator[] {
   }));
   const volumePoint = args.volume[index];
   if (args.showVolume && volumePoint) {
-    const parts = [volumePoint.rvol !== null ? `×${volumePoint.rvol.toFixed(1)}` : "", volumePoint.isCapped ? "CAP" : ""].filter(Boolean);
-    const suffix = parts.length > 0 ? ` (${parts.join(" ")})` : "";
-    list.push({ label: `V${suffix}`, value: volumePoint.volume, color: lowerColor("rs") });
+    list.push({ label: volumeLegendLabel(volumePoint), value: volumePoint.volume, color: lowerColor("rs") });
   }
   const rvPoint = args.showRvwap ? args.rvwap?.[index] : undefined;
   if (args.showRvwap && args.rvwap) {
