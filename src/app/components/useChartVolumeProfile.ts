@@ -6,7 +6,7 @@
  */
 
 import { onUnmounted, ref, shallowRef, watch, type Ref, type ShallowRef } from "vue";
-import type { ChartVolumeProfileSettings } from "@shared/chart-settings-vp";
+import type { ChartVolumeProfileSettings, VpFixedRange } from "@shared/chart-settings-vp";
 import { DEFAULT_CHART_VP } from "@shared/chart-settings-vp";
 import type { VpCandle } from "@shared/volume-profile-types";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
@@ -32,6 +32,8 @@ export interface UseChartVolumeProfileInput {
   settings: Ref<ChartVolumeProfileSettings>;
   /** Даты промежуточных кликов FRVP-пикера (подсвечиваются линиями). */
   pickerDates?: Ref<string[]>;
+  /** Автофиксация видимого диапазона при переключении на FRVP без диапазона. */
+  onFixedRange?: (range: VpFixedRange) => void;
 }
 
 export interface UseChartVolumeProfileResult {
@@ -102,19 +104,27 @@ export function useChartVolumeProfile(input: UseChartVolumeProfileInput): UseCha
     const n = all.length;
     const startIdx = range ? Math.max(0, Math.floor(range.from)) : 0;
     const endIdx = range ? Math.min(n - 1, Math.ceil(range.to)) : n - 1;
-    const key = memoKey(current, startIdx, endIdx, force);
+    const visible = startIdx <= endIdx ? all.slice(startIdx, endIdx + 1) : [];
+    let effective = current;
+    if (current.mode === "frvp" && !current.fixedRange && visible.length > 0 && input.onFixedRange) {
+      const from = visible[0]!.date;
+      const to = visible[visible.length - 1]!.date;
+      const auto: VpFixedRange = from <= to ? { fromDate: from, toDate: to } : { fromDate: to, toDate: from };
+      effective = { ...current, fixedRange: auto };
+      input.onFixedRange(auto);
+    }
+    const key = memoKey(effective, startIdx, endIdx, force);
     if (key === lastKey) return;
     lastKey = key;
     const daily = dailyTicker === input.ticker.value ? dailyRef.value : [];
-    const visible = startIdx <= endIdx ? all.slice(startIdx, endIdx + 1) : [];
-    const built = current.mode === "vpvr"
-      ? buildVpvrLayout(visible, daily, input.tf.value, current)
-      : current.mode === "frvp"
-        ? buildFrvpLayout(all, daily, input.tf.value, current, pickerDates())
-        : buildSvpLayout(visible, daily, input.tf.value, current);
+    const built = effective.mode === "vpvr"
+      ? buildVpvrLayout(visible, daily, input.tf.value, effective)
+      : effective.mode === "frvp"
+        ? buildFrvpLayout(all, daily, input.tf.value, effective, pickerDates())
+        : buildSvpLayout(visible, daily, input.tf.value, effective);
     const nextLayout: VpLayout = { segments: built.segments, pickerDates: pickerDates() };
-    applyState(current, nextLayout);
-    legend.value = vpLegendOf(nextLayout, current.mode);
+    applyState(effective, nextLayout);
+    legend.value = vpLegendOf(nextLayout, effective.mode);
   }
 
   function runScheduled(): void {

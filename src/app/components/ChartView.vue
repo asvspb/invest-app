@@ -30,7 +30,7 @@ import { resolveChartCandleColors } from "./chart-theme";
 import { getRvwapWindowForTf } from "@shared/chart-rvwap";
 import { MACRO_PANE_SPECS } from "@shared/macro-hist-specs";
 import { isSyntheticTicker } from "@shared/synthetic-series";
-import { DEFAULT_CHART_VP, type ChartVolumeProfileSettings } from "@shared/chart-settings-vp";
+import { CHART_VP_UI_TEXT, DEFAULT_CHART_VP, type ChartVolumeProfileSettings } from "@shared/chart-settings-vp";
 import { useChartVolumeProfile } from "./useChartVolumeProfile";
 import { useChartVpPicker } from "./useChartVpPicker"; import { VP_EVENTS } from "./chart-vp-events";
 const { ticker, loadedTicker, tf, setTf, provider, candles, loading, error, rsError, source, cached, stale, revalidating, lagDays, seriesKind, unit, splitAdjustments, synthetic, refresh, rsPoints, benchCandles, ensureBenchmark } = useChartData();
@@ -64,12 +64,12 @@ useChartVerticalPan({ api, el: chartEl, tool });
 // TD-центр настроек: свечи/MA живут в settings (В1), рендер — resolveChartCandleColors.
 const { settings: chartSettings, updateSection } = useChartSettings();
 const vpSettings = computed<ChartVolumeProfileSettings>(() => chartSettings.value.volumeProfile ?? DEFAULT_CHART_VP);
-const { picking: vpPicking, pendingDates: vpPendingDates } = useChartVpPicker({
-  api, el: chartEl, candles,
-  commit: (fixedRange) => updateSection("volumeProfile", { fixedRange, mode: "frvp", enabled: true }),
-});
+const commitVpRange = (fixedRange: { fromDate: string; toDate: string }): void =>
+  updateSection("volumeProfile", { fixedRange, mode: "frvp", enabled: true });
+const { picking: vpPicking, pendingDates: vpPendingDates } = useChartVpPicker({ api, el: chartEl, candles, commit: commitVpRange });
 const { primitive: vpPrimitive, legend: vpLegend, onLiveTick: onVpLiveTick, refreshTheme: refreshVpTheme } =
-  useChartVolumeProfile({ api, candles, tf, ticker: loadedTicker, settings: vpSettings, pickerDates: vpPendingDates });
+  useChartVolumeProfile({ api, candles, tf, ticker: loadedTicker, settings: vpSettings, pickerDates: vpPendingDates, onFixedRange: commitVpRange });
+const vpNote = computed(() => (vpPicking.value ? CHART_VP_UI_TEXT.FIXED_PICK_ACTIVE : vpLegend.value.text));
 const styleEpoch = ref(0);
 watch(() => chartSettings.value.display, () => { styleEpoch.value += 1; }, { deep: true });
 const candleStyle = computed<CandleStyle>(() => resolveChartCandleColors(chartSettings.value));
@@ -256,7 +256,7 @@ watch(chartInput, (input) => {
           :indicators="legendIndicators" :series-kind="seriesKind" :unit="unit"
           :stale="stale" :revalidating="revalidating" :last-trade-date="lastBarDate"
           :split-adjustments="splitAdjustments" :synthetic="synthetic"
-          :vp-note="vpLegend.text"
+          :vp-note="vpNote"
           @open-settings="openSettings(null)" />
         <div ref="chartEl" class="tv-canvas" :class="{ 'vp-picking': vpPicking }" @dblclick="onCanvasDoubleClick"></div>
         <div v-if="!loading && candles.length === 0" class="tv-empty-state">
