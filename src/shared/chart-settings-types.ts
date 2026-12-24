@@ -3,6 +3,8 @@
  * Чистые данные без DOM; санитайзеры/миграции — chart-settings-migrate.ts.
  */
 
+import { DEFAULT_CHART_VP } from "./chart-settings-vp";
+
 export interface ChartCandlesSettings {
   upColor: string | null;
   downColor: string | null;
@@ -54,6 +56,8 @@ export interface ChartSettings {
   version: 1;
   /** Секция Этапа 3 (опциональна в старых v1 — merge с DEFAULT_CHART_DISPLAY). */
   display?: import("./chart-settings-display").ChartDisplaySettings;
+  /** Volume Profile (VPVR/FRVP/SVP): опциональна в старых v1 — merge с DEFAULT_CHART_VP. */
+  volumeProfile?: import("./chart-settings-vp").ChartVolumeProfileSettings;
   candles: ChartCandlesSettings;
   ma: ChartMaSettings;
   indicators: ChartIndicatorsSettings;
@@ -121,6 +125,7 @@ export const DEFAULT_CHART_SETTINGS: ChartSettings = {
     obv: { volCapPeriod: 20, volCapMult: 3, window: 100, maLen: 20, bbMult: 2 },
   },
   backtest: { cashYieldPct: 0 },
+  volumeProfile: { ...DEFAULT_CHART_VP },
 };
 
 export const DRAWING_TOOL_LABELS_RU: Record<keyof ChartDrawingsSettings, string> = {
