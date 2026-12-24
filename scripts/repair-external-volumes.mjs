@@ -10,7 +10,8 @@ import Database from "better-sqlite3";
 
 const TICKERS = {
   xauusd: { volume: true }, xagusd: { volume: true }, xptusd: { volume: true }, "hg.f": { volume: true },
-  "cb.f": { volume: true }, "cl.f": { volume: true }, "dx.f": { volume: false }, "btc.v": { volume: true },
+  "cb.f": { volume: true }, "cl.f": { volume: true }, "dx.f": { volume: false },
+  "btc.v": { volume: true, allowSunday: true }, // крипта торгуется 24/7 — воскресные бары норма
 };
 const BACKUP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -66,7 +67,7 @@ function verdictOf(ticker, st) {
   const volumeExpected = TICKERS[ticker].volume;
   if (st.rows.length > 1) return "MIXED_SOURCES";
   if (volumeExpected && st.allMissing > 0) return "MISSING_VOLUME";
-  if (st.sundayBars > 0) return "SUNDAY_BARS";
+  if (st.sundayBars > 0 && TICKERS[ticker].allowSunday !== true) return "SUNDAY_BARS";
   return volumeExpected ? "OK" : "OK (index)";
 }
 
@@ -85,13 +86,19 @@ function dryRun(db) {
 }
 
 function freshBackupExists(cwd) {
-  // Дефолт совпадает с scripts/backup-db.mjs: BACKUP_DIR=backups (от корня проекта).
-  const dir = process.env.BACKUP_DIR ? path.resolve(cwd, process.env.BACKUP_DIR) : path.join(cwd, "backups");
-  if (!fs.existsSync(dir)) return false;
+  // Совместимость: BACKUP_DIR (как scripts/backup-db.mjs), backups/ и старый data/backups/.
+  const dirs = [
+    process.env.BACKUP_DIR ? path.resolve(cwd, process.env.BACKUP_DIR) : null,
+    path.join(cwd, "backups"),
+    path.join(cwd, "data", "backups"),
+  ].filter(Boolean);
   const now = Date.now();
-  return fs.readdirSync(dir).some((name) => {
-    if (!/^invest-.*\.db$/.test(name)) return false;
-    try { return now - fs.statSync(path.join(dir, name)).mtimeMs <= BACKUP_MAX_AGE_MS; } catch { return false; }
+  return dirs.some((dir) => {
+    if (!fs.existsSync(dir)) return false;
+    return fs.readdirSync(dir).some((name) => {
+      if (!/^invest-.*\.db$/.test(name)) return false;
+      try { return now - fs.statSync(path.join(dir, name)).mtimeMs <= BACKUP_MAX_AGE_MS; } catch { return false; }
+    });
   });
 }
 

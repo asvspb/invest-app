@@ -10,10 +10,10 @@ const SCRIPT = path.resolve(process.cwd(), "scripts/repair-external-volumes.mjs"
 let dir = "";
 let dbPath = "";
 
-function run(args: string[], env: Record<string, string> = {}): { ok: boolean; out: string } {
+function run(args: string[], env: Record<string, string> = {}, cwd = process.cwd()): { ok: boolean; out: string } {
   try {
     const out = execFileSync(process.execPath, [SCRIPT, ...args], {
-      encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env },
+      encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env }, cwd,
     });
     return { ok: true, out };
   } catch (error) {
@@ -69,9 +69,18 @@ describe("repair-external-volumes.mjs", () => {
     db.close();
   });
 
+  it("S7e: свежий invest-*.db в BACKUP_DIR разрешает --apply без --skip-backup-check", () => {
+    const backups = path.join(dir, "backups-ok");
+    fs.mkdirSync(backups, { recursive: true });
+    fs.writeFileSync(path.join(backups, "invest-2026-12-24T18-00-00.db"), "backup");
+    const res = run(["--db", dbPath, "--apply", "--confirm-apply", "--ticker", "xauusd"], { BACKUP_DIR: backups }, dir);
+    expect(res.ok).toBe(true);
+    expect(res.out).toMatch(/removed chart_candles_daily=2/);
+  });
+
   it("S7d: --apply без бэкапа (без --skip-backup-check) отклоняется", () => {
     const res = run(["--db", dbPath, "--apply", "--confirm-apply", "--ticker", "xauusd"],
-      { BACKUP_DIR: path.join(dir, "empty-backups") });
+      { BACKUP_DIR: path.join(dir, "empty-backups") }, dir);
     expect(res.ok).toBe(false);
     expect(res.out).toMatch(/fresh backup/i);
   });

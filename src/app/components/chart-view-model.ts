@@ -93,12 +93,12 @@ export function buildLegendIndicators(args: LegendArgs): LegendIndicator[] {
   const list: LegendIndicator[] = args.overlays.map((item) => ({
     label: item.label, value: item.points[index]?.value ?? null, color: item.color, precision: p,
   }));
-  const missingStats = volumeMissingStats(args.volume);
-  const hasSeriesGaps = missingStats.missing > 0 && missingStats.ratio >= VOLUME_MISSING_WARN_RATIO;
-  const gapsHint = `Нет данных об объёме на ${missingStats.missing} из ${missingStats.total} баров`
-    + ` (${Math.round(missingStats.ratio * 100)}%) — RVOL и VP могут быть неполными.`;
   const volumePoint = args.volume[index];
   if (args.showVolume && volumePoint) {
+    const missingStats = volumeMissingStats(args.volume);
+    const hasSeriesGaps = missingStats.missing > 0 && missingStats.ratio >= VOLUME_MISSING_WARN_RATIO;
+    const gapsHint = `Нет данных об объёме на ${missingStats.missing} из ${missingStats.total} баров`
+      + ` (${Math.round(missingStats.ratio * 100)}%) — RVOL и VP могут быть неполными.`;
     if (volumePoint.hasVolume === false) {
       list.push({
         label: hasSeriesGaps ? "V (н/д · пропуски)" : "V (н/д)", value: null, color: lowerColor("rs"),
