@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   computeSessionProfiles, computeVolumeProfile, getSessionKey, sliceCandlesByDateRange,
-  splitSessionRanges, vpBucketEndDate,
+  splitSessionRanges, triCdf, vpBucketEndDate,
 } from "../volume-profile";
 import type { VpCandle, VpConfig } from "../volume-profile-types";
 
@@ -67,6 +67,26 @@ describe("volume-profile: Triangular CDF к typical price", () => {
     const vols = result.bins.map((b) => b.totalVol);
     [50, 150, 100].forEach((expected, i) => expect(vols[i]).toBeCloseTo(expected, 9));
     expect(result.poc).toBe(115);
+  });
+});
+
+describe("volume-profile: triCdf вырожденный край (мода ≈ low/high)", () => {
+  it("мода у lower edge: CDF внутри (low, mode] → 0, а не 1", () => {
+    const low = 100, high = 140, mode = low + 1e-13;
+    const p = low + 5e-14; // low < p <= mode
+    expect(triCdf(p, low, high, mode)).toBe(0);
+    expect(triCdf(low, low, high, mode)).toBe(0);
+  });
+
+  it("мода у upper edge: CDF внутри (mode, high) → 1, а не 0", () => {
+    const low = 100, high = 140, mode = high - 1e-13;
+    const p = high - 5e-14; // mode < p < high
+    expect(triCdf(p, low, high, mode)).toBe(1);
+    expect(triCdf(high, low, high, mode)).toBe(1);
+  });
+
+  it("обычная симметричная мода: середина = 0.5", () => {
+    expect(triCdf(120, 100, 140, 120)).toBeCloseTo(0.5, 12);
   });
 });
 

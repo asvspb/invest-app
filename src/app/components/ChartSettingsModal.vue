@@ -23,8 +23,11 @@ function flash(text: string): void {
   statusTimer = setTimeout(() => { status.value = ""; }, 2500);
 }
 
+const RESET_SECTION: Record<string, Parameters<typeof resetSection>[0]> = {
+  candles: "candles", drawings: "drawings", analysis: "signals", display: "display", volumeProfile: "volumeProfile",
+};
 function onResetSection(): void {
-  const section = (props.section ?? "candles") as Parameters<typeof resetSection>[0];
+  const section = RESET_SECTION[active.value] ?? "candles";
   resetSection(section);
   flash(CHART_SETTINGS_UI_TEXT.RESET_SECTION);
 }

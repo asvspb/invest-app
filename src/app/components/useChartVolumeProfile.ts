@@ -14,7 +14,8 @@ import type { Candle } from "@shared/indicators";
 import type { LiveQuote } from "@shared/quote-merge";
 import { VolumeProfilePrimitive } from "./chart-vp-primitive";
 import { domThemeNow, resolveVolumeProfileColors } from "./chart-theme";
-import { getVpDaily, loadVpDaily } from "./chart-vp-daily";
+import { FETCH_TIMEOUT_MS } from "./chart-fetch";
+import { applyLiveDailyQuote, getVpDaily, loadVpDaily } from "./chart-vp-daily";
 import {
   EMPTY_VP_LAYOUT, buildFrvpLayout, buildSvpLayout, buildVpvrLayout, liveTickAffectsVp,
   vpLegendOf, type VpLayout, type VpLegendInfo,
@@ -56,6 +57,7 @@ export function useChartVolumeProfile(input: UseChartVolumeProfileInput): UseCha
   let timerId: ReturnType<typeof setTimeout> | null = null;
   let boundChart: ChartRenderApi["chart"] | null = null;
   let dailyCtl: AbortController | null = null;
+  let liveQuote: LiveQuote | null = null;
 
   const settings = (): ChartVolumeProfileSettings => input.settings.value ?? DEFAULT_CHART_VP;
   const pickerDates = (): string[] => input.pickerDates?.value ?? [];
@@ -116,7 +118,8 @@ export function useChartVolumeProfile(input: UseChartVolumeProfileInput): UseCha
     const key = memoKey(effective, startIdx, endIdx, force);
     if (key === lastKey) return;
     lastKey = key;
-    const daily = dailyTicker === input.ticker.value ? dailyRef.value : [];
+    const dailyBase = dailyTicker === input.ticker.value ? dailyRef.value : [];
+    const daily = liveQuote && dailyBase.length > 0 ? applyLiveDailyQuote(dailyBase, liveQuote) : dailyBase;
     const built = effective.mode === "vpvr"
       ? buildVpvrLayout(visible, daily, input.tf.value, effective)
       : effective.mode === "frvp"
@@ -156,9 +159,14 @@ export function useChartVolumeProfile(input: UseChartVolumeProfileInput): UseCha
     if (cached && cached.length > 0) { dailyRef.value = cached; dailyTicker = ticker; schedule(); return; }
     const ctl = new AbortController();
     dailyCtl = ctl;
-    const rows = await loadVpDaily(ticker, ctl.signal);
-    if (ctl.signal.aborted || ticker !== input.ticker.value) return;
-    if (rows.length > 0) { dailyRef.value = rows; dailyTicker = ticker; schedule(); }
+    const timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
+    try {
+      const rows = await loadVpDaily(ticker, ctl.signal);
+      if (ctl.signal.aborted || ticker !== input.ticker.value) return;
+      if (rows.length > 0) { dailyRef.value = rows; dailyTicker = ticker; schedule(); }
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   function refreshTheme(): void {
@@ -176,14 +184,17 @@ export function useChartVolumeProfile(input: UseChartVolumeProfileInput): UseCha
       visibleIncludesLast = !range || range.to >= n - 1;
     }
     if (!liveTickAffectsVp(layout, settings().mode, settings(), quote.date, visibleIncludesLast)) return;
+    liveQuote = quote;
     liveVersion += 1;
     schedule();
   }
 
   watch(input.api, (val) => { bindChart(val?.chart ?? null); schedule(); }, { immediate: true });
-  watch(input.candles, schedule);
-  watch(input.tf, () => { schedule(); void ensureDaily(input.ticker.value); });
-  watch(input.ticker, () => { dailyRef.value = []; dailyTicker = ""; schedule(); void ensureDaily(input.ticker.value); }, { immediate: true });
+  watch(input.candles, () => { liveQuote = null; schedule(); });
+  watch(input.tf, () => { liveQuote = null; schedule(); void ensureDaily(input.ticker.value); });
+  watch(input.ticker, () => {
+    dailyRef.value = []; dailyTicker = ""; liveQuote = null; schedule(); void ensureDaily(input.ticker.value);
+  }, { immediate: true });
   watch(input.settings, schedule, { deep: true });
   watch(() => settings().enabled, () => { void ensureDaily(input.ticker.value); });
   watch(pickerDates, schedule);

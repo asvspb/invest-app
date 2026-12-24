@@ -28,13 +28,11 @@ const MODES: Array<{ value: VpMode; label: string }> = [
   { value: "frvp", label: T.MODE_FRVP },
   { value: "svp", label: T.MODE_SVP },
 ];
+// Дневные бары: внутридневные смены (day/moex_main/moex_evening) — задел v2, в UI не показываем.
 const SESSION_PERIODS: Array<{ value: VpSessionPeriod; label: string }> = [
   { value: "month", label: T.SESSION_MONTH },
   { value: "quarter", label: T.SESSION_QUARTER },
   { value: "year", label: T.SESSION_YEAR },
-  { value: "day", label: T.SESSION_DAY },
-  { value: "moex_main", label: T.SESSION_MOEX_MAIN },
-  { value: "moex_evening", label: T.SESSION_MOEX_EVENING },
 ];
 const TIMEZONES: Array<{ value: VpTimezone; label: string }> = [
   { value: "Europe/Moscow", label: "Europe/Moscow (MSK)" },

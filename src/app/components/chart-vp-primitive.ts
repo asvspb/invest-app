@@ -7,12 +7,12 @@
 
 import type {
   IPrimitivePaneRenderer, IPrimitivePaneView, ISeriesPrimitive,
-  ISeriesPrimitiveAxisView, PrimitivePaneViewZOrder, SeriesAttachedParameter, Time,
+  ISeriesPrimitiveAxisView, Logical, PrimitivePaneViewZOrder, SeriesAttachedParameter, Time,
 } from "lightweight-charts";
 import type { ChartVolumeProfileSettings } from "@shared/chart-settings-vp";
 import type { VolumeProfileColors } from "./chart-theme";
 import type { VpLayout, VpLayoutSegment } from "./chart-vp-layout";
-import { drawVolumeProfile, type VpDrawSegment } from "./chart-vp-render";
+import { contrastTextColor, drawVolumeProfile, type VpDrawSegment } from "./chart-vp-render";
 
 const DEFAULT_BAR_SPACING = 6;
 
@@ -24,16 +24,25 @@ export interface VpPrimitiveState {
 
 type RenderTarget = Parameters<IPrimitivePaneRenderer["draw"]>[0];
 
+function dateToX(param: SeriesAttachedParameter<Time>, date: string): number | null {
+  const scale = param.chart.timeScale();
+  const direct = scale.timeToCoordinate(date as Time);
+  if (direct !== null) return direct as unknown as number;
+  // Вне видимого окна timeToCoordinate отдаёт null — берём целочисленный индекс бара.
+  const idx = scale.timeToIndex(date as Time, true);
+  if (idx === null) return null;
+  const coord = scale.logicalToCoordinate(idx as unknown as Logical);
+  return coord === null ? null : coord as unknown as number;
+}
+
 function segmentCoords(param: SeriesAttachedParameter<Time>, seg: VpLayoutSegment): { x0: number; x1: number } | null {
   if (!seg.fromDate || !seg.toDate) return null;
   const scale = param.chart.timeScale();
-  const a = scale.timeToCoordinate(seg.fromDate as Time);
-  const b = scale.timeToCoordinate(seg.toDate as Time);
+  const a = dateToX(param, seg.fromDate);
+  const b = dateToX(param, seg.toDate);
   if (a === null || b === null) return null;
   const spacing = scale.options().barSpacing || DEFAULT_BAR_SPACING;
-  const x0 = Math.min(a, b);
-  const x1 = Math.max(a, b) + spacing;
-  return { x0, x1 };
+  return { x0: Math.min(a, b), x1: Math.max(a, b) + spacing };
 }
 
 class VpRenderer implements IPrimitivePaneRenderer {
@@ -54,11 +63,13 @@ class VpRenderer implements IPrimitivePaneRenderer {
         const isRight = settings.placement === "right";
         segments.push({ profile, x0: isRight ? mediaSize.width - width : 0, x1: isRight ? mediaSize.width : width, align: isRight ? "right" : "left" });
       } else {
-        const align: "left" | "right" = settings.mode === "frvp" ? "right" : "left";
+        const isFrvp = settings.mode === "frvp";
+        const align: "left" | "right" = isFrvp && settings.placement !== "left" ? "right" : "left";
         for (const seg of layout.segments) {
           const coords = segmentCoords(param, seg);
           if (!coords || seg.profile.status !== "ok") continue;
-          segments.push({ profile: seg.profile, x0: coords.x0, x1: coords.x1, align });
+          if (coords.x1 < 0 || coords.x0 > mediaSize.width) continue;
+          segments.push({ profile: seg.profile, x0: coords.x0, x1: coords.x1, align, frame: isFrvp });
         }
       }
       const pickerX: number[] = [];
@@ -106,7 +117,7 @@ class VpAxisView implements ISeriesPrimitiveAxisView {
   }
 
   text(): string { return this.label; }
-  textColor(): string { return this.color; }
+  textColor(): string { return contrastTextColor(this.color); }
   backColor(): string { return this.color; }
   visible(): boolean {
     const y = this.coordinate();

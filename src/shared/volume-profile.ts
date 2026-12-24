@@ -95,17 +95,17 @@ function upFraction(bar: NormalizedBar, prevClose: number | undefined, mode: VpC
 }
 
 /** Интегральная функция треугольного распределения на [L, H] с модой m. */
-function triCdf(p: number, low: number, high: number, mode: number): number {
+export function triCdf(p: number, low: number, high: number, mode: number): number {
   if (p <= low) return 0;
   if (p >= high) return 1;
   const width = high - low;
   if (p <= mode) {
     const left = mode - low;
-    if (left <= PRICE_EPS) return 1;
+    if (left <= PRICE_EPS) return 0;
     return ((p - low) * (p - low)) / (width * left);
   }
   const right = high - mode;
-  if (right <= PRICE_EPS) return 0;
+  if (right <= PRICE_EPS) return 1;
   return 1 - ((high - p) * (high - p)) / (width * right);
 }
 

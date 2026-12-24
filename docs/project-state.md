@@ -16,7 +16,7 @@
 | CSS-файлы | 30 |
 | Таблицы SQLite | 17 |
 | API-маршруты | 57 |
-| Тест-файлы | 173 (shared 111, server 44, app 17, other 1) |
+| Тест-файлы | 174 (shared 111, server 44, app 18, other 1) |
 
 ## Вкладки
 

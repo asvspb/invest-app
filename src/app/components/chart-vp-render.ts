@@ -21,6 +21,8 @@ export interface VpDrawSegment {
   x1: number;
   /** К какой границе прижаты бары. */
   align: "left" | "right";
+  /** FRVP: фоновая подложка 0.04 и вертикальные границы диапазона. */
+  frame?: boolean;
 }
 
 export interface VpDrawOptions {
@@ -34,6 +36,18 @@ export interface VpDrawOptions {
 }
 
 type Ctx = CanvasRenderingContext2D;
+
+/** Контрастный цвет текста метки оси для фона-плашки (hex #rrggbb). */
+export function contrastTextColor(backgroundColor: string): string {
+  const clean = backgroundColor.replace("#", "");
+  if (!/^[0-9a-f]{6}$/i.test(clean)) return "#ffffff";
+  const channel = (offset: number): number => {
+    const v = Number.parseInt(clean.slice(offset, offset + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const lum = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+  return lum > 0.35 ? "#0f172a" : "#ffffff";
+}
 
 function fillBar(ctx: Ctx, anchorX: number, dir: -1 | 1, len: number, y: number, h: number, color: string, alpha: number): void {
   if (len <= 0.5) return;
@@ -65,6 +79,8 @@ function drawBins(ctx: Ctx, profile: VpResult, seg: VpDrawSegment, opts: VpDrawO
       if (yc === null) continue;
       y = yc - MIN_FLAT_BAR_PX / 2;
       h = MIN_FLAT_BAR_PX;
+    } else if (h >= 3) {
+      h -= 1; // 1 px зазор между корзинами
     } else {
       h = Math.max(1, h);
     }
@@ -100,6 +116,9 @@ function drawLines(ctx: Ctx, seg: VpDrawSegment, opts: VpDrawOptions): void {
   const left = Math.min(seg.x0, seg.x1);
   const labelX = seg.align === "right" ? left + 3 : Math.max(seg.x0, seg.x1) - 3;
   const labelAlign: CanvasTextAlign = seg.align === "right" ? "left" : "right";
+  const safeLabel = (text: string, x: number, y: number, color: string, align: CanvasTextAlign): void => {
+    if (y >= 12 && y <= opts.height - 6) labelText(ctx, text, x, y, color, align);
+  };
   if (settings.showPoc && profile.poc !== null) {
     const y = priceToY(profile.poc);
     if (y !== null) {
@@ -109,7 +128,7 @@ function drawLines(ctx: Ctx, seg: VpDrawSegment, opts: VpDrawOptions): void {
       ctx.moveTo(left, y);
       ctx.lineTo(Math.max(seg.x0, seg.x1), y);
       ctx.stroke();
-      labelText(ctx, "POC", labelX, y - 7, colors.poc, labelAlign);
+      safeLabel("POC", labelX, y - 7, colors.poc, labelAlign);
     }
   }
   if (!settings.showValueAreaLines) return;
@@ -123,7 +142,7 @@ function drawLines(ctx: Ctx, seg: VpDrawSegment, opts: VpDrawOptions): void {
       ctx.moveTo(left, y);
       ctx.lineTo(Math.max(seg.x0, seg.x1), y);
       ctx.stroke();
-      labelText(ctx, "VAH", labelX, y - 7, colors.va, labelAlign);
+      safeLabel("VAH", labelX, y - 7, colors.va, labelAlign);
     }
   }
   if (profile.val !== null) {
@@ -133,14 +152,28 @@ function drawLines(ctx: Ctx, seg: VpDrawSegment, opts: VpDrawOptions): void {
       ctx.moveTo(left, y);
       ctx.lineTo(Math.max(seg.x0, seg.x1), y);
       ctx.stroke();
-      labelText(ctx, "VAL", labelX, y - 7, colors.va, labelAlign);
+      safeLabel("VAL", labelX, y - 7, colors.va, labelAlign);
     }
   }
   ctx.setLineDash([]);
 }
 
+function drawFrame(ctx: Ctx, seg: VpDrawSegment, opts: VpDrawOptions): void {
+  const x = Math.min(seg.x0, seg.x1);
+  const w = Math.abs(seg.x1 - seg.x0);
+  ctx.fillStyle = hexToRgba(opts.colors.va, 0.04);
+  ctx.fillRect(x, 0, w, opts.height);
+  ctx.strokeStyle = hexToRgba(opts.colors.va, 0.35);
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x, 0); ctx.lineTo(x, opts.height);
+  ctx.moveTo(x + w, 0); ctx.lineTo(x + w, opts.height);
+  ctx.stroke();
+}
+
 function drawSegment(ctx: Ctx, seg: VpDrawSegment, opts: VpDrawOptions): void {
   if (seg.profile.status !== "ok" || seg.x1 <= seg.x0) return;
+  if (seg.frame) drawFrame(ctx, seg, opts);
   const narrow = seg.x1 - seg.x0 < NARROW_SEGMENT_PX;
   if (narrow) {
     // Узкая сессия SVP: без «каши» — только ступенька POC.
