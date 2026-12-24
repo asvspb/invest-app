@@ -22,6 +22,10 @@ const MIN_DAYS = 30;
 const MAX_DAYS = 15000;
 const MS_PER_DAY = 86_400_000;
 
+function wantsRefresh(value: unknown): boolean {
+  return value === "true" || value === "1";
+}
+
 function isTimeframe(value: unknown): value is ChartTimeframe {
   return typeof value === "string" && (CHART_TIMEFRAMES as readonly string[]).includes(value);
 }
@@ -86,7 +90,7 @@ export function registerChartRoutes(app: Express, db?: Database.Database): void 
 
     const provider = typeof req.query.provider === "string" ? req.query.provider : undefined;
     try {
-      const refresh = req.query.refresh === "true";
+      const refresh = wantsRefresh(req.query.refresh);
       const series = isSyntheticTicker(ticker)
         ? await loadSyntheticChartSeries(database, ticker, { refresh })
         : await loadChartSeries(database, ticker, { refresh, provider });
@@ -139,7 +143,7 @@ export function registerChartRoutes(app: Express, db?: Database.Database): void 
       return;
     }
     try {
-      const data = await loadDividends(db ?? getDb(), ticker, { refresh: req.query.refresh === "true" });
+      const data = await loadDividends(db ?? getDb(), ticker, { refresh: wantsRefresh(req.query.refresh) });
       res.json(data);
     } catch (err) {
       console.error(`Dividends ${ticker} failed:`, (err as Error).message);
@@ -155,7 +159,7 @@ export function registerChartRoutes(app: Express, db?: Database.Database): void 
       return;
     }
     try {
-      const data = await loadRuonia(db ?? getDb(), { from: rawFrom, refresh: req.query.refresh === "true" });
+      const data = await loadRuonia(db ?? getDb(), { from: rawFrom, refresh: wantsRefresh(req.query.refresh) });
       res.json(data);
     } catch (err) {
       console.error("RUONIA failed:", (err as Error).message);

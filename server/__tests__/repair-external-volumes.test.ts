@@ -61,7 +61,7 @@ describe("repair-external-volumes.mjs", () => {
     const res = run(["--db", dbPath, "--apply", "--confirm-apply", "--ticker", "xauusd", "--skip-backup-check", "--skip-preflight"]);
     expect(res.ok).toBe(true);
     expect(res.out).toMatch(/removed chart_candles_daily=2 chart_feed_meta=1/);
-    expect(res.out).toMatch(/\/api\/chart\?ticker=xauusd&tf=D&refresh=1/);
+    expect(res.out).toMatch(/\/api\/chart\?ticker=xauusd&tf=D&refresh=true/);
     const db = new Database(dbPath, { readonly: true });
     expect((db.prepare("SELECT COUNT(*) n FROM chart_candles_daily WHERE ticker='xauusd'").get() as { n: number }).n).toBe(0);
     expect((db.prepare("SELECT COUNT(*) n FROM chart_feed_meta WHERE ticker='xauusd'").get() as { n: number }).n).toBe(0);

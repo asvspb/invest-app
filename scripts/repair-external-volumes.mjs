@@ -174,7 +174,7 @@ async function applyCleanup(dbPath, ticker, args, cwd, probeUrl) {
     });
     const removed = write();
     console.log(`[repair] ${ticker}: removed chart_candles_daily=${removed.candles} chart_feed_meta=${removed.meta}`);
-    console.log(`[repair] refill: curl -s "http://localhost:7777/api/chart?ticker=${ticker}&tf=D&refresh=1" | head -c 300`);
+    console.log(`[repair] refill: curl -s "http://localhost:7777/api/chart?ticker=${ticker}&tf=D&refresh=true" | head -c 300`);
     const backup = latestBackupFile(cwd);
     if (backup) {
       const rel = path.relative(cwd, backup) || backup;
