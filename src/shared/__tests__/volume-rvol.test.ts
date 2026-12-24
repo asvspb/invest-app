@@ -174,3 +174,94 @@ describe("volume-rvol: новый дневной бар с liveVolume (заде�
     expect(series).toHaveLength(1);
   });
 });
+
+import { volumePro, type VolumeProPoint as VPoint } from "../indicators-pro";
+import { signalAt } from "../chart-backtest-signals";
+import { DEFAULT_BACKTEST_CONFIG } from "../chart-backtest-types";
+import type { Candle } from "../indicators";
+
+const bar = (i: number, volume?: number): Candle => ({
+  date: `d${String(i).padStart(3, "0")}`, open: 100, high: 101, low: 99, close: 100,
+  ...(volume !== undefined ? { volume } : {}),
+});
+
+describe("M1–M3: missing-volume семантика volumePro", () => {
+  it("M1: отсутствующий объём (undefined) → hasVolume false, а истинный 0 → low", () => {
+    const candles = [...Array.from({ length: 20 }, (_, i) => bar(i, 100)), bar(20), bar(21, 0), bar(22, 150)];
+    const pts = volumePro(candles);
+    expect(pts[20]).toMatchObject({ hasVolume: false, volume: 0, base: null, rvol: null, tier: "normal" });
+    expect(pts[21]).toMatchObject({ hasVolume: true, volume: 0, base: 100, rvol: 0, tier: "low" });
+    expect(pts[22]).toMatchObject({ hasVolume: true, base: 100, rvol: 1.5, tier: "normal" });
+  });
+
+  it("M2: 40 пропусков подряд не засоряют Lag-1 медиану (base=100, rvol=2.0, high)", () => {
+    const candles = [
+      ...Array.from({ length: 20 }, (_, i) => bar(i, 100)),
+      ...Array.from({ length: 40 }, (_, i) => bar(20 + i)),
+      bar(60, 200),
+    ];
+    const last = volumePro(candles).at(-1)!;
+    expect(last).toMatchObject({ hasVolume: true, base: 100, rvol: 2.0, tier: "high" });
+  });
+
+  it("M3: все бары без объёма или с 0 → []", () => {
+    expect(volumePro([bar(0), bar(1, 0)])).toEqual([]);
+    expect(volumePro([bar(0), bar(1)])).toEqual([]);
+  });
+});
+
+describe("M4: pace/effective/live/confluence/backtest на hasVolume=false", () => {
+  const missingPoint = (over: Partial<VPoint> = {}): VPoint => ({
+    date: "2026-12-23", volume: 0, base: null, rvol: null, tier: "normal", isUp: true, isCapped: false, hasVolume: false, ...over,
+  });
+
+  it("applyRvolPace на hasVolume false → paceRvol null, tier normal (даже в неполном окне)", () => {
+    const out = applyRvolPace([missingPoint({ rvol: 0, tier: "low" })], "D", new Date("2026-12-23T11:30:00Z"));
+    expect(out[0]).toMatchObject({ paceRvol: null, tier: "normal", hasVolume: false });
+  });
+
+  it("effectiveRvol на hasVolume false → null", () => {
+    expect(effectiveRvol(missingPoint({ rvol: 0 }))).toBeNull();
+  });
+
+  it("applyLiveVolumeOverride: без lv сохраняет hasVolume false и длину; с lv=200 → hasVolume true, base из прошлого", () => {
+    const basePts: VPoint[] = [
+      { date: "2026-12-22", volume: 100, base: 100, rvol: 1, tier: "normal", isUp: true, isCapped: false, hasVolume: true },
+      missingPoint({ date: "2026-12-23" }),
+    ];
+    const noLv = applyLiveVolumeOverride(basePts, { date: "2026-12-23", isUp: false }, "D");
+    expect(noLv).toHaveLength(2);
+    expect(noLv[1]).toMatchObject({ hasVolume: false, isUp: false });
+    const withLv = applyLiveVolumeOverride(basePts, { date: "2026-12-23", volume: 200, isUp: true }, "D");
+    expect(withLv[1]).toMatchObject({ hasVolume: true, volume: 200, base: 100, rvol: 2.0, tier: "high" });
+  });
+
+  it("evaluateConfluence: hasVolume false → weak_rally_conflict не срабатывает", () => {
+    const ctx: ConfluenceContext = {
+      axes: [], close: 104, ema: 99, sma200v: 90, rsi: 60, rsiSlope: -1, rsi20Ago: 58, close20Ago: 95,
+      maxHigh20: 105, minLow20: 90, distAtr: 0.5, volRank: 40, isFlat: false,
+      hasVolume: true, volumeTone: "bullish", flowZScore: 0, rvol: null, volumeIncomplete: false, volumeMissing: true,
+      supertrend: null, donchian: null, bb: null, mansfieldPct: null,
+    };
+    expect(evaluateConfluence(ctx).map((i) => i.id)).not.toContain("weak_rally_conflict");
+    expect(evaluateConfluence({ ...ctx, rvol: 0.4, volumeMissing: false }).map((i) => i.id)).toContain("weak_rally_conflict");
+  });
+
+  it("chart-backtest-signals: hasVolume false не блокирует пробой при useRvolFilter", () => {
+    const cfg = { ...DEFAULT_BACKTEST_CONFIG, entrySystem: "breakout" as const, useSma200Filter: false,
+      useObvFilter: false, useRvolFilter: true, useAntiChase: false, useFlatFilter: false, useRsFilter: false, allowShort: false };
+    const candle = { date: "d0", open: 100, high: 101, low: 99, close: 100 };
+    const mkCtx = (vol: VPoint) => ({
+      st: [{ date: "d0", value: 99, dir: 1 as const, effAtr: 1, flipped: false }],
+      dc: [{ date: "d0", entryHigh: null, entryLow: null, exitHigh: 100, exitLow: 95, mid: null, posPct: null, bullBreak: true, bearBreak: false, isDropOff: false }],
+      ema20: [{ date: "d0", value: 100 }], sma200: [{ date: "d0", value: 100 }],
+      rsi: [{ date: "d0", value: 50, signal: 49, slope: 0 }],
+      atr: [{ date: "d0", atr: 1, robustAtr: 1, atrPct: 1, volRank: 50, effAtr: 1 }],
+      volume: [vol], obv: null, mansfield: undefined, hasVolBars: [true],
+    });
+    const missing = signalAt(0, [candle], mkCtx(missingPoint({ date: "d0" })), cfg);
+    expect(missing).toMatchObject({ entry: "long", reason: "breakout" });
+    const low = signalAt(0, [candle], mkCtx({ ...missingPoint({ date: "d0" }), hasVolume: true, volume: 0, base: 100, rvol: 0, tier: "low" }), cfg);
+    expect(low.entry).toBeNull();
+  });
+});

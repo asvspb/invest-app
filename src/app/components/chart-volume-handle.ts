@@ -85,6 +85,10 @@ export function createVolumeHandle(chart: IChartApi): VolumeHandle {
   }
 
   function updatePoint(point: VolumeProPoint, mode: ChartVolumeDisplayMode): void {
+    if (point.hasVolume === false) {
+      histogram.update({ time: point.date as Time });
+      return;
+    }
     histogram.update({
       time: point.date as Time,
       value: barValue(point, mode),
@@ -94,13 +98,19 @@ export function createVolumeHandle(chart: IChartApi): VolumeHandle {
   }
 
   function setAll(points: VolumeProPoint[], mode: ChartVolumeDisplayMode): void {
-    histogram.setData(points.map((p) => ({
-      time: p.date as Time,
-      value: barValue(p, mode),
-      color: volumeBarColor(p.isUp, tierKey(p), currentDisplay()),
-    })));
-    if (mode === "volume") base.setData(points.filter((p) => p.base !== null).map((p) => ({ time: p.date as Time, value: p.base! })));
-    else base.setData([]);
+    histogram.setData(points.map((p) => {
+      if (p.hasVolume === false) return { time: p.date as Time };
+      return {
+        time: p.date as Time,
+        value: barValue(p, mode),
+        color: volumeBarColor(p.isUp, tierKey(p), currentDisplay()),
+      };
+    }));
+    if (mode === "volume") {
+      base.setData(points.map((p) => (p.hasVolume === false || p.base === null
+        ? { time: p.date as Time }
+        : { time: p.date as Time, value: p.base })));
+    } else base.setData([]);
   }
 
   function syncLastPoints(point: VolumeProPoint): void {

@@ -54,6 +54,8 @@ export interface VpResult {
   fromDate: string | null;
   toDate: string | null;
   barCount: number;
+  /** Число нормализованных баров с vol > 0 (для пометки неполного объёма). */
+  volumeBarCount: number;
   priceMin: number;
   priceMax: number;
   effectiveStep: number;

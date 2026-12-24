@@ -34,6 +34,25 @@ function replaceLast(points: VolumeProPoint[], next: VolumeProPoint): VolumeProP
   return [...points.slice(0, -1), next];
 }
 
+function lastKnownBase(points: readonly VolumeProPoint[]): number | null {
+  for (let i = points.length - 1; i >= 0; i -= 1) {
+    const base = points[i]!.base;
+    if (base !== null && base > 0) return base;
+  }
+  return null;
+}
+
+export interface VolumeMissingStats { missing: number; total: number; ratio: number; }
+export const VOLUME_MISSING_WARN_RATIO = 0.05;
+
+/** Доля баров без данных об объёме (hasVolume === false) в ряду. */
+export function volumeMissingStats(points: readonly VolumeProPoint[]): VolumeMissingStats {
+  const total = points.length;
+  let missing = 0;
+  for (const p of points) if (p.hasVolume === false) missing += 1;
+  return { missing, total, ratio: total > 0 ? missing / total : 0 };
+}
+
 /**
  * Display-only оверлей живого бара на точки volumePro.
  * D: liveVolume пересчитывает rvol/tier на той же Lag-1 base; без liveVolume —
@@ -52,20 +71,26 @@ export function applyLiveVolumeOverride(
     const lv = override.volume;
     if (override.date > last.date) {
       if (lv === undefined || !Number.isFinite(lv) || lv <= 0) return points;
-      const rvol = last.base !== null && last.base > 0 ? lv / last.base : null;
+      const base = last.base !== null && last.base > 0 ? last.base : lastKnownBase(points);
+      const rvol = base !== null && base > 0 ? lv / base : null;
       return [...points, {
-        date: override.date, volume: lv, base: last.base, rvol, tier: tierOf(rvol),
-        isUp: override.isUp, isCapped: false,
+        date: override.date, volume: lv, base, rvol, tier: tierOf(rvol),
+        isUp: override.isUp, isCapped: false, hasVolume: true,
       }];
     }
     if (lv === undefined || !Number.isFinite(lv) || lv <= 0) {
+      if (last.hasVolume === false) {
+        if (last.isUp === override.isUp) return points;
+        return replaceLast(points, { ...last, isUp: override.isUp });
+      }
       if (last.volume <= 0) return points.slice(0, -1);
       if (last.isUp === override.isUp) return points;
       return replaceLast(points, { ...last, isUp: override.isUp });
     }
-    const rvol = last.base !== null && last.base > 0 ? lv / last.base : null;
-    if (last.volume === lv && last.rvol === rvol && last.isUp === override.isUp) return points;
-    return replaceLast(points, { ...last, volume: lv, rvol, tier: tierOf(rvol), isUp: override.isUp });
+    const base = last.base !== null && last.base > 0 ? last.base : lastKnownBase(points);
+    const rvol = base !== null && base > 0 ? lv / base : null;
+    if (last.volume === lv && last.rvol === rvol && last.isUp === override.isUp && last.hasVolume !== false) return points;
+    return replaceLast(points, { ...last, volume: lv, base, rvol, tier: tierOf(rvol), isUp: override.isUp, hasVolume: true });
   }
   const key = bucketKey(override.date, tf);
   if (key !== last.date || last.isUp === override.isUp) return points;
@@ -184,6 +209,7 @@ export function applyRvolPace(points: VolumeProPoint[], tf: ChartTimeframe, now:
   const pace = computeBarPace(tf, points[points.length - 1]!.date, now);
   return points.map((p, i, arr) => {
     if (i < arr.length - 1) return { ...p, isIncomplete: false, paceRvol: null, paceGuard: false };
+    if (p.hasVolume === false) return { ...p, isIncomplete: false, paceRvol: null, paceGuard: false, tier: "normal" };
     if (!pace.isIncomplete) return { ...p, isIncomplete: false, paceRvol: null, paceGuard: false };
     if (pace.paceGuard) {
       const tier = p.rvol !== null && p.rvol >= RVOL_HIGH ? "high" : "normal";
@@ -199,7 +225,7 @@ export function applyRvolPace(points: VolumeProPoint[], tf: ChartTimeframe, now:
 
 /** Эффективный RVOL для сигналов: raw → paceRvol → в guard только high, иначе null. */
 export function effectiveRvol(point: VolumeProPoint | null | undefined): number | null {
-  if (!point) return null;
+  if (!point || point.hasVolume === false) return null;
   if (!point.isIncomplete) return point.rvol ?? null;
   if (point.paceRvol !== null && point.paceRvol !== undefined) return point.paceRvol;
   if (point.paceGuard) return (point.rvol ?? 0) >= RVOL_HIGH ? (point.rvol ?? null) : null;

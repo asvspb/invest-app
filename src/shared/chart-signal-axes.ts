@@ -147,9 +147,10 @@ function volumeAxis(obv: ObvICalcResult | null, volume: VolumeProPoint[]): AxisS
     return mkAxis("volume", "unavailable", "Нет данных об объёме", "Оценка строится по цене, тренду, RSI и ATR%");
   const point = obv.points.at(-1)!;
   const volPoint = volume.at(-1);
-  const rvol = volPoint?.rvol ?? null;
-  let rvolText = rvol !== null ? ` · RVOL ×${rvol.toFixed(1)}` : "";
-  if (rvol !== null && volPoint?.isIncomplete) {
+  const volMissing = volPoint?.hasVolume === false;
+  const rvol = volMissing ? null : volPoint?.rvol ?? null;
+  let rvolText = volMissing ? " · объём н/д" : rvol !== null ? ` · RVOL ×${rvol.toFixed(1)}` : "";
+  if (!volMissing && rvol !== null && volPoint?.isIncomplete) {
     if (volPoint.paceGuard) rvolText = ` · RVOL ×${rvol.toFixed(1)} (бар не закрыт)`;
     else if (volPoint.paceRvol !== null && volPoint.paceRvol !== undefined) {
       rvolText = ` · RVOL ×${rvol.toFixed(1)} (темп ~×${volPoint.paceRvol.toFixed(1)}, неполн.)`;

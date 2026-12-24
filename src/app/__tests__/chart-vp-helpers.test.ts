@@ -51,3 +51,23 @@ describe("chart-vp-render: контраст меток оси POC/VAH/VAL", () =
     expect(contrastTextColor("bad")).toBe("#ffffff");
   });
 });
+
+import { computeVolumeProfile } from "@shared/volume-profile";
+import { vpLegendOf } from "../components/chart-vp-layout";
+
+describe("M6: Volume Profile — неполный объём", () => {
+  it("10 баров (7 с объёмом, 3 без) → volumeBarCount 7 и пометка в легенде", () => {
+    const candles = Array.from({ length: 10 }, (_, i) => ({
+      date: `2026-12-${String(i + 1).padStart(2, "0")}`, open: 100, high: 101, low: 99, close: 100,
+      ...(i < 7 ? { volume: 100 } : {}),
+    }));
+    const profile = computeVolumeProfile(candles, {
+      binning: { mode: "rows", rowCount: 4 }, distribution: "uniform", deltaMode: "polarity", valueAreaPct: 70,
+    });
+    expect(profile.status).toBe("ok");
+    expect(profile.barCount).toBe(10);
+    expect(profile.volumeBarCount).toBe(7);
+    const legend = vpLegendOf({ segments: [{ profile, fromDate: null, toDate: null }], pickerDates: [] }, "vpvr");
+    expect(legend.text).toContain("неполн. объём (7/10)");
+  });
+});

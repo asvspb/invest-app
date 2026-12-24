@@ -222,3 +222,29 @@ describe("buildLegendIndicators: объём следует за курсором
     expect(v?.label).toBe("V (×2.9)");
   });
 });
+
+describe("M5: легенда V при пропусках объёма", () => {
+  const mk = (i: number, over: Record<string, unknown> = {}) => ({
+    date: `2026-12-${String(i + 1).padStart(2, "0")}`, volume: 1000, base: 1000, rvol: 1,
+    tier: "normal" as const, isUp: true, isCapped: false, hasVolume: true, ...over,
+  });
+
+  it("единичный пропуск (<5%) → V (н/д), value null, hint задан", () => {
+    const volume = Array.from({ length: 25 }, (_, i) => mk(i, i === 5 ? { hasVolume: false, volume: 0, base: null, rvol: null } : {}));
+    const list = buildLegendIndicators(argsBase({ index: 5, volume, showVolume: true }));
+    const v = list.find((item) => item.label.startsWith("V"));
+    expect(v).toMatchObject({ label: "V (н/д)", value: null });
+    expect(v?.hint).toBe("Нет данных об объёме на этом баре");
+  });
+
+  it("серия 20 баров с 4 пропусками (20%) → · пропуски и hint с 4 из 20", () => {
+    const volume = Array.from({ length: 20 }, (_, i) => mk(i, i < 4 ? { hasVolume: false, volume: 0, base: null, rvol: null } : {}));
+    const valid = buildLegendIndicators(argsBase({ index: 10, volume, showVolume: true }));
+    const vValid = valid.find((item) => item.label.startsWith("V"));
+    expect(vValid?.label).toContain("· пропуски");
+    expect(vValid?.hint).toContain("4 из 20");
+    expect(vValid?.hint).toContain("20%");
+    const missing = buildLegendIndicators(argsBase({ index: 0, volume, showVolume: true }));
+    expect(missing.find((item) => item.label.startsWith("V"))).toMatchObject({ label: "V (н/д · пропуски)", value: null });
+  });
+});

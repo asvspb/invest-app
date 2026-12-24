@@ -40,6 +40,8 @@ export interface VolumeProPoint {
   paceRvol?: number | null;
   isIncomplete?: boolean;
   paceGuard?: boolean;
+  /** false — на этом баре объём отсутствует (undefined/NaN/<0), а не равен 0. */
+  hasVolume?: boolean;
 }
 
 export const RVOL_HIGH = 1.8;
@@ -47,15 +49,27 @@ export const RVOL_LOW = 0.6;
 
 /** Pro Volume: RVOL = реальный объём дня / Lag-1 устойчивая база (без искажения спайками). */
 export function volumePro(candles: Candle[], period = 20, capMult = 3.0): VolumeProPoint[] {
-  const rawVols = candles.map((c) => (Number.isFinite(c.volume) && c.volume! > 0 ? c.volume! : 0));
-  if (rawVols.reduce((a, b) => a + b, 0) <= 0) return [];
-  const capped = applyLag1SpikeCap(rawVols, period, capMult);
+  const hasVol = candles.map((c) => c.volume !== undefined && Number.isFinite(c.volume) && c.volume >= 0);
+  const validVols: number[] = [];
+  for (let i = 0; i < candles.length; i += 1) if (hasVol[i]) validVols.push(candles[i]!.volume!);
+  if (validVols.reduce((a, b) => a + b, 0) <= 0) return [];
+  // Пропуски undefined не засоряют Lag-1 медиану: cap считается только по validVols.
+  const capped = applyLag1SpikeCap(validVols, period, capMult);
+  let vi = -1;
   return candles.map((candle, i) => {
-    const cap = capped[i]!;
-    const base = i >= period - 1 && cap.base > 0 ? cap.base : null;
-    const rvol = base !== null ? rawVols[i]! / base : null;
+    if (!hasVol[i]) {
+      return {
+        date: candle.date, volume: 0, base: null, rvol: null, tier: "normal",
+        isUp: candle.close >= candle.open, isCapped: false, hasVolume: false,
+      };
+    }
+    vi += 1;
+    const cap = capped[vi]!;
+    const base = vi >= period - 1 && cap.base > 0 ? cap.base : null;
+    const volume = validVols[vi]!;
+    const rvol = base !== null ? volume / base : null;
     const tier = rvol !== null && rvol >= RVOL_HIGH ? "high" : rvol !== null && rvol <= RVOL_LOW ? "low" : "normal";
-    return { date: candle.date, volume: rawVols[i]!, base, rvol, tier, isUp: candle.close >= candle.open, isCapped: cap.isCapped };
+    return { date: candle.date, volume, base, rvol, tier, isUp: candle.close >= candle.open, isCapped: cap.isCapped, hasVolume: true };
   });
 }
 

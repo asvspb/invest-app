@@ -21,6 +21,7 @@ import type { MacroHistPoint } from "@shared/ks-expect-indicator";
 import { MACRO_PANE_BY_FLAG, MACRO_PANE_SPECS, macroPaneLabel, type MacroPaneFlag } from "@shared/macro-hist-specs";
 import { formatChartUnitValue } from "@shared/synthetic-series";
 import type { RsiProPoint, AtrProPoint, VolumeProPoint } from "@shared/indicators-pro";
+import { VOLUME_MISSING_WARN_RATIO, volumeMissingStats } from "@shared/volume-rvol";
 import type { RvwapPoint } from "@shared/chart-rvwap";
 
 /** Режим OBV-iCalc по-русски — метка в легенде (статус-панель Pine). */
@@ -92,9 +93,24 @@ export function buildLegendIndicators(args: LegendArgs): LegendIndicator[] {
   const list: LegendIndicator[] = args.overlays.map((item) => ({
     label: item.label, value: item.points[index]?.value ?? null, color: item.color, precision: p,
   }));
+  const missingStats = volumeMissingStats(args.volume);
+  const hasSeriesGaps = missingStats.missing > 0 && missingStats.ratio >= VOLUME_MISSING_WARN_RATIO;
+  const gapsHint = `Нет данных об объёме на ${missingStats.missing} из ${missingStats.total} баров`
+    + ` (${Math.round(missingStats.ratio * 100)}%) — RVOL и VP могут быть неполными.`;
   const volumePoint = args.volume[index];
   if (args.showVolume && volumePoint) {
-    list.push({ label: volumeLegendLabel(volumePoint), value: volumePoint.volume, color: lowerColor("rs") });
+    if (volumePoint.hasVolume === false) {
+      list.push({
+        label: hasSeriesGaps ? "V (н/д · пропуски)" : "V (н/д)", value: null, color: lowerColor("rs"),
+        hint: hasSeriesGaps ? gapsHint : "Нет данных об объёме на этом баре",
+      });
+    } else {
+      const label = hasSeriesGaps ? `${volumeLegendLabel(volumePoint)} · пропуски` : volumeLegendLabel(volumePoint);
+      list.push({
+        label, value: volumePoint.volume, color: lowerColor("rs"),
+        ...(hasSeriesGaps ? { hint: gapsHint } : {}),
+      });
+    }
   }
   const rvPoint = args.showRvwap ? args.rvwap?.[index] : undefined;
   if (args.showRvwap && args.rvwap) {

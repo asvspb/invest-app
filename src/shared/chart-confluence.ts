@@ -55,6 +55,8 @@ export interface ConfluenceContext {
   rvol: number | null;
   /** Текущий бар неполный (pace-нормализация активна) — штраф за слабый RVOL запрещён. */
   volumeIncomplete: boolean;
+  /** На текущем баре нет данных об объёме (hasVolume === false) — не штрафовать и не блокировать пробой. */
+  volumeMissing?: boolean;
   /** Pro Supertrend: последняя точка (для стопа и направления). */
   supertrend: { value: number; dir: 1 | -1 } | null;
   /** Pro Donchian: последний бар (bullBreak / posPct). */
@@ -96,6 +98,7 @@ export function buildConfluenceContext(inputs: SignalInputs, axes: AxisState[]):
     flowZScore: obv?.points.at(-1)?.flowZScore ?? null,
     rvol: effectiveRvol(lastVol),
     volumeIncomplete: lastVol?.isIncomplete === true,
+    volumeMissing: lastVol?.hasVolume === false,
     supertrend: (() => {
       const st = inputs.supertrend?.at(-1);
       return st && st.value !== null ? { value: st.value, dir: st.dir } : null;
@@ -153,7 +156,8 @@ export function evaluateConfluence(ctx: ConfluenceContext): ConfluenceInsight[] 
     out.push({ id: "falling_knife_conflict", kind: "conflict", title: "Конфликт «падающий нож»", detail: "RSI перепродан, но в нисходящем тренде (медвежий режим 20–60) без притока объёма перепроданность часто длится долго." });
   if (ctx.isFlat && rsi !== null && rsi >= 40 && rsi <= 60 && (ctx.volRank === null || ctx.volRank < 60))
     out.push({ id: "choppy_flat", kind: "warning", title: "Боковик («пила»)", detail: "Средние сплелись (< 0,6 ATR), импульс нейтрален — пересечения средних сейчас часто ложные; ждите выхода из сжатия на объёме (RVOL ≥ 1,8×)." });
-  if (ctx.donchian?.bullBreak === true && ctx.supertrend?.dir === 1 && (!ctx.hasVolume || (ctx.rvol !== null && ctx.rvol >= 1.3)))
+  if (ctx.donchian?.bullBreak === true && ctx.supertrend?.dir === 1
+    && (!ctx.hasVolume || ctx.volumeMissing === true || (ctx.rvol !== null && ctx.rvol >= 1.3)))
     out.push({ id: "true_breakout", kind: "confirm", title: "Истинный пробой структуры", detail: "Закрытие выше 55-барного диапазона (+0,15 ATR, без артефакта drop-off) подтверждено Pro Supertrend и объёмом." });
   if (ctx.bb?.isSqueeze === true && (ctx.bb.bwRank === null || ctx.bb.bwRank <= 25))
     out.push({ id: "squeeze_setup", kind: "opportunity", title: "Сжатие волатильности (Squeeze)", detail: "Полосы Боллинджера зашли внутрь канала Кельтнера — пружина сжата, вероятен сильный направленный выход (следите за Clean OBV и пробоем границ)." });

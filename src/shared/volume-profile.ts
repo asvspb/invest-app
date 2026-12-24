@@ -49,7 +49,7 @@ function normalizeBars(candles: readonly VpCandle[]): NormalizedBar[] {
 function emptyResult(reason: "empty" | "zero_volume", bars: NormalizedBar[], priceMin = 0, priceMax = 0): VpResult {
   return {
     status: "no_volume", reason, fromDate: bars[0]?.date ?? null, toDate: bars.at(-1)?.date ?? null,
-    barCount: bars.length, priceMin, priceMax, effectiveStep: 0, stepCoalesced: false,
+    barCount: bars.length, volumeBarCount: 0, priceMin, priceMax, effectiveStep: 0, stepCoalesced: false,
     totalVolume: 0, maxBinVolume: 0, maxAbsDelta: 0,
     pocIndex: null, poc: null, valIndex: null, val: null, vahIndex: null, vah: null,
     vaVolume: 0, vaShare: 0, bins: [],
@@ -236,6 +236,7 @@ export function computeVolumeProfile(candles: readonly VpCandle[], config: VpCon
   return {
     status: "ok",
     fromDate: bars[0]!.date, toDate: bars[bars.length - 1]!.date, barCount: bars.length,
+    volumeBarCount: bars.reduce((n, b) => n + (b.vol > 0 ? 1 : 0), 0),
     priceMin: rawMin, priceMax: rawMax,
     effectiveStep: flat ? 0 : grid.step, stepCoalesced: grid.coalesced,
     totalVolume, maxBinVolume, maxAbsDelta,

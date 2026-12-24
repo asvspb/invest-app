@@ -34,6 +34,7 @@ export interface VpLegendInfo {
 }
 
 export const EMPTY_VP_LAYOUT: VpLayout = { segments: [], pickerDates: [] };
+export const VP_PARTIAL_VOLUME_THRESHOLD = 0.9;
 
 /** Настройки → конфиг ядра. */
 export function vpConfigOf(settings: ChartVolumeProfileSettings): VpConfig {
@@ -130,7 +131,10 @@ export function vpLegendOf(layout: VpLayout, mode: ChartVolumeProfileSettings["m
   if (profile.status !== "ok" || profile.poc === null || profile.val === null || profile.vah === null) {
     return { status: "no_volume", text: CHART_VP_UI_TEXT.LEGEND_NO_VOLUME };
   }
-  const text = `${CHART_VP_UI_TEXT.LEGEND_PREFIX} POC ${fmtPrice(profile.poc)} · VA ${fmtPrice(profile.val)}–${fmtPrice(profile.vah)}`;
+  let text = `${CHART_VP_UI_TEXT.LEGEND_PREFIX} POC ${fmtPrice(profile.poc)} · VA ${fmtPrice(profile.val)}–${fmtPrice(profile.vah)}`;
+  if (profile.barCount > 0 && profile.volumeBarCount / profile.barCount < VP_PARTIAL_VOLUME_THRESHOLD) {
+    text += ` · неполн. объём (${profile.volumeBarCount}/${profile.barCount})`;
+  }
   return { status: "ok", text };
 }
 
