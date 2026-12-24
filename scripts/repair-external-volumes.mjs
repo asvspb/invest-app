@@ -85,7 +85,8 @@ function dryRun(db) {
 }
 
 function freshBackupExists(cwd) {
-  const dir = path.join(cwd, "data", "backups");
+  // Дефолт совпадает с scripts/backup-db.mjs: BACKUP_DIR=backups (от корня проекта).
+  const dir = process.env.BACKUP_DIR ? path.resolve(cwd, process.env.BACKUP_DIR) : path.join(cwd, "backups");
   if (!fs.existsSync(dir)) return false;
   const now = Date.now();
   return fs.readdirSync(dir).some((name) => {
@@ -100,7 +101,7 @@ function applyCleanup(dbPath, ticker, skipBackupCheck, cwd) {
     process.exit(1);
   }
   if (!skipBackupCheck && !freshBackupExists(cwd)) {
-    console.error("[repair] fresh backup in data/backups/ (younger than 24h) not found — run pnpm db:backup first");
+    console.error("[repair] fresh backup in backups/ (younger than 24h) not found — run pnpm db:backup first");
     process.exit(1);
   }
   const db = new Database(dbPath);

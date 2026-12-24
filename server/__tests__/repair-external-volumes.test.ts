@@ -10,9 +10,11 @@ const SCRIPT = path.resolve(process.cwd(), "scripts/repair-external-volumes.mjs"
 let dir = "";
 let dbPath = "";
 
-function run(args: string[]): { ok: boolean; out: string } {
+function run(args: string[], env: Record<string, string> = {}): { ok: boolean; out: string } {
   try {
-    const out = execFileSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const out = execFileSync(process.execPath, [SCRIPT, ...args], {
+      encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...env },
+    });
     return { ok: true, out };
   } catch (error) {
     const e = error as { stdout?: string; stderr?: string };
@@ -68,7 +70,8 @@ describe("repair-external-volumes.mjs", () => {
   });
 
   it("S7d: --apply без бэкапа (без --skip-backup-check) отклоняется", () => {
-    const res = run(["--db", dbPath, "--apply", "--confirm-apply", "--ticker", "xauusd"]);
+    const res = run(["--db", dbPath, "--apply", "--confirm-apply", "--ticker", "xauusd"],
+      { BACKUP_DIR: path.join(dir, "empty-backups") });
     expect(res.ok).toBe(false);
     expect(res.out).toMatch(/fresh backup/i);
   });
