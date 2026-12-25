@@ -164,7 +164,7 @@ function openSandboxTab(): void {
 
     <p v-if="errorText" class="form-error" role="alert">{{ errorText }}</p>
 
-    <ScreenerRotationCard v-if="activeGroup === 'indices' && data?.rotationSignals" :signals="data.rotationSignals" />
+    <ScreenerRotationCard v-if="activeGroup === 'indices' && data?.rotationSignals" :signals="data.rotationSignals" :valuation="data.valuationContext" />
 
     <section class="data-section">
       <BpifMonitorTable v-if="activeGroup === 'funds'" :items="bpifVisibleItems"

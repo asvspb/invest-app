@@ -1,0 +1,95 @@
+/* Оценка рынка (Этап M3): MarketValuationCard + компактная строка ScreenerRotationCard. Обе темы — через токены tokens.css. */
+
+.mval-head-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+
+.mval-guide-toggle {
+  width: 22px; height: 22px; border-radius: 50%;
+  border: 1px solid var(--color-border);
+  background: transparent; color: var(--color-text-secondary);
+  cursor: pointer; font-size: 12px; line-height: 1;
+}
+
+.mval-guide-toggle:hover { color: var(--color-text-primary); border-color: var(--color-text-secondary); }
+
+.mval-guide {
+  margin: 8px 0 4px; padding: 10px 12px;
+  border: 1px solid var(--color-border); border-radius: 8px;
+  background: var(--color-surface-subtle);
+  font-size: 12.5px; line-height: 1.5; color: var(--color-text-secondary);
+}
+
+.mval-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.mval-kpi { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+
+.mval-kpi-label {
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+
+.mval-kpi-value { font-size: 17px; font-weight: 600; white-space: nowrap; color: var(--color-text-primary); }
+
+/* Длинные составные значения (ИПЦ: число · дата · источник) — перенос вместо overflow. */
+.mval-kpi-value--wrap { white-space: normal; overflow-wrap: anywhere; }
+
+.mval-tag {
+  font-size: 11px; color: var(--color-text-muted);
+  border: 1px dashed var(--color-border); border-radius: 999px;
+  padding: 0 8px; align-self: flex-start;
+}
+
+.mval-footer {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+  margin-top: 12px; font-size: 12px;
+}
+
+.mval-badge {
+  padding: 2px 10px; border-radius: 999px; font-weight: 600;
+  border: 1px solid var(--color-border);
+}
+
+.mval-badge-low { background: var(--color-surface-hover); color: var(--color-text-secondary); }
+.mval-badge-high { background: var(--color-primary); color: var(--color-primary-contrast, #fff); }
+.mval-badge-muted { color: var(--color-text-muted); }
+
+.mval-link { color: var(--color-text-secondary); }
+.mval-link:hover { color: var(--color-text-primary); }
+.mval-asof { margin-left: auto; color: var(--color-text-muted); }
+
+.mval-real { margin-top: 14px; border-top: 1px solid var(--color-border); padding-top: 6px; }
+
+.mval-linkers-toggle {
+  margin: 8px 0 4px; padding: 2px 10px;
+  border: 1px solid var(--color-border); border-radius: 999px;
+  background: transparent; color: var(--color-text-secondary);
+  cursor: pointer; font-size: 12px;
+}
+
+.mval-linkers-toggle:hover { color: var(--color-text-primary); }
+
+@media (max-width: 420px) {
+  .mval-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .mval-kpi-value { font-size: 15px; }
+  .mval-asof { margin-left: 0; width: 100%; }
+}
+
+/* Компактная справочная строка радара перекладки (ScreenerRotationCard). */
+.scr-rot-valuation {
+  display: flex; flex-wrap: wrap; gap: 6px 16px;
+  margin-top: 12px; padding-top: 8px;
+  border-top: 1px dashed var(--color-border);
+  font-size: 12px; color: var(--color-text-secondary);
+}
+
+.scr-rot-valuation span { white-space: nowrap; }
+
+.scr-rot-valuation strong { color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 420px) {
+  .scr-rot-valuation { flex-direction: column; gap: 2px; }
+}

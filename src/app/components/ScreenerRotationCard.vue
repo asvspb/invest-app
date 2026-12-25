@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import { formatDecimal } from "@shared/format";
 import type { RotationSignalsResult, RotationSignalStatus } from "@shared/screener-types";
+import type { ValuationCompactSummary } from "@shared/equity-risk-premium";
 
 const props = defineProps<{
   signals: RotationSignalsResult;
+  /** Справочный контекст оценки (ERP / реальная ставка ОФЗ-ИН) — может отсутствовать. */
+  valuation?: ValuationCompactSummary | null;
 }>();
 
 const STATUS_LABEL: Record<RotationSignalStatus, string> = {
@@ -11,6 +15,18 @@ const STATUS_LABEL: Record<RotationSignalStatus, string> = {
   green: "Сигнал",
   unknown: "Нет данных",
 };
+
+const VALUATION_TEXT = {
+  erp: "ERP к ОФЗ 5Y",
+  realYield: "Реальная ставка ОФЗ-ИН",
+  breakeven: "Breakeven",
+  noData: "—",
+} as const;
+
+const pctText = (v: number | null): string => (v === null ? VALUATION_TEXT.noData : `${formatDecimal(v)} %`);
+const hasValuation = (v: ValuationCompactSummary | null | undefined): boolean =>
+  v !== null && v !== undefined
+    && (v.erpOfz5yPct !== null || v.realYieldMedianPct !== null || v.breakevenMedianPct !== null);
 </script>
 
 <template>
@@ -48,6 +64,15 @@ const STATUS_LABEL: Record<RotationSignalStatus, string> = {
         <div class="scr-rot-actual tabular-nums">{{ ind.actualRu }}</div>
         <div class="scr-rot-rule">{{ ind.ruleRu }}</div>
       </div>
+    </div>
+
+    <div v-if="hasValuation(props.valuation)" class="scr-rot-valuation">
+      <span>{{ VALUATION_TEXT.erp }}:
+        <strong>{{ pctText(props.valuation!.erpOfz5yPct) }}</strong>
+        <template v-if="props.valuation!.erpPercentile !== null"> · P{{ Math.round(props.valuation!.erpPercentile) }}</template>
+      </span>
+      <span>{{ VALUATION_TEXT.realYield }}: <strong>{{ pctText(props.valuation!.realYieldMedianPct) }}</strong></span>
+      <span>{{ VALUATION_TEXT.breakeven }}: <strong>{{ pctText(props.valuation!.breakevenMedianPct) }}</strong></span>
     </div>
   </section>
 </template>

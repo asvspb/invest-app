@@ -7,6 +7,7 @@ import SectorTrafficLight from "./SectorTrafficLight.vue";
 import MarketRatiosCard from "./MarketRatiosCard.vue";
 import MarketStressRadarCard from "./MarketStressRadarCard.vue";
 import MarketBreadthCard from "./MarketBreadthCard.vue";
+import MarketValuationCard from "./MarketValuationCard.vue";
 import SkeletonBlock from "./ui/SkeletonBlock.vue";
 import { openChartTicker } from "./chart-initial-ticker";
 
@@ -174,6 +175,8 @@ const weekDeltaTitle = computed(() => {
     <MarketStressRadarCard :refresh-tick="ratiosTick" />
 
     <MarketBreadthCard :refresh-tick="ratiosTick" />
+
+    <MarketValuationCard :refresh-tick="ratiosTick" />
 
     <MarketRatiosCard :refresh-tick="ratiosTick" />
 
