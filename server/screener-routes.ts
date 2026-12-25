@@ -16,6 +16,8 @@ import { evaluateEquityCandidates } from "../src/shared/screener-equities";
 import { evaluateFundCandidates, evaluateGoldCandidates } from "../src/shared/screener-funds-gold";
 import { evaluateIndexCandidates } from "../src/shared/screener-indices";
 import { computeOfz3to5yYtm, evaluateRotationSignals } from "../src/shared/regime-signals";
+import { toValuationSummary, type ValuationCompactSummary } from "../src/shared/equity-risk-premium";
+import { loadMarketValuationSnapshot } from "./market-valuation";
 import type { ScreenerEvalContext, ScreenerGroup, ScreenerStrategyMode } from "../src/shared/screener-types";
 
 const ALLOWED_GROUPS = new Set<ScreenerGroup>([
@@ -117,9 +119,17 @@ export function registerScreenerRoutes(app: Express): void {
           imoexSeries: board.data.imoexSeries,
           mcftrSeries,
         });
+        let valuationContext: ValuationCompactSummary | null = null;
+        try {
+          const valuation = await loadMarketValuationSnapshot(getDb(), { refresh, preloadedOfzRows: board.data.ofzRows });
+          valuationContext = toValuationSummary(valuation);
+        } catch (err) {
+          console.warn("Valuation context skipped:", (err as Error).message);
+        }
         res.json({
           ...evaluateIndexCandidates(board.data.indices, { imoexSeries: board.data.imoexSeries, rusfarAnnualPct: board.data.rusfarAnnualPct }, ctx),
           rotationSignals,
+          valuationContext,
           stale: board.stale || board.data.ofzStale,
         });
         return;

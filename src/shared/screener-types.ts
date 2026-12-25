@@ -5,6 +5,7 @@
 
 import type { BpifBenchmarkSummary, BpifRowMetrics } from "./screener-bpif";
 import type { BondCreditStress } from "./credit-stress";
+import type { ValuationCompactSummary } from "./equity-risk-premium";
 
 export type ScreenerGroup =
   | "ofz"
@@ -94,6 +95,8 @@ export interface ScreenerResponse {
   items: ScreenerItem[];
   rotationSignals?: RotationSignalsResult;
   bpifBenchmarks?: BpifBenchmarkSummary[];
+  /** Справочный контекст оценки (ERP / реальная ставка ОФЗ-ИН), только для indices. */
+  valuationContext?: ValuationCompactSummary | null;
 }
 
 export interface RawBondCandidate {

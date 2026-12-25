@@ -9,14 +9,14 @@
 |---|---|
 | Вкладки | 12 |
 | Корни `*-root` | 13 |
-| Модули `src/shared` | 170 |
-| Модули `server` | 83 |
+| Модули `src/shared` | 172 |
+| Модули `server` | 84 |
 | Vue SFC | 103 |
 | Композаблы | 42 |
 | CSS-файлы | 31 |
 | Таблицы SQLite | 17 |
-| API-маршруты | 59 |
-| Тест-файлы | 182 (shared 114, server 49, app 18, other 1) |
+| API-маршруты | 60 |
+| Тест-файлы | 184 (shared 115, server 50, app 18, other 1) |
 
 ## Вкладки
 
@@ -80,6 +80,7 @@
 - `GET /api/market/breadth`
 - `GET /api/market/ratios`
 - `GET /api/market/stress`
+- `GET /api/market/valuation`
 - `GET /api/moex-gold`
 - `GET /api/moex-rate`
 - `GET /api/money-market/implied`
