@@ -86,7 +86,10 @@ function buildSmaArray(closes: number[], period: number): Array<number | null> {
 }
 
 function buildConstituentState(points: DailyCandle[]): ConstituentState | null {
-  const valid: DailyCandle[] = points.filter((p) => Number.isFinite(p.close) && p.close > 0);
+  // Чистая функция не должна зависеть от ORDER BY источника: сортируем по дате сами.
+  const valid: DailyCandle[] = points
+    .filter((p) => Number.isFinite(p.close) && p.close > 0)
+    .sort((a, b) => a.date.localeCompare(b.date));
   if (valid.length === 0) return null;
   const closes = valid.map((p) => p.close);
   const byDate = new Map<string, { idx: number; close: number }>();
@@ -214,6 +217,7 @@ export function computeMarketBreadth(
   imoex: readonly DailyCandle[],
   constituents: Record<string, DailyCandle[] | undefined>,
   totalUniverse: number,
+  historyLimit: number | null = BREADTH_HISTORY_POINTS,
 ): MarketBreadthSnapshot {
   // Одна отсортированная пара дата/close IMOEX: ось и окна согласованы даже для несортированного входа.
   const rows = imoex.filter((p) => Number.isFinite(p.close))
@@ -238,7 +242,9 @@ export function computeMarketBreadth(
     adLine = nextAdLine;
     points.push(point);
   }
-  const history = points.slice(-BREADTH_HISTORY_POINTS);
+  // historyLimit = null — ПОЛНАЯ история ширины (макро-бэктест M4: breadthCollapse
+  // на всех датах оси, без неоднородности IS/OOS); иначе — последние historyLimit точек.
+  const history = historyLimit === null ? points : points.slice(-historyLimit);
   const latest = history.at(-1) ?? null;
   return {
     asOf: latest?.date ?? new Date().toISOString(),

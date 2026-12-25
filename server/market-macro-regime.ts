@@ -24,9 +24,8 @@ const IMOEX_TICKER = "IMOEX";
 /**
  * Ряд макро-режима: только чтение SQLite. Ось — ПОЛНАЯ история торговых дат IMOEX;
  * ширина рынка считается по непустым корзинным рядам (SWR), loadedTickers —
- * бумаги с данными. breadthCollapse виден только в пределах 252-точечной истории
- * ширины рынка (computeMarketBreadth отдаёт history[-252:]); на более ранних датах
- * оси флаг = false. Rolling 252d-окно brentRubShock на полной оси набирается
+ * бумаги с данными. Ширина рынка отдаётся ПОЛНОЙ историей (historyLimit = null) —
+ * breadthCollapse виден на всех датах оси без неоднородности IS/OOS. Rolling 252d-окно brentRubShock на полной оси набирается
  * корректно (lookup строго-предшествующий, бинарный поиск O(log n)).
  */
 export function loadMacroRegimeSeries(db: Database.Database): MacroRegimeSeriesResponse {
@@ -40,7 +39,7 @@ export function loadMacroRegimeSeries(db: Database.Database): MacroRegimeSeriesR
     breadthLoadedTickers += 1;
   }
   const imoex = readDailyCandles(db, IMOEX_TICKER);
-  const breadth = computeMarketBreadth(imoex, constituents, MOEX_CROSS_SECTION_UNIVERSE.length);
+  const breadth = computeMarketBreadth(imoex, constituents, MOEX_CROSS_SECTION_UNIVERSE.length, null);
   const points = computeMacroRegimeSeries({
     imoex,
     keyRate: readDailyCandles(db, "KEYRATE"),

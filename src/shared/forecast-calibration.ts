@@ -64,7 +64,7 @@ export function buildMarketImpliedForecast(input: MarketImpliedForecastInput): M
   const predicted = round2(input.ru01yYtmPct - RU01Y_TERM_PREMIUM_PP);
   const direction = input.keyRatePct === null
     ? null
-    : resolveDirection(input.ru01yYtmPct - input.keyRatePct);
+    : resolveDirection(predicted - input.keyRatePct);
   const keyRateRu = input.keyRatePct === null ? "—" : fmtRu(input.keyRatePct);
   const notes =
     `КБД ОФЗ 1Y ${fmtRu(input.ru01yYtmPct)}% − премия ${fmtRu(RU01Y_TERM_PREMIUM_PP)} п.п.`

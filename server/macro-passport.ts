@@ -40,7 +40,8 @@ import {
 
 const TAIL_SHORT = 60;
 const TAIL_TREND = 450;
-const TAIL_VALUATION = 800;
+/** 5Y-окно ERP: 1260 торг. дн. + 252 шаг divYield + запас (синхронно с TAIL_PERCENTILE). */
+const TAIL_VALUATION = 1900;
 /** 5Y-окно computeSyntheticStats (1826 кал. дн.) с запасом на календарь. */
 const TAIL_PERCENTILE = 1900;
 /** SMA200 (252 торг. дн.) + позиция IMOEX 60д + запас: точность последней точки ширины. */
@@ -157,7 +158,7 @@ function buildStressBlock(db: Database.Database): MacroPassportStress | null {
   const snapshot = assembleSystemicStress(latestDateOf([keyRate, ru02, ru10]), axes);
   return {
     level: snapshot.overallLevel,
-    score: axes.filter((axis) => axis.status !== "na").length,
+    score: axes.filter((axis) => axis.status !== "calm" && axis.status !== "na").length,
     headline: snapshot.overallLabelRu,
     zcycSlope10y2yPp: slope,
     ksExpect1yPp: ksExpect,

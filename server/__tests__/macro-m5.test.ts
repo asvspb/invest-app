@@ -5,7 +5,9 @@ import { applyPortfolioSchema } from "../portfolio-schema";
 import { applyChartSchema } from "../chart-schema";
 import { captureMacroPassport } from "../macro-passport";
 import { captureMarketImpliedForecast } from "../market-implied-snapshot";
-import { parseMacroPassport } from "../../src/shared/macro-passport";
+import { formatMacroPassportSummary, parseMacroPassport } from "../../src/shared/macro-passport";
+import { computeErpSnapshot } from "../../src/shared/equity-risk-premium";
+import type { DailyCandle } from "../../src/shared/candles-aggregate";
 
 const holder = vi.hoisted(() => ({ db: null as Database.Database | null }));
 
@@ -183,8 +185,8 @@ describe("macro M5 SRV-MP2: captureMacroPassport degradation", () => {
     expect(synRowCount(db)).toBe(0);
   });
 
-  /** P1-3: полный ряд → перцентильные оси считаются, все 5 осей живы (score = 5). */
-  it("computes all five stress axes on a long local history (score = 5)", () => {
+  /** MA7 (P1 #3 + P2 #5): спокойные оси → score 0 "(0/5)"; 1300 баров → всё 5Y-окно ERP. */
+  it("calm axes → stress.score 0 (0/5); 1300 bars use the full 5Y ERP window", () => {
     applyChartSchema(db);
     applyPortfolioSchema(db);
     const ins = db.prepare(
@@ -192,27 +194,52 @@ describe("macro M5 SRV-MP2: captureMacroPassport degradation", () => {
       + " VALUES (?, 'test', ?, ?, ?, ?, ?)",
     );
     const startMs = Date.UTC(2022, 6, 1);
-    for (let day = 0; day < 1300; day += 1) {
-      const date = new Date(startMs + day * 86_400_000).toISOString().slice(0, 10);
+    const N = 1300;
+    // Двухступенчатая 12M-доходность MCFTR: ERP 5 % при j<300, далее 10 % (j —
+    // индекс ERP-точки). Перцентиль последней ERP: полное окно 1048 т. → 64 % = "high";
+    // 800-дневный хвост (548 т., все 10 %) → 50 % = "normal" — ловит откат на 800.
+    const mcftr: DailyCandle[] = [];
+    for (let i = 0; i < N; i += 1) {
+      const date = new Date(startMs + i * 86_400_000).toISOString().slice(0, 10);
+      const ratio = i < 252 ? 1 : i < 552 ? 1.2 : 1.25;
+      const prev = i < 252 ? 100 : mcftr[i - 252]!.close;
+      const close = prev * ratio;
+      mcftr.push({ date, open: close, high: close, low: close, close });
+    }
+    for (let day = 0; day < N; day += 1) {
+      const row = mcftr[day]!;
       const base = 100 + (day % 30);
-      ins.run("cb.f", date, base, base, base, base);
-      ins.run("USDRUB.CBR", date, base / 10, base / 10, base / 10, base / 10);
-      ins.run("xauusd", date, base / 2, base / 2, base / 2, base / 2);
-      ins.run("IMOEX", date, base, base, base, base);
+      ins.run("cb.f", row.date, base, base, base, base);
+      ins.run("USDRUB.CBR", row.date, base / 10, base / 10, base / 10, base / 10);
+      ins.run("xauusd", row.date, base / 2, base / 2, base / 2, base / 2);
+      ins.run("IMOEX", row.date, 100, 100, 100, 100);
+      ins.run("MCFTR", row.date, row.close, row.close, row.close, row.close);
+      ins.run("RU05Y", row.date, 15.0, 15.0, 15.0, 15.0);
       if (day < 60) {
-        ins.run("RU02Y", date, 15.5, 15.5, 15.5, 15.5);
-        ins.run("RU10Y", date, 16.2, 16.2, 16.2, 16.2);
-        ins.run("RU01Y", date, 16.2, 16.2, 16.2, 16.2);
-        ins.run("KEYRATE", date, 16.0, 16.0, 16.0, 16.0);
-        ins.run("RUSFAR", date, 16.1, 16.1, 16.1, 16.1);
+        ins.run("RU02Y", row.date, 13.5, 13.5, 13.5, 13.5);
+        ins.run("RU10Y", row.date, 14.2, 14.2, 14.2, 14.2);
+        ins.run("RU01Y", row.date, 14.4, 14.4, 14.4, 14.4);
+        ins.run("KEYRATE", row.date, 14.0, 14.0, 14.0, 14.0);
+        ins.run("RUSFAR", row.date, 14.1, 14.1, 14.1, 14.1);
       }
     }
     const passport = captureMacroPassport(db, "2026-12-24T10:00:00.000Z");
     expect(passport.stress).not.toBeNull();
-    expect(passport.stress?.score).toBe(5);
-    expect(passport.stress?.level).toBeDefined();
+    expect(passport.stress?.score).toBe(0);
     expect(passport.stress?.level).not.toBe("na");
     expect(passport.stress?.zcycSlope10y2yPp).toBe(0.7);
+    expect(formatMacroPassportSummary(passport)).toContain("(0/5)");
+    // 5Y-окно ERP: > 1000 валидных точек; паспорт совпадает с полным пересчётом.
+    const imoexFull = mcftr.map((p) => ({ date: p.date, open: 100, high: 100, low: 100, close: 100 }));
+    const ru05yFull = mcftr.map((p) => ({ date: p.date, open: 15, high: 15, low: 15, close: 15 }));
+    const rusfarFull = mcftr.map((p) => ({ date: p.date, open: 16.5, high: 16.5, low: 16.5, close: 16.5 }));
+    const reference = computeErpSnapshot(mcftr, imoexFull, ru05yFull, rusfarFull);
+    expect(reference.sampleCount).toBeGreaterThan(1000);
+    expect(passport.valuation).not.toBeNull();
+    // Жёсткая проверка окна по паспорту: "high" достижим только на полном 5Y-окне.
+    expect(passport.valuation?.erpRegime).toBe("high");
+    expect(passport.valuation?.erpSpread5yPp).toBe(Number(reference.erpOfz5yPct!.toFixed(2)));
+    expect(passport.valuation?.dividendYield12mPct).toBe(reference.divYield12mPct === null ? null : Number(reference.divYield12mPct.toFixed(2)));
     expect(synRowCount(db)).toBe(0);
   });
 });

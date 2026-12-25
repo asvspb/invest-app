@@ -87,7 +87,10 @@ export function isOfzLinker(row: RawBondCandidate, asOfDate: string): number | n
 }
 
 function toLinkerQuote(row: RawBondCandidate, years: number, zcycPoints: readonly ZcycPoint[]): OfzLinkerQuote {
-  const nominalPct = interpolateZcyc(zcycPoints, years)?.ytmPercent ?? null;
+  // Матчинг с КБД по дюрации Маколея (1:1 с credit-stress.ts:193), fallback — срок.
+  const duration = row.durationYears;
+  const zcycTenor = duration !== null && Number.isFinite(duration) && duration > 0 ? duration : years;
+  const nominalPct = interpolateZcyc(zcycPoints, zcycTenor)?.ytmPercent ?? null;
   return {
     secid: row.secid,
     shortName: row.shortName,

@@ -34,6 +34,7 @@ export const BRENT_RUB_WINDOW = 252; // rolling backward окно BRENT_RUB
 export const BRENT_RUB_MIN_WINDOW = 60; // минимум точек окна, ниже — false
 export const BRENT_RUB_PERCENTILE = 0.1; // перцентиль окна BRENT_RUB
 export const BREADTH_COLLAPSE_PCT = 25; // порог ширины рынка, % над SMA50
+export const LIQUIDITY_MAX_LOOKBACK = 10; // макс. отступ поиска 3 непустых спредов, баров
 const MS_PER_DAY = 86_400_000;
 
 export interface RegimeInputSeries {
@@ -71,7 +72,7 @@ function buildPriorLookup(series: readonly RegimeInputSeries[]): PriorLookup {
   return { dates: rows.map((r) => r.date), closes: rows.map((r) => r.close) };
 }
 
-function priorIndex(lookup: PriorLookup, date: string): number { // правая граница: dates[idx] < date(lookup: PriorLookup, date: string): number {
+function priorIndex(lookup: PriorLookup, date: string): number { // правая граница: dates[idx] < date
   let lo = 0;
   let hi = lookup.dates.length - 1;
   let found = -1;
@@ -149,8 +150,14 @@ function buildMacroRegimeFlags(
   ru10: number | null, ru02: number | null, breadthAt: RegimeBreadthInput | undefined,
 ): MacroRegimeFlags {
   const zcycInverted = ru10 !== null && ru02 !== null && ru10 - ru02 < ZCYC_INVERSION_THRESHOLD_PP;
+  // Анти-залипание: спред обязан быть актуальным на текущем баре (spreads[i] известен),
+  // а поиск 3 непустых значений ограничен окном LIQUIDITY_MAX_LOOKBACK — иначе при
+  // остановке RUSFAR устаревший стресс тянулся бы бесконечно назад.
+  const currentSpread = spreads[i];
   const spreadWindow: number[] = [];
-  for (let k = i; k >= 0 && spreadWindow.length < LIQUIDITY_MEDIAN_WINDOW; k -= 1) {
+  const liquidityFresh = currentSpread !== null && currentSpread !== undefined;
+  const searchFrom = Math.max(0, i - LIQUIDITY_MAX_LOOKBACK);
+  for (let k = i; liquidityFresh && k >= searchFrom && spreadWindow.length < LIQUIDITY_MEDIAN_WINDOW; k -= 1) {
     const value = spreads[k];
     if (value !== null && value !== undefined) spreadWindow.push(value);
   }
@@ -172,8 +179,9 @@ function buildMacroRegimeFlags(
   return { zcycInverted, liquidityStress, brentRubShock, breadthCollapse };
 }
 
-// Ряд по полной оси IMOEX; флаги — прозрачные пороги без обучения. breadthCollapse
-// виден только в 252-точечной истории ширины (history[-252:]); ранее — false.
+// Ряд по полной оси IMOEX; флаги — прозрачные пороги без обучения. Ширина рынка
+// приходит ПОЛНОЙ историей (computeMarketBreadth с historyLimit = null), поэтому
+// breadthCollapse виден на всех датах оси без неоднородности IS/OOS.
 export function computeMacroRegimeSeries(inputs: MacroRegimeSeriesInputs): MacroRegimePoint[] {
   const axis = [...new Set(inputs.imoex.filter((p) => Number.isFinite(p.close)).map((p) => p.date))]
     .sort((a, b) => a.localeCompare(b));
@@ -205,19 +213,30 @@ export function buildMacroRegimeIndex(points: readonly MacroRegimePoint[]): Read
   return new Map(points.map((p) => [p.date, p]));
 }
 
-const LOOKUP_AS_OF_DAYS: Partial<Record<ChartTf, number>> = { W: 7 }; // as-of режима, кал. дней
+/**
+ * Недельный бар датирован понедельником; close недели — пятница (Monday+4).
+ * Скан ограничен +4: субботние/воскресные бары источника (в БД есть weekend-ряды)
+ * игнорируются — уровнем недели считается пятница, при празднике — четверг и ниже.
+ */
+const WEEKLY_LOOKUP_LOOKAHEAD_DAYS = 4;
+const WEEKLY_LOOKUP_BACK_DAYS = 3;
 
-// Поиск режима на дату закрытия бара: D — exact match, W — as-of ≤ 7 кал. дней.
+// Поиск режима на дату закрытия бара: D — exact match; W — exact-шорткат НЕ
+// применяется (дневной индекс почти всегда содержит понедельник): скан от конца
+// торговой недели бара (Monday+4) назад до Monday−3 возвращает последнюю торговую
+// дату недели (обычно пятница). Недельный бар датирован понедельником, close —
+// пятница, исполнение — open следующего понедельника (Monday+7): любая дата
+// >= Monday+7 недоступна → строго 0 look-ahead bias.
 export function lookupMacroRegime(
   index: ReadonlyMap<string, MacroRegimePoint>, date: string, tf: ChartTf = "D",
 ): MacroRegimePoint | undefined {
   const exact = index.get(date);
-  if (exact !== undefined || tf !== "W") return exact;
+  if (tf !== "W") return exact;
   const dateMs = Date.parse(`${date}T00:00:00Z`);
   if (Number.isNaN(dateMs)) return undefined;
-  for (let back = 1; back <= LOOKUP_AS_OF_DAYS.W!; back += 1) {
-    const prior = index.get(new Date(dateMs - back * MS_PER_DAY).toISOString().slice(0, 10));
-    if (prior !== undefined) return prior;
+  for (let offset = WEEKLY_LOOKUP_LOOKAHEAD_DAYS; offset >= -WEEKLY_LOOKUP_BACK_DAYS; offset -= 1) {
+    const hit = index.get(new Date(dateMs + offset * MS_PER_DAY).toISOString().slice(0, 10));
+    if (hit !== undefined) return hit;
   }
   return undefined;
 }

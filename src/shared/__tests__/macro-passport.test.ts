@@ -71,7 +71,7 @@ describe("macro-passport MP1: safe parsing", () => {
 describe("macro-passport MP2–MP3: neutral summary", () => {
   it("renders the compact one-line summary", () => {
     expect(formatMacroPassportSummary(VALID_PASSPORT)).toBe(
-      "Макро-фон: Стресс: умеренный (2) · КБД −0,85 п.п. · Ротация: ФДМ/ОФЗ · ERP −5,5 п.п. · Ширина >50: 44%",
+      "Макро-фон: Стресс: умеренный (2/5) · КБД −0,85 п.п. · Ротация: ФДМ/ОФЗ · ERP −5,5 п.п. · Ширина >50: 44%",
     );
   });
 
@@ -185,6 +185,15 @@ describe("forecast-calibration FC1–FC2: market_implied snapshot rules", () => 
     expect(flat.direction).toBe("flat");
     expect(flat.predicted_value).toBe(16);
     expect(buildMarketImpliedForecast({ asOf: "2026-12-24", ru01yYtmPct: 15.2, keyRatePct: null }).direction).toBeNull();
+  });
+
+  // MA1 (мат-аудит P1 #1): живой срез 2026-12-24 — КС 14.00, 1Y 14.36 → predicted 14.16
+  // (+0.16 п.п.) = flat; старый код от сырой разницы +0.36 п.п. ставил ошибочный up.
+  it("FC1c: live slice 14.36 vs KS 14.00 → predicted 14.16, direction flat", () => {
+    const draft = buildMarketImpliedForecast({ asOf: "2026-12-24", ru01yYtmPct: 14.36, keyRatePct: 14.0 });
+    expect(draft.predicted_value).toBe(14.16);
+    expect(draft.direction).toBe("flat");
+    expect(draft.target_date).toBe("2027-12-24");
   });
 
   it("FC2: <7 days → false; 7 days with a new target → true; duplicate target → false", () => {

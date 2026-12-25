@@ -128,7 +128,10 @@ function attachSpreads(date: string, divYield: number, ru05y: AsOfLookup, rusfar
  */
 export function computeImpliedDivYieldSeries(mcftr: DailyCandle[], imoex: DailyCandle[]): ErpPoint[] {
   const mcftrCloses = closeByDate(mcftr);
-  const imoexPoints = imoex.filter((p) => Number.isFinite(p.close));
+  // Чистая функция не должна зависеть от ORDER BY источника: сортируем по дате сами.
+  const imoexPoints = imoex
+    .filter((p) => Number.isFinite(p.close))
+    .sort((a, b) => a.date.localeCompare(b.date));
   const out: ErpPoint[] = [];
   for (let i = TRADING_DAYS_12M; i < imoexPoints.length; i += 1) {
     const curr = imoexPoints[i]!;

@@ -17,7 +17,7 @@ export const MACRO_PASSPORT_NOTE_RU =
 
 export interface MacroPassportStress {
   level: StressLevel;
-  /** Число осей радара с данными (не "na"), 0..5. */
+  /** Число напряжённых осей радара (status !== "calm" && !== "na"), 0..5. */
   score: number;
   headline: string;
   zcycSlope10y2yPp: number | null;
@@ -179,7 +179,7 @@ export function formatMacroPassportSummary(passport: MacroPassport | null): stri
   if (!passport) return SUMMARY_UNAVAILABLE_RU;
   const parts: string[] = [];
   if (passport.stress) {
-    parts.push(`Стресс: ${STRESS_SHORT_RU[passport.stress.level]} (${passport.stress.score})`);
+    parts.push(`Стресс: ${STRESS_SHORT_RU[passport.stress.level]} (${passport.stress.score}/5)`);
     if (passport.stress.zcycSlope10y2yPp !== null) {
       parts.push(`КБД ${fmtSigned(passport.stress.zcycSlope10y2yPp, "п.п.")}`);
     }
