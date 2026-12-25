@@ -8,6 +8,7 @@ import { computed, ref, watch, type ComputedRef, type Ref } from "vue";
 import type { SeriesMarker, Time } from "lightweight-charts";
 import { runProBacktest, type BacktestIndicators } from "@shared/chart-backtest";
 import { DEFAULT_BACKTEST_CONFIG, type BacktestConfig, type BacktestResult, type ChartTf } from "@shared/chart-backtest-types";
+import type { MacroRegimePoint } from "@shared/macro-regime-series";
 import { useChartSettings } from "./useChartSettings";
 import type { DividendRecord } from "@shared/chart-total-return";
 import type { RuoniaPoint } from "@shared/ruonia-curve";
@@ -92,6 +93,33 @@ function fetchDividends(ticker: string): Promise<DividendRecord[]> {
   return request;
 }
 
+/** RAM-кеш ряда макро-режима + дедуп параллельных запросов (сброс — только перезагрузка). */
+let macroRegimeCache: MacroRegimePoint[] | null = null;
+let macroRegimeInFlight: Promise<MacroRegimePoint[]> | null = null;
+
+interface MacroRegimeApiResponse {
+  points: MacroRegimePoint[];
+}
+
+/** Ленивая загрузка ряда макро-режима; только при активном Тестере с фильтром — иначе 0 запросов. */
+export function fetchMacroRegimeSeries(): Promise<MacroRegimePoint[]> {
+  if (macroRegimeCache) return Promise.resolve(macroRegimeCache);
+  if (macroRegimeInFlight) return macroRegimeInFlight;
+  const request = apiFetchRaw<MacroRegimeApiResponse>("/api/market/macro-regime-series")
+    .then(({ ok, body }) => {
+      const points = ok && body?.points ? body.points : [];
+      if (ok && points.length > 0) macroRegimeCache = points;
+      return points;
+    })
+    .catch((error: unknown) => {
+      console.warn("Macro regime series failed:", String(error));
+      return [] as MacroRegimePoint[];
+    })
+    .finally(() => { macroRegimeInFlight = null; });
+  macroRegimeInFlight = request;
+  return request;
+}
+
 function loadConfig(): BacktestConfig {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -160,6 +188,12 @@ export function useChartBacktest(
       if (points.length > 0) ruonia.value = points;
     });
   }, { immediate: true });
+  /** Ряд макро-режима: ленивая однократная загрузка при фильтре + активном Тестере. */
+  const macroRegime = ref<MacroRegimePoint[]>(macroRegimeCache ?? []);
+  watch(() => active.value && config.value.useMacroRegimeFilter, (needed) => {
+    if (!needed || macroRegime.value.length > 0) return;
+    void fetchMacroRegimeSeries().then((points) => { macroRegime.value = points; });
+  }, { immediate: true });
   const result = computed<BacktestResult | null>(() => {
     if (!active.value || candles.value.length === 0) return null;
     // isCrypto и secid не сериализуются в localStorage — выводятся из тикера сессии.
@@ -167,6 +201,7 @@ export function useChartBacktest(
       candles.value, tf.value,
       { ...config.value, isCrypto: isCryptoTicker(ticker.value), secid: secidOf(ticker.value) },
       indicators.value, dividends.value, ruonia.value,
+      config.value.useMacroRegimeFilter ? macroRegime.value : [],
     );
   });
 

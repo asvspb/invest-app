@@ -1,10 +1,17 @@
 <script setup lang="ts">
-import { computed, type AxisState, type InsightKind, type SignalReport } from "vue";
+import { computed, ref, type AxisState, type InsightKind, type SignalReport } from "vue";
 import { AXIS_LABELS, type AxisId } from "@shared/chart-indicator-guide-text";
 import { VOLATILITY_REGIME_LABELS } from "@shared/chart-signal-guide";
+import { useChartMacroContext } from "./useChartMacroContext";
 
 const props = defineProps<{ report: SignalReport; flags: Record<string, boolean> }>();
 const emit = defineEmits<{ toggle: [toggleId: string]; close: [] }>();
+
+const MACRO_TITLES: Record<string, string> = {
+  calm: "Спокойно", elevated: "Повышенное напряжение", stress: "Высокое напряжение", na: "Нет данных",
+};
+const { context: macro, loading: macroLoading } = useChartMacroContext();
+const macroGuideOpen = ref(false);
 
 const stopLevelText = computed((): string => {
   const st = props.report.stopLevel;
@@ -49,6 +56,21 @@ function axisBadge(axis: AxisState): string {
       <p class="tv-sig-watch-next">Что смотреть дальше: {{ report.watchNext.verdict }}</p>
     </div>
     <p v-else class="tv-sig-watch-next">Что смотреть дальше: {{ report.watchNext.verdict }}</p>
+
+    <div class="tv-sig-macro" :class="`macro-${macro.tone}`" role="note">
+      <div class="tv-sig-macro-head">
+        <span class="tv-sig-dot" :class="`tv-sig-macro-dot-${macro.tone}`" aria-hidden="true"></span>
+        <strong>Макро-фон (6-я ось, справочно)</strong>
+        <button type="button" class="tv-ind-help" aria-label="Как читать макро-фон"
+          @click="macroGuideOpen = !macroGuideOpen">?</button>
+      </div>
+      <div class="tv-sig-macro-line">{{ macroLoading && !macro.available ? "Загрузка…" : macro.headline }}
+        <template v-if="macro.available"> · {{ MACRO_TITLES[macro.tone] }}</template></div>
+      <div v-if="macro.tags.length > 0" class="tv-sig-macro-tags">
+        <span v-for="tag in macro.tags" :key="tag" class="tv-sig-macro-tag">{{ tag }}</span>
+      </div>
+      <p v-if="macroGuideOpen" class="tv-sig-macro-guide">{{ macro.guideText }}</p>
+    </div>
 
     <div v-for="insight in report.insights" :key="insight.id" class="tv-sig-card" :class="`tv-sig-kind-${insight.kind}`">
       <div class="tv-sig-card-title">{{ KIND_TITLES[insight.kind] }}: {{ insight.title }}</div>

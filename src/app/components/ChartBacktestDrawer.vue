@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { formatDecimal } from "@shared/format";
+import { SURVIVORSHIP_BIAS_NOTE } from "@shared/macro-regime-series";
 import type { BacktestResult, BacktestTrade, EntrySystem, ExitSystem } from "@shared/chart-backtest-types";
 import type { BacktestConfig } from "./useChartBacktest";
 import ChartBacktestEquitySvg from "./ChartBacktestEquitySvg.vue";
@@ -36,6 +37,7 @@ const FILTERS: Array<[keyof BacktestConfig, string]> = [
   ["useAntiChase", "Анти-перегрев"],
   ["useFlatFilter", "Анти-боковик"],
   ["useRsFilter", "Mansfield RS > 0"],
+  ["useMacroRegimeFilter", "Макро-фильтр (острый стресс)"],
 ];
 
 const CASH_PRESETS: Array<[number, string]> = [[0, "0%"], [8, "8%"], [14, "14%"]];
@@ -95,6 +97,10 @@ function emitFilter(key: keyof BacktestConfig, event: Event): void {
         <tr><th>Out-of-Sample (30 %)</th><td>{{ fmtPct(result.outOfSample.netProfitPct) }}</td><td>DD {{ fmtPct(result.outOfSample.maxDrawdownPct) }}</td><td>{{ result.outOfSample.tradesCount }} сделок</td></tr>
       </table>
       <div v-if="result.metrics.skippedByGapCount > 0" class="tv-bt-note">Пропущено входов по гэп-филтру: {{ result.metrics.skippedByGapCount }} (гэп &gt; 1.5×ATR или open за Supertrend-линией).</div>
+      <div v-if="config.useMacroRegimeFilter" class="tv-bt-note tv-bt-macro-status">
+        Отфильтровано макро-режимом: {{ result.metrics.skippedByMacroCount }} входов · покрытие {{ result.metrics.macroCoveragePct === null ? "—" : `${formatDecimal(result.metrics.macroCoveragePct)} %` }}.
+        {{ SURVIVORSHIP_BIAS_NOTE }}
+      </div>
       <div v-if="result.metrics.shortHistoryFallback" class="tv-bt-note">Мало истории для SMA 200 — фильтр заменён на EMA 20 &gt; SMA 50, результаты менее надёжны.</div>
       <div v-if="result.metrics.isUnsupportedTf" class="tv-bt-note">ТФ M/Y не поддержан: периоды индикаторов не нормированы по календарю — интерпретируйте метрики с осторожностью.</div>
       <div v-if="result.oosLowSample" class="tv-bt-note">Мало сделок на OOS-участке (&lt; 10) — статистика вне выборки ненадёжна.</div>

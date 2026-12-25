@@ -49,3 +49,8 @@
 .tv-bt-trades tbody tr { cursor: pointer; }
 .tv-bt-trades tbody tr:hover { background: var(--color-surface-hover); }
 .tv-bt-note { color: var(--color-text-muted); font-size: 0.72rem; line-height: 1.4; }
+
+/* ── Строка статуса Macro Regime Filter (Этап M4) ─────────────────── */
+
+.tv-bt-macro-status { color: var(--color-text-primary); border-left: 2px solid var(--color-warning);
+  padding-left: 0.4rem; }

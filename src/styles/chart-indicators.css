@@ -113,3 +113,21 @@
   background: color-mix(in srgb, var(--color-warning) 8%, transparent);
   color: var(--color-text-secondary); }
 .syn-guide-foot { margin: 0.5rem 0 0; font-size: 0.7rem; color: var(--color-text-muted); }
+
+/* ── Плашка «Макро-фон» (6-я справочная ось, Этап M4) ─────────────── */
+
+.tv-sig-macro { margin: 0.45rem 0; padding: 0.4rem 0.5rem; border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border); background: var(--color-surface-subtle);
+  font-size: 0.78rem; line-height: 1.4; }
+.tv-sig-macro-head { display: flex; align-items: center; gap: 0.4rem; }
+.tv-sig-macro-head strong { font-size: 0.76rem; }
+.tv-sig-macro-head .tv-ind-help { margin-left: auto; }
+.tv-sig-macro-dot-calm { background: var(--color-success); }
+.tv-sig-macro-dot-elevated { background: var(--color-warning); }
+.tv-sig-macro-dot-stress { background: var(--color-danger); }
+.tv-sig-macro-dot-na { background: var(--color-text-muted); }
+.tv-sig-macro-line { margin-top: 0.25rem; color: var(--color-text-primary); }
+.tv-sig-macro-tags { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.3rem; }
+.tv-sig-macro-tag { padding: 0.05rem 0.4rem; border-radius: 999px;
+  border: 1px solid var(--color-border); color: var(--color-text-muted); font-size: 0.7rem; }
+.tv-sig-macro-guide { margin: 0.35rem 0 0; color: var(--color-text-muted); font-size: 0.72rem; }
