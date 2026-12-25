@@ -39,6 +39,7 @@ export interface PolicyRow {
   gates_json: string;
   notes: string | null;
   is_active: number;
+  macro_passport_json: string | null;
 }
 
 export interface LotRow {

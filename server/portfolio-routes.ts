@@ -6,6 +6,7 @@
 import type { Express, Request, Response } from "express";
 import { getDb } from "./db";
 import { isRecord } from "./http";
+import { attachPolicyMacroPassport, captureMacroPassport } from "./macro-passport";
 import { loadPolicyHistory, validatePolicyForActivation } from "./portfolio-policy-guard";
 import {
   StoreError,
@@ -135,7 +136,14 @@ export function registerPortfolioRoutes(app: Express): void {
         history: loadPolicyHistory(),
       });
       const policy = approvePolicy(getDb(), { ...input, gates: report });
-      res.status(201).json({ policy });
+      // Best-effort паспорт макро-среды: отказ не роняет утверждение политики.
+      let saved = policy;
+      try {
+        saved = attachPolicyMacroPassport(getDb(), policy.id, captureMacroPassport(getDb()));
+      } catch (passportError) {
+        console.warn("macro passport capture failed:", (passportError as Error).message);
+      }
+      res.status(201).json({ policy: saved });
     } catch (error) {
       sendError(res, error);
     }

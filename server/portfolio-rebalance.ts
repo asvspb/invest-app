@@ -84,6 +84,7 @@ export function registerPortfolioRebalanceRoutes(app: Express): void {
       const valuation = await getValuation(false);
       const rawLots = listLots(getDb(), "open");
       const ctx: PlanRouteContext = {
+        db: getDb(),
         policy,
         profile: JSON.parse(policy.profile_json) as RiskProfileInput,
         rawLots,

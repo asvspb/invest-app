@@ -67,7 +67,8 @@ export async function resetBreadthWarmupForTest(): Promise<void> {
   warmState.promise = null;
 }
 
-function breadthTickers(): string[] {
+/** Тикеры ширины в хранении (`SECID.TQBR`) — публично для макро-паспорта M5. */
+export function breadthTickers(): string[] {
   return MOEX_CROSS_SECTION_UNIVERSE.map((entry) => `${entry.secid}.TQBR`);
 }
 

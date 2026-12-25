@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS policy_versions (
   weights_json TEXT NOT NULL,
   gates_json TEXT NOT NULL,
   notes TEXT,
-  is_active INTEGER NOT NULL DEFAULT 0
+  is_active INTEGER NOT NULL DEFAULT 0,
+  macro_passport_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_policy_active ON policy_versions(is_active);
 CREATE TABLE IF NOT EXISTS portfolio_lots (
@@ -73,6 +74,17 @@ CREATE TABLE IF NOT EXISTS rebalance_confirmations (
 );
 `;
 
+const MACRO_PASSPORT_COLUMN = "macro_passport_json";
+
+/** Идемпотентная миграция существующей БД: колонка паспорта в policy_versions. */
+function ensurePolicyMacroPassportColumn(db: Database.Database): void {
+  const columns = db.prepare("PRAGMA table_info(policy_versions)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === MACRO_PASSPORT_COLUMN)) {
+    db.exec(`ALTER TABLE policy_versions ADD COLUMN ${MACRO_PASSPORT_COLUMN} TEXT`);
+  }
+}
+
 export function applyPortfolioSchema(db: Database.Database): void {
   db.exec(PORTFOLIO_DDL);
+  ensurePolicyMacroPassportColumn(db);
 }

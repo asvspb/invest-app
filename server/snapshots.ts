@@ -7,6 +7,7 @@ import { getDb } from "./db";
 import { fetchWithTimeout, isRecord } from "./http";
 import { parseCbrKeyRateHtml, parseCbrMetallXml, parseCbrXml } from "./cbr-parse";
 import { parseIssMarketData } from "./moex";
+import { captureMarketImpliedForecast } from "./market-implied-snapshot";
 
 const SNAPSHOT_INTERVAL_MS = 60 * 60 * 1000;
 const CBR_DAILY = "https://www.cbr.ru/scripts/XML_daily.asp";
@@ -238,6 +239,12 @@ export function startSnapshots(): void {
     void snapshotMoex();
     void snapshotPolymarket();
     void snapshotMetaculus();
+    try {
+      // Локальный рыночный ориентир КС (КБД 1Y из SQLite, 0 HTTP); недельная идемпотентность.
+      captureMarketImpliedForecast(getDb());
+    } catch (err) {
+      console.warn("Market implied snapshot failed:", (err as Error).message);
+    }
   };
   run();
   const timer = setInterval(run, SNAPSHOT_INTERVAL_MS);

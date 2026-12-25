@@ -2,11 +2,14 @@
  * @fileoverview REST API for the forecast book (/api/fc/*). All SQL uses ?-placeholders.
  */
 
+import type Database from "better-sqlite3";
 import type { Express, Request, Response } from "express";
 import { getDb } from "./db";
 import { daysBetween, nearestObservation, scoreForecast } from "./score";
 import { FORECAST_METRICS } from "../src/shared/types";
-import type { Forecast, ForecastMetric, Observation } from "../src/shared/types";
+import type { Forecast, ForecastMetric, Observation, ScoredForecast } from "../src/shared/types";
+import { summarizeScoresBySource } from "../src/shared/forecast-calibration";
+import { captureMarketImpliedForecast } from "./market-implied-snapshot";
 
 const DIRECTIONS = ["up", "down", "flat"] as const;
 type Direction = (typeof DIRECTIONS)[number];
@@ -69,6 +72,26 @@ function parseForecastBody(body: unknown): { error: string } | { data: Omit<Fore
       notes,
     },
   };
+}
+
+function scoreForecasts(db: Database.Database): ScoredForecast[] {
+  const past = db
+    .prepare("SELECT * FROM forecasts WHERE target_date < ? ORDER BY target_date")
+    .all(todayIso()) as Forecast[];
+  const allObs = db.prepare("SELECT * FROM observations ORDER BY as_of_date").all() as Observation[];
+
+  return past.map((forecast) => {
+    if (forecast.metric === "event") {
+      return { forecast, score: scoreForecast(forecast, null, null), note: "event: Brier only at resolution" };
+    }
+    const series = allObs.filter((o) => o.metric === forecast.metric);
+    const actual = nearestObservation(series, forecast.target_date);
+    const baseline = nearestObservation(series, forecast.made_at.slice(0, 10));
+    return {
+      forecast,
+      score: scoreForecast(forecast, actual?.value ?? null, baseline?.value ?? null),
+    };
+  });
 }
 
 export function registerForecastRoutes(app: Express): void {
@@ -180,24 +203,29 @@ export function registerForecastRoutes(app: Express): void {
   });
 
   app.get("/api/fc/score", (_req: Request, res: Response) => {
-    const db = getDb();
-    const past = db
-      .prepare("SELECT * FROM forecasts WHERE target_date < ? ORDER BY target_date")
-      .all(todayIso()) as Forecast[];
-    const allObs = db.prepare("SELECT * FROM observations ORDER BY as_of_date").all() as Observation[];
+    res.json(scoreForecasts(getDb()));
+  });
 
-    const scored = past.map((forecast) => {
-      if (forecast.metric === "event") {
-        return { forecast, score: scoreForecast(forecast, null, null), note: "event: Brier only at resolution" };
-      }
-      const series = allObs.filter((o) => o.metric === forecast.metric);
-      const actual = nearestObservation(series, forecast.target_date);
-      const baseline = nearestObservation(series, forecast.made_at.slice(0, 10));
-      return {
-        forecast,
-        score: scoreForecast(forecast, actual?.value ?? null, baseline?.value ?? null),
-      };
+  app.get("/api/fc/score/by-source", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    const scored = scoreForecasts(getDb());
+    res.json({
+      sources: summarizeScoresBySource(scored),
+      totalEvaluated: scored.filter((row) => row.score.absError !== null).length,
     });
-    res.json(scored);
+  });
+
+  app.post("/api/fc/market-implied/snapshot", (_req: Request, res: Response) => {
+    try {
+      const result = captureMarketImpliedForecast(getDb());
+      res.status(result.created ? 201 : 200).json({
+        created: result.created,
+        reason: result.reason,
+        forecast: result.forecast,
+      });
+    } catch (err) {
+      console.error("Market implied snapshot route failed:", (err as Error).message);
+      res.status(500).json({ error: "snapshot_failed" });
+    }
   });
 }

@@ -4,6 +4,7 @@
  */
 
 import type Database from "better-sqlite3";
+import { getDb } from "./db";
 import { StoreError } from "./portfolio-errors";
 import {
   calendarDue,
@@ -15,6 +16,8 @@ import {
 } from "./portfolio-rebalance-inputs";
 import { resolveBuyOrdersToBasket, resolveBaskets, type Basket } from "../src/shared/portfolio-rebalance-basket";
 import { listLots } from "./portfolio-store";
+import { captureMacroPassport } from "./macro-passport";
+import { MACRO_PASSPORT_NOTE_RU } from "../src/shared/macro-passport";
 import { readHistoryRows } from "./market-history";
 import { assembleHistoryMatrix, buildPresetFallback } from "./history-matrix";
 import { newPlanId, computeLotsHash, savePlanSnapshot } from "./portfolio-plan-cache";
@@ -26,6 +29,8 @@ import type { RiskProfileInput } from "../src/shared/portfolio-types";
 import type { RebalanceOrder } from "../src/shared/portfolio-rebalance";
 
 export interface PlanRouteContext {
+  /** SQLite-соединение роута; при отсутствии — глобальный getDb(). */
+  db?: Database.Database;
   policy: { id: number; anchor_key_rate: number; approved_at: string; weights_json: string };
   profile: RiskProfileInput;
   rawLots: ReturnType<typeof listLots>;
@@ -139,8 +144,20 @@ export async function buildRebalanceResponse(ctx: PlanRouteContext): Promise<Rec
     policyVersionId: ctx.policy.id,
     ...fullPlan,
     gatesAfter: gatesAfter.report,
+    // Справочный снимок макро-среды: только чтение; отказ → null (не влияет на план).
+    macroPassport: readMacroPassportBestEffort(ctx.db),
+    macroPassportNoteRu: MACRO_PASSPORT_NOTE_RU,
     disclaimerRu: PLAN_DISCLAIMER_RU,
   };
+}
+
+function readMacroPassportBestEffort(db?: Database.Database): unknown {
+  try {
+    return captureMacroPassport(db ?? getDb());
+  } catch (err) {
+    console.warn("rebalance macro passport failed:", (err as Error).message);
+    return null;
+  }
 }
 
 export type { Representative } from "./portfolio-rebalance-inputs";
