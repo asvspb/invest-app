@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { ASSET_CLASSES } from "@shared/advisor-portfolio";
+import { formatMacroPassportSummary } from "@shared/macro-passport";
 import type { PlanOrder, PortfolioEvent, RebalancePlan } from "./usePortfolioPlan";
 
 const props = defineProps<{
@@ -83,6 +84,12 @@ const canConfirm = computed(() => (
         </p>
         <p v-if="props.plan.violations.length" class="form-error" role="alert">
           {{ props.plan.violations.join("; ") }}
+        </p>
+        <div v-if="props.plan.macroPassport" class="pf-plan-macro">
+          <span class="pf-plan-macro-text">{{ formatMacroPassportSummary(props.plan.macroPassport) }}</span>
+        </div>
+        <p v-if="props.plan.macroPassport && props.plan.macroPassportNoteRu" class="pf-section-meta">
+          {{ props.plan.macroPassportNoteRu }}
         </p>
         <div class="table-scroll">
           <table class="pf-table">

@@ -164,3 +164,58 @@
   font-size: 0.78rem;
   color: var(--color-text-muted);
 }
+
+/* Этап M5.1: компактный макро-паспорт у политик и в плане ребалансировки */
+.pf-policy-macro {
+  font-size: 0.76rem;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-plan-macro {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.4rem 0.6rem;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 8px);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-plan-macro-text { color: var(--color-text-muted); }
+
+@media (max-width: 480px) {
+  .pf-plan-macro { flex-direction: column; gap: 0.15rem; }
+}
+
+/* Этап M5.1: блок «Макро-фон при утверждении» в модалке активации политики */
+.pf-policy-macro-modal {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 8px);
+}
+
+.pf-policy-macro-title {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.pf-policy-macro-text {
+  margin: 0.25rem 0 0;
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-policy-macro-note {
+  margin: 0.25rem 0 0;
+  font-size: 0.72rem;
+  color: var(--color-text-muted);
+}

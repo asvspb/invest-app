@@ -5,6 +5,7 @@
 
 import { onUnmounted, ref } from "vue";
 import type { AssetClassId } from "@shared/advisor-types";
+import type { MacroPassport } from "@shared/macro-passport";
 import { apiFetchRaw, type ApiResponse } from "../api-client";
 
 export interface PlanOrder {
@@ -35,6 +36,9 @@ export interface RebalancePlan {
   totalTaxRub: number;
   totalFeeRub: number;
   gatesAfter: { overallStatus: string };
+  /** Этап M5.1: справочный снимок макро-среды (не влияет на веса и ордера). */
+  macroPassport?: MacroPassport | null;
+  macroPassportNoteRu?: string;
   disclaimerRu: string;
 }
 

@@ -42,3 +42,16 @@ export const DIRECTION_LABELS: Record<string, string> = {
 export function forecastLabel(metric: string): string {
   return FORECAST_LABELS[metric] ?? metric;
 }
+
+/** Этап M5.2: человекочитаемые подписи источников прогнозов. */
+export const SOURCE_LABELS: Record<string, string> = {
+  market_implied: "Рынок ОФЗ (implied)",
+  cbr_survey: "Опрос ЦБ",
+  polymarket: "Polymarket",
+  metaculus: "Metaculus",
+  manual: "Ручной",
+};
+
+export function sourceLabel(source: string): string {
+  return SOURCE_LABELS[source] ?? source;
+}

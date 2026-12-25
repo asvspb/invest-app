@@ -240,3 +240,23 @@
 .stress-radar-actual { display: block; font-size: 0.78rem; color: var(--color-text-muted);
   font-variant-numeric: tabular-nums; }
 .stress-radar-disclaimer { margin-top: 0.45rem; }
+
+/* Этап M5.2: сводка точности по источникам во вкладке «Скоринг» */
+.fc-source-summary { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+
+.fc-source-summary-title {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.fc-source-summary .data-table th,
+.fc-source-summary .data-table td { white-space: nowrap; }
+
+.fc-col-left { text-align: left; }
+
+/* 390px: шапка с 4+ кнопками не должна раздвигать страницу */
+@media (max-width: 480px) {
+  .data-header .data-actions { flex-shrink: 1; min-width: 0; }
+}

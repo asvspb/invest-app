@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { formatDecimal } from "@shared/format";
+import { summarizeScoresBySource, type SourceScoreSummary } from "@shared/forecast-calibration";
 import { useForecastBook } from "./useForecastBook";
-import { DIRECTION_LABELS, forecastLabel } from "./forecast-labels";
+import { DIRECTION_LABELS, forecastLabel, sourceLabel } from "./forecast-labels";
 import ForecastFormDrawer from "./ForecastFormDrawer.vue";
 import SkeletonBlock from "./ui/SkeletonBlock.vue";
 import { showToast } from "../../ui/toast";
@@ -12,8 +13,9 @@ const {
   fMetric, fTarget, fValue, fDirection, fProbability, fSource, fAuthor, fNotes,
   formError, formBusy,
   oMetric, oDate, oValue, oSource, obsError, obsBusy, obsConflict,
-  deleteArmedId, isRetrospective,
+  deleteArmedId, isRetrospective, snapshotBusy,
   loadForecasts, refreshAll, createForecast, armDelete, createObservation,
+  captureMarketImplied,
 } = useForecastBook();
 
 const drawerMode = ref<"forecast" | "observation" | null>(null);
@@ -48,6 +50,13 @@ const avgBrier = computed(() => {
   return sum / withBrier.value.length;
 });
 
+const sourceSummaries = computed<SourceScoreSummary[]>(() => summarizeScoresBySource(scored.value));
+
+async function captureImplied(): Promise<void> {
+  const result = await captureMarketImplied();
+  showToast(result.message, result.ok ? (result.created ? "success" : "info") : "error");
+}
+
 async function submitForecast(): Promise<void> {
   await createForecast();
   if (!formError.value) {
@@ -73,6 +82,8 @@ async function submitObservation(replace: boolean): Promise<void> {
         <p class="data-meta">открытых и архивных записей: {{ forecasts.length }} · оценено: {{ evaluated.length }}</p>
       </div>
       <div class="data-actions">
+        <button type="button" class="btn btn-secondary btn-sm" :disabled="snapshotBusy"
+          @click="captureImplied">{{ snapshotBusy ? "Фиксация…" : "Зафиксировать ОФЗ 1Y" }}</button>
         <button type="button" class="btn btn-secondary btn-sm" @click="refreshAll">Обновить</button>
         <button type="button" class="btn btn-secondary btn-sm" @click="drawerMode = 'observation'">+ Внести факт</button>
         <button type="button" class="btn btn-primary btn-sm" @click="drawerMode = 'forecast'">+ Новый прогноз</button>
@@ -151,7 +162,7 @@ async function submitObservation(replace: boolean): Promise<void> {
               <td class="wrap" :title="f.notes ?? ''">{{ forecastLabel(f.metric) }}</td>
               <td class="num">{{ formatDecimal(f.predicted_value) }}</td>
               <td>{{ directionText(f.direction) }}<span v-if="f.probability !== null"> / {{ formatDecimal(f.probability) }}</span></td>
-              <td>{{ f.source }}{{ f.author ? ` · ${f.author}` : "" }}</td>
+              <td>{{ sourceLabel(f.source) }}{{ f.author ? ` · ${f.author}` : "" }}</td>
               <td>{{ f.made_at.slice(0, 10) }}</td>
               <td><button type="button" class="btn btn-secondary btn-sm" @click="armDelete(f.id)">
                 {{ deleteArmedId === f.id ? "Точно удалить?" : "Удалить" }}</button></td>
@@ -169,7 +180,32 @@ async function submitObservation(replace: boolean): Promise<void> {
         <span class="empty-state-title">Оценок пока нет</span>
         Скоринг появится после внесения фактов по прогнозам.
       </div>
-      <div v-else class="table-scroll">
+      <template v-else>
+        <div class="fc-source-summary">
+        <h4 class="fc-source-summary-title">Точность по источникам</h4>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th class="fc-col-left">Источник</th><th>Всего</th><th>Оценено</th>
+                <th class="num">MAE</th><th class="num">Смещение</th><th class="num">Напр.</th><th class="num">Brier</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in sourceSummaries" :key="row.source">
+                <td class="fc-col-left wrap">{{ sourceLabel(row.source) }}</td>
+                <td class="num">{{ row.totalCount }}</td>
+                <td class="num">{{ row.evaluatedCount }}</td>
+                <td class="num">{{ row.mae === null ? "—" : formatDecimal(row.mae) }}</td>
+                <td class="num">{{ row.meanBias === null ? "—" : signed(row.meanBias) }}</td>
+                <td class="num">{{ row.directionHitPct === null ? "—" : formatDecimal(row.directionHitPct) + " %" }}</td>
+                <td class="num">{{ row.avgBrier === null ? "—" : formatDecimal(row.avgBrier) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+        <div class="table-scroll">
         <table class="data-table">
           <thead>
             <tr>
@@ -194,7 +230,8 @@ async function submitObservation(replace: boolean): Promise<void> {
             </tr>
           </tbody>
         </table>
-      </div>
+        </div>
+      </template>
     </section>
 
     <ForecastFormDrawer :mode="drawerMode" :form-error="formError" :form-busy="formBusy"

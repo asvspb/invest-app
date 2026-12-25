@@ -23,6 +23,8 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return apiRequestJson<T>(url, { ...init, timeoutMs: FETCH_TIMEOUT_MS });
 }
 
+export interface CaptureImpliedResult { ok: boolean; created: boolean; message: string; }
+
 export function useForecastBook() {
   const forecasts = ref<Forecast[]>([]);
   const scored = ref<ScoredForecast[]>([]);
@@ -53,6 +55,8 @@ export function useForecastBook() {
 
   const deleteArmedId = ref<number | null>(null);
   let deleteTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const snapshotBusy = ref(false);
 
   const isRetrospective = computed(() => fTarget.value !== "" && fTarget.value < todayMsk());
 
@@ -145,6 +149,29 @@ export function useForecastBook() {
     }
   }
 
+  /** Ручная фиксация рыночного ориентира ОФЗ 1Y (Этап M5.2); недельная идемпотентность на сервере. */
+  async function captureMarketImplied(): Promise<CaptureImpliedResult> {
+    snapshotBusy.value = true;
+    try {
+      const result = await request<{ created: boolean }>("/api/fc/market-implied/snapshot", { method: "POST" });
+      await refreshAll();
+      return {
+        ok: true,
+        created: result.created,
+        message: result.created ? "Ориентир ОФЗ 1Y зафиксирован" : "Ориентир ОФЗ 1Y уже зафиксирован на этой неделе",
+      };
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      const message = status === 401 || status === 403
+        ? "Нет доступа на запись: откните write-сессию и повторите"
+        : err instanceof Error ? err.message : "не удалось зафиксировать ориентир";
+      console.error("Market implied snapshot failed:", err);
+      return { ok: false, created: false, message };
+    } finally {
+      snapshotBusy.value = false;
+    }
+  }
+
   function armDelete(id: number): void {
     if (deleteArmedId.value === id) {
       void removeForecast(id);
@@ -221,7 +248,8 @@ export function useForecastBook() {
     fMetric, fTarget, fValue, fDirection, fProbability, fSource, fAuthor, fNotes,
     formError, formBusy,
     oMetric, oDate, oValue, oSource, obsError, obsBusy, obsConflict,
-    deleteArmedId, isRetrospective,
+    deleteArmedId, isRetrospective, snapshotBusy,
     loadForecasts, loadScore, refreshAll, createForecast, armDelete, createObservation,
+    captureMarketImplied,
   };
 }
