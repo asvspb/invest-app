@@ -6,6 +6,7 @@
 
 import { runProBacktest } from "./chart-backtest";
 import { DEFAULT_BACKTEST_CONFIG, type ChartTf } from "./chart-backtest-types";
+import type { MacroRegimePoint } from "./macro-regime-series";
 import type { DividendRecord } from "./chart-total-return";
 import type { RuoniaPoint } from "./ruonia-curve";
 import type { Candle } from "./indicators";
@@ -48,6 +49,8 @@ export interface CrossSectionRow {
   oosNetPct: number | null;
   oosTrades: number;
   ruoniaCoveragePct: number | null;
+  /** Лонг-входов отменено Macro Regime Filter (acute_stress); 0 — фильтр выключен. */
+  skippedByMacroCount: number;
   totalReturnApplied: number;
   splitAdjustCount: number;
 }
@@ -86,6 +89,7 @@ function rowFromResult(entry: UniverseEntry, ticker: string, candles: readonly C
     oosNetPct: res.outOfSample.netProfitPct,
     oosTrades: res.outOfSample.tradesCount,
     ruoniaCoveragePct: m.ruoniaCoveragePct,
+    skippedByMacroCount: m.skippedByMacroCount,
     totalReturnApplied: res.totalReturnMeta?.appliedCount ?? 0,
     splitAdjustCount: res.totalReturnMeta?.splitAdjustCount ?? 0,
   };
@@ -97,6 +101,7 @@ export function runCrossSection(
   dividends: ReadonlyMap<string, DividendRecord[]>,
   ruonia: readonly RuoniaPoint[],
   options: CrossSectionOptions = {},
+  macroRegime?: readonly MacroRegimePoint[],
 ): CrossSectionResult {
   const opts = { ...CROSS_SECTION_MODES[0]!.options, ...options };
   const included: CrossSectionRow[] = [];
@@ -119,8 +124,9 @@ export function runCrossSection(
       divTaxPct: opts.divTaxPct,
       cashYieldMode: opts.cashYieldMode,
       cashYieldPct: opts.cashYieldPct,
+      useMacroRegimeFilter: opts.useMacroRegimeFilter,
     };
-    const res = runProBacktest(sorted, TF, config, {}, divs, opts.cashYieldMode === "ruonia" ? ruonia : []);
+    const res = runProBacktest(sorted, TF, config, {}, divs, opts.cashYieldMode === "ruonia" ? ruonia : [], macroRegime);
     if (res.totalReturnMeta?.unadjustedSplitWarning) {
       const dates = res.totalReturnMeta.unadjustedSplitDates.join(", ");
       excluded.push({ ticker, sector: entry.sector, reason: `unadjustedSplitWarning: ${dates}` });

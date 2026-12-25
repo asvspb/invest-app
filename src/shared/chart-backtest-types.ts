@@ -27,6 +27,8 @@ export interface BacktestConfig {
   useAntiChase: boolean;
   useFlatFilter: boolean;
   useRsFilter: boolean;
+  /** Macro Regime Filter (M4): блок новых лонг-входов в acute_stress. Дефолт false. */
+  useMacroRegimeFilter: boolean;
   /** Годовая доходность свободного кэша, % (0..30): начисляется на незадействованный капитал. */
   cashYieldPct: number;
   /** Режим доходности кэша: "fixed" — cashYieldPct, "ruonia" — кривая RUONIA ЦБ РФ. */
@@ -58,6 +60,7 @@ export const DEFAULT_BACKTEST_CONFIG: BacktestConfig = {
   useAntiChase: true,
   useFlatFilter: false,
   useRsFilter: false,
+  useMacroRegimeFilter: false,
   cashYieldPct: 0,
   cashYieldMode: "fixed",
   useTotalReturn: true,
@@ -128,6 +131,10 @@ export interface BacktestMetrics {
   isUnsupportedTf: boolean;
   /** Доля шагов окна, покрытая кривой RUONIA (0..100); null — режим fixed / нет кривой. */
   ruoniaCoveragePct: number | null;
+  /** Лонг-входов, отменённых Macro Regime Filter (acute_stress): счётчик баров с отменённым сигналом, не уникальных сделок; 0 — фильтр выключен. */
+  skippedByMacroCount: number;
+  /** Доля активных баров с найденным макро-режимом (0..100); null — нет ряда режима. */
+  macroCoveragePct: number | null;
 }
 
 export interface BacktestSplitMetrics {

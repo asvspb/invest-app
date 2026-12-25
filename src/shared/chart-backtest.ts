@@ -14,6 +14,7 @@ import { computeBacktestMetrics } from "./chart-backtest-metrics";
 import { applyTotalReturn, isTotalReturnAdjusted, type DividendRecord } from "./chart-total-return";
 import { CALENDAR_DAY_MS, accrueCash } from "./chart-backtest-cash";
 import { buildRuoniaLookup, ruoniaCoveragePct, stepRiskFreeReturn, type RuoniaPoint } from "./ruonia-curve";
+import { buildMacroRegimeIndex, lookupMacroRegime, type MacroRegimePoint } from "./macro-regime-series";
 import { causalHasVol, getBacktestPeriods, signalAt, type SignalCtx } from "./chart-backtest-signals";
 import type { BacktestConfig, BacktestEquityPoint, BacktestOpenPosition, BacktestResult, BacktestTrade, ChartTf } from "./chart-backtest-types";
 
@@ -43,6 +44,7 @@ const GAP_CANCEL_MULT = 1.5;
 export function runProBacktest(
   rawCandles: Candle[], tf: ChartTf, config: BacktestConfig,
   indicators: BacktestIndicators = {}, dividends: readonly DividendRecord[] = [], ruonia: readonly RuoniaPoint[] = [],
+  macroRegime?: readonly MacroRegimePoint[],
 ): BacktestResult {
   const tr = applyTotalReturn(rawCandles, dividends, {
     enabled: config.useTotalReturn !== false,
@@ -52,6 +54,9 @@ export function runProBacktest(
   const candles = tr.candles as Candle[];
   // RUONIA: каузальный лукап (ставка берётся по prevDate — zero look-ahead).
   const ruoniaLookup = config.cashYieldMode === "ruonia" && ruonia.length > 0 ? buildRuoniaLookup(ruonia) : null;
+  // Macro Regime Filter (M4): индекс режима по датам закрытия; lookup без look-ahead (см. macro-regime-series).
+  const macroIndex = config.useMacroRegimeFilter && macroRegime && macroRegime.length > 0
+    ? buildMacroRegimeIndex(macroRegime) : null;
   const periods = getBacktestPeriods(tf);
   // После TR внешние индикаторы невалидны; Mansfield RS привязан к датам — его сохраняем.
   const ctx = resolveSeries(candles, isTotalReturnAdjusted(tr.meta)
@@ -64,7 +69,7 @@ export function runProBacktest(
   const activeFrom = config.startDate ?? candles[warmStart]?.date ?? "";
   const equityCurve: BacktestEquityPoint[] = [];
   const trades: BacktestTrade[] = [];
-  let tradeId = 0, skippedByGapCount = 0, cash = config.initialCapital;
+  let tradeId = 0, skippedByGapCount = 0, skippedByMacroCount = 0, macroSeen = 0, macroTotal = 0, cash = config.initialCapital;
   let position: OpenPosition | null = null;
   let pendingEntry: "long" | "short" | null = null;
   let pendingReason = "", pendingExit = false, firstActiveClose = 0;
@@ -103,13 +108,23 @@ export function runProBacktest(
     // 3. Сигналы на закрытии i → ордера на i + 1.
     if (warm && i + 1 < candles.length) {
       const signal = signalAt(i, candles, simCtx, config);
+      if (macroIndex !== null) {
+        macroTotal += 1;
+        if (lookupMacroRegime(macroIndex, candle.date, tf) !== undefined) macroSeen += 1;
+      }
       if (signal.exit && position) {
         pendingExit = true;
       } else if (signal.entry && position?.side !== signal.entry) {
-        // Смена направления: позиция закрывается на open[i + 1], вход — на open[i + 1] того же бара.
-        if (position) pendingExit = true;
-        pendingEntry = signal.entry;
-        pendingReason = signal.reason;
+        if (signal.entry === "long" && macroIndex !== null
+          && lookupMacroRegime(macroIndex, candle.date, tf)?.regime === "acute_stress") {
+          // M4: acute_stress отменяет только НОВЫЙ лонг-вход; открытую позицию не трогает, шорты не блокирует.
+          skippedByMacroCount += 1;
+        } else {
+          // Смена направления: позиция закрывается на open[i + 1], вход — на open[i + 1] того же бара.
+          if (position) pendingExit = true;
+          pendingEntry = signal.entry;
+          pendingReason = signal.reason;
+        }
       }
     }
   }
@@ -128,6 +143,8 @@ export function runProBacktest(
     isCrypto: config.isCrypto === true, cashYieldPct: config.cashYieldPct, calendarDays,
     skippedByGapCount, shortHistoryFallback, isUnsupportedTf: periods.isUnsupportedTf,
     rfSteps, ruoniaCoveragePct: coverage,
+    skippedByMacroCount,
+    macroCoveragePct: macroTotal > 0 ? (macroSeen / macroTotal) * 100 : null,
   });
   return { equityCurve, trades, openPosition: open, metrics, splitDate: metrics.splitDate,
     inSample: metrics.inSample, outOfSample: metrics.outOfSample, oosLowSample: metrics.oosLowSample,

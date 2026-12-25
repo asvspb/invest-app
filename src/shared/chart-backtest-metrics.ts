@@ -122,6 +122,10 @@ export interface MetricsInput {
   rfSteps?: readonly number[] | null;
   /** Доля шагов, покрытая кривой RUONIA, %; null — режим fixed / нет кривой. */
   ruoniaCoveragePct?: number | null;
+  /** Лонг-входов отменено Macro Regime Filter. */
+  skippedByMacroCount?: number;
+  /** Доля активных баров с найденным макро-режимом, %; null — нет ряда режима. */
+  macroCoveragePct?: number | null;
 }
 
 /** Полный расчёт метрик + мультипликативный 70/30 IS/OOS сплит с атрибуцией сделок. */
@@ -129,7 +133,8 @@ export function computeBacktestMetrics(input: MetricsInput): BacktestMetrics & {
   splitDate: string | null; inSample: BacktestSplitMetrics; outOfSample: BacktestSplitMetrics; oosLowSample: boolean;
 } {
   const { equityCurve, trades, initialCapital, tf, isCrypto, cashYieldPct, calendarDays,
-    skippedByGapCount, shortHistoryFallback, isUnsupportedTf, rfSteps = null, ruoniaCoveragePct = null } = input;
+    skippedByGapCount, shortHistoryFallback, isUnsupportedTf, rfSteps = null, ruoniaCoveragePct = null,
+    skippedByMacroCount = 0, macroCoveragePct = null } = input;
   const capital = initialCapital;
   const finalEquity = equityCurve.length > 0 ? capital * (1 + equityCurve.at(-1)!.strategyPct / 100) : capital;
   const netProfitPct = equityCurve.at(-1)?.strategyPct ?? null;
@@ -174,5 +179,6 @@ export function computeBacktestMetrics(input: MetricsInput): BacktestMetrics & {
     splitDate, inSample, outOfSample,
     oosLowSample: oosTrades.length < OOS_MIN_TRADES,
     skippedByGapCount, shortHistoryFallback, isUnsupportedTf, ruoniaCoveragePct,
+    skippedByMacroCount, macroCoveragePct,
   };
 }

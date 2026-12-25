@@ -24,7 +24,8 @@ function mkRow(secid: string, over: Partial<CrossSectionRow>): CrossSectionRow {
     secid, ticker: `${secid}.TQBR`, sector: "Финансы", bars: 1200, firstDate: "2021-01-01", lastDate: "2025-01-01",
     trades: 10, netPct: 0, cagrPct: 0, buyHoldPct: 0, exposureMatchedPct: 0, sharpe: 0, sortino: 0,
     maxDrawdownPct: -10, buyHoldMaxDrawdownPct: -20, calmarRatio: 0, exposurePct: 20,
-    oosNetPct: 0, oosTrades: 10, ruoniaCoveragePct: 100, totalReturnApplied: 0, splitAdjustCount: 0, ...over,
+    oosNetPct: 0, oosTrades: 10, ruoniaCoveragePct: 100, skippedByMacroCount: 0,
+    totalReturnApplied: 0, splitAdjustCount: 0, ...over,
   };
 }
 

@@ -54,6 +54,8 @@ export interface CrossSectionOptions {
   divTaxPct?: number;
   cashYieldMode?: "fixed" | "ruonia";
   cashYieldPct?: number;
+  /** Macro Regime Filter (M4): блок новых лонг-входов в acute_stress. Дефолт false. */
+  useMacroRegimeFilter?: boolean;
 }
 
 export interface CrossSectionMode {
@@ -67,11 +69,11 @@ export const CROSS_SECTION_MODES: readonly CrossSectionMode[] = [
   {
     id: "tr_net_ruonia",
     label: "TR Net 13% + RUONIA",
-    options: { useTotalReturn: true, divTaxPct: 13, cashYieldMode: "ruonia", cashYieldPct: 0 },
+    options: { useTotalReturn: true, divTaxPct: 13, cashYieldMode: "ruonia", cashYieldPct: 0, useMacroRegimeFilter: false },
   },
   {
     id: "tr_gross_fixed0",
     label: "TR Gross 0% + Fixed 0%",
-    options: { useTotalReturn: true, divTaxPct: 0, cashYieldMode: "fixed", cashYieldPct: 0 },
+    options: { useTotalReturn: true, divTaxPct: 0, cashYieldMode: "fixed", cashYieldPct: 0, useMacroRegimeFilter: false },
   },
 ];

@@ -22,6 +22,7 @@ import { loadChartSeries, type ChartFeedResult } from "./chart-feed";
 import { registerMarketStressRoute } from "./market-stress";
 import { registerMarketBreadthRoute } from "./market-breadth";
 import { registerMarketValuationRoute } from "./market-valuation";
+import { registerMarketMacroRegimeRoute } from "./market-macro-regime";
 
 export interface SyntheticChartFeedResult extends ChartFeedResult {
   synthetic: SyntheticStatsPayload;
@@ -142,6 +143,7 @@ export function registerMarketRatiosRoute(app: Express, db?: Database.Database):
   registerMarketStressRoute(app, db);
   registerMarketBreadthRoute(app, db);
   registerMarketValuationRoute(app, db);
+  registerMarketMacroRegimeRoute(app, db);
   app.get("/api/market/ratios", async (req: Request, res: Response) => {
     res.setHeader("Cache-Control", "no-store");
     try {
