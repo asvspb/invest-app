@@ -31,7 +31,9 @@ interface Row {
   plain: boolean;
 }
 
+/** Группа «levels» — локальный UI-ключ поповера (не 5-осевой SignalAxis). */
 const AXIS_TITLES: Array<[string, string]> = [
+  ["levels", "Уровни"],
   ["trend", "Тренд"],
   ["volume", "Объём и деньги"],
   ["momentum", "Импульс"],
@@ -60,6 +62,7 @@ const ROWS: Row[] = [
   { flag: "supertrend", label: "Pro Supertrend", color: "--color-success", axis: "trend", plain: true, guide: guideById.get("supertrend") },
   { flag: "donchian", label: "Pro Donchian 55/20", color: "--color-fetch", axis: "trend", plain: true, guide: guideById.get("donchian") },
   { flag: "bb", label: "Pro BB + Squeeze", color: "--color-primary", axis: "volatility", plain: true, guide: guideById.get("bb") },
+  { flag: "autoFib", label: "Фибоначчи", color: "--color-primary", axis: "levels", plain: true, guide: guideById.get("autoFib") },
   ...MACRO_ROWS,
 ];
 

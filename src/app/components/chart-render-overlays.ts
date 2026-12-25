@@ -7,13 +7,17 @@
 import { LineSeries, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
 import type { BollingerPoint, DonchianPoint, SupertrendPoint } from "@shared/chart-trend-indicators";
 import type { RvwapPoint } from "@shared/chart-rvwap";
+import type { AutoFibResult } from "@shared/chart-auto-fib";
 import { createRvwapOverlay, type RvwapHandle } from "./chart-render-rvwap";
+import { AutoFibPrimitive } from "./chart-auto-fib-primitive";
 
 export interface Stage2OverlayData {
   supertrend: SupertrendPoint[] | null;
   donchian: DonchianPoint[] | null;
   bb: BollingerPoint[] | null;
   rvwap: RvwapPoint[] | null;
+  /** Авто-«Фибоначчи» (null = выключен); рисуется примитивом на mainSeries. */
+  autoFib: AutoFibResult | null;
 }
 
 type Line = ISeriesApi<"Line">;
@@ -25,6 +29,7 @@ const DC_EXIT = "--color-warning";
 const BB_BAND = "--color-primary";
 
 import { currentDisplay, displayColor, dashToLwcStyle } from "./chart-pane-styles";
+import type { ChartSeries } from "./chart-theme";
 
 /** Создание серий один раз при первом включении; далее — только visible. */
 function ensure(chart: IChartApi, store: Line[], count: number): void {
@@ -35,9 +40,26 @@ function ensure(chart: IChartApi, store: Line[], count: number): void {
 }
 
 export interface Stage2Handle {
-  apply(data: Stage2OverlayData, dataChanged: boolean): void;
+  apply(data: Stage2OverlayData, dataChanged: boolean, series: ChartSeries | null): void;
   applyTheme(): void;
   dispose(chart: IChartApi): void;
+}
+
+/** Владение AutoFibPrimitive: attach на текущую mainSeries, тема читается на каждом apply. */
+function createAutoFibHandle() {
+  const primitive = new AutoFibPrimitive();
+  let attachedTo: ChartSeries | null = null;
+  return {
+    sync(result: AutoFibResult | null, series: ChartSeries | null): void {
+      if (attachedTo && attachedTo !== series) { attachedTo.detachPrimitive(primitive); attachedTo = null; }
+      if (series && !attachedTo) { series.attachPrimitive(primitive); attachedTo = series; }
+      primitive.setState(result);
+    },
+    detach(): void {
+      if (attachedTo) attachedTo.detachPrimitive(primitive);
+      attachedTo = null;
+    },
+  };
 }
 
 export function createStage2Overlays(chart: IChartApi): Stage2Handle {
@@ -48,6 +70,7 @@ export function createStage2Overlays(chart: IChartApi): Stage2Handle {
   let lastDc: DonchianPoint[] | null = null;
   let lastBb: BollingerPoint[] | null = null;
   let rvHandle: RvwapHandle | null = null;
+  const autoFib = createAutoFibHandle();
 
   function applySupertrend(points: SupertrendPoint[] | null, dataChanged: boolean): void {
     if (points && st.length === 0) ensure(chart, st, 2);
@@ -114,12 +137,13 @@ export function createStage2Overlays(chart: IChartApi): Stage2Handle {
   }
 
   return {
-    apply(data, dataChanged): void {
+    apply(data, dataChanged, series): void {
       applySupertrend(data.supertrend, dataChanged);
       applyDonchian(data.donchian, dataChanged);
       applyBb(data.bb, dataChanged);
       if (!rvHandle && data.rvwap) rvHandle = createRvwapOverlay(chart);
       rvHandle?.apply(data.rvwap, dataChanged);
+      autoFib.sync(data.autoFib, series);
     },
     applyTheme(): void {
       // Цвета переустанавливаются в apply*() при каждом render — на смену темы
@@ -132,6 +156,7 @@ export function createStage2Overlays(chart: IChartApi): Stage2Handle {
       bb.length = 0;
       rvHandle?.dispose(ch);
       rvHandle = null;
+      autoFib.detach();
     },
   };
 }

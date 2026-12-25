@@ -149,7 +149,7 @@ function drawChannel(
   if (style.withHandles) drawHandles(context, xy, colors);
 }
 
-function fibZoneColor(ratio: number, flipped: boolean): string {
+export function fibZoneColor(ratio: number, flipped: boolean): string {
   const r = flipped ? 1 - ratio : ratio;
   if (r >= 0.95) return readToken("--color-success");
   if (r >= 0.605) return `color-mix(in srgb, ${readToken("--color-success")} 55%, ${readToken("--color-surface")})`;

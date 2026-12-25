@@ -12,6 +12,7 @@ import { useChartSettings } from "./useChartSettings";
 import { bollingerSqueezePro, donchianPro, mansfieldRs, supertrendPro, type BollingerPoint, type DonchianPoint, type MansfieldRsPoint, type SupertrendPoint } from "@shared/chart-trend-indicators";
 import { getRvwapWindowForTf, rollingVwapPro, RVWAP_WINDOW_PRESETS, type RvwapPoint, type RvwapWindowPreset } from "@shared/chart-rvwap";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
+import { computeAutoFib, needsAutoFibLiveUpdate, type AutoFibCandle, type AutoFibResult } from "@shared/chart-auto-fib";
 import { useChartMacroPanes, type ChartMacroPanesApi } from "./useChartMacroPanes";
 import { applyLiveVolumeOverride, applyRvolPace, getRvolPeriodForTf, type LiveVolumeOverride } from "@shared/volume-rvol";
 import type { ChartLiveQuote } from "./useChartQuotes";
@@ -45,6 +46,8 @@ export interface ChartIndicatorFlags {
   zcycSlope: boolean;
   /** Инверсия zcycSlope (close → −close до SMA200): эквивалент 2Y−10Y, укручение = плюс. */
   zcycSlopeInvert: boolean;
+  /** Авто-«Фибоначчи»: уровни коррекции по ATH/ATL отображаемого ряда. */
+  autoFib: boolean;
   rvwapWindow: RvwapWindowPreset;
   /** Панель RS: Mansfield % (вокруг 0) или классический RS + SMA 50. */
   rsMode: "mansfield" | "classic";
@@ -57,6 +60,7 @@ export const DEFAULT_FLAGS: ChartIndicatorFlags = {
   obvFlowPct: false, obvClassic: false, obvVolCap: true, obvInvert: false,
   supertrend: false, donchian: false, bb: false,
   rvwap: false, rvwapWindow: 63, ksExpect: false, keyRate: false, zcycSlope: false, zcycSlopeInvert: false, rsMode: "mansfield",
+  autoFib: false,
 };
 
 const STORAGE_KEY = "invest.chart.indicators.v1";
@@ -105,6 +109,10 @@ export interface ChartIndicatorsApi {
   macro: ChartMacroPanesApi;
   /** Живой тик: display-only оверлей объёма последнего бара (без записи в историю). */
   onVolumeLiveTick(quote: ChartLiveQuote): void;
+  /** Авто-«Фибоначчи»: сетка уровней по ATH/ATL (null = выключен/плоский ряд). */
+  autoFib: Ref<AutoFibResult | null>;
+  /** Живой тик авто-«Фибоначчи»: O(1)-гард пробоя ATH/ATL (сброс — сменой candles/tf). */
+  onAutoFibLiveTick(quote: ChartLiveQuote): void;
 }
 
 /** Все Pro-ряды считаются на одном проходе по candles → < 5 мс на 1500 баров. */
@@ -151,7 +159,7 @@ export function useChartIndicators(
   const atr = computed(() => atrPro(candles.value));
   const liveOverride = ref<LiveVolumeOverride | null>(null);
   const paceNow = ref(new Date());
-  watch([candles, tf], () => { liveOverride.value = null; paceNow.value = new Date(); });
+  watch([candles, tf], () => { liveOverride.value = null; paceNow.value = new Date(); autoFibEpoch.value = 0; });
   const volume = computed(() => applyRvolPace(
     applyLiveVolumeOverride(volumePro(candles.value, getRvolPeriodForTf(tf.value)), liveOverride.value, tf.value),
     tf.value, paceNow.value,
@@ -170,6 +178,21 @@ export function useChartIndicators(
       sma200Series: sma200.value,
     });
   });
+
+  // Авто-«Фибоначчи»: пересчёт только при смене candles/tf/флага или пробое ATH/ATL (epoch).
+  const autoFibEpoch = ref(0);
+  const autoFib = computed<AutoFibResult | null>(() => {
+    void autoFibEpoch.value;
+    if (!flags.value.autoFib) return null;
+    return computeAutoFib(candles.value);
+  });
+  /** O(1)-гард живого тика: эпоха растёт только когда бар пробил ATH или ATL (TD-50). */
+  function onAutoFibLiveTick(quote: ChartLiveQuote): void {
+    if (!flags.value.autoFib) return;
+    const bar: AutoFibCandle = { date: quote.date, high: quote.high, low: quote.low };
+    if (!needsAutoFibLiveUpdate(autoFib.value, bar)) return;
+    autoFibEpoch.value += 1;
+  }
 
   const signalReport = computed<SignalReport | null>(() => {
     if (!signalPanelOpen.value) return null; // 0 нагрузки в кадре смены тикера
@@ -241,5 +264,5 @@ export function useChartIndicators(
   // ——— Макро-гистограммы «к MA200»: ленивый фетч и выравнивание делегированы ———
   const macro = useChartMacroPanes(flags, candles, tf);
 
-  return { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict, macro, onVolumeLiveTick };
+  return { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict, macro, onVolumeLiveTick, autoFib, onAutoFibLiveTick };
 }

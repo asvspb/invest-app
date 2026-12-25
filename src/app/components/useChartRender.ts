@@ -14,6 +14,7 @@ import type { IndicatorPoint, RsPoint } from "@shared/indicators";
 import type { RsiProPoint, VolumeProPoint } from "@shared/indicators-pro";
 import type { BollingerPoint, DonchianPoint, SupertrendPoint } from "@shared/chart-trend-indicators";
 import type { RvwapPoint } from "@shared/chart-rvwap";
+import type { AutoFibResult } from "@shared/chart-auto-fib";
 import { createStage2Overlays, type Stage2Handle } from "./chart-render-overlays";
 import type { ObvICalcResult } from "@shared/obv-icalc";
 import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
@@ -68,6 +69,7 @@ export interface ChartRenderInput {
   styleEpoch?: number;
   /** Примитив Volume Profile (attach/detach на основной серии). */
   vpPrimitive?: ISeriesPrimitive<Time> | null;
+  /** Авто-«Фибоначчи»: сетка уровней ATH/ATL (null = выключен). */ autoFib?: AutoFibResult | null;
 }
 export interface ChartRenderApi { chart: IChartApi; series: ChartSeries; }
 export function useChartRender(el: Ref<HTMLDivElement | null>) {
@@ -205,7 +207,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
         lower.filter((s) => kinds.includes(s.kind)).map((s) => ({ paneIndex: s.paneIndex, kind: s.kind })),
         input.rsPeerLabel ?? "", input.zcycSlopeInvert ?? false);
       volume?.apply(input.volume, dataChanged || displayChanged);
-      stage2?.apply({ supertrend: input.supertrend, donchian: input.donchian, bb: input.bb, rvwap: input.rvwap }, dataChanged || displayChanged);
+      stage2?.apply({ supertrend: input.supertrend, donchian: input.donchian, bb: input.bb, rvwap: input.rvwap, autoFib: input.autoFib ?? null }, dataChanged || displayChanged, series);
       if (input.candles.length > 0 && dataChanged && (!prevRange || seriesChanged)) {
         viewSync.restoreOrFit(chart!, input.ticker, input.tf, input.candles, () => fitter.fitWithMargin());
       } else if (input.candles.length > 0 && !seriesChanged && !kindChanged && prevRange) {

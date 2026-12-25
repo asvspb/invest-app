@@ -37,7 +37,7 @@ const { ticker, loadedTicker, tf, setTf, provider, candles, loading, error, rsEr
 const isSynthetic = computed(() => isSyntheticTicker(ticker.value));
 const isMoexShareNow = computed(() => /\.TQBR$/.test(ticker.value));
 const signalsOpen = ref(false);
-const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict, macro, onVolumeLiveTick } =
+const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict, macro, onVolumeLiveTick, autoFib, onAutoFibLiveTick } =
   useChartIndicators(candles, rsPoints, computed(() => hasRsPane(ticker.value)), benchCandles, signalsOpen, tf);
 const { macroByFlag, macroPanes, macroUnavailable, refreshMacroPanes } = macro;
 const activeMacroFlags = computed(() => MACRO_PANE_SPECS.filter((spec) => flags.value[spec.flag]).map((spec) => spec.flag));
@@ -123,6 +123,7 @@ const chartInput = computed(() => ({
   supertrend: flags.value.supertrend ? supertrend.value : null, donchian: flags.value.donchian ? donchian.value : null,
   bb: flags.value.bb ? bb.value : null,
   rvwap: rvwap.value,
+  autoFib: autoFib.value,
   macroPanes: macroPanes.value,
   rsPeerLabel: rsPeer(ticker.value),
   zcycSlopeInvert: flags.value.zcycSlopeInvert,
@@ -216,6 +217,7 @@ const { nextPollAt, lane: quoteLane, barUpdatedAt } = useChartQuotes({
   onQuote: (name: string, quote: ChartLiveQuote) => {
     if (name === ticker.value) {
       onVolumeLiveTick(quote);
+      onAutoFibLiveTick(quote);
       updateLastBar(quote, volume.value.at(-1) ?? null);
       onVpLiveTick(name, quote);
     }
