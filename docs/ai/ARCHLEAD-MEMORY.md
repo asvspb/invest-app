@@ -575,3 +575,11 @@ Markdown
 - **Гейты (перезапущены ревьюером):** typecheck ×2 = 0, `pnpm test` = **190 файлов / 1843 теста**, build OK, docs:check OK (`macro-regime-series.test.ts` 299/300 не тронут), `as any`/`@ts-ignore`/`v-html`/`alert` = 0, бюджеты §2 соблюдены (`macro-regime-series.ts` 242/242, `macro-m5.test.ts` 293/295, `macro-passport.test.ts` 208/208).
 - **Живой контроль:** `--macro-ab` на полной истории ширины: A MaxDD −24.50 % / Sortino 0.31 / OOS Net 63.16 % / Blocked 0 → B MaxDD −23.51 % / Sortino 0.32 / OOS Net 66.23 % / Blocked 40 (breadthCollapse 906 дн., acute_stress 957, elevated 541); `captureMacroPassport`: `stress.score = 2/5`, ERP совпадает с полным пересчётом (`sampleCount 1249`), breadth `aligned_weak`; SQL-правка §4 выполнена: `forecasts` id=10 `direction` `up` → `flat` (changes=1, идемпотентно), `SYN:*` в БД = 0.
 - **Остаточные P2:** weekend-бары IMOEX (62 точки в macro-ряду) — аномалия источника, кандидат в отдельную задачу; бюджеты `macro-regime-series.ts` 242/242 и `macro-passport.test.ts` 208/208 впритык; старые `macro_passport_json` со `score: 5` парсер читает совместимо (формат `(N/5)` появится только в новых).
+
+## Приёмка закрытия мат-аудита M1–M5.2 (2026-12-25) — контур «Макро / Intermarket» закрыт полностью
+
+- **Вердикт архлидера: ПРИНЯТО ПОЛНОСТЬЮ (0 блокеров)** на `4f8b5e9` (коммит фикса `5aeb1cb`). Отклонение `Monday+4` вместо `Monday+6` — **СОГЛАСОВАНО** (`WEEKLY_LOOKUP_LOOKAHEAD_DAYS = 4` без exact-шортката корректно отсекает 62 weekend-бара IMOEX, даёт каноническое закрытие основной сессии недели, 0 look-ahead до `open[Monday+7]`).
+- **Контур «Макро / Intermarket» (M1–M5.2 + математический аудит) закрыт полностью** (190 файлов / 1843 теста). На полной 18-летней истории `--macro-ab`: MaxDD −24.50 % → −23.51 %, Sortino 0.31 → 0.32, OOS Net 63.16 % → 66.23 %, Blocked 40; SQL-правка `forecasts.id=10` (`up` → `flat`) применена.
+- **Watch-list обновлён:** `macro-m5.test.ts` = 293, `server/macro-passport.ts` = 280 (плюс ранее `macro-regime-series.test.ts` 299, `macro-regime-series.ts` 242, `macro-passport.test.ts` 208, `portfolio-rebalance-confirm.ts` 291, `ChartView.vue` 295, `useChartRender.ts` 296, `useChartDrawings.ts` 299, `server/server.ts` 280, `portfolio-workspace.css` 293).
+- **P2-кандидат на отдельную задачу:** аудит 62 weekend-баров IMOEX в `chart_candles_daily`.
+- **Статус:** ждём следующую задачу.
