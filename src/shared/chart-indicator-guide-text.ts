@@ -14,9 +14,12 @@ export const AXIS_LABELS: Record<AxisId, string> = {
   macro: "Макро (ДКП)",
 };
 
+/** Группа «Уровни» — точка роста поповера (UI-слой), в 5-осевой SignalAxis не входит. */
+export type GuideAxisId = AxisId | "levels";
+
 export interface IndicatorGuideCard {
   id: string;
-  axis: AxisId;
+  axis: GuideAxisId;
   label: string;
   summary: string;
   howToRead: string;
@@ -113,6 +116,12 @@ export const INDICATOR_GUIDE: IndicatorGuideCard[] = [
     summary: "Полосы Боллинджера (20, 2.0) с детектором сжатия: BB внутри канала Кельтнера.",
     howToRead: "В сжатии (Squeeze) рынок «заряжен» — ждите направленного выхода. %B: > 1 — пробой верхней, < 0 — нижней полосы.",
     pairsWith: "Volume RVOL (выход на объёме), Supertrend (направление выхода).",
+  },
+  {
+    id: "autoFib", axis: "levels", label: "Фибоначчи",
+    summary: "Автоматические уровни Фибоначчи по all-time high и all-time low всего отображаемого ряда: тот же набор уровней и зонная раскраска, что у ручного fib-инструмента.",
+    howToRead: "Сетка строится между хронологически первым и вторым экстремумом, старт полосы — 5 баров левее пика; уровни 0–1 внутри диапазона, 1.618 и 2.618 проецируются за экстремум.",
+    pairsWith: "SMA 200 (режим рынка относительно сетки), Supertrend (граница отмены идеи), уровни Volume Profile.",
   },
 ];
 
