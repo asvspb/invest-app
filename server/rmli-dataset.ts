@@ -1,0 +1,229 @@
+/**
+ * @fileoverview Сборка матрицы 10 якорных факторов RMLI и таргетов из
+ * локального SQLite: as-of правила гигиены (strictly_prior_day для рядов ЦБ,
+ * projectVintageAsOf для месячных винтажей), диагностика полноты по режимам.
+ * 0 сетевых вызовов, 0 записей в chart_candles_daily (инвариант TD-49).
+ */
+
+import type Database from "better-sqlite3";
+import {
+  RMLI_CORE10_SPECS,
+  RMLI_POST_2022_START,
+  RMLI_REGIME_PERIODS,
+  type RmliCoreFactorId,
+  type RmliOfzTrSource,
+} from "../src/shared/rmli-types";
+import {
+  computeExportDomesticMap,
+  buildRuoniaCapitalizationIndex,
+  readCandleMap,
+  readCbrFxMap,
+  readMarketHistoryMap,
+  readRuoniaMap,
+  unionDates,
+  type SeriesMap,
+} from "./rmli-series";
+import { listVintageCoverage, readVintageSeries } from "./rmli-schema";
+import {
+  applyStationaryTransform,
+  projectDailyAsOf,
+  projectVintageAsOf,
+} from "../src/shared/rmli-transforms";
+import { computeForwardExcessTargets, type ForwardTargetInput } from "../src/shared/rmli-targets";
+
+const RUSFARIND_START = "2018-01-09";
+const GOLD_TICKER = "cbr:gold";
+
+export function buildMasterAxis(db: Database.Database): string[] {
+  const axis = unionDates([readCandleMap(db, "MCFTR"), readCandleMap(db, "IMOEX")]);
+  return axis.length > 0 ? axis : unionDates([readMarketHistoryMap(db, "MCFTR")]);
+}
+
+/** cashTr: RUSFARIND, до 2018-01-09 — синтетический индекс капитализации RUONIA. */
+export function buildCashIndexTr(db: Database.Database, axis: readonly string[]): Array<number | null> {
+  const rusfar = projectDailyAsOf(readMarketHistoryMap(db, "RUSFARIND"), axis, "close_same_day");
+  const ruoniaIdx = projectDailyAsOf(buildRuoniaCapitalizationIndex(readRuoniaMap(db)), axis, "strictly_prior_day");
+  return axis.map((d, t) => {
+    const rusfarValue = rusfar[t] ?? null;
+    if (rusfarValue !== null) return rusfarValue;
+    return d < RUSFARIND_START ? ruoniaIdx[t] ?? null : null;
+  });
+}
+
+function priorTradingValue(map: SeriesMap, axis: readonly string[], t: number): number | null {
+  for (let s = t; s >= Math.max(0, t - 15); s -= 1) {
+    const v = map.get(axis[s]!);
+    if (v !== undefined) return v;
+  }
+  return null;
+}
+
+/** ЦБ-золото с реализацией сдвига публикации +1 торговый день (строго прошлые фиксинги). */
+export function buildGoldRubShifted(db: Database.Database, axis: readonly string[]): Array<number | null> {
+  const gold = readMarketHistoryMap(db, GOLD_TICKER);
+  return axis.map((_, t) => {
+    const v = priorTradingValue(gold, axis, t - 1);
+    return v !== null && Number.isFinite(v) ? v : null;
+  });
+}
+
+function factorRawSeries(db: Database.Database, axis: readonly string[], id: RmliCoreFactorId): Array<number | null> {
+  const prior = (ticker: string) => projectDailyAsOf(readCandleMap(db, ticker), axis, "strictly_prior_day");
+  const same = (ticker: string) => projectDailyAsOf(readCandleMap(db, ticker), axis, "close_same_day");
+  const vintage = (seriesId: string, ageDays: number) =>
+    projectVintageAsOf(readVintageSeries(db, seriesId), axis, ageDays, "strictly_prior_day");
+  switch (id) {
+    case "ofz_10y": return prior("RU10Y");
+    case "ofz_slope_10y2y": return combineDiff(prior("RU10Y"), prior("RU02Y"));
+    case "rate_expect_1y": return combineDiff(prior("RU01Y"), prior("KEYRATE"));
+    case "ruonia_spread": return combineDiff(
+      projectDailyAsOf(readRuoniaMap(db), axis, "strictly_prior_day"),
+      prior("KEYRATE"),
+    );
+    case "infl_expect": return vintage("infl_exp_pop", 45);
+    case "cny_rub_mom": return same("CNYRUB.CETS");
+    case "fx_exporter_sales": return vintage("fx_exporter_sales", 45);
+    case "urals_rub": return vintage("urals_usd", 45);
+    case "m2x_yoy": return vintage("m2x_yoy", 50);
+    case "corp_gspread": return buildCorpGspreadProxy(db, axis);
+  }
+}
+
+function combineDiff(a: ReadonlyArray<number | null>, b: ReadonlyArray<number | null>): Array<number | null> {
+  return a.map((v, t) => (v === null || b[t] === undefined || b[t] === null ? null : v - b[t]!));
+}
+
+/**
+ * shortcut: прокси кредитного спреда ln(RUCBTRAA3YNS/RUGBITR3Y) до подключения
+ * ежедневного ряда YIELD индексов → docs/tech-debt.md (TD-73).
+ */
+export function buildCorpGspreadProxy(db: Database.Database, axis: readonly string[]): Array<number | null> {
+  const corp = projectDailyAsOf(readMarketHistoryMap(db, "RUCBTRAA3YNS"), axis, "close_same_day");
+  const ofz = projectDailyAsOf(readMarketHistoryMap(db, "RUGBITR3Y"), axis, "close_same_day");
+  return corp.map((v, t) =>
+    v !== null && v > 0 && ofz[t] !== null && ofz[t]! > 0 ? Math.log(v / ofz[t]!) : null,
+  );
+}
+
+export function buildTargetInputs(db: Database.Database, axis: readonly string[]): ForwardTargetInput {
+  const sameHist = (id: string) => projectDailyAsOf(readMarketHistoryMap(db, id), axis, "close_same_day");
+  const sameCandle = (id: string) => projectDailyAsOf(readCandleMap(db, id), axis, "close_same_day");
+  const rgbitr = readCandleMap(db, "RGBITR");
+  const ofzTrSource: RmliOfzTrSource = rgbitr.size > 0 ? "RGBITR" : "RUGBITR3Y";
+  const ofzTr = rgbitr.size > 0 ? sameCandle("RGBITR") : sameHist("RUGBITR3Y");
+  const sectors = new Map(["MOEXOG", "MOEXMM", "MOEXFN", "MOEXEU", "MOEXCN"].map((s) => [s, readCandleMap(db, s)]));
+  const exportDomestic = projectDailyAsOf(computeExportDomesticMap(sectors), axis, "close_same_day");
+  const spotRate = sameCandle("RUSFAR").every((v) => v === null)
+    ? projectDailyAsOf(readRuoniaMap(db), axis, "strictly_prior_day")
+    : sameCandle("RUSFAR");
+  return {
+    axisDates: axis,
+    cashTr: buildCashIndexTr(db, axis),
+    mcftr: sameCandle("MCFTR"),
+    ofzTr,
+    ofzTrSource,
+    cnyRub: sameCandle("CNYRUB.CETS"),
+    goldRub: buildGoldRubShifted(db, axis),
+    corpTr: sameHist("RUCBTRAA3YNS"),
+    ofz3yTr: sameHist("RUGBITR3Y"),
+    spotMoneyRatePct: spotRate,
+    exportDomestic,
+  };
+}
+
+export interface RmliSeriesStatus {
+  id: string;
+  available: boolean;
+  firstDate: string | null;
+  lastDate: string | null;
+  obsCount: number;
+  missingPctPost2022: number;
+  sourceNote: string;
+}
+
+function statusOf(id: string, values: ReadonlyArray<number | null>, axis: readonly string[], note: string): RmliSeriesStatus {
+  let count = 0;
+  let postNulls = 0;
+  let postTotal = 0;
+  let first: string | null = null;
+  let last: string | null = null;
+  for (let t = 0; t < axis.length; t += 1) {
+    const v = values[t];
+    const finite = v !== null && Number.isFinite(v);
+    if (finite) {
+      count += 1;
+      first ??= axis[t]!;
+      last = axis[t]!;
+    }
+    if (axis[t]! >= RMLI_POST_2022_START) {
+      postTotal += 1;
+      if (!finite) postNulls += 1;
+    }
+  }
+  return {
+    id,
+    available: count > 0,
+    firstDate: first,
+    lastDate: last,
+    obsCount: count,
+    missingPctPost2022: postTotal === 0 ? 0 : Math.round((1000 * postNulls) / postTotal) / 10,
+    sourceNote: note,
+  };
+}
+
+export interface RmliDatasetStatus {
+  asOf: string;
+  masterAxisDays: number;
+  regimes: Array<{ id: string; labelRu: string; tradingDays: number }>;
+  factors: RmliSeriesStatus[];
+  markets: RmliSeriesStatus[];
+}
+
+export function buildRmliDatasetStatus(db: Database.Database): RmliDatasetStatus {
+  const axis = buildMasterAxis(db);
+  const factors = RMLI_CORE10_SPECS.map((spec) =>
+    statusOf(spec.id, factorRawSeries(db, axis, spec.id), axis, `spec:${spec.frequency} maxAge=${spec.maxValidAgeDays}`),
+  );
+  const targets = buildForwardTargetMap(db, axis);
+  const marketNotes: Readonly<Record<string, string>> = {
+    imoex_tr: "MCFTR − RUSFARIND",
+    ofz_tr: "RGBITR/RUGBITR3Y − cash",
+    cny_rub: "CNYRUB.CETS (+carry при наличии RUSFARCNY)",
+    xau_rub: "cbr:gold (лаг +1 торг. день) − cash",
+    corp_credit: "RUCBTRAA3YNS − RUGBITR3Y",
+    money_market: "сюрприз траектории ставки",
+    export_vs_domestic: "SYN:EXPORT_DOMESTIC (диагностика)",
+  };
+  const markets = Object.keys(targets).map((m) =>
+    statusOf(m, targets[m]!, axis, marketNotes[m] ?? "excess return"),
+  );
+  return {
+    asOf: axis.at(-1) ?? new Date().toISOString().slice(0, 10),
+    masterAxisDays: axis.length,
+    regimes: RMLI_REGIME_PERIODS.map((p) => ({
+      id: p.id,
+      labelRu: p.labelRu,
+      tradingDays: axis.filter((d) => d >= p.startInclusive && d <= p.endInclusive).length,
+    })),
+    factors,
+    markets,
+  };
+}
+
+export function buildForwardTargetMap(db: Database.Database, axis: readonly string[]): Record<string, Array<number | null>> {
+  const input = buildTargetInputs(db, axis);
+  return computeForwardExcessTargets(input, 126).targets;
+}
+
+export function buildTransformedFactor(
+  db: Database.Database,
+  axis: readonly string[],
+  factorId: RmliCoreFactorId,
+  transform: Parameters<typeof applyStationaryTransform>[1],
+): Array<number | null> {
+  return applyStationaryTransform(factorRawSeries(db, axis, factorId), transform, axis, true);
+}
+
+export function vintageCoverage(db: Database.Database): ReturnType<typeof listVintageCoverage> {
+  return listVintageCoverage(db);
+}

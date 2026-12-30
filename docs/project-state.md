@@ -9,14 +9,14 @@
 |---|---|
 | Вкладки | 12 |
 | Корни `*-root` | 13 |
-| Модули `src/shared` | 177 |
-| Модули `server` | 87 |
+| Модули `src/shared` | 181 |
+| Модули `server` | 91 |
 | Vue SFC | 104 |
 | Композаблы | 43 |
 | CSS-файлы | 32 |
-| Таблицы SQLite | 17 |
-| API-маршруты | 63 |
-| Тест-файлы | 191 (shared 119, server 53, app 18, other 1) |
+| Таблицы SQLite | 18 |
+| API-маршруты | 65 |
+| Тест-файлы | 193 (shared 120, server 54, app 18, other 1) |
 
 ## Вкладки
 
@@ -44,6 +44,7 @@
 - `chart_drawings`
 - `chart_feed_meta`
 - `forecasts`
+- `macro_vintage_obs`
 - `market_history_daily`
 - `observations`
 - `policy_versions`
@@ -98,6 +99,7 @@
 - `GET /api/portfolio/walkforward`
 - `GET /api/profile`
 - `GET /api/quotes`
+- `GET /api/rmli/dataset-status`
 - `GET /api/ruonia`
 - `GET /api/sandbox/resolve`
 - `GET /api/sandbox/search`
@@ -118,6 +120,7 @@
 - `POST /api/portfolio/policies`
 - `POST /api/portfolio/rebalance/confirm`
 - `POST /api/portfolio/transactions`
+- `POST /api/rmli/vintage`
 - `POST /api/sector/event`
 - `POST /api/sector/fundamentals`
 

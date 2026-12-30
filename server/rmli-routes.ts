@@ -1,0 +1,107 @@
+/**
+ * @fileoverview REST API RMLI Этапа R1B: открытый read-only статус витрины и
+ * защищённый requireWriteAccess импорт Point-in-Time винтажей (DATA_TOKEN /
+ * сессия / loopback). docs/ai/spec-rmli-stage1.md §3.3.
+ */
+
+import type Database from "better-sqlite3";
+import type { Express, Request, Response } from "express";
+import { RMLI_DISCLAIMER_RU, type VintageObservation } from "../src/shared/rmli-types";
+import { getDb } from "./db";
+import { requireWriteAccess } from "./write-access";
+import { buildRmliDatasetStatus } from "./rmli-dataset";
+import { listVintageCoverage, upsertVintageBatch } from "./rmli-schema";
+
+/** Лимит батча импорта винтажей одним POST-запросом. */
+const MAX_VINTAGE_BATCH = 2000;
+
+/** Белый список винтажных рядов, разрешённых к записи (месячные макропубликации). */
+const ALLOWED_VINTAGE_SERIES_IDS: readonly string[] = [
+  "m2x_yoy",
+  "infl_exp_pop",
+  "fx_exporter_sales",
+  "urals_usd",
+  "breakeven_5y",
+  "corp_gspread_pp",
+];
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+/** Дата YYYY-MM-DD или полный валидный ISO-timestamp (P3-1: "2026-11-15xyz" отвергается). */
+function isValidAvailableAt(value: string): boolean {
+  if (ISO_DATE_RE.test(value)) return true;
+  return ISO_TS_RE.test(value) && !Number.isNaN(Date.parse(value));
+}
+
+/** Валидация одной записи; строка — причина отказа, null — запись корректна. */
+export function validateVintageRow(row: VintageObservation): string | null {
+  if (!ALLOWED_VINTAGE_SERIES_IDS.includes(row.seriesId)) return `series_id=${row.seriesId} вне белого списка`;
+  if (!ISO_DATE_RE.test(row.obsDate) || !ISO_DATE_RE.test(row.pubDate)) return "obs_date/pub_date не YYYY-MM-DD";
+  if (!isValidAvailableAt(row.availableAt)) return "available_at не валидный ISO-дата/timestamp";
+  if (row.availableAt.slice(0, 10) < row.obsDate) return "available_at раньше obs_date";
+  if (!Number.isFinite(row.value)) return "value не конечное число";
+  if (!Number.isInteger(row.revisionSeq) || row.revisionSeq < 0) return "revision_seq не целое >= 0";
+  return null;
+}
+
+interface VintageRequestBody {
+  items?: unknown;
+}
+
+function parseVintageItems(raw: unknown): { items: VintageObservation[] } | { error: string } {
+  if (!Array.isArray(raw)) return { error: "items должен быть массивом" };
+  if (raw.length === 0) return { error: "items пуст" };
+  if (raw.length > MAX_VINTAGE_BATCH) {
+    return { error: `превышен лимит батча ${MAX_VINTAGE_BATCH}` };
+  }
+  const items: VintageObservation[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const entry = raw[i] as Partial<VintageObservation> | null;
+    if (typeof entry !== "object" || entry === null) return { error: `items[${i}] не объект` };
+    const candidate: VintageObservation = {
+      seriesId: String(entry.seriesId ?? ""),
+      obsDate: String(entry.obsDate ?? ""),
+      pubDate: String(entry.pubDate ?? ""),
+      availableAt: String(entry.availableAt ?? ""),
+      revisionSeq: Number(entry.revisionSeq ?? 0),
+      value: Number(entry.value),
+      source: String(entry.source ?? "manual_import"),
+    };
+    const reason = validateVintageRow(candidate);
+    if (reason !== null) return { error: `items[${i}]: ${reason}` };
+    items.push(candidate);
+  }
+  return { items };
+}
+
+/** GET /api/rmli/dataset-status + POST /api/rmli/vintage (requireWriteAccess). */
+export function registerRmliRoutes(app: Express, db?: Database.Database): void {
+  const database = db ?? getDb();
+
+  app.get("/api/rmli/dataset-status", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const status = buildRmliDatasetStatus(database);
+      res.json({ ...status, disclaimer: RMLI_DISCLAIMER_RU, vintage: listVintageCoverage(database) });
+    } catch (err) {
+      console.error("rmli dataset-status failed:", (err as Error).message);
+      res.status(500).json({ error: "rmli_dataset_error" });
+    }
+  });
+
+  app.post("/api/rmli/vintage", requireWriteAccess, (req: Request, res: Response) => {
+    const body = req.body as VintageRequestBody;
+    const parsed = parseVintageItems(body?.items);
+    if ("error" in parsed) {
+      res.status(400).json({ error: "rmli_vintage_invalid", reason: parsed.error });
+      return;
+    }
+    try {
+      upsertVintageBatch(database, parsed.items);
+      res.status(201).json({ upserted: parsed.items.length });
+    } catch (err) {
+      console.error("rmli vintage upsert failed:", (err as Error).message);
+      res.status(500).json({ error: "rmli_vintage_error" });
+    }
+  });
+}
