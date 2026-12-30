@@ -83,6 +83,17 @@ describe("RM-T3: робастный MAD Z-score", () => {
       expect(plateau[t]).toBe(0);
     }
   });
+  it("IQR-fallback: MAD=0 (>50% на медиане) → Z без повторной нормировки 1.4826 (P2 ревью R1)", () => {
+    // 70×0 + 28×1 + 28×2 = 126 наблюдений: медиана 0, MAD 0, IQR 1 → σ-эквивалент 1/1.349;
+    // корректный Z(2) = 2 / (1/1.349) = 2.698; дефект давал 2/(1.4826·1/1.349) ≈ 1.819.
+    const window: number[] = [
+      ...new Array<number>(70).fill(0),
+      ...new Array<number>(28).fill(1),
+      ...new Array<number>(28).fill(2),
+    ];
+    const zIqr = computeCausalRobustZ(window, 126, 126);
+    expect(zIqr[125]).toBeCloseTo(2.698, 2);
+  });
 });
 
 describe("RM-T4: форвардные лог-избыточные доходности", () => {

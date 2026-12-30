@@ -138,10 +138,11 @@ function percentileOf(sorted: readonly number[], q: number): number {
   return lo === hi ? sorted[lo]! : sorted[lo]! + (sorted[hi]! - sorted[lo]!) * (pos - lo);
 }
 
+/** Возвращает σ-эквивалент масштаба: MAD-ветка нормируется 1.4826, IQR-ветка уже /(Q75−Q25 → 1.349). */
 function robustScale(windowSorted: readonly number[], med: number): number | null {
   const absDev = windowSorted.map((x) => Math.abs(x - med)).sort((a, b) => a - b);
   const mad = medianOf(absDev);
-  if (mad > MAD_EPS) return mad;
+  if (mad > MAD_EPS) return mad * MAD_NORMAL_SCALE;
   const q25 = percentileOf(windowSorted, 0.25);
   const q75 = percentileOf(windowSorted, 0.75);
   const iqrScale = (q75 - q25) / IQR_NORMAL_SCALE;
@@ -170,7 +171,7 @@ export function computeCausalRobustZ(
     const med = medianOf(sorted);
     const scale = robustScale(sorted, med);
     if (scale === null) return 0;
-    const z = (current - med) / (MAD_NORMAL_SCALE * scale);
+    const z = (current - med) / scale;
     return Math.max(-ROBUST_Z_CLIP, Math.min(ROBUST_Z_CLIP, z));
   });
 }
