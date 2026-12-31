@@ -10,7 +10,8 @@ import type { RmliForecastPayload } from "../../shared/rmli-model-types";
 import { RMLI_HORIZONS, type RmliHorizonDays } from "../../shared/rmli-types";
 import { RMLI_UI_TEXT, formatHorizonLabel } from "../../shared/rmli-view-model";
 
-const FETCH_TIMEOUT_MS = 12_000;
+/** Холодный расчёт /api/rmli/forecast?refresh=1 ~20 с; таймаут с запасом (45 с). */
+const FETCH_TIMEOUT_MS = 45_000;
 const STATUS_FORBIDDEN_401 = 401;
 const STATUS_FORBIDDEN_403 = 403;
 const STATUS_SNAPSHOT_CREATED = 201;
