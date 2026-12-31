@@ -17,7 +17,7 @@ import {
   evaluateCandidateVsGoldAr,
   finalizeGliCandidateRanking,
 } from "../src/shared/gli-bench";
-import { computeGoldHarVolatility, computeHarVolForecast } from "../src/shared/gli-factors";
+import { computeGoldHarVolatility, computeHarAnnualForecast } from "../src/shared/gli-factors";
 import {
   GLI_CANDIDATE_SPECS,
   GLI_HORIZONS,
@@ -159,7 +159,9 @@ function printTable3(axis: ReturnType<typeof readGoldAxis>): void {
         ahead.push(x);
       }
       if (ahead.length !== h) continue;
-      forecasts.push(computeHarVolForecast(v1, v5, v20, h));
+      // §3.4: обе величины в годовых долях — HAR-комбинация без √(h/252)
+      // против реализованной sqrt(mean v1[s]²), той же единицы.
+      forecasts.push(computeHarAnnualForecast(v1, v5, v20));
       realized.push(Math.sqrt(ahead.reduce((acc, x) => acc + x * x, 0) / ahead.length));
     }
     const n = forecasts.length;

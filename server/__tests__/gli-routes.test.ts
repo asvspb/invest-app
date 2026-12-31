@@ -9,9 +9,11 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { applyChartSchema } from "../chart-schema";
-import { applyRmliSchema, readVintageSeries } from "../rmli-schema";
+import { applyRmliSchema, readVintageSeries, upsertVintageBatch } from "../rmli-schema";
 import { writeDailyCandles } from "../chart-store";
 import { registerGliRoutes } from "../gli-routes";
+import { buildGliCandidateFeatures, readGoldAxis } from "../gli-dataset";
+import { computeCotCrowding } from "../../src/shared/gli-factors";
 import { parseFredCsv, parseCftcGoldJson, refreshGliVintages, fridayOfIsoWeek,
   syncFredGliSeries, FRED_GLI_SERIES, addDaysIso } from "../gli-fred-cftc";
 import { projectVintageAsOf } from "../../src/shared/rmli-transforms";
@@ -121,6 +123,51 @@ describe("GL-T10: инкрементальный cosd/$where и изоляция
     const cftcUrl = urls.find((u) => u.includes("publicreporting.cftc.gov"))!;
     expect(cftcUrl).toContain("$where=report_date_as_yyyy_mm_dd>='2026-12-28'");
     expect(readVintageSeries(db, "fred_dgs2").length).toBeGreaterThan(0);
+  });
+});
+
+describe("FIX P1-2: шарниры COT в датасете совпадают с computeCotCrowding", () => {
+  it("cot_washed_short /15 и cot_crowded_long /15 — поэлементная сверка", () => {
+    const db = new Database(":memory:");
+    applyChartSchema(db);
+    applyRmliSchema(db);
+    const n = 300;
+    const dates = Array.from({ length: n }, (_, i) => addDaysIso("2025-01-01", i));
+    writeDailyCandles(db, "xauusd", "test_seed", dates.map((d, i) => ({
+      date: d, open: 2600 + i, high: 2610 + i, low: 2590 + i, close: 2605 + i,
+    })));
+    const rows = dates.flatMap((d, i) => {
+      const net = -100 + (400 * i) / (n - 1); // netPctOi: −0.10 … +0.30
+      return [
+        { seriesId: "cftc_gold_oi", obsDate: d, pubDate: d, availableAt: d, revisionSeq: 0, value: 1000, source: "test_seed" },
+        { seriesId: "cftc_gold_mm_net", obsDate: d, pubDate: d, availableAt: d, revisionSeq: 0, value: net, source: "test_seed" },
+      ];
+    });
+    upsertVintageBatch(db, rows);
+    const axis = readGoldAxis(db);
+    const features = buildGliCandidateFeatures(db, axis);
+    const expected = computeCotCrowding({
+      mmLong: dates.map((_, i) => (-100 + (400 * i) / (n - 1)) * 1000 + 5000),
+      mmShort: dates.map(() => 5000),
+      openInterest: dates.map(() => 1000),
+    });
+    for (let t = 0; t < n; t += 1) {
+      const gotCrowded = features.cot_crowded_long[t] ?? null;
+      const gotWashed = features.cot_washed_short[t] ?? null;
+      if (gotCrowded === null || expected.crowdedLong[t] === null) {
+        expect(gotCrowded).toBeNull();
+      } else {
+        expect(gotCrowded).toBeCloseTo(expected.crowdedLong[t]!, 10);
+      }
+      if (gotWashed === null || expected.washedShort[t] === null) {
+        expect(gotWashed).toBeNull();
+      } else {
+        expect(gotWashed).toBeCloseTo(expected.washedShort[t]!, 10);
+      }
+    }
+    // На монотонном растущем ряде текущая точка — максимум окна: перегрев 1.0.
+    expect(features.cot_crowded_long[119]).toBeCloseTo(1, 10);
+    expect(features.cot_washed_short[119]).toBe(0);
   });
 });
 

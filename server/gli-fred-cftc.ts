@@ -59,11 +59,13 @@ export function addDaysIso(dateIso: string, days: number): string {
   return new Date(Date.parse(`${dateIso}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
-/** Пятница ISO-недели, содержащей obsDate (барьер CFTC: отчёт пт → суббота). */
+/** Пятница ISO-недели, содержащей obsDate (барьер CFTC: отчёт пт → суббота).
+ *  Выходные (сб/вс) безопасно мапятся на прошедшую пятницу той же недели. */
 export function fridayOfIsoWeek(obsDate: string): string {
   const day = new Date(`${obsDate}T00:00:00Z`).getUTCDay();
-  const shift = (5 - day + 7) % 7;
-  return addDaysIso(obsDate, shift);
+  if (day === 6) return addDaysIso(obsDate, -1); // суббота → вчера (пятница)
+  if (day === 0) return addDaysIso(obsDate, -2); // воскресенье → позавчера
+  return addDaysIso(obsDate, (5 - day + 7) % 7);
 }
 
 /**

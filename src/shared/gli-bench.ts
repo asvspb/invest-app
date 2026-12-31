@@ -9,7 +9,6 @@
 import {
   applyByFdr,
   buildPurgedWalkForwardSplits,
-  computeHacRegressionStat,
 } from "./rmli-stats";
 import { dieboldMarianoT, normalCdf } from "./rmli-incremental";
 import { computeCausalRobustZ } from "./rmli-transforms";
@@ -183,6 +182,9 @@ export function evaluateCandidateVsGoldAr(params: {
   const { candles, axisDates, horizonDays: h, candidate } = params;
   const closes = candles.map((c) => c.close);
   const arCols = AR_LAGS.map((lag) => computeCausalRobustZ(computeCausalLogRet(closes, lag)));
+  // Инвариант §2.4.2: кандидат входит в Ridge стандартизованным (Ridge-штраф
+  // масштабно-зависим), каузально — тем же computeCausalRobustZ, что и AR-лаги.
+  const candZ = computeCausalRobustZ(candidate);
   const y = computeGoldExecutionTargets(candles, h);
   const folds = buildPurgedWalkForwardSplits({
     totalObs: candles.length,
@@ -190,7 +192,7 @@ export function evaluateCandidateVsGoldAr(params: {
     minTrainObs: MIN_TRAIN_OBS_WF,
     stepObs: STEP_OBS_WF,
   });
-  const acc = collectFoldErrors(folds, y, arCols, candidate);
+  const acc = collectFoldErrors(folds, y, arCols, candZ);
   const full = outcomeOf(acc, h, "full");
   const postAcc: FoldErrorAccumulator = {
     e0: [], e1: [], yhat1: [], y: [], t: [],
@@ -240,21 +242,9 @@ export function finalizeGliCandidateRanking(
   return filled.sort((a, b) => a.dmTStat - b.dmTStat);
 }
 
-/** IC/HAC-статистика кандидата против таргета — заполнение spearmanIc/hacTStat строки рейтинга. */
-export function attachHacStats(
-  row: Omit<GliCandidateEvalRow, "byFdrQ" | "beatsGoldAr">,
-  candidate: ReadonlyArray<number | null>,
-  targets: ReadonlyArray<number | null>,
-): Omit<GliCandidateEvalRow, "byFdrQ" | "beatsGoldAr"> {
-  const hac = computeHacRegressionStat(candidate, targets, row.horizonDays);
-  return hac === null
-    ? row
-    : { ...row, spearmanIc: hac.spearmanIc, hacTStat: hac.hacTStat, sampleN: Math.max(row.sampleN, hac.sampleN) };
-}
-
 /**
- * Пороги окупаемости каналов золота: полный round-trip барьер в %
- * (НДС золота = 0 по ст. 149 НК РФ); GL-T7 проверяет карту covers.
+ * Семейная поправка BY-FDR внутри пары (horizonDays, regime), допуск кандидата
+ * и сортировка рейтинга по dmTStat ASC (наиболее сильное снижение ошибки сверху).
  */
 export function evaluateGoldChannelHurdles(expectedMovePct: number): Record<MetalsChannelId, boolean> {
   return {

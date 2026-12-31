@@ -6,12 +6,14 @@
 
 import { describe, expect, it } from "vitest";
 import { computeNetFedLiquidity, computeRealYieldFeatures, computeOrthogonalFxResidual,
-  computeCotCrowding, computeCausalDiff, computeGoldHarVolatility } from "../gli-factors";
+  computeCotCrowding, computeCausalDiff, computeGoldHarVolatility, computeBigMoveProbability } from "../gli-factors";
 import { computeGoldExecutionTargets, evaluateCandidateVsGoldAr,
   finalizeGliCandidateRanking, evaluateGoldChannelHurdles } from "../gli-bench";
+import { buildPurgedWalkForwardSplits } from "../rmli-stats";
 import { GLI_UI_STRINGS_FOR_AUDIT, GLI_TONE_BANNED_RE,
   GLI_CANDIDATE_SPECS, GLI_ZONES } from "../gli-types";
 import { mulberry32 } from "../rmli-stats";
+import type { GliCandidateEvalRow as GliRow } from "../gli-types";
 
 const DAY_MS = 86_400_000;
 
@@ -139,6 +141,14 @@ describe("GL-T5: execution targets", () => {
     expect(targets[1]).toBeNull();
     expect(targets[2]).toBeNull();
   });
+
+  it("инвариант purge = h + 1: s + h + 1 <= testStart для всех train-индексов фолда", () => {
+    const folds = buildPurgedWalkForwardSplits({ totalObs: 400, horizonDays: 2, minTrainObs: 252, stepObs: 63 });
+    expect(folds.length).toBeGreaterThan(0);
+    for (const fold of folds) {
+      for (const s of fold.trainIndices) expect(s + 2).toBeLessThanOrEqual(fold.testIndices[0]!);
+    }
+  });
 });
 
 // GL-T6: Gold-AR vs Gold-AR + Candidate (HAC DM + BY-FDR).
@@ -189,6 +199,23 @@ describe("GL-T6: Diebold–Mariano vs Gold-AR", () => {
     const full = rows.find((r) => r.regime === "full")!;
     expect(full.beatsGoldAr).toBe(false);
   });
+
+  it("(в) масштабная инвариантность: кандидат и кандидат×0.01 дают один результат", () => {
+    const { dates, candles, cand } = buildCase(7, SIGNAL_PER_DAY);
+    const scaled = cand.map((x) => (x === null ? null : x * 0.01));
+    const finalize = (candidate: ReadonlyArray<number | null>): GliRow[] =>
+      finalizeGliCandidateRanking(
+        evaluateCandidateVsGoldAr({ candles, axisDates: dates, horizonDays: 5, candidate })
+          .map((o) => ({ ...o, candidateId: "synthetic", labelRu: "Синтетический фактор",
+            subindex: "risk_vol_regime" as const, contour: "market_short" as const, horizonDays: 5 })),
+      );
+    const base = finalize(cand).find((r) => r.regime === "full")!;
+    const scaledOut = finalize(scaled).find((r) => r.regime === "full")!;
+    expect(scaledOut.dmTStat).toBeCloseTo(base.dmTStat, 6);
+    expect(scaledOut.oosRmseRatio).toBeCloseTo(base.oosRmseRatio, 6);
+    expect(scaledOut.beatsGoldAr).toBe(base.beatsGoldAr);
+    expect(base.beatsGoldAr).toBe(true);
+  });
 });
 
 // GL-T7: EN+RU regex-замок нейтрального тона + барьеры каналов.
@@ -229,5 +256,11 @@ describe("HAR-RV components", () => {
     expect(res.v1[0]).toBeNull();
     expect(res.v1[1]).not.toBeNull();
     expect(res.v5[1]).toBeNull();
+  });
+
+  it("big-move вероятность: равные компоненты, h=5 → z = 1.5 → 0.1336", () => {
+    expect(computeBigMoveProbability(0.2, 0.2, 5)).toBeCloseTo(0.1336, 3);
+    expect(computeBigMoveProbability(0.2, 0.2, 20)).toBeCloseTo(0.1336, 3);
+    expect(computeBigMoveProbability(0.4, 0.2, 5)).toBeGreaterThan(0.1336);
   });
 });

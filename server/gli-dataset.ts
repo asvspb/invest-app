@@ -120,7 +120,8 @@ const hinge = (idx: Series, level: number, invert: boolean): Series =>
   idx.map((v) => {
     if (v === null || v === undefined) return null;
     const spread = invert ? level - v : v - level;
-    return Math.max(0, spread) / Math.max(1, 100 - level);
+    // §2.3.5: crowdedLong = max(0, idx − 85)/15, washedShort = max(0, 15 − idx)/15.
+    return Math.max(0, spread) / Math.max(1, invert ? level : 100 - level);
   });
 
 /** Сборка всех 20 кандидатских признаков на оси золота (чистая, без HTTP). */
