@@ -264,3 +264,30 @@ describe("HAR-RV components", () => {
     expect(computeBigMoveProbability(0.4, 0.2, 5)).toBeGreaterThan(0.1336);
   });
 });
+
+// Регрессия: EWMA суверенной премии на полной истории (был TDZ self-reference в .map).
+describe("sovereign premium EWMA regression", () => {
+  it("на полных синтетических рядах не бросает и даёт finite sovereignDivergenceZ", () => {
+    const n = 400;
+    const rng = mulberry32(21);
+    const tips: Array<number | null> = [];
+    const gold: Array<number | null> = [];
+    const dxy: Array<number | null> = [];
+    let goldP = 2600, dxyP = 100;
+    for (let t = 0; t < n; t += 1) {
+      tips.push(2.0 + 0.005 * t + (rng() - 0.5) * 0.05);
+      goldP *= Math.exp(0.0004 + (rng() - 0.5) * 0.004);
+      dxyP *= Math.exp((rng() - 0.5) * 0.003);
+      gold.push(goldP);
+      dxy.push(dxyP);
+    }
+    const features = computeRealYieldFeatures({ tipsLevel: tips, goldClose: gold, dxyClose: dxy });
+    const zValid = features.sovereignDivergenceZ.filter((x): x is number => x !== null);
+    expect(zValid.length).toBeGreaterThan(0);
+    for (const z of zValid) expect(Number.isFinite(z)).toBe(true);
+    // easing/tightening корректны на t=250: Δ20 известен.
+    const delta = tips[250]! - tips[230]!;
+    expect(features.easingImpulse[250]).toBeCloseTo(Math.max(0, -delta), 12);
+    expect(features.tighteningDrag[250]).toBeCloseTo(Math.max(0, delta), 12);
+  });
+});

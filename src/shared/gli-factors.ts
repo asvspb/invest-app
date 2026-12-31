@@ -130,11 +130,18 @@ export function computeRealYieldFeatures(params: {
     if (!isVal(x1) || !isVal(x2)) continue;
     residuals[t] = y - (my + b1 * (x1 - m1) + b2 * (x2 - m2));
   }
-  const smoothed: Array<number | null> = residuals.map((r, t) => {
-    if (!isVal(r)) return null;
-    const prev = t > 0 ? smoothed[t - 1] : null;
-    return isVal(prev) ? SOVEREIGN_EWMA_ALPHA * r + (1 - SOVEREIGN_EWMA_ALPHA) * prev : r;
-  });
+  // EWMA-сглаживание остатка: prev = smoothed[t−1] (каузальная рекурсия,
+  // при null-prev — стартовое значение r). Явный цикл: самоссылка в .map — TDZ.
+  const smoothed: Array<number | null> = new Array<number | null>(n).fill(null);
+  let prevSmoothed: number | null = null;
+  for (let t = 0; t < n; t += 1) {
+    const r = residuals[t];
+    if (!isVal(r)) continue;
+    smoothed[t] = isVal(prevSmoothed)
+      ? SOVEREIGN_EWMA_ALPHA * r + (1 - SOVEREIGN_EWMA_ALPHA) * prevSmoothed
+      : r;
+    prevSmoothed = smoothed[t] ?? null;
+  }
   return { easingImpulse, tighteningDrag, sovereignDivergenceZ: computeCausalRobustZ(smoothed) };
 }
 
