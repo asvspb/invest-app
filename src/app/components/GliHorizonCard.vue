@@ -6,7 +6,7 @@ import {
 } from "../../shared/gli-view-model";
 import type { GliHorizonForecast } from "../../shared/gli-model-types";
 import { GLI_UI_TEXT, type GliBookAuditPayload } from "../../shared/gli-view-model";
-import { sourceLabel } from "./forecast-labels";
+import { DIRECTION_LABELS, sourceLabel } from "./forecast-labels";
 
 const props = defineProps<{ horizon: GliHorizonForecast; bookAudit: GliBookAuditPayload | null }>();
 
@@ -35,6 +35,7 @@ const drivers = computed(() => props.horizon.topDrivers);
 const oos = computed(() => props.horizon.oosPost2022);
 const auditSummary = computed(() => props.bookAudit?.summaries ?? []);
 const auditOpen = computed(() => props.bookAudit?.polymarketGold ?? []);
+const auditGli = computed(() => props.bookAudit?.gliRecent ?? []);
 const fmtSigned = (v: number | null): string => v === null ? "—" : formatExcessPct(v);
 </script>
 
@@ -80,6 +81,10 @@ const fmtSigned = (v: number | null): string => v === null ? "—" : formatExces
       </div>
       <div v-for="p in auditOpen" :key="p.author + p.targetDate" class="gli-audit-row">
         {{ p.author }} → {{ p.targetDate }} · P {{ formatProbPct(p.probability) }}
+      </div>
+      <div v-for="g in auditGli" :key="g.author + g.targetDate" class="gli-audit-row">
+        {{ sourceLabel("gli_v1") }} · {{ g.author }} → {{ g.targetDate }} ·
+        {{ g.predictedValue }} $ · {{ g.direction === null ? "без направления" : DIRECTION_LABELS[g.direction] ?? g.direction }}
       </div>
       <div v-if="auditSummary.length === 0 && auditOpen.length === 0" class="gli-audit-row">{{ GLI_UI_TEXT.bookEmpty }}</div>
     </div>

@@ -13,7 +13,9 @@ import { applyChartSchema } from "../chart-schema";
 import { applyRmliSchema } from "../rmli-schema";
 import { writeDailyCandles } from "../chart-store";
 import { registerGliRoutes } from "../gli-routes";
-import { buildGliBookComparison, captureGliForecastSnapshot } from "../gli-snapshot";
+import { buildGliBookComparison, captureGliForecastSnapshot, isPolymarketGold } from "../gli-snapshot";
+import { BOOK_DDL } from "./gli-snapshot.test-helpers";
+import type { ForecastRow } from "../gli-snapshot";
 import { nearestObservation, scoreForecast } from "../score";
 import { gliDatasetStateKey } from "../gli-dataset";
 import type { GliForecastPayload } from "../../src/shared/gli-model-types";
@@ -23,16 +25,7 @@ const TOKEN = "test-data-token";
 const AUTH = { Authorization: `Bearer ${TOKEN}` };
 const MADE_AT = "2026-11-01T12:00:00Z";
 
-const BOOK_DDL = `
-CREATE TABLE IF NOT EXISTS forecasts (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, metric TEXT NOT NULL, source TEXT NOT NULL, author TEXT,
-  target_date TEXT NOT NULL, predicted_value REAL NOT NULL, direction TEXT, probability REAL,
-  made_at TEXT NOT NULL, horizon_days INTEGER NOT NULL, notes TEXT
-);
-CREATE TABLE IF NOT EXISTS observations (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, metric TEXT NOT NULL, as_of_date TEXT NOT NULL,
-  value REAL NOT NULL, source TEXT NOT NULL, UNIQUE(metric, as_of_date, source)
-);`;
+;
 
 /** Ось xauusd, заканчивающаяся на asOf с ценой 3600. */
 function seedGoldAxis(db: Database.Database, asOf: string, close: number): void {
@@ -56,9 +49,8 @@ function stubPayload(asOf: string, lastCloseUsd: number): GliForecastPayload {
         bigMoveProb: 0.13, ratio5to20: 1, regime: "normal", regimeLabelRu: "Норма" },
       topDrivers: [], invalidationRu: "Условие отмены наблюдения: коридор не определён.",
       oosPost2022: { oosCount: 200, gatePassed: true, effectiveN: 0, oosRmseAr: 1, oosRmseModel: 0.98,
-        oosRmseRatio: 0.98, dmTStatVsAr: -2.5, dmPValueOneSided: 0.01, brierModel: 0.2,
-        brierClimatology: 0.25, brierSkillScore: 0.2, directionalHitRate: 0.55,
-        conformalCoverage80: 0.8, netReturnAnn: 0.05 },
+        oosRmseRatio: 0.98, dmTStatVsAr: -2.5, dmPValueOneSided: 0.01, brierModel: 0.2, brierClimatology: 0.25,
+        brierSkillScore: 0.2, directionalHitRate: 0.55, conformalCoverage80: 0.8, netReturnAnn: 0.05 },
       oosFull: { oosCount: 0, effectiveN: 0, oosRmseAr: 0, oosRmseModel: 0, oosRmseRatio: 1, dmTStatVsAr: 0,
         dmPValueOneSided: 1, brierModel: 0, brierClimatology: 0, brierSkillScore: 0, directionalHitRate: 0,
         conformalCoverage80: 0, netReturnAnn: 0, gatePassed: false },
@@ -125,8 +117,7 @@ describe("GL-T24: snapshot → scoreForecast cycle", () => {
     expect(row.probability).toBeCloseTo(0.60, 6);
     insertObs(db, "2026-11-29", 3500);
     const allObs = db.prepare("SELECT * FROM observations WHERE metric = 'xauusd' ORDER BY as_of_date").all() as Observation[];
-    const baseline = nearestObservation(allObs, row.made_at.slice(0, 10));
-    const score = scoreForecast(row, 3500, baseline?.value ?? null);
+    const score = scoreForecast(row, 3500, nearestObservation(allObs, row.made_at.slice(0, 10))?.value ?? null);
     expect(score.directionHit).toBe(true);
     expect(score.brier).toBeCloseTo(0.16, 6);
   });
@@ -169,22 +160,61 @@ describe("GL-T25: book comparison + stale guard", () => {
     insertObs(db, "2026-11-01", 3600, "test");
     insertObs(db, "2026-11-29", 3500, "test");
     insertForecast(db, { source: "gli_v1", author: "gli:h20" });
-    insertForecast(db, { source: "polymarket", author: "polymarket:will-gold-gc-hit-low-3500-by-end-of-december",
-      probability: 0.45, notes: "Gold futures contract" });
+    // Золотой Polymarket-контракт — metric='event' (вероятность, а не цена).
+    insertForecast(db, { source: "polymarket", metric: "event",
+      author: "polymarket:will-gold-gc-hit-low-3500-by-end-of-december",
+      predicted_value: 0.45, probability: 0.45, notes: "Gold futures contract" });
     insertForecast(db, { source: "polymarket", author: "polymarket:will-crude-oil-reach-a-new-all-time-high",
       probability: 0.02, notes: "Crude oil contract" });
     insertForecast(db, { source: "wgc", author: "wgc:q3", metric: "gold", predicted_value: 800, notes: null });
   });
 
-  it("polymarketGold содержит только золотой контракт; summaries по 3 источникам", () => {
+  it("polymarketGold только золотой; polymarket total 1; event Brier-only; wgc по gold", () => {
     const audit = buildGliBookComparison(db);
     expect(audit.polymarketGold).toHaveLength(1);
     expect(audit.polymarketGold[0]!.author).toContain("gold");
     expect(audit.gliRecent).toHaveLength(1);
-    const sources = (audit.summaries as Array<{ source: string }>).map((s) => s.source);
+    const sources = audit.summaries.map((s) => s.source);
     expect(sources).toContain("gli_v1");
     expect(sources).toContain("polymarket");
     expect(sources).toContain("wgc");
+    // P1-1 регрессия: нефтяной контракт отфильтрован → polymarket totalCount 1.
+    const pm = audit.summaries.find((s) => s.source === "polymarket")!;
+    expect(pm.totalCount).toBe(1);
+    // metric='event' золотой контракт не сравнивается с XAU/USD: Brier-only.
+    expect(pm.evaluatedCount).toBe(0);
+    expect(pm.mae).toBeNull();
+    expect(pm.meanBias).toBeNull();
+    // WGC оценивается по своей метрике 'gold' (наблюдения gold, а не xauusd):
+    // наблюдений gold нет → evaluatedCount 0, mae null (а не 2700 по xauusd-шкале).
+    const wgc = audit.summaries.find((s) => s.source === "wgc")!;
+    expect(wgc.totalCount).toBe(1);
+    expect(wgc.evaluatedCount).toBe(0);
+    expect(wgc.mae).toBeNull();
+  });
+
+  it("isPolymarketGold: gold-автор/notes → true; oil → false", () => {
+    const row = (author: string, notes: string | null) => ({
+      metric: "event" as const, source: "polymarket", author, target_date: "2026-12-31",
+      predicted_value: 0.2, direction: null, probability: 0.2, made_at: "2026-12-01",
+      horizon_days: 30, notes,
+    });
+    expect(isPolymarketGold(row("polymarket:will-gold-gc-hit-low", null))).toBe(true);
+    expect(isPolymarketGold(row("polymarket:will-crude-oil-reach", "Will Crude Oil reach"))).toBe(false);
+    expect(isPolymarketGold(row("polymarket:other-market", "Will Gold (GC) hit $3,500?"))).toBe(true);
+  });
+
+  it("wgc оценивается по своим gold-наблюдениям, если они есть", () => {
+    db.prepare("INSERT INTO observations (metric, as_of_date, value, source) VALUES ('gold', ?, ?, 'test')")
+      .run("2026-11-01", 8000);
+    db.prepare("INSERT INTO observations (metric, as_of_date, value, source) VALUES ('gold', ?, ?, 'test')")
+      .run("2026-11-29", 8100);
+    const audit = buildGliBookComparison(db);
+    const wgc = (audit.summaries as Array<{ source: string; totalCount: number; evaluatedCount: number; mae: number | null }>)
+      .find((s) => s.source === "wgc")!;
+    // mae 7300 = |8100 − 800| по gold-шкале (по xauusd было бы |3500 − 800| = 2700).
+    expect(wgc.evaluatedCount).toBe(1);
+    expect(wgc.mae).toBeCloseTo(7300, 6);
   });
 
   it("stale: nowIso > asOf + 7 дн. → вставка в forecasts пропускается", () => {
@@ -198,71 +228,3 @@ describe("GL-T25: book comparison + stale guard", () => {
 });
 
 // GL-T26: HTTP-маршруты, checksum кэша, TD-49.
-describe("GL-T26: /api/gli/snapshot + /api/gli/book-audit + checksum", () => {
-  let db: Database.Database;
-  let server: Server;
-  let baseUrl: string;
-  const today = new Date().toISOString().slice(0, 10);
-  const dates = Array.from({ length: 420 }, (_, i) =>
-    new Date(Date.parse(`${today}T00:00:00Z`) - (419 - i) * 86_400_000).toISOString().slice(0, 10));
-  const vrows = dates.flatMap((d, i) => [
-    { series_id: "fred_dgs10", obs_date: d, value: 4.2 - 0.001 * i },
-    { series_id: "fred_dgs2", obs_date: d, value: 4.0 - 0.001 * i },
-  ]);
-
-  beforeEach(() => {
-    process.env.DATA_TOKEN = TOKEN;
-    db = new Database(":memory:");
-    applyChartSchema(db);
-    applyRmliSchema(db);
-    db.exec(BOOK_DDL);
-    // Свежая ось (до сегодня) + винтажи dgs10/dgs2 → макро-контур даёт pointLog,
-    // чтобы POST /api/gli/snapshot реально создавал прогноз (201).
-    writeDailyCandles(db, "xauusd", "test_seed", dates.map((d, i) => ({
-      date: d, open: 3600 - i * 0.05, high: 3601 - i * 0.05, low: 3599 - i * 0.05, close: 3600 - i * 0.05,
-    })));
-    const vinsert = db.prepare(`INSERT INTO macro_vintage_obs (series_id, obs_date, pub_date, available_at, revision_seq, value, source)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`);
-    db.transaction(() => { for (const r of vrows) vinsert.run(r.series_id, r.obs_date, r.obs_date, r.obs_date, 0, r.value, "test_seed"); })();
-    const app = express();
-    app.use(express.json());
-    registerGliRoutes(app, db, { gapMs: 0, fetcher: async () => new Response("observation_date,DGS10\n", { status: 200 }) });
-    server = app.listen(0);
-    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  });
-
-  afterEach(() => server.close());
-
-  it("401 без токена; horizon 99 → 400; валидный → 201 затем 200", async () => {
-    const denied = await fetch(`${baseUrl}/api/gli/snapshot`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: "{}",
-    });
-    expect(denied.status).toBe(401);
-    const bad = await fetch(`${baseUrl}/api/gli/snapshot`, {
-      method: "POST", headers: { "content-type": "application/json", ...AUTH }, body: JSON.stringify({ horizon: 99 }),
-    });
-    expect(bad.status).toBe(400);
-    const ok = await fetch(`${baseUrl}/api/gli/snapshot`, {
-      method: "POST", headers: { "content-type": "application/json", ...AUTH }, body: "{}",
-    });
-    expect(ok.status).toBe(201);
-    const again = await fetch(`${baseUrl}/api/gli/snapshot`, {
-      method: "POST", headers: { "content-type": "application/json", ...AUTH }, body: "{}",
-    });
-    expect(again.status).toBe(200);
-  });
-
-  it("GET /api/gli/book-audit → 200; checksum: ревизия value меняет ключ кэша", async () => {
-    const audit = await fetch(`${baseUrl}/api/gli/book-audit`);
-    expect(audit.status).toBe(200);
-    const body = await audit.json() as { summaries: unknown[] };
-    expect(Array.isArray(body.summaries)).toBe(true);
-    const key1 = gliDatasetStateKey(db);
-    // Ревизия значения винтажа на месте (COUNT/MAX не меняются) — меняет checksum.
-    db.prepare("UPDATE macro_vintage_obs SET value = 4.33 WHERE series_id = 'fred_dgs10' AND obs_date = ?")
-      .run(dates[0]!);
-    expect(gliDatasetStateKey(db)).not.toBe(key1);
-    const candleCount = (db.prepare("SELECT COUNT(*) AS n FROM chart_candles_daily WHERE ticker = 'xauusd'").get() as { n: number }).n;
-    expect(candleCount).toBe(420);
-  });
-});

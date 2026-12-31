@@ -45,7 +45,7 @@ export function captureGliObservations(db: Database.Database, tailBars = OBS_TAI
   return count;
 }
 
-interface ForecastRow {
+export interface ForecastRow {
   metric: string;
   source: string;
   author: string | null;
@@ -82,16 +82,17 @@ export function captureGliForecastSnapshot(
   const observationsUpserted = captureGliObservations(db);
   const payload = payloadOverride ?? buildGliForecastPayload(db);
   const asOf = payload.asOf;
-  const base: GliSnapshotResult = { asOf, horizonDays, observationsUpserted, created: false, targetDate: null };
-  if (asOf === null || Math.abs(diffCalendarDays(nowIso.slice(0, 10), asOf)) > STALE_GOLD_AXIS_DAYS) {
-    return { ...base, reason: "stale_gold_axis" };
-  }
   // Нормализация горизонта: недопустимый откатывается к 20 (HTTP-слой валидирует 400).
   const allowed = [1, 5, 20, 63] as const;
   const horizon = (allowed as readonly number[]).includes(horizonDays) ? (horizonDays as 1 | 5 | 20 | 63) : 20;
+  const base: GliSnapshotResult = { asOf, horizonDays: horizon, observationsUpserted, created: false, targetDate: null };
+  if (asOf === null || Math.abs(diffCalendarDays(nowIso.slice(0, 10), asOf)) > STALE_GOLD_AXIS_DAYS) {
+    return { ...base, reason: "stale_gold_axis" };
+  }
   const draft = buildGliForecastDraft({ payload, horizon, madeAtIso: nowIso });
   if (draft === null) return { ...base, reason: "draft_unavailable" };
-  const author = `gli:h${horizonDays}`;
+  // P2 (ревью G3): author/base/ответ — строго по нормализованному horizon.
+  const author = `gli:h${horizon}`;
   const last = db.prepare(
     "SELECT MAX(made_at) AS lastMade FROM forecasts WHERE source = 'gli_v1' AND author = ?",
   ).get(author) as { lastMade: string | null };
@@ -106,7 +107,7 @@ export function captureGliForecastSnapshot(
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(draft.metric, draft.source, draft.author, draft.targetDate, draft.predictedValue,
     draft.direction, draft.probability, draft.madeAtIso, draft.horizonDays, draft.notes);
-  return { asOf, horizonDays, observationsUpserted, created: true, targetDate: draft.targetDate };
+  return { asOf, horizonDays: horizon, observationsUpserted, created: true, targetDate: draft.targetDate };
 }
 
 export const isPolymarketGold = (r: ForecastRow): boolean =>
