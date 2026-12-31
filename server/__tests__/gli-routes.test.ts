@@ -82,6 +82,9 @@ describe("GL-T9: CFTC Socrata JSON + пятнично-субботний бар�
     expect(def.id).toBe("fred_dfii10");
     expect(fridayOfIsoWeek("2026-12-15")).toBe("2026-12-18");
     expect(fridayOfIsoWeek("2026-12-28")).toBe("2027-01-01");
+    // P2: выходные мапятся на прошедшую пятницу той же ISO-недели.
+    expect(fridayOfIsoWeek("2026-12-19")).toBe("2026-12-18");
+    expect(fridayOfIsoWeek("2026-12-20")).toBe("2026-12-18");
     // Пишем CFTC-винтажи через синк с инжектированным fetcher.
     await refreshGliVintages(db, {
       full: true,

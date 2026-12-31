@@ -16,8 +16,11 @@ import {
   buildPurgedWalkForwardSplits,
   computeHacRegressionStat,
   mulberry32,
+  normalCdf,
+  normalTwoSidedP,
   stationaryBlockPermutationPValue,
 } from "../rmli-stats";
+import { computeBigMoveProbability } from "../gli-factors";
 
 const AXIS_T1 = ["2026-11-28", "2026-11-30", "2026-12-28"];
 
@@ -214,5 +217,32 @@ describe("R1A вспомогательные: трансформации и це
     const axis = ["2022-02-18", "2022-03-01", "2022-06-01"];
     const out = applyStationaryTransform([1, 1, 1], "level", axis, true);
     expect(out).toEqual([1, null, 1]);
+  });
+});
+
+// RM-T41: точный нормальный хвост (A&S 7.1.26) в normalCdf / normalTwoSidedP.
+describe("RM-T41: normalCdf / normalTwoSidedP (A&S 7.1.26)", () => {
+  it("точечные значения ±1e-4", () => {
+    expect(normalCdf(0)).toBeCloseTo(0.5, 4);
+    expect(normalCdf(1.5)).toBeCloseTo(0.9332, 4);
+    expect(normalCdf(-1.5)).toBeCloseTo(0.0668, 4);
+    expect(normalCdf(-1.96)).toBeCloseTo(0.0250, 4);
+    expect(normalTwoSidedP(1.5)).toBeCloseTo(0.1336, 4);
+    expect(normalTwoSidedP(1.96)).toBeCloseTo(0.0500, 4);
+    expect(normalTwoSidedP(2.576)).toBeCloseTo(0.0100, 4);
+    expect(normalTwoSidedP(3.0)).toBeCloseTo(0.0027, 4);
+  });
+
+  it("симметрия normalCdf(−z) + normalCdf(z) = 1; края", () => {
+    for (const z of [0.5, 1.5, 2.576, 3.5]) {
+      expect(normalCdf(-z) + normalCdf(z)).toBeCloseTo(1, 12);
+    }
+    expect(normalTwoSidedP(0)).toBeCloseTo(1, 8);
+    expect(normalTwoSidedP(8)).toBeLessThan(1e-14);
+    expect(Number.isNaN(normalCdf(Number.NaN))).toBe(true);
+  });
+
+  it("big-move вероятность GLI не меняется: v1=v5=v20, h=5 → 0.1336", () => {
+    expect(computeBigMoveProbability(0.2, 0.2, 5)).toBeCloseTo(0.1336, 4);
   });
 });

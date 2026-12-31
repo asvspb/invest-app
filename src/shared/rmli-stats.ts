@@ -51,11 +51,24 @@ function spearmanOf(xs: readonly number[], ys: readonly number[]): number {
   return pearsonOf(ranksWithTies(xs), ranksWithTies(ys));
 }
 
-/** Двустороннее p по нормальному приближению (erfc, Abramowitz–Stegun 7.1.26). */
-function normalTwoSidedP(z: number): number {
-  const t = Math.abs(z) / Math.SQRT2;
-  const poly = 1 + 0.196854 * t + 0.115194 * t * t + 0.000344 * t ** 3 + 0.019527 * t ** 4;
-  return Math.min(1, Math.max(0, 1 / poly ** 4));
+/** erfc(x) по Abramowitz–Stegun 7.1.26 (erfc-форма, погрешность ≤ 1.5e-7). */
+function erfcAandS(x: number): number {
+  const AS_P = 0.3275911;
+  const t = 1 / (1 + AS_P * x);
+  const a1 = 0.254829592, a2 = -0.284496736, a3 = 1.421413741, a4 = -1.453152027, a5 = 1.061405429;
+  const poly = t * (a1 + t * (a2 + t * (a3 + t * (a4 + t * a5))));
+  return poly * Math.exp(-x * x);
+}
+
+/** Φ(z) через erfc: точный нормальный CDF (A&S 7.1.26, x = |z|/√2). */
+export function normalCdf(z: number): number {
+  const erfc = erfcAandS(Math.abs(z) / Math.SQRT2);
+  return z >= 0 ? 1 - 0.5 * erfc : 0.5 * erfc;
+}
+
+/** Двустороннее p: P(|Z| > |z|) = 2Φ(−|z|) = erfc(|z|/√2). */
+export function normalTwoSidedP(z: number): number {
+  return Math.min(1, Math.max(0, erfcAandS(Math.abs(z) / Math.SQRT2)));
 }
 
 function lagAutocorr(xs: readonly number[], mx: number, lag: number): number {

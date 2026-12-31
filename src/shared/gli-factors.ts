@@ -7,6 +7,7 @@
  */
 
 import { computeCausalRobustZ } from "./rmli-transforms";
+import { normalTwoSidedP } from "./rmli-stats";
 
 const FX_WINDOW = 252;
 const FX_MIN_OBS = 60;
@@ -207,14 +208,12 @@ export function computeHarVolForecast(v1: number, v5: number, v20: number, h: nu
 /**
  * Гауссова вероятность крупного сдвига (§2.3.6): P(|ΔlnP| > 1.5·v20·√(h/252))
  * при горизонтной σ_h = vHatAnnual·√(h/252). При vHatAnnual = v20 → z = 1.5 → 0.1336.
- * Двусторонний хвост = erfc(|z|), аппроксимация A&S 7.1.26 по |z| (не /√2).
+ * Тождество P(|Z| > z) = 2Φ(−z) = erfc(z/√2) — SSOT-хелпер normalTwoSidedP.
  */
 export function computeBigMoveProbability(vHatAnnual: number, v20: number, h: number): number {
   const horizonSqrt = Math.sqrt(h / TRADING_DAYS);
   const z = (1.5 * v20 * horizonSqrt) / Math.max(vHatAnnual * horizonSqrt, VARIANCE_FLOOR);
-  const x = Math.abs(z);
-  const poly = 1 + 0.196854 * x + 0.115194 * x * x + 0.000344 * x ** 3 + 0.019527 * x ** 4;
-  return Math.min(1, Math.max(0, 1 / poly ** 4));
+  return normalTwoSidedP(z);
 }
 
 /**

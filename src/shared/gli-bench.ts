@@ -10,7 +10,8 @@ import {
   applyByFdr,
   buildPurgedWalkForwardSplits,
 } from "./rmli-stats";
-import { dieboldMarianoT, normalCdf } from "./rmli-incremental";
+import { dieboldMarianoT } from "./rmli-incremental";
+import { normalCdf } from "./rmli-stats";
 import { computeCausalRobustZ } from "./rmli-transforms";
 import { choleskySolve } from "./portfolio-matrix";
 import { METALS_CHANNEL_DEFAULTS, type MetalsChannelId } from "./metals-channels";
@@ -243,8 +244,9 @@ export function finalizeGliCandidateRanking(
 }
 
 /**
- * Семейная поправка BY-FDR внутри пары (horizonDays, regime), допуск кандидата
- * и сортировка рейтинга по dmTStat ASC (наиболее сильное снижение ошибки сверху).
+ * Пороги окупаемости каналов золота (§2.4.4): полный round-trip барьер в %
+ * (exchange/fund — двухсторонние ×2, oms/bars — односторонние; НДС золота = 0
+ * по ст. 149 НК РФ); GL-T7 проверяет карту covers.
  */
 export function evaluateGoldChannelHurdles(expectedMovePct: number): Record<MetalsChannelId, boolean> {
   return {
