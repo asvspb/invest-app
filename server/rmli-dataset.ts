@@ -55,7 +55,7 @@ export function buildGoldRubShifted(db: Database.Database, axis: readonly string
 }
 
 /** Приоритет USDRUB.CBR при совпадении даты; иначе курс ЦБ. */
-function mergeUsdRubMaps(cbrCandle: SeriesMap, cbrFx: SeriesMap): SeriesMap {
+export function mergeUsdRubMaps(cbrCandle: SeriesMap, cbrFx: SeriesMap): SeriesMap {
   const merged: SeriesMap = new Map(cbrFx);
   for (const [date, value] of cbrCandle) merged.set(date, value);
   return merged;

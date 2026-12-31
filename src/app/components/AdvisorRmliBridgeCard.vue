@@ -18,7 +18,7 @@ import type { MuByClass } from "../../shared/portfolio-mu";
 
 const props = defineProps<{ mu: MuByClass }>();
 
-const FETCH_TIMEOUT_MS = 12_000;
+const FETCH_TIMEOUT_MS = 45_000;
 const CLASS_LABELS_RU: Readonly<Record<AssetClassId, string>> = {
   index_equities: "Акции (индекс)",
   ofz_pd_ladder: "ОФЗ (лестница)",

@@ -12,6 +12,7 @@ import {
 import type { RmliFeatureColumn } from "../src/shared/rmli-model-types";
 import { applyStationaryTransform, computeCausalRobustZ, projectDailyAsOf, projectVintageAsOf } from "../src/shared/rmli-transforms";
 import { readCandleMap, readCbrFxMap, readMarketHistoryMap, type SeriesMap } from "./rmli-series";
+import { mergeUsdRubMaps } from "./rmli-dataset";
 import { readIssDailyMap, readVintageSeries } from "./rmli-schema";
 import { breadthTickers } from "./market-breadth";
 
@@ -112,10 +113,11 @@ export function erpProxy(db: Database.Database, axis: readonly string[]): Array<
   });
 }
 
-/** Brent в рублях: cb.f × USDRUB ЦБ (оба strictly_prior_day, TD-49 = 0). */
+/** Brent в рублях: cb.f × USDRUB (USDRUB.CBR приоритет, иначе cbr_fx; strictly_prior_day, TD-49 = 0). */
 function brentRub(db: Database.Database, axis: readonly string[]): Array<number | null> {
   const brent = rawCandle(db, axis, "cb.f");
-  const usdRub = projectDailyAsOf(readCbrFxMap(db, "USD"), axis, "strictly_prior_day", MARKET_AGE_DAYS);
+  const usdRubMap = mergeUsdRubMaps(readCandleMap(db, "USDRUB.CBR"), readCbrFxMap(db, "USD"));
+  const usdRub = projectDailyAsOf(usdRubMap, axis, "strictly_prior_day", MARKET_AGE_DAYS);
   return axis.map((_, t) => {
     const b = brent[t];
     const fx = usdRub[t];
