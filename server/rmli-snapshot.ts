@@ -48,9 +48,8 @@ function ratioOf(num: number | null | undefined, den: number | null | undefined)
 /**
  * Уровни относительного богатства R_m(asOf) — строго согласованы с
  * src/shared/rmli-targets.ts: log(R(t+h)/R(t)) === y_{t,h}.
- * shortcut: cny_rub без carry-индекса (buildTargetInputs пока не собирает
- * RUSFARCNY — Этап R4) → R = CNY/CashTR; при подключении carry добавить
- * множитель накопленного carry-индекса → docs/tech-debt.md (TD-75).
+ * TD-75 закрыт: cny_rub включает накопленный carry RUSFARCNY (множитель
+ * carry[t]/100 сокращается в отношении R(t+h)/R(t), инвариант RM-T27).
  */
 export function computeRmliBaselines(db: Database.Database): { asOf: string; baselines: Record<string, number> } {
   const axis = buildMasterAxis(db);
@@ -62,9 +61,14 @@ export function computeRmliBaselines(db: Database.Database): { asOf: string; bas
   const put = (market: string, value: number | null): void => {
     if (value !== null && Number.isFinite(value) && value > 0) baselines[market] = value;
   };
+  const carry = input.cnyCarryIndex?.[t];
+  const carryFactor = carry !== null && carry !== undefined && Number.isFinite(carry) && carry > 0
+    ? carry / 100
+    : 1;
+  const cnyBaseline = ratioOf(input.cnyRub[t], input.cashTr[t]);
   put("imoex_tr", ratioOf(input.mcftr[t], input.cashTr[t]));
   put("ofz_tr", ratioOf(input.ofzTr[t], input.cashTr[t]));
-  put("cny_rub", ratioOf(input.cnyRub[t], input.cashTr[t]));
+  put("cny_rub", cnyBaseline === null ? null : cnyBaseline * carryFactor);
   put("xau_rub", ratioOf(input.goldRub[t], input.cashTr[t]));
   put("corp_credit", ratioOf(input.corpTr[t], input.ofz3yTr[t]));
   put("export_vs_domestic", input.exportDomestic?.[t] ?? null);

@@ -27,6 +27,7 @@ const VALID_PASSPORT: MacroPassport = {
   rotation: { verdict: "ROTATE_TO_BONDS", labelRu: "Перекладка ФДМ → ОФЗ/корпораты (ФДМ 30–40 %)", scoreCount: 12, ofz3to5yYtmPct: 15.1 },
   valuation: { erpSpread5yPp: -5.5, erpRegime: "low", dividendYield12mPct: 9.8 },
   breadth: { status: "neutral", pctAboveSma50: 44, pctAboveSma200: 61, loadedTickers: 25 },
+  rmli: null,
 };
 
 /** MP1: null/битый JSON/чужая версия → null; валидный v1 → структурированный объект. */
@@ -38,10 +39,11 @@ describe("macro-passport MP1: safe parsing", () => {
     },
   );
 
-  it("parses a valid v1 passport into a structured object", () => {
+  it("parses a valid current-version passport into a structured object", () => {
     const parsed = parseMacroPassport(JSON.stringify(VALID_PASSPORT));
     expect(parsed).not.toBeNull();
-    expect(parsed?.version).toBe(1);
+    expect(parsed?.version).toBe(MACRO_PASSPORT_VERSION);
+    expect(parsed?.rmli).toBeNull();
     expect(parsed?.stress?.level).toBe("elevated");
     expect(parsed?.stress?.zcycSlope10y2yPp).toBe(-0.85);
     expect(parsed?.rotation?.verdict).toBe("ROTATE_TO_BONDS");

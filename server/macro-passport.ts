@@ -27,6 +27,7 @@ import { computeErpSnapshot } from "../src/shared/equity-risk-premium";
 import { computeMarketBreadth } from "../src/shared/market-breadth";
 import { breadthTickers, BREADTH_TOTAL_TICKERS } from "./market-breadth";
 import { readDailyCandles } from "./chart-store";
+import { buildRmliPassportBlock } from "./rmli-forecast";
 import { StoreError } from "./portfolio-errors";
 import type { PolicyRow } from "./portfolio-store";
 import {
@@ -263,6 +264,7 @@ export function captureMacroPassport(db: Database.Database, nowIso?: string): Ma
     rotation: safeBlock("rotation", () => buildRotationBlock(db)),
     valuation: safeBlock("valuation", () => buildValuationBlock(db)),
     breadth: safeBlock("breadth", () => buildBreadthBlock(db)),
+    rmli: safeBlock("rmli", () => buildRmliPassportBlock(db)),
   };
 }
 

@@ -109,7 +109,7 @@ export interface RmliMacroState {
 
 export interface RmliFeatureColumn {
   id: string;
-  factorId: RmliCoreFactorId | "ofz_inversion_hinge";
+  factorId: RmliCoreFactorId | "ofz_inversion_hinge" | "extended_candidate";
   labelRu: string;
   values: Array<number | null>;
 }

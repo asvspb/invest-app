@@ -55,16 +55,16 @@ export function unionDates(maps: readonly SeriesMap[]): string[] {
 }
 
 /**
- * Синтетический индекс капитализации RUONIA (ACT/365): до старта RUSFARIND
- * (2018-01-09) заменяет cashTr в таргетах избыточной доходности.
+ * Универсальный индекс капитализации ставки (ACT/365, старт 100): из ряда
+ * «% годовых» строит накопленный индекс; TD-75 — используется и для RUSFARCNY.
  */
-export function buildRuoniaCapitalizationIndex(ruoniaByDate: SeriesMap): SeriesMap {
-  const dates = [...ruoniaByDate.keys()].sort();
+export function buildRateCapitalizationIndex(rateByDate: SeriesMap): SeriesMap {
+  const dates = [...rateByDate.keys()].sort();
   const out: SeriesMap = new Map();
   let index = 100;
   for (let i = 0; i < dates.length; i += 1) {
     const date = dates[i]!;
-    const ratePct = ruoniaByDate.get(date)!;
+    const ratePct = rateByDate.get(date)!;
     if (i > 0) {
       const prevDate = dates[i - 1]!;
       const dtDays = Math.max(
@@ -77,6 +77,9 @@ export function buildRuoniaCapitalizationIndex(ruoniaByDate: SeriesMap): SeriesM
   }
   return out;
 }
+
+/** Обратная совместимость: синтетический индекс капитализации RUONIA (cashTr до RUSFARIND). */
+export const buildRuoniaCapitalizationIndex = buildRateCapitalizationIndex;
 
 /** Диагностический лог-ряд ротации SYN:EXPORT_DOMESTIC = √(OG·MM)/∛(FN·EU·CN). */
 export function computeExportDomesticMap(sectorCandles: ReadonlyMap<string, SeriesMap>): SeriesMap {

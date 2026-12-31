@@ -15,10 +15,46 @@ CREATE TABLE IF NOT EXISTS macro_vintage_obs (
 );
 CREATE INDEX IF NOT EXISTS idx_macro_vintage_avail
   ON macro_vintage_obs (series_id, available_at);
+CREATE TABLE IF NOT EXISTS rmli_iss_daily (
+  series_id TEXT NOT NULL,
+  trade_date TEXT NOT NULL,
+  value REAL NOT NULL,
+  source TEXT NOT NULL,
+  fetched_at TEXT NOT NULL,
+  PRIMARY KEY (series_id, trade_date)
+);
+CREATE INDEX IF NOT EXISTS idx_rmli_iss_series_date
+  ON rmli_iss_daily (series_id, trade_date);
 `;
 
 export function applyRmliSchema(db: Database.Database): void {
   db.exec(RMLI_DDL);
+}
+
+/** Идемпотентный пакетный upsert ежедневных значений MOEX ISS (одна транзакция). */
+export function upsertIssDailyBatch(
+  db: Database.Database,
+  seriesId: string,
+  source: string,
+  points: ReadonlyArray<{ date: string; value: number }>,
+): void {
+  const insert = db.prepare(
+    "INSERT OR REPLACE INTO rmli_iss_daily (series_id, trade_date, value, source, fetched_at) VALUES (?, ?, ?, ?, ?)",
+  );
+  const fetchedAt = new Date().toISOString();
+  db.transaction(() => {
+    for (const p of points) insert.run(seriesId, p.date, p.value, source, fetchedAt);
+  })();
+}
+
+/** Карта date → value ежедневного ряда ISS (только чтение). */
+export function readIssDailyMap(db: Database.Database, seriesId: string): Map<string, number> {
+  const rows = db
+    .prepare("SELECT trade_date, value FROM rmli_iss_daily WHERE series_id = ? ORDER BY trade_date")
+    .all(seriesId) as Array<{ trade_date: string; value: number }>;
+  const map = new Map<string, number>();
+  for (const row of rows) map.set(row.trade_date, row.value);
+  return map;
 }
 
 interface VintageRowSql {

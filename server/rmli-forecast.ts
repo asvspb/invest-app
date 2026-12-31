@@ -19,6 +19,7 @@ import {
   type RmliCoreFactorId,
   type RmliHorizonDays,
 } from "../src/shared/rmli-types";
+import type { MacroPassportRmli } from "../src/shared/macro-passport";
 import type { RmliForecastPayload, RmliMarketForecast, RmliTxMarketId } from "../src/shared/rmli-model-types";
 import { buildRawFactorMap, buildMasterAxis, buildTargetInputs } from "./rmli-dataset";
 import { computeForwardExcessTargets } from "../src/shared/rmli-targets";
@@ -115,4 +116,31 @@ export function buildRmliForecastPayload(db: Database.Database): RmliForecastPay
   const payload = buildPayload(db, axis);
   forecastCache.set(db, { key, generatedAtMs: Date.now(), payload });
   return payload;
+}
+
+/** Горизонт блока паспорта: 63 (3 мес.) — центральный из RMLI_HORIZONS. */
+const PASSPORT_HORIZON: RmliHorizonDays = 63;
+
+function statusMapOf(payload: RmliForecastPayload): MacroPassportRmli["horizon63Status"] {
+  const forecasts = payload.horizons[PASSPORT_HORIZON] ?? [];
+  const out: MacroPassportRmli["horizon63Status"] = {};
+  for (const market of RMLI_MARKETS) {
+    const f = forecasts.find((row) => row.market === market);
+    out[market] = f?.status ?? "abstain";
+  }
+  return out;
+}
+
+/** Блок rmli для MacroPassport v2 (0 HTTP, кэшированный payload). */
+export function buildRmliPassportBlock(db: Database.Database): MacroPassportRmli {
+  const payload = buildRmliForecastPayload(db);
+  return {
+    asOf: payload.asOf,
+    rmliScore: payload.macroState.rmliScore,
+    regimeLabelRu: payload.macroState.regimeLabelRu,
+    activeFactors: payload.macroState.activeFactors,
+    totalFactors: payload.macroState.totalFactors,
+    vintageSeeded: payload.datasetSummary.vintageSeeded,
+    horizon63Status: statusMapOf(payload),
+  };
 }

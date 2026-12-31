@@ -5,7 +5,7 @@ import { applyPortfolioSchema } from "../portfolio-schema";
 import { applyChartSchema } from "../chart-schema";
 import { captureMacroPassport } from "../macro-passport";
 import { captureMarketImpliedForecast } from "../market-implied-snapshot";
-import { formatMacroPassportSummary, parseMacroPassport } from "../../src/shared/macro-passport";
+import { formatMacroPassportSummary, parseMacroPassport, MACRO_PASSPORT_VERSION } from "../../src/shared/macro-passport";
 import { computeErpSnapshot } from "../../src/shared/equity-risk-premium";
 import type { DailyCandle } from "../../src/shared/candles-aggregate";
 
@@ -139,7 +139,7 @@ describe("macro M5 SRV-MP1: policy_versions migration and POST /policies", () =>
     expect(resp.status).toBe(201);
     const policy = resp.body.policy as { macro_passport_json: string | null; id: number };
     const passport = parseMacroPassport(policy.macro_passport_json);
-    expect(passport?.version).toBe(1);
+    expect(passport?.version).toBe(MACRO_PASSPORT_VERSION); // v2 с Этапа R4A (RM-T25)
     expect(passport?.stress?.level).toBeDefined();
     expect(passport?.stress?.zcycSlope10y2yPp).toBeCloseTo(0.7, 5);
     // TD-49: захват паспорта строго локален — ни одной синтетической записи в истории.
@@ -154,7 +154,7 @@ describe("macro M5 SRV-MP2: captureMacroPassport degradation", () => {
     applyChartSchema(db);
     applyPortfolioSchema(db);
     const passport = captureMacroPassport(db, "2026-12-24T10:00:00.000Z");
-    expect(passport.version).toBe(1);
+    expect(passport.version).toBe(MACRO_PASSPORT_VERSION); // v2 с Этапа R4A
     expect(passport.capturedAt).toBe("2026-12-24T10:00:00.000Z");
     expect(passport.stress).toBeNull();
     expect(passport.rotation).toBeNull();

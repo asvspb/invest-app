@@ -9,7 +9,7 @@ import type { RotationVerdict } from "./screener-types";
 import type { ErpRegime } from "./equity-risk-premium";
 import type { BreadthStatus } from "./market-breadth";
 
-export const MACRO_PASSPORT_VERSION = 1 as const;
+export const MACRO_PASSPORT_VERSION = 2 as const;
 
 export const MACRO_PASSPORT_NOTE_RU =
   "Снимок макро-среды на момент среза. Фиксируется автоматически для ретроспективного "
@@ -45,14 +45,27 @@ export interface MacroPassportBreadth {
   loadedTickers: number;
 }
 
+/** Блок RMLI (Этап R4, MacroPassport v2): справочный макрофон, 0 торговых глаголов. */
+export interface MacroPassportRmli {
+  asOf: string;
+  rmliScore: number | null;
+  regimeLabelRu: string;
+  activeFactors: number;
+  totalFactors: number;
+  vintageSeeded: boolean;
+  horizon63Status: Record<string, "above_cash" | "below_cash" | "abstain">;
+}
+
 export interface MacroPassport {
-  version: typeof MACRO_PASSPORT_VERSION;
+  /** v1 — исторические паспорта (rmli: null); новые захватываются с version: 2. */
+  version: 1 | 2;
   capturedAt: string;
   asOf: string;
   stress: MacroPassportStress | null;
   rotation: MacroPassportRotation | null;
   valuation: MacroPassportValuation | null;
   breadth: MacroPassportBreadth | null;
+  rmli: MacroPassportRmli | null;
 }
 
 const STRESS_LEVELS = ["calm", "elevated", "high", "critical", "na"] as const;
@@ -122,9 +135,34 @@ function normalizeBlock<T>(raw: unknown, pick: (value: Record<string, unknown>) 
   }
 }
 
+function normalizeRmliBlock(raw: unknown): MacroPassportRmli | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const statusAllowed = ["above_cash", "below_cash", "abstain"] as const;
+  const statuses: MacroPassportRmli["horizon63Status"] = {};
+  if (typeof r.horizon63Status === "object" && r.horizon63Status !== null) {
+    const hs = r.horizon63Status as Record<string, unknown>;
+    for (const [key, value] of Object.entries(hs)) {
+      if (typeof value === "string" && (statusAllowed as readonly string[]).includes(value)) {
+        statuses[key] = value as MacroPassportRmli["horizon63Status"][string];
+      }
+    }
+  }
+  return {
+    asOf: typeof r.asOf === "string" ? r.asOf : "",
+    rmliScore: isFiniteNumber(r.rmliScore) ? r.rmliScore : null,
+    regimeLabelRu: typeof r.regimeLabelRu === "string" ? r.regimeLabelRu : "",
+    activeFactors: isFiniteNumber(r.activeFactors) ? r.activeFactors : 0,
+    totalFactors: isFiniteNumber(r.totalFactors) ? r.totalFactors : 0,
+    vintageSeeded: r.vintageSeeded === true,
+    horizon63Status: statuses,
+  };
+}
+
 /**
  * Безопасный парсер: null / пустая строка / битый JSON / чужая версия → null.
- * Никогда не бросает исключений.
+ * v1 читается без потерь (rmli: null) — все исторические паспорта в БД живы;
+ * v2 нормализует блок rmli. Никогда не бросает исключений.
  */
 export function parseMacroPassport(raw: string | null | undefined): MacroPassport | null {
   if (typeof raw !== "string" || raw.trim() === "") return null;
@@ -136,7 +174,8 @@ export function parseMacroPassport(raw: string | null | undefined): MacroPasspor
   }
   if (typeof parsed !== "object" || parsed === null) return null;
   const obj = parsed as Record<string, unknown>;
-  if (obj.version !== MACRO_PASSPORT_VERSION) return null;
+  const version = obj.version;
+  if (version !== 1 && version !== MACRO_PASSPORT_VERSION) return null;
   if (typeof obj.capturedAt !== "string" || typeof obj.asOf !== "string") return null;
   const stress = normalizeBlock(obj.stress, (s) => ({
     level: pickEnum(s.level, STRESS_LEVELS, "na"),
@@ -164,13 +203,14 @@ export function parseMacroPassport(raw: string | null | undefined): MacroPasspor
     loadedTickers: isFiniteNumber(b.loadedTickers) ? b.loadedTickers : 0,
   }));
   return {
-    version: MACRO_PASSPORT_VERSION,
+    version,
     capturedAt: obj.capturedAt,
     asOf: obj.asOf,
     stress,
     rotation,
     valuation,
     breadth,
+    rmli: version === MACRO_PASSPORT_VERSION ? normalizeRmliBlock(obj.rmli) : null,
   };
 }
 
@@ -192,6 +232,9 @@ export function formatMacroPassportSummary(passport: MacroPassport | null): stri
   }
   if (passport.breadth && passport.breadth.pctAboveSma50 !== null) {
     parts.push(`Ширина >50: ${fmtPctPoint(passport.breadth.pctAboveSma50)}`);
+  }
+  if (passport.rmli && passport.rmli.rmliScore !== null) {
+    parts.push(`RMLI ${fmtSigned(passport.rmli.rmliScore, "").trim()}`);
   }
   return parts.length > 0 ? `Макро-фон: ${parts.join(" · ")}` : SUMMARY_EMPTY_RU;
 }

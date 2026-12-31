@@ -16,6 +16,7 @@ import {
 } from "../src/shared/rmli-types";
 import {
   computeExportDomesticMap,
+  buildRateCapitalizationIndex,
   buildRuoniaCapitalizationIndex,
   readCandleMap,
   readCbrFxMap,
@@ -24,7 +25,7 @@ import {
   unionDates,
   type SeriesMap,
 } from "./rmli-series";
-import { listVintageCoverage, readVintageSeries } from "./rmli-schema";
+import { listVintageCoverage, readIssDailyMap, readVintageSeries } from "./rmli-schema";
 import {
   applyStationaryTransform,
   projectDailyAsOf,
@@ -94,8 +95,11 @@ function factorRawSeries(db: Database.Database, axis: readonly string[], spec: R
     }
     case "m2x_yoy": return vintage("m2x_yoy", 50);
     case "corp_gspread": {
+      // TD-73 закрыт: каскад приоритетов винтаж → истинный спред YIELD ISS → прокси.
       const direct = readVintageSeries(db, "corp_gspread_pp");
       if (direct.length > 0) return projectVintageAsOf(direct, axis, 15, "strictly_prior_day");
+      const issSpread = buildIssCorpGspread(db, axis, age);
+      if (issSpread !== null) return issSpread;
       return buildCorpGspreadProxy(db, axis, age);
     }
   }
@@ -106,8 +110,26 @@ function combineDiff(a: ReadonlyArray<number | null>, b: ReadonlyArray<number | 
 }
 
 /**
- * shortcut: прокси кредитного спреда ln(RUCBTRAA3YNS/RUGBITR3Y) до подключения
- * ежедневного ряда YIELD индексов → docs/tech-debt.md (TD-73).
+ * Истинный кредитный спред в п.п. из rmli_iss_daily (TD-73):
+ * YIELD(RUCBTRAA3YNS) − YIELD(RUGBITR3Y), close_same_day as-of.
+ * null, если хотя бы один ряд ISS пуст (до первой синхронизации).
+ */
+function buildIssCorpGspread(
+  db: Database.Database,
+  axis: readonly string[],
+  maxValidAgeDays: number,
+): Array<number | null> | null {
+  const corp = readIssDailyMap(db, "YIELD:RUCBTRAA3YNS");
+  const ofz = readIssDailyMap(db, "YIELD:RUGBITR3Y");
+  if (corp.size === 0 || ofz.size === 0) return null;
+  const corpYield = projectDailyAsOf(corp, axis, "close_same_day", maxValidAgeDays);
+  const ofzYield = projectDailyAsOf(ofz, axis, "close_same_day", maxValidAgeDays);
+  return combineDiff(corpYield, ofzYield);
+}
+
+/**
+ * Fallback-прокси кредитного спреда ln(RUCBTRAA3YNS/RUGBITR3Y) из локальной
+ * истории — используется только до первой синхронизации ISS (см. buildIssCorpGspread).
  */
 export function buildCorpGspreadProxy(db: Database.Database, axis: readonly string[], maxValidAgeDays = 10): Array<number | null> {
   const corp = projectDailyAsOf(readMarketHistoryMap(db, "RUCBTRAA3YNS"), axis, "close_same_day", maxValidAgeDays);
@@ -128,6 +150,10 @@ export function buildTargetInputs(db: Database.Database, axis: readonly string[]
   const spotRate = sameCandle("RUSFAR").every((v) => v === null)
     ? projectDailyAsOf(readRuoniaMap(db), axis, "strictly_prior_day")
     : sameCandle("RUSFAR");
+  const rusfarCny = readIssDailyMap(db, "RUSFARCNY");
+  const cnyCarryIndex: Array<number | null> | undefined = rusfarCny.size > 0
+    ? projectDailyAsOf(buildRateCapitalizationIndex(rusfarCny), axis, "close_same_day")
+    : undefined;
   return {
     axisDates: axis,
     cashTr: buildCashIndexTr(db, axis),
@@ -135,6 +161,7 @@ export function buildTargetInputs(db: Database.Database, axis: readonly string[]
     ofzTr,
     ofzTrSource,
     cnyRub: sameCandle("CNYRUB.CETS"),
+    cnyCarryIndex,
     goldRub: buildGoldRubShifted(db, axis),
     corpTr: sameHist("RUCBTRAA3YNS"),
     ofz3yTr: sameHist("RUGBITR3Y"),

@@ -666,17 +666,18 @@
 - **Тест-кейсы:** К1–К8 ТЗ (`chart-split-adjust.test.ts`); smoke: T.TQBR —
   максимум истории ≈364 (3640÷10), последняя ≈279, разрыва 10–17.04 нет.
 
-### TD-73. RMLI: прокси кредитного спреда через лог-отношение TR-индексов вместо ежедневного ряда YIELD — ОТКРЫТО 31.12.2026
+### TD-73. RMLI: прокси кредитного спреда через лог-отношение TR-индексов вместо ежедневного ряда YIELD — ЗАКРЫТО 31.12.2026 (Этап R4A)
 
-- **Где:** `server/rmli-dataset.ts` (`buildCorpGspreadProxy`, `// shortcut: TD-73`).
+- **Где:** `server/rmli-dataset.ts` (`buildCorpGspreadProxy` — fallback, `buildIssCorpGspread` — приоритет).
 - **Что и почему:** до подключения ежедневной колонки `YIELD` индексов
   (`RUCBTRAA3YNS`, `RUGBITR3Y` из MOEX ISS) фактор #10 `corp_gspread` строится как
   каузальный прокси `ln(RUCBTRAA3YNS / RUGBITR3Y)` (close_same_day as-of). Это
   отношение полной доходности, а не спред доходностей в п.п.: масштаб отличается,
   динамика уровня и Δ21 коррелирует с истинным спредом, но не тождественна.
-- **Условия закрытия:** догрузить `YIELD` обоих индексов (Этап R4) и заменить
-  прокси на `YIELD(RUCBTRAA3YNS) − YIELD(RUGBITR3Y)`; до этого Rank IC фактора
-  `corp_gspread` в CLI-отчёте считать индикативным.
+- **Закрытие (R4A):** в `rmli_iss_daily` синхронизируются `YIELD` обоих индексов
+  (`server/rmli-iss-sync.ts`); каскад в `rmli-dataset.ts`: винтаж `corp_gspread_pp` →
+  истинный спред `YIELD(RUCBTRAA3YNS) − YIELD(RUGBITR3Y)` в п.п. → прежний прокси
+  только до первой синхронизации. Тест RM-T27: 18.5 − 15.2 = 3.3 точно.
 
 ### TD-74. RMLI: `below_cost_hurdle` дополнительно срабатывает при `interval === null` — ОТКРЫТО 31.12.2026
 
@@ -690,17 +691,15 @@
   убрать ветку `interval === null` (тогда при < 10 остатков статус определится
   остальными четырьмя триггерами, преимущественно `insufficient_oos`).
 
-### TD-75. RMLI: baseline `rmli_cny_rub` без юаневого carry (RUSFARCNY не собирается) — ОТКРЫТО 31.12.2026
+### TD-75. RMLI: baseline `rmli_cny_rub` без юаневого carry (RUSFARCNY не собирается) — ЗАКРЫТО 31.12.2026 (Этап R4A)
 
-- **Где:** `server/rmli-snapshot.ts` (`computeRmliBaselines`, `// shortcut: TD-75`).
-- **Что и почему:** `buildTargetInputs` (`server/rmli-dataset.ts`) пока не собирает
-  накопленный индекс `RUSFARCNY`, поэтому таргет `cny_rub` считается с
-  `carryLogRet = 0` (константа `CNY_CARRY_FALLBACK_LOG_RET`). Снапшоттер же
-  обязан писать наблюдение `R_m(asOf)`, для которого `log(R(t+h)/R(t)) === y_{t,h}`,
-  поэтому базовая линия взята как `CNYRUB.CETS / CashTR` — ровно та, при которой
-  инвариант знака выполняется с текущими таргетами. Если Этап R4 подключит
-  carry в таргеты и не обновит базовую линию, `scoreForecast` будет оценивать
-  прогнозы RMLI по смещённой паре (actual/baseline) — Brier станет ложным.
-- **Условия закрытия:** при сборке `cnyCarryIndex` в `buildTargetInputs` добавить
-  множитель накопленного carry-индекса в `computeRmliBaselines` (та же формула,
-  что и в таргете) и снять метку.
+- **Где:** `server/rmli-snapshot.ts` (`computeRmliBaselines`), `server/rmli-dataset.ts` (`buildTargetInputs`).
+- **Что и почему (историческая формулировка):** `buildTargetInputs` не собирал
+  накопленный индекс `RUSFARCNY`, таргет `cny_rub` считался с `carryLogRet = 0`,
+  а базовая линия — `CNYRUB.CETS / CashTR`; без синхронного обновления пары
+  (actual/baseline) Brier снапшоттера стал бы ложным.
+- **Закрытие (R4A):** `buildTargetInputs` собирает `cnyCarryIndex` из
+  `RUSFARCNY` (`buildRateCapitalizationIndex`), `computeRmliBaselines` умножает
+  baseline на `carry[t]/100`; постоянный множитель сокращается в отношении
+  `R(t+h)/R(t)`, инвариант `log(R(t+h)/R(t)) === y_{t,h}` проверен RM-T27 с
+  точностью 1e-9. Маркер `// shortcut: TD-75` снят.

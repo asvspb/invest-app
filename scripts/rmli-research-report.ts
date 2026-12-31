@@ -25,6 +25,13 @@ import {
   buildTargetInputs,
 } from "../server/rmli-dataset";
 import { buildRmliForecastPayload } from "../server/rmli-forecast";
+import { buildRmliExtendedColumns, countExtendedAvailable } from "../server/rmli-extended";
+import {
+  applyIncrementalAdmission,
+  evaluateIncrementalCandidate,
+  type IncrementalCandidateVerdict,
+} from "../src/shared/rmli-incremental";
+import { buildRmliFeatureColumns } from "../src/shared/rmli-macro-state";
 
 const DB_PATH = "data/invest.db";
 const SCREENING_PERMUTATIONS = 200;
@@ -188,6 +195,35 @@ function printModels(db: Database.Database): void {
   }
 }
 
+/** CLI --incremental: парный отбор 26 кандидатов поверх Core-10 (R4A). */
+function printIncremental(db: Database.Database, axis: readonly string[]): void {
+  const targetInput = buildTargetInputs(db, axis);
+  const coreCols = buildRmliFeatureColumns(buildRawFactorMap(db, axis), axis);
+  const candidates = buildRmliExtendedColumns(db, axis);
+  console.info(`Инкрементальный отбор: кандидатов доступно ${countExtendedAvailable(candidates)} / ${candidates.length}`);
+  console.info("| H | Кандидат | N | N_eff | ΔLogLoss | ΔBrier | DM t | p | BY q | Вердикт |");
+  console.info("|---|---|---|---|---|---|---|---|---|---|");
+  const fmt = (v: number): string => Math.round(v * 100_000) / 100_000 === 0 ? "0" : v.toFixed(5);
+  for (const horizon of RMLI_HORIZONS) {
+    const targets = computeForwardExcessTargets(targetInput, horizon).targets;
+    const rows: Array<Omit<IncrementalCandidateVerdict, "byQ" | "admitted">> = [];
+    for (const market of RMLI_MARKETS) {
+      const y = targets[market] ?? [];
+      for (const cand of candidates) {
+        if (!cand.values.some((v) => v !== null && Number.isFinite(v))) continue;
+        rows.push(evaluateIncrementalCandidate({
+          featureCols: coreCols, candidateCol: cand, y, axisDates: axis, horizonDays: horizon, market,
+        }));
+      }
+    }
+    for (const v of applyIncrementalAdmission(rows)) {
+      console.info(
+        `| ${horizon} | ${v.candidateId} | ${v.nPaired} | ${v.nEff.toFixed(1)} | ${fmt(v.deltaLogLoss)} | ${fmt(v.deltaBrier)} | ${v.dmT.toFixed(2)} | ${v.pOneSided.toFixed(4)} | ${v.byQ === null ? "—" : v.byQ.toFixed(4)} | ${v.admitted ? "ADMIT" : "REJECT"} |`,
+      );
+    }
+  }
+}
+
 function main(): void {
   if (!fs.existsSync(DB_PATH)) {
     console.info(`БД ${DB_PATH} не найдена — запустите pnpm dev для сборки кешей. Отчёт пропущен.`);
@@ -198,6 +234,11 @@ function main(): void {
   console.info(`RMLI research report: ось ${axis.length} торговых дней, ${axis[0] ?? "?"} … ${axis.at(-1) ?? "?"}`);
   if (process.argv.includes("--models")) {
     printModels(db);
+    db.close();
+    return;
+  }
+  if (process.argv.includes("--incremental")) {
+    printIncremental(db, axis);
     db.close();
     return;
   }

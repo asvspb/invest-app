@@ -9,8 +9,12 @@ import { parseCbrKeyRateHtml, parseCbrMetallXml, parseCbrXml } from "./cbr-parse
 import { parseIssMarketData } from "./moex";
 import { captureMarketImpliedForecast } from "./market-implied-snapshot";
 import { captureRmliForecastSnapshot } from "./rmli-snapshot";
+import { refreshRmliIssSeries } from "./rmli-iss-sync";
 
 const SNAPSHOT_INTERVAL_MS = 60 * 60 * 1000;
+/** Суточный троттлинг фоновой синхронизации MOEX ISS (не чаще 1 раза в 20 ч). */
+const RMLI_ISS_SYNC_MIN_INTERVAL_MS = 20 * 60 * 60 * 1000;
+let lastRmliIssSyncMs = 0;
 const CBR_DAILY = "https://www.cbr.ru/scripts/XML_daily.asp";
 const CBR_METALL = "https://www.cbr.ru/scripts/XML_metall.asp";
 const CBR_KEY_RATE = "https://www.cbr.ru/hd_base/KeyRate/";
@@ -251,6 +255,13 @@ export function startSnapshots(): void {
       captureRmliForecastSnapshot(getDb(), 63);
     } catch (err) {
       console.warn("[rmli-snapshot]", (err as Error).message);
+    }
+    if (Date.now() - lastRmliIssSyncMs >= RMLI_ISS_SYNC_MIN_INTERVAL_MS) {
+      lastRmliIssSyncMs = Date.now();
+      // MOEX ISS R4 (rmli_iss_daily): фоновая суточная догрузка, изолирована.
+      void refreshRmliIssSeries(getDb()).catch((err: unknown) => {
+        console.warn("[rmli-iss-sync]", (err as Error).message);
+      });
     }
   };
   run();

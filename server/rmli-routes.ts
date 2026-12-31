@@ -14,6 +14,7 @@ import { buildRmliDatasetStatus } from "./rmli-dataset";
 import { buildRmliForecastPayload, clearRmliForecastCache } from "./rmli-forecast";
 import { captureRmliForecastSnapshot, isRmliSnapshotHorizon } from "./rmli-snapshot";
 import { listVintageCoverage, upsertVintageBatch } from "./rmli-schema";
+import { refreshRmliIssSeries, type RmliIssSyncOptions } from "./rmli-iss-sync";
 
 interface SnapshotRequestBody {
   horizon?: unknown;
@@ -34,6 +35,20 @@ const ALLOWED_VINTAGE_SERIES_IDS: readonly string[] = [
   "urals_usd",
   "breakeven_5y",
   "corp_gspread_pp",
+  // Опциональные макро-винтажи R4 (docs/plan-rmli.md §4.3).
+  "cpi_weekly",
+  "cpi_saar",
+  "corp_price_exp",
+  "cbr_bci",
+  "minfin_fx_ops",
+  "oil_gas_rev",
+  "budget_deficit",
+  "ofz_auctions",
+  "credit_impulse_corp",
+  "credit_impulse_ret",
+  "bank_liquidity",
+  "dep_top10_cbr",
+  "npl_share",
 ];
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -86,7 +101,11 @@ function parseVintageItems(raw: unknown): { items: VintageObservation[] } | { er
 }
 
 /** GET /api/rmli/dataset-status + POST /api/rmli/vintage (requireWriteAccess). */
-export function registerRmliRoutes(app: Express, db?: Database.Database): void {
+export function registerRmliRoutes(
+  app: Express,
+  db?: Database.Database,
+  syncOptions?: RmliIssSyncOptions,
+): void {
   const database = db ?? getDb();
 
   app.get("/api/rmli/dataset-status", (_req: Request, res: Response) => {
@@ -143,5 +162,20 @@ export function registerRmliRoutes(app: Express, db?: Database.Database): void {
       console.error("rmli snapshot failed:", (err as Error).message);
       res.status(500).json({ error: "rmli_snapshot_error" });
     }
+  });
+
+  // Синхронизация MOEX ISS (RUSFARCNY/RVI/IMOEXF/YIELD): requireWriteAccess строго первым.
+  app.post("/api/rmli/sync-iss", requireWriteAccess, (req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    const body = req.body as { full?: unknown };
+    refreshRmliIssSeries(database, { full: body?.full === true, fetcher: syncOptions?.fetcher })
+      .then((result) => {
+        clearRmliForecastCache(database);
+        res.status(200).json(result);
+      })
+      .catch((err: unknown) => {
+        console.error("rmli sync-iss failed:", (err as Error).message);
+        res.status(500).json({ error: "rmli_sync_iss_error" });
+      });
   });
 }
