@@ -69,10 +69,12 @@ export function projectDailyAsOf(
   obsByDate: ReadonlyMap<string, number>,
   axisDates: readonly string[],
   cutoffMode: "strictly_prior_day" | "close_same_day",
+  maxValidAgeDays?: number,
 ): Array<number | null> {
   const dates = [...obsByDate.keys()].sort();
   let cursor = 0;
   let lastValue: number | null = null;
+  let lastObsDate: string | null = null;
   return axisDates.map((tradeDate) => {
     const bound = tradeDate;
     while (cursor < dates.length) {
@@ -80,7 +82,15 @@ export function projectDailyAsOf(
       const visible = cutoffMode === "strictly_prior_day" ? obsDate < bound : obsDate <= bound;
       if (!visible) break;
       lastValue = obsByDate.get(obsDate) ?? null;
+      lastObsDate = obsDate;
       cursor += 1;
+    }
+    if (
+      maxValidAgeDays !== undefined && maxValidAgeDays > 0
+      && lastObsDate !== null
+      && diffCalendarDays(tradeDate, lastObsDate) > maxValidAgeDays
+    ) {
+      return null;
     }
     return lastValue;
   });
