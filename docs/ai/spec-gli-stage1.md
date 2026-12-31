@@ -1,187 +1,257 @@
-# ТЗ: Этап G1 — Факторное ядро золота GLI (XAU/USD), HAC-тест Дибольда–Мариано против Gold-AR, винтажи FRED/CFTC и исследовательский CLI
+# ТЗ v2: Этап G1 — Факторное ядро золота GLI (XAU/USD), HAC-тест Дибольда–Мариано против Gold-AR, винтажи FRED/CFTC и исследовательский CLI
 
-- **Статус:** Проект ТЗ (готов к запуску кодера после согласования вопросов `В1–В5` из `docs/plan-gli.md` §6; по умолчанию опирается на рекомендованные решения `1а / 2а / 3а / 5а` и общее винтажное/статистическое ядро Этапа R1 `docs/ai/spec-rmli-stage1.md`)
-- **Роль-автор:** Principal Architect & TechLead *(локальный архитектурный прогон по запросу владельца)*
-- **Дата:** 2026-12-31
-- **Базовый коммит (`origin/master`):** `d3214a4`
-- **Связанные документы:** `AGENTS.md`, `docs/plan-gli.md`, `docs/plan-rmli.md`, `docs/ai/spec-rmli-stage1.md`, `docs/data-sources.md`, `docs/tech-debt.md`
-- **Декомпозиция:** 2 атомарных коммита:
-  - **`G1A`** — чистое факторное и волатильностное ядро золота (`gli-types.ts`, `gli-factors.ts`, `gli-bench.ts`) + юнит-тесты `GL-T1..GL-T7` с regex-замком нейтрального тона;
-  - **`G1B`** — Point-in-Time загрузчик публичных рядов `FRED` и `CFTC COT` в `macro_vintage_obs`, локальный сборщик датасета золота с буфером синхронизации закрытий, `GET /api/gli/dataset-status`, CLI-раннер рейтинга топ-20 индикаторов `scripts/gli-research-report.ts` + тесты `GL-T8..GL-T10` и `docs:sync`.
-- **Жёсткие инварианты:** `0` новых npm-зависимостей, `0` новых обязательных секретов в `.env`, `TD-49` (`0` записей синтетики/макро-рядов в `chart_candles_daily` и `chart_feed_meta`), **строго `0` look-ahead bias** (особенно лаг публикации `COT` вторник → пятница и буфер исполнения `open[t+1]`), каждый файл **`< 300` строк**, каждая функция **`< 80` строк**, `0` `as any` / `@ts-ignore` / `alert()` / `v-html` / тихих `.catch(() => {})`, **строгий запрет императивов `BUY / SELL / STRONG BUY / покупать / продавать`** (regex-замок), **`0` касаний watch-list** (`server/server.ts`, `ChartView.vue`, `useChartRender.ts`, `useChartDrawings.ts`).
+- **Статус:** Готово к реализации (`v2`, актуализировано после завершения `RMLI R1–R4.2`; решения владельца утверждены: **`В1=1а, В2=2а, В3=3а, В4=4а, В5=5а`**)
+- **Роль-автор:** Principal Architect & TechLead *(локальный прогон, не удалённый архлидер — `AGENTS.md §10`)*
+- **Дата актуализации:** 2026-12-31
+- **Базовый коммит (`origin/master`):** **`31665fc`** (`202` тест-файла / `1956` тестов, `19` таблиц SQLite, `68` API-маршрутов)
+- **Связанные документы:** `AGENTS.md`, `docs/plan-gli.md`, `docs/plan-global-russia-transmission.md`, `docs/plan-rmli.md`, `docs/data-sources.md`, `docs/tech-debt.md`
+- **Декомпозиция:** **2 атомарных коммита**:
+  - **`G1A`** — чистое факторное, волатильностное и бенчмарк-ядро золота (`gli-types.ts`, `gli-factors.ts`, `gli-bench.ts`) с переиспользованием `rmli-transforms.ts` / `rmli-stats.ts` / `rmli-incremental.ts` + golden-тесты `GL-T1..GL-T7`;
+  - **`G1B`** — бесключевой инкрементальный загрузчик `FRED Public CSV` и `CFTC Socrata JSON` в `macro_vintage_obs`, локальный сборщик датасета золота, `GET /api/gli/dataset-status`, `POST /api/gli/sync-vintages`, синхронизация белого списка `import-vintage-seed.mjs`, CLI `scripts/gli-research-report.ts` + тесты `GL-T8..GL-T11` и `pnpm docs:sync`.
+- **Жёсткие инварианты:**
+  - `0` новых npm-зависимостей, `0` миграций/новых таблиц SQLite (переиспользуется `macro_vintage_obs`), `0` новых обязательных секретов в `.env`;
+  - `TD-49` (`0` записей синтетики и макро-рядов в `chart_candles_daily` / `chart_feed_meta`);
+  - **строго `0` look-ahead bias** (барьер публикации `CFTC COT` пятница вечер → суббота, `FRED` `+1` день, буфер исполнения таргета `open[t+1] → close[t+1+h]`, **отсутствие** российской цензуры весны 2022 г. на глобальном золоте);
+  - каждый файл **`< 300` строк**, каждая функция **`< 80` строк**, `0` `as any` / `@ts-ignore` / `@ts-expect-error` / `alert()` / `v-html` / тихих `.catch(() => {})`;
+  - **строгий запрет императивов `STRONG BUY / BUY / SELL / STRONG SELL / покупать / продавать / шортить`** (EN+RU regex-замок);
+  - **`+0` строк в файлах watch-list и anti-scope** (`server/server.ts`, `rmli-view-model.ts`, `rmli-calibration.ts`, `rmli-dataset.ts`, `rmli-models.test.ts`, все `.vue` и `.css`).
 
 ---
 
-## 0. Шаг 0 кодера (обязательно ДО старта)
+## 0. Шаг 0 кодера (обязательно ДО первой правки)
 
-1. Сверить `git log -5 --oneline` и `git status --short` (поимённый `git add`, чужой WIP не затрагивать).
-2. Проверить, влит ли в дерево **Этап R1** (`src/shared/rmli-transforms.ts`, `src/shared/rmli-stats.ts`, `server/rmli-schema.ts`):
-   - если **R1 уже влит** (сценарий `В1 = 1а`) — напрямую импортировать `projectVintageAsOf`, `computeCausalRobustZ`, `computeHacRegressionStat`, `stationaryBlockPermutationPValue`, `applyByFdr`, `buildPurgedWalkForwardSplits` и таблицу `macro_vintage_obs` (**дублирование функций = реджект на ревью по `AGENTS.md §6.7`**);
-   - если владелец выбрал запуск **G1 до R1** (`В1 = 1б`) — реализовать указанные общие модули строго по контрактам `docs/ai/spec-rmli-stage1.md` §2.2, §2.4, §3.1, чтобы последующий R1 переиспользовал их 1-в-1.
-3. Проверить последний занятый `TD-*` в `docs/tech-debt.md` (`grep -oE "TD-[0-9]+" docs/tech-debt.md | sort -t- -k2 -n | tail -5`) и размеры `server/chart-synthetic.ts` (`159`), `docs/data-sources.md` (`100`).
+1. Сверить `git log -5 --oneline` (ожидается `31665fc` или коммит этого ТЗ поверх него) и `git status --short`. Никакого `git add -A` / `git add .` — индексировать строго свои файлы поимённо.
+2. Сверить последний занятый номер в `docs/tech-debt.md`: `TD-73`, `TD-74`, `TD-75` **уже заняты** контуром RMLI → для осознанного упрощения прокси облигационной волатильности (`MOVE` → 20д волатильность `ΔDGS10` и отказ от мёртвого `GOFO`) использовать **`TD-76`**.
+3. Сверить размеры затрагиваемых существующих файлов (`wc -l`):
+   - `src/shared/rmli-stats.ts` (`265`), `src/shared/rmli-incremental.ts` (`228`), `src/shared/rmli-transforms.ts` (`187` — только чтение!), `src/shared/portfolio-matrix.ts` (`188` — только чтение!);
+   - `server/rmli-routes.ts` (`182`), `server/chart-synthetic.ts` (`161`), `server/rmli-schema.ts` (`112` — только чтение!), `scripts/import-vintage-seed.mjs` (`166`).
+4. **Правило переиспользования (`AGENTS.md §6.7`):** категорически запрещено дублировать `projectVintageAsOf`, `projectDailyAsOf`, `computeCausalRobustZ`, `computeHacRegressionStat`, `stationaryBlockPermutationPValue`, `applyByFdr`, `buildPurgedWalkForwardSplits`, `dieboldMarianoT`, `choleskySolve`, `upsertVintageBatch`, `readVintageSeries` — импортировать их из существующих модулей.
 
 ---
 
 ## 1. 🏗 Архитектурный разбор & Blast Radius
 
-**Задача Этапа G1:** реализовать очищенную от мультиколлинеарности и структурных ловушек 2022–2026 гг. базу опережающих факторов спотового золота `XAU/USD`, модель волатильности `HAR-RV` и строгий эконометрический шлюз отбора факторов против собственной истории золота (`Gold-AR/HAR` + HAC-тест Дибольда–Мариано), не выдумывая ни одной цифры (§10) и опираясь на уже хранимые в SQLite дневные свечи `xauusd`, `dx.f`, `xagusd`, `xptusd`, `hg.f`, `cb.f`, `cl.f`, `btc.v` + винтажи `FRED` и `CFTC COT`.
+**Что уже есть в локальной `data/invest.db` на срезе `31665fc`:**
+- Дневные OHLC-свечи в `chart_candles_daily` с глубокой историей `2007–2026-12-31`: `xauusd` (`5274` бара), `xagusd` (`5277`), `xptusd` (`5001`), `hg.f` (`5010`), `cb.f` (`5298`), `cl.f` (`5298`), `dx.f` (`5013`), `btc.v` (`5019` с 2013 г.).
+- Таблица `macro_vintage_obs` (`server/rmli-schema.ts`) и CRUD `upsertVintageBatch` / `readVintageSeries` / `listVintageCoverage`.
+- Спреды каналов покупки физического/биржевого золота в `src/shared/metals-channels.ts` (`METALS_CHANNEL_DEFAULTS`).
 
-| Коммит | Путь файла | Было (`d3214a4`) | Бюджет (макс.) | Назначение |
+**Утверждённые решения владельца (`В1–В5 = все «а»`):**
+- `1а`: работаем напрямую поверх готового ядра `RMLI` (`31665fc`), `0` новых таблиц SQLite.
+- `2а`: регистрируем бесключевые официальные источники `FRED Public CSV` и `CFTC Public Reporting (Socrata JSON)` в `docs/data-sources.md` (`0` API-ключей); квартальные/ручные ряды (`WGC`, тоннаж `GLD`, премия `SGE`) поддерживаем через общий CSV-импорт винтажей.
+- `3а`: три дневных контура (`1–5д`, `5–20д`, `20–63д`), горизонты `[1, 5, 20, 63]` торг. дня, без часовых свечей.
+- `4а`: UI в Этапе G1 не затрагивается (`+0` строк `.vue`/`.css`; на Этапах G3–G4 пойдёт в «Драгметаллы» + плашку `xauusd` на «Графике»).
+- `5а`: азиатские валютные кроссы к доллару (`USD/CNY` `DEXCHUS` и `USD/JPY` `DEXJPUS`, релиз ФРС H.10) забираются раз в сутки через `FRED Public CSV` в `macro_vintage_obs` (`0` касаний `quote-slow-lane.ts`, `0` расхода квоты Yahoo).
+
+| Коммит | Путь файла | Было (`31665fc`) | Бюджет (макс.) | Назначение |
 |---|---|---:|---:|---|
-| **G1A** | `src/shared/rmli-stats.ts` | `263` | `≤ 265` | Расширение типа параметра `horizonDays: RmliHorizonDays` → `horizonDays: number` в `computeHacRegressionStat` (`+0` строк, 100 % обратная совместимость для горизонтов GLI `1 / 5 / 20 / 63`) |
-| **G1A** | `src/shared/gli-types.ts` (**NEW**) | — | `≤ 185` | Контракты 3 контуров (`1–5д / 5–20д / 20–63д`), 6 факторных блоков, 5 нейтральных зон `GLI`, паспортов кандидатов и порога окупаемости каналов `metals-channels` |
-| **G1A** | `src/shared/gli-factors.ts` (**NEW**) | — | `≤ 245` | Ортогонализация `FX` к `DXY`, асимметричный шарнир `TIPS` + трекер суверенной премии, `Net Fed Liquidity`, `COT 3Y Stochastic Percentile`, `HAR-RV` прогноз волатильности золота |
-| **G1A** | `src/shared/gli-bench.ts` (**NEW**) | — | `≤ 205` | Ценовой авторегрессионный бенчмарк `Gold-AR/HAR`, HAC-тест Дибольда–Мариано (`computeDieboldMarianoHac`) и проверка покрытия спредов каналов золота |
+| **G1A** | `src/shared/rmli-stats.ts` | `265` | `≤ 266` | Расширить тип `horizonDays: RmliHorizonDays` → `horizonDays: number` в `computeHacRegressionStat` (`+0` строк, совместимо с горизонтами `1 / 5 / 20 / 63`) |
+| **G1A** | `src/shared/rmli-incremental.ts` | `228` | `≤ 230` | Экспортировать `normalCdf` (`export function normalCdf`, `+0` строк) рядом с `dieboldMarianoT` для переиспользования в `gli-bench.ts` |
+| **G1A** | `src/shared/gli-types.ts` (**NEW**) | — | `≤ 190` | Контракты 3 контуров, горизонтов `[1, 5, 20, 63]`, 6 субиндексов, 5 нейтральных зон `GLI`, реестра 20 кандидатов `GLI_CANDIDATE_SPECS` и проверки спредов каналов |
+| **G1A** | `src/shared/gli-factors.ts` (**NEW**) | — | `≤ 245` | Каузальные трансформации золота (**без** цензуры MOEX весны 2022!), ортогональный остаток FX к `DXY`, асимметричный шарнир `TIPS` + трекер суверенной премии, `Net Fed Liquidity`, `COT 3Y Percentile`, волатильность `HAR-RV` Корси |
+| **G1A** | `src/shared/gli-bench.ts` (**NEW**) | — | `≤ 195` | Execution-aligned таргет `open[t+1] → close[t+1+h]`, Purged Walk-Forward бенчмарк `Gold-AR(1,5,20,63)` vs `Gold-AR + Candidate`, обёртка `dieboldMarianoT` + `BY-FDR`, окупаемость каналов `metals-channels` |
 | **G1A** | `src/shared/__tests__/gli-core.test.ts` (**NEW**) | — | `≤ 280` | Golden-кейсы `GL-T1..GL-T7` + строгий EN/RU regex-замок нейтрального тона |
-| **G1B** | `server/gli-fred-cftc.ts` (**NEW**) | — | `≤ 245` | Вежливый загрузчик публичных бесключевых CSV `FRED` (`DFII10`, `T10YIE`, `DGS2`, `DGS10`, `WALCL`, `WTREGEN`, `RRPONTSYD`, `VIXCLS`, `SOFR`) и JSON `CFTC COT` (`088691`) в `macro_vintage_obs` со строгим `available_at` |
-| **G1B** | `server/gli-dataset.ts` (**NEW**) | — | `≤ 235` | Сборка матрицы признаков и execution-aligned таргетов `xauusd` (`open[t+1] → close[t+1+h]`) строго из локального SQLite (`0` синхронных HTTP, `TD-49 = 0`) |
-| **G1B** | `server/rmli-routes.ts` | `107` | `≤ 120` | Добавление винтажных `series_id` золота (`wgc_cb_tonnes`, `gld_holdings_tonnes`, `sge_premium_usd`, `fred_*`, `cftc_gold_*`) в `ALLOWED_VINTAGE_SERIES_IDS` для единого ручного импорта через `POST /api/rmli/vintage` |
-| **G1B** | `server/gli-routes.ts` (**NEW**) | — | `≤ 150` | `GET /api/gli/dataset-status` и защищённый триггер `POST /api/gli/sync-vintages` (`requireWriteAccess`) |
-| **G1B** | `server/chart-synthetic.ts` | `159` | `≤ 165` | Вызов `registerGliRoutes(app, db)` внутри `registerMarketRatiosRoute` (`server/server.ts` **`+0` строк!**) |
-| **G1B** | `scripts/gli-research-report.ts` (**NEW**) | — | `≤ 220` | CLI-раннер: честный расчёт рейтинга топ-20 кандидатов, лагов/горизонтов, матрицы корреляций блоков и теста Дибольда–Мариано на реальной БД |
-| **G1B** | `server/__tests__/gli-routes.test.ts` (**NEW**) | — | `≤ 200` | Тесты `GL-T8..GL-T10` (парсеры FRED/CFTC, защита пятничного `available_at` для COT, `401/403` write-gate, `TD-49 = 0`) |
-| **G1B** | `docs/data-sources.md`, `docs/tech-debt.md` | `100` / `667` | `+16` / `+12` | Регистрация `FRED Public CSV` и `CFTC Public Reporting` в реестре источников + запись `TD-74` (замена мёртвого `GOFO` и proxy `MOVE` при отсутствии `^MOVE`) |
-| **G1B** | `AGENTS.md`, `README.md`, `docs/project-state.md` | авто | авто | Автосинхронизация `pnpm docs:sync` |
+| **G1B** | `server/rmli-routes.ts` | `182` | `≤ 198` | Расширить и экспортировать `ALLOWED_VINTAGE_SERIES_IDS` (+17 `seriesId` контура `GLI`: `fred_*`, `cftc_gold_*`, `wgc_cb_tonnes`, `gld_holdings_tonnes`, `sge_premium_usd`) |
+| **G1B** | `scripts/import-vintage-seed.mjs` | `166` | `≤ 176` | Синхронизировать локальный `ALLOWED_SERIES` с теми же 17 `seriesId` для ручного CSV-импорта винтажей золота |
+| **G1B** | `server/gli-fred-cftc.ts` (**NEW**) | — | `≤ 245` | Инкрементальный загрузчик `FRED Public CSV` (`&cosd=`) и `CFTC Socrata JSON` (`088691`, `$where=...`) в `macro_vintage_obs` со строгими правилами `available_at` и паузой вежливости |
+| **G1B** | `server/gli-dataset.ts` (**NEW**) | — | `≤ 240` | Локальная сборка оси OHLC `xauusd`, 20 кандидатских признаков и таргетов строго из SQLite (`0` HTTP на чтении, `TD-49 = 0`) |
+| **G1B** | `server/gli-routes.ts` (**NEW**) | — | `≤ 145` | `GET /api/gli/dataset-status` и защищённый `POST /api/gli/sync-vintages` (`requireWriteAccess` первым middleware) |
+| **G1B** | `server/chart-synthetic.ts` | `161` | `≤ 164` | Регистрация `registerGliRoutes(app, db)` в `registerMarketRatiosRoute` (`server/server.ts` **`+0` строк!**) |
+| **G1B** | `scripts/gli-research-report.ts` (**NEW**) | — | `≤ 225` | CLI-скрипт (`--sync`, `--full`): рейтинг топ-20 индикаторов золота против `Gold-AR`, устойчивость `pre-2022` vs `post-2022`, корреляции 6 субиндексов и точность `HAR-RV` |
+| **G1B** | `server/__tests__/gli-routes.test.ts` (**NEW**) | — | `≤ 225` | Golden-тесты `GL-T8..GL-T11` на `:memory:` SQLite (`0` живой сети) |
+| **G1B** | `docs/data-sources.md`, `docs/tech-debt.md` | `101` / `705` | `+16` / `+14` | Запись `FRED Public CSV` и `CFTC Socrata` в реестр источников + запись **`TD-76`** в техдолг |
+| **G1B** | `AGENTS.md`, `README.md`, `docs/project-state.md` | авто | авто | Вывод `pnpm docs:sync` (таблиц `19`, маршрутов `68 → 70`, тест-файлов `202 → 204`) |
 
 ---
 
-## 2. 📋 Детальное ТЗ — Коммит G1A (Факторное ядро золота и тест Дибольда–Мариано)
+## 2. 📋 Детальное ТЗ — Коммит G1A (Чистое ядро факторов золота и бенчмарк Gold-AR)
 
-**Сообщение коммита:** `feat(gli): G1A orthogonal gold factors, HAR volatility, channel hurdles and Diebold-Mariano HAC benchmark`
+**Сообщение коммита:** `feat(gli): G1A orthogonal gold factors, HAR-RV volatility, channel hurdles and Diebold-Mariano benchmark vs Gold-AR`
 
-### 2.1. `src/shared/gli-types.ts` (NEW, `≤ 185` строк)
+### 2.1. Точечное расширение общих примитивов (`rmli-stats.ts`, `rmli-incremental.ts`)
 
-1. Зафиксировать контуры, горизонты и блоки:
-   - `GLI_CONTOURS = ["market_short", "intermarket_mid", "macro_long"] as const`:
-     - `"market_short"` → горизонты `1` и `5` торг. дней;
-     - `"intermarket_mid"` → горизонты `5` и `20` торг. дней;
-     - `"macro_long"` → горизонты `20` и `63` торг. дня.
-   - `GLI_HORIZONS = [1, 5, 20, 63] as const` (`GliHorizonDays`).
-   - `GLI_SUBINDICES = ["dollar_pressure", "real_yield_pressure", "liquidity_pulse", "risk_vol_regime", "physical_sovereign", "positioning_cot"] as const` (`GliSubindexId` — 6 прозрачных субиндексов §5).
-   - **5 нейтральных зон интерпретации `GLI` $\in [-100, +100]$ (вместо запрещённых `STRONG BUY..STRONG SELL`):**
-     - `strong_support` (`[+60, +100]`): `"Сильная поддержка факторов"`;
-     - `moderate_support` (`(+20, +60)`): `"Умеренная поддержка факторов"`;
-     - `neutral_abstain` (`[-20, +20]` или `abstain = true`): `"Нейтральная зона / нет статистического преимущества"`;
-     - `moderate_pressure` (`(-60, -20)`): `"Умеренное давление факторов"`;
-     - `strong_pressure` (`[-100, -60]`): `"Сильное давление факторов"`.
-   - `GLI_DISCLAIMER_RU`: нейтральное пояснение (статистическая оценка баланса макро- и межрыночных факторов для `XAU/USD`, не торговая рекомендация).
-2. Описать контракты:
-   - `GliCandidateSpec`: `{ id: string; subindex: GliSubindexId; contour: GliContourId; labelRu: string; polarity: 1 | -1; sourceKind: "sqlite_candle" | "fred_vintage" | "cftc_vintage" | "manual_vintage" | "derived"; maxValidAgeDays: number }` (реестр минимум 20 реальных неколлинеарных кандидатов из Блоков A–F, без мёртвого `GOFO` и без дубля `Nom − Real` поверх `Breakeven`).
-   - `GliCandidateEvalRow`: `{ candidateId: string; subindex: GliSubindexId; horizonDays: GliHorizonDays; regime: "full" | "post_2022"; sampleN: number; effectiveN: number; spearmanIc: number | null; hacTStat: number | null; oosRmseRatioVsAr: number | null; dmHacStat: number | null; dmPValue: number | null; byFdrQ: number | null; falseSignalRatePct: number | null; beatsGoldAr: boolean }`.
-   - `GoldChannelHurdleCheck`: сопоставление ожидаемой амплитуды хода $|\hat{y}_{t,h}|$ с полными round-trip издержками каналов `METALS_CHANNEL_DEFAULTS` из `src/shared/metals-channels.ts` (`exchange`, `fund`, `oms`, `bars`).
+1. В `src/shared/rmli-stats.ts:86`: заменить тип 3-го аргумента `computeHacRegressionStat(..., horizonDays: RmliHorizonDays)` на `horizonDays: number` (`RmliHorizonDays` остаётся подтипом `number` — `0` влияния на RMLI).
+2. В `src/shared/rmli-incremental.ts:112`: сделать `normalCdf(z: number): number` экспортируемой (`export function normalCdf`).
 
-### 2.2. `src/shared/gli-factors.ts` (NEW, `≤ 245` строк)
+### 2.2. `src/shared/gli-types.ts` (NEW, `≤ 190` строк)
 
-Все функции чистые, строго каузальные (на шаге `t` читают только индексы `<= t`):
+1. Константы контуров, горизонтов и режимов:
+   - `GLI_CONTOURS = ["market_short", "intermarket_mid", "macro_long"] as const` (`GliContourId`);
+   - `GLI_HORIZONS = [1, 5, 20, 63] as const` (`GliHorizonDays`);
+   - `GLI_SUBINDICES = ["dollar_pressure", "real_yield_pressure", "liquidity_pulse", "risk_vol_regime", "physical_sovereign", "positioning_cot"] as const` (`GliSubindexId`);
+   - `GLI_POST_2022_START = "2022-03-01"` (граница режима дедолларизации резервов и разрыва `TIPS–Золото` — **в отличие от MOEX, мировой рынок золота весной 2022 г. не закрывался, поэтому окно `2022-02-21..2022-05-31` НЕ цензурируется!**).
+2. **5 строго нейтральных зон `GLI` $\in [-100, +100]$** (`GliZoneId`, вместо запрещённых `STRONG BUY..STRONG SELL`):
+   - `strong_support` (`[+60, +100]`): `"Сильная поддержка факторов"`;
+   - `moderate_support` (`(+20, +60)`): `"Умеренная поддержка факторов"`;
+   - `neutral_abstain` (`[-20, +20]` или отказ по OOS-гейту): `"Нейтральная зона / нет статистического преимущества"`;
+   - `moderate_pressure` (`(-60, -20)`): `"Умеренное давление факторов"`;
+   - `strong_pressure` (`[-100, -60]`): `"Сильное давление факторов"`.
+3. `GLI_DISCLAIMER_RU` и `GLI_TONE_BANNED_RE`:
+   - `GLI_TONE_BANNED_RE = /(\bstrong\s+buy\b|\bstrong\s+sell\b|\bbuy\b|\bsell\b|\blong\b|\bshort\b|покупай|покупать|покупк|продавай|продавать|продаж|шорт|лонг|рекоменд|торгуй)/i`;
+   - экспортировать плоский массив `GLI_UI_STRINGS_FOR_AUDIT` (все русские подписи зон, контуров, субиндексов и `labelRu` кандидатов; юридический `GLI_DISCLAIMER_RU` проверяется отдельно на отсутствие английских/русских призывов `buy/sell/покупай/продавай`).
+4. Декларативный реестр **20 неколлинеарных кандидатов** `GLI_CANDIDATE_SPECS: readonly GliCandidateSpec[]` (покрывает все 6 субиндексов, `0` мёртвого `GOFO`, `0` дубля `Nom − Real` рядом с `Breakeven`):
+   - **`dollar_pressure` (3):** `dxy_mom_20d` (`dx.f` $\Delta_{20}\ln$, polarity `-1`), `cnh_ortho_20d` (орто-остаток `fred_dexchus` к `dx.f`, polarity `+1` — девальвационный спрос Азии), `jpy_ortho_20d` (орто-остаток `fred_dexjpus` к `dx.f`, polarity `-1`);
+   - **`real_yield_pressure` (4):** `tips10_easing_20d` (шарнир снижения `fred_dfii10`, `+1`), `tips10_tightening_20d` (шарнир роста `fred_dfii10`, `-1`), `breakeven10_diff_20d` ($\Delta_{20}$ `fred_t10yie`, `+1`), `ust_slope_10y2y` (`fred_dgs10 − fred_dgs2` уровень, `+1`);
+   - **`liquidity_pulse` (2):** `fed_net_liq_20d` (4-недельный $\Delta_{20}\ln L^{\text{Fed}}$, `+1`), `sofr_real_gap` (`fred_sofr − fred_t10yie` $\Delta_{20}$, `-1`);
+   - **`risk_vol_regime` (4):** `vix_level` (`fred_vixcls`, `+1`), `ust10_vol20_move_proxy` (20д реализованная волатильность $\Delta\text{DGS10}$, `+1` — `TD-76`), `gold_har_vol_ratio` ($\hat{v}^{(5)} / \hat{v}^{(20)}$ сжатие/расширение волатильности `xauusd`, `+1`), `btc_gold_div_20d` ($\Delta_{20}\ln\text{btc.v} - \Delta_{20}\ln\text{xauusd}$, `-1`);
+   - **`physical_sovereign` (4):** `sovereign_prem_z` (EWMA-остаток золота над `TIPS + DXY`, `+1`), `cu_au_mom_20d` ($\Delta_{20}\ln(\text{hg.f}/\text{xauusd})$, `-1`), `ag_au_mom_20d` ($\Delta_{20}\ln(\text{xagusd}/\text{xauusd})$, `+1`), `oil_au_mom_20d` ($\Delta_{20}\ln(\text{cb.f}/\text{xauusd})$, `-1`); *(опциональные ручные винтажи `wgc_cb_tonnes`, `gld_holdings_tonnes`, `sge_premium_usd` поддерживаются в схеме БД для Этапа G2+)*;
+   - **`positioning_cot` (3):** `cot_mm_index` (`COT 3Y Stochastic Percentile`, `-1` на перегреве), `cot_crowded_long` (шарнир `> 85`, `-1`), `cot_washed_short` (шарнир `< 15`, `+1`).
+5. Контракт строки рейтинга `GliCandidateEvalRow`:
+   `{ candidateId, labelRu, subindex, contour, horizonDays, regime: "full" | "post_2022", sampleN, effectiveN, spearmanIc, hacTStat, oosRmseAr, oosRmseExt, oosRmseRatio, deltaMse, dmTStat, dmPValueOneSided, byFdrQ, falseSignalRatePct, beatsGoldAr }`.
 
-1. **Ортогонализация валютных пар к `DXY` (`computeOrthogonalFxResidual`):**
-   - На скользящем окне `W = 252` (мин. `60` точек) оценить каузальный наклон $\hat{\gamma}_t = \operatorname{cov}_{\le t}(\Delta_k \ln \text{FX}, \Delta_k \ln \text{DXY}) / (\operatorname{var}_{\le t}(\Delta_k \ln \text{DXY}) + \varepsilon)$ и вернуть чистый остаток $e_t = \Delta_k \ln \text{FX}_t - \hat{\gamma}_t \Delta_k \ln \text{DXY}_t$ (отделяет азиатское давление `USD/CNH` и кэрри-шок иены `USD/JPY` от общего движения доллара).
-2. **Асимметричный импульс реальной ставки `TIPS` и трекер суверенной премии (`computeRealYieldFeatures`):**
-   - Для приращения реальной доходности $\Delta_k r_t^{\text{TIPS}}$ (`k = 20` дн., п.п.) вернуть две раздельные ноги:
-     - `easingImpulse = Math.max(0, -deltaTipsPp)` (снижение реальной ставки — положительный драйвер золота);
-     - `tighteningDrag = Math.max(0, deltaTipsPp)` (рост реальной ставки — отдельно оцениваемый тормоз, проверочно меньший по модулю после 2022 г.).
-   - Вычислить **индекс суверенной/дедолларизационной премии (`sovereignDivergenceZ`)**: каузальный EWMA-остаток (полураспад `126` дн.) между фактическим $\Delta_{63}\ln(\text{XAUUSD}_t)$ и классическим вкладом `TIPS + DXY`, нормированный через `computeCausalRobustZ` — диагностирует режим структурного спроса центробанков вместо ложного сигнала «переоценённости».
-3. **Тождество чистой ликвидности ФРС (`computeNetFedLiquidityPulse`):**
-   - Привести `WALCL` (млн $), `WTREGEN` / `TGA` (млн $ или млрд $ — явная константа нормализации единиц FRED!) и `RRPONTSYD` (млрд $ $\times 1000 \to$ млн $) к **единой шкале млн долларов США**! *(Критическая ловушка FRED: `WALCL` и `WTREGEN` публикуются в **миллионах $**, а `RRPONTSYD` — в **миллиардах $**; вычитание без умножения `RRPONTSYD * 1000` искажает формулу в 1000 раз!)*
-   - Вычислить $L_t^{\text{Fed}} = \text{WALCL}_t - \text{TGA}_t - 1000 \cdot \text{RRPONTSYD}_t$ и её 20-дневное (4-недельное) и 63-дневное лог-приращение.
-4. **Нелинейный индекс позиционирования `COT` (`computeCotCrowdingFeatures`):**
-   - По доле чистой позиции `netPctOi = (managedMoneyLong - managedMoneyShort) / openInterest` на каузальном 3-летнем окне (`756` торг. дней $\approx 156$ недель, мин. `252` дня) вычислить стохастический индекс:
-     $$\text{COTIndex}_t = 100 \cdot \frac{\text{netPctOi}_t - \min_{W}(\text{netPctOi})}{\max_{W}(\text{netPctOi}) - \min_{W}(\text{netPctOi}) + \varepsilon}$$
-   - Выделить контр-трендовые индикаторы экстремальной перегруженности: `crowdedLong = max(0, COTIndex - 85) / 15` и `washedOutShort = max(0, 15 - COTIndex) / 15`.
-5. **Волатильность `HAR-RV` Корси для золота (`computeGoldHarVolatility`):**
-   - По дневным OHLC-барам `xauusd` вычислить дневную оценку дисперсии Паркинсона $\sigma_{P,t}^2 = \frac{1}{4\ln 2}(\ln(H_t / L_t))^2$ (с fallback на $(\Delta\ln C_t)^2$ для плоских баров).
-   - Собрать три компоненты Корси: дневную $\hat{v}_t^{(1)}$, недельную $\hat{v}_t^{(5)}$ и месячную $\hat{v}_t^{(20)}$ (в годовом выражении $\times \sqrt{252}$), оценить каузальный линейный прогноз $\hat{\sigma}_{t,h}$ на горизонт `h` и вероятность значимого хода $P(|\Delta \ln P_{t,h}| > \theta)$ для порога $\theta = 1.5 \cdot \hat{v}_t^{(20)} \sqrt{h / 252}$.
+### 2.3. `src/shared/gli-factors.ts` (NEW, `≤ 245` строк)
 
-### 2.3. `src/shared/gli-bench.ts` (NEW, `≤ 205` строк)
+Все функции чистые, каузальные (`s <= t`), без мутации входных массивов:
 
-1. **Execution-Aligned таргет золота (`computeGoldExecutionTargets`):**
-   - Для каждого индекса `t` и горизонта `h ∈ {1, 5, 20, 63}`: если доступны `candles[t + 1].open > 0` и `candles[t + 1 + h].close > 0`, вернуть `Math.log(candles[t + 1 + h].close / candles[t + 1].open)`, иначе `null`. (Полностью исключает фантомный лаг несинхронности закрытий США/Лондона/Азии!).
-2. **Базовая модель по прошлой цене самого золота (`evaluateGoldPriceOnlyBaseline`):**
-   - На фолдах `buildPurgedWalkForwardSplits` обучить каузальную Ridge-регрессию ($\lambda = 10$) только на 4 собственных лагах цены золота ($\Delta_1\ln P_t, \Delta_5\ln P_t, \Delta_{20}\ln P_t, \Delta_{63}\ln P_t$) и сравнить её с расширенной моделью `Gold_lags + Candidate_Z` на тех же OOS-точках.
-3. **HAC-тест Дибольда–Мариано (`computeDieboldMarianoHac`):**
-   - По вектору разности квадратичных (или абсолютных) OOS-потерь $d_k = e_{0,k}^2 - e_{1,k}^2$ (где $e_0$ — ошибка базовой `Gold-AR`, $e_1$ — ошибка модели с кандидатом; $d_k > 0$ означает преимущество кандидата!) вычислить среднее $\bar{d}$ и Newey–West HAC стандартную ошибку $\operatorname{SE}_{HAC}(\bar{d})$ с шириной окна $L = h$:
-     $$\text{DM}_{HAC} = \frac{\bar{d}}{\operatorname{SE}_{HAC}(\bar{d})}$$
-   - Вернуть `dmHacStat`, одностороннее `dmPValue` ($H_1: \bar{d} > 0$ — кандидат действительно улучшает прогноз сверх истории самого золота!), отношение `oosRmseRatioVsAr = RMSE_1 / RMSE_0` и долю ложных направленных сигналов `falseSignalRatePct` вне нейтральной зоны.
-4. **Проверка окупаемости каналов покупки (`evaluateGoldChannelHurdles`):**
-   - Переиспользовать `METALS_CHANNEL_DEFAULTS` (`src/shared/metals-channels.ts`): сопоставить модуль ожидаемого хода (в %) с полным спредом входа-выхода для `exchange` (`0.10 %`), `fund` (`1.00 %`), `oms` (`3.00 %`) и `bars` (`6.00 %`).
+1. **Каузальные приращения без российской цензуры 2022 г. (`computeCausalDiff`, `computeCausalLogRet`):**
+   - поддержка произвольного лага `lag ∈ {1, 5, 20, 63}` (для `logRet` требовать `v[t] > 0 && v[t - lag] > 0`).
+2. **Ортогонализация валютного импульса к `DXY` (`computeOrthogonalFxResidual`):**
+   - вход: лог-приращения `fxLogRet` и `dxyLogRet`, окно `window = 252` (`minObs = 60`);
+   - на каждом `t` по непустым парам `[max(0, t - window + 1) .. t]` вычислить каузальный OLS-наклон $\hat{\gamma}_t = \operatorname{cov}(\text{fx}, \text{dxy}) / \max(\operatorname{var}(\text{dxy}), 10^{-12})$ и вернуть $e_t = \text{fx}_t - \hat{\gamma}_t \cdot \text{dxy}_t$.
+3. **Асимметричный шарнир `TIPS` и трекер суверенной премии (`computeRealYieldFeatures`):**
+   - по $\Delta_{20} r_t^{\text{TIPS}}$ (п.п.): `easingImpulse[t] = max(0, -delta)` и `tighteningDrag[t] = max(0, delta)`;
+   - `sovereignDivergenceZ`: на скользящем/расширяющемся окне (`minObs = 126`) оценить каузальную 2-факторную проекцию $\Delta_{63}\ln\text{XAU}_t$ на $(\Delta_{63}r_t^{\text{TIPS}}, \Delta_{63}\ln\text{DXY}_t)$, сгладить остаток экспоненциальным фильтром ($\alpha = 1 - 2^{-1/63}$) и стандартизовать через `computeCausalRobustZ` из `./rmli-transforms`.
+4. **Чистая долларовая ликвидность ФРС (`computeNetFedLiquidity`):**
+   - константа `BILLIONS_TO_MILLIONS = 1000`;
+   - на каждом `t`: если хотя бы одна из трёх ног (`walclMillions[t]`, `tgaMillions[t]`, `rrpBillions[t]`) равна `null` или не конечна → строго `null`;
+   - иначе $L_t = \text{walclMillions}_t - \text{tgaMillions}_t - 1000 \cdot \text{rrpBillions}_t$ (при $L_t \le 0 \to \text{null}$); вернуть `{ levelMillions, pulse20dLog, pulse63dLog }`.
+5. **Нелинейный индекс позиционирования `COT` (`computeCotCrowding`):**
+   - `netPctOi[t] = (mmLong[t] - mmShort[t]) / oi[t]` (при `oi[t] <= 0` → `null`);
+   - на каузальном 3-летнем окне `window = 756` торг. дней (`minObs = 120` торг. дней) вычислить стохастический `cotIndex[t] = 100 * (x - minW) / (maxW - minW)` (при `maxW - minW <= 1e-12` → `50`);
+   - `crowdedLong[t] = max(0, cotIndex[t] - 85) / 15`, `washedShort[t] = max(0, 15 - cotIndex[t]) / 15`.
+6. **Модель волатильности `HAR-RV` Корси (`computeGoldHarVolatility`):**
+   - дневная дисперсия Паркинсона $\sigma_{P,t}^2 = \frac{(\ln(H_t / L_t))^2}{4 \ln 2}$ (если $H_t \le L_t$ или плоский бар — fallback $(\ln(C_t / C_{t-1}))^2$);
+   - годовые компоненты волатильности: $v_t^{(1)} = \sqrt{252\,\sigma_{P,t}^2}$, $v_t^{(5)} = \sqrt{252 \cdot \operatorname{mean}_{5}(\sigma_P^2)}$, $v_t^{(20)} = \sqrt{252 \cdot \operatorname{mean}_{20}(\sigma_P^2)}$;
+   - каузальный прогноз волатильности горизонта $h$: взвешенная HAR-комбинация $(0.2\,v_t^{(1)} + 0.35\,v_t^{(5)} + 0.45\,v_t^{(20)}) \sqrt{h / 252}$ и гауссова/эмпирическая оценка вероятности крупного сдвига $P(|\Delta \ln P_{t,h}| > 1.5 \cdot v_t^{(20)} \sqrt{h / 252})$.
+
+### 2.4. `src/shared/gli-bench.ts` (NEW, `≤ 195` строк)
+
+1. **Execution-Aligned таргет (`computeGoldExecutionTargets`):**
+   - по массиву дневных свечей `xauusd` (`{ date, open, high, low, close }`) и горизонту `h ∈ {1, 5, 20, 63}`:
+   - в точке `t` (при `t + 1 + h < candles.length`, `open[t + 1] > 0`, `close[t + 1 + h] > 0`) таргет равен $\ln(\text{close}[t + 1 + h] / \text{open}[t + 1])$, иначе `null`.
+   - **Инвариант `purge`:** поскольку таргет в точке `s` использует цену вплоть до индекса `s + 1 + h`, при генерации фолдов вызывать `buildPurgedWalkForwardSplits({ totalObs, horizonDays: h + 1, minTrainObs: 252, stepObs: 63 })` — тогда `s + h + 1 <= testStart`, и **ни один бар тестового окна не пересекается с обучающими метками**!
+2. **Парное сравнение `Gold-AR(4)` против `Gold-AR(4) + Candidate` (`evaluateCandidateVsGoldAr`):**
+   - Базовые признаки самого золота в точке `t`: 4 каузальных лог-импульса `Δ1, Δ5, Δ20, Δ63` по `close[<= t]`, стандартизованные через `computeCausalRobustZ`.
+   - На каждом фолде `Purged Walk-Forward` на общем пересечении валидных строк (`trainRows >= 120`) решить две взвешенные/регуляризованные СЛАУ через `choleskySolve` (`./portfolio-matrix`, Ridge $\alpha = 4.0$, свободный член без штрафа):
+     1. `Model 0 (Gold-AR)`: 4 собственных лага золота;
+     2. `Model 1 (Extended)`: те же 4 лага золота + 1 стандартизованная колонка кандидата `z_cand`.
+   - Собрать парные OOS-ошибки $(e_{0,k}, e_{1,k})$ на одних и тех же тестовых индексах `t` (отдельно для `"full"` и среза `axisDates[t] >= GLI_POST_2022_START`):
+     - сформировать вектор разностей потерь $d_k = e_{1,k}^2 - e_{0,k}^2$ (**знак согласован с `rmli-incremental.ts`: $d_k < 0$ означает снижение ошибки кандидатом!**);
+     - вызвать **`dieboldMarianoT(d, h + 1)`** и **`pOneSided = normalCdf(dmT)`** из `./rmli-incremental`;
+     - вычислить `falseSignalRatePct`: среди OOS-точек, где `|yhat_1| > 0.001` (`0.10%` биржевой порог), доля точек с `sign(yhat_1) !== sign(y)`.
+3. **Семейная поправка `BY-FDR` (`finalizeGliCandidateRanking`):**
+   - применить `applyByFdr` из `./rmli-stats` по семейству кандидатов внутри пары `(horizonDays, regime)`;
+   - `beatsGoldAr = deltaMse < 0 && oosRmseRatio < 0.995 && byFdrQ !== null && byFdrQ <= 0.10 && effectiveN >= 8`;
+   - отсортировать рейтинг по `dmTStat ASC` (наиболее сильное снижение ошибки сверху).
+4. **Пороги окупаемости каналов золота (`evaluateGoldChannelHurdles`):**
+   - импортировать `METALS_CHANNEL_DEFAULTS` из `./metals-channels`;
+   - полный round-trip барьер канала (в %): `exchange = 2 * 0.05 = 0.10%`, `fund = 2 * 0.5 = 1.00%`, `oms = 1.50%`, `bars = 6.00%` (для золота НДС = 0 % по ст. 149 НК РФ); для заданного ожидаемого хода `expectedMovePct = |exp(pointLog) - 1| * 100` вернуть карту `covers: Record<MetalsChannelId, boolean>`.
 
 ---
 
-## 3. 📋 Детальное ТЗ — Коммит G1B (Винтажи FRED/CFTC, сборщик БД, API и CLI)
+## 3. 📋 Детальное ТЗ — Коммит G1B (Загрузчик FRED/CFTC, сборщик БД, API и CLI)
 
-**Сообщение коммита:** `feat(gli): G1B point-in-time FRED/CFTC loaders, dataset assembler, status API and top-20 research CLI`
+**Сообщение коммита:** `feat(gli): G1B keyless FRED/CFTC vintage sync, gold dataset assembler, status API and top-20 CLI report`
 
-### 3.1. `server/gli-fred-cftc.ts` (NEW, `≤ 245` строк)
+### 3.1. Расширение белого списка винтажей (`server/rmli-routes.ts`, `scripts/import-vintage-seed.mjs`)
 
-1. **Бесключевой парсер и загрузчик `FRED Public CSV` (`fetchFredPublicCsvSeries`):**
-   - URL: `https://fred.stlouisfed.org/graph/fredgraph.csv?id=<SERIES_ID>` (если в окружении задан `process.env.FRED_API_KEY`, допустимо использовать JSON-эндпоинт без логирования URL с ключом; по умолчанию работает публичный CSV — **`0` секретов**).
-   - Поддерживаемый белый список `FRED_GLI_SPECS`:
-     - дневные (`pubLagDays = 1` раб. день): `DFII10` (10Y TIPS), `T10YIE` (10Y Breakeven), `DGS2` (US 2Y), `DGS10` (US 10Y), `VIXCLS` (VIX), `SOFR`, `RRPONTSYD` (ON RRP, млрд $);
-     - недельные (релиз H.4.1 в четверг вечером → `available_at` = пятница `obs_date + 2` кал. дня): `WALCL` (баланс ФРС, млн $), `WTREGEN` (TGA, млн $).
-   - Строки со значением `.` или пустые пропускаются (никакой интерполяции выходных США!). Таймаут через `fetchWithTimeout` (`12_000` мс), пауза вежливости `1_500` мс между сериями.
-2. **Бесключевой парсер и загрузчик `CFTC Disaggregated COT` (`fetchCftcGoldCotSeries`):**
-   - Официальный публичный Socrata JSON API CFTC: контракт `088691` (GOLD - COMMODITY EXCHANGE INC.), поля `report_date_as_yyyy_mm_dd`, `open_interest_all`, `m_money_positions_long_all`, `m_money_positions_short_all`, `prod_merc_positions_long_all`, `prod_merc_positions_short_all`.
-   - **Жёсткое правило `available_at` для COT:** `obs_date` = вторник `report_date_as_yyyy_mm_dd`, а `pub_date` = пятница (`obs_date + 3` кал. дня). Поскольку релиз выходит в пятницу в `15:30 ET` (`22:30–23:30 MSK`), в дневной модели без утечки данные становятся доступны к открытию следующей сессии: **`available_at = addDaysIso(obs_date, 4)`**! Таким образом, на барах вторника, среды, четверга и пятницы модель гарантированно читает отчёт прошлой недели (`0` look-ahead bias).
+Добавить и экспортировать 17 идентификаторов `GLI_VINTAGE_SERIES_IDS`:
+- `FRED` (11): `"fred_dfii10"`, `"fred_t10yie"`, `"fred_dgs2"`, `"fred_dgs10"`, `"fred_vixcls"`, `"fred_sofr"`, `"fred_walcl"`, `"fred_wtregen"`, `"fred_rrpontsyd"`, `"fred_dexchus"`, `"fred_dexjpus"`;
+- `CFTC` (3): `"cftc_gold_oi"`, `"cftc_gold_mm_net"`, `"cftc_gold_prod_net"`;
+- Ручные/квартальные винтажи золота (3): `"wgc_cb_tonnes"`, `"gld_holdings_tonnes"`, `"sge_premium_usd"`.
 
-### 3.2. `server/gli-dataset.ts` (NEW, `≤ 235` строк) + `server/gli-routes.ts` (NEW, `≤ 150` строк)
+Включить их в `ALLOWED_VINTAGE_SERIES_IDS` (`server/rmli-routes.ts`) и в `ALLOWED_SERIES` (`scripts/import-vintage-seed.mjs`).
 
-1. `server/gli-dataset.ts` читает **только локальную SQLite** (`0` внешних HTTP на `GET`):
-   - свечи `xauusd`, `dx.f`, `xagusd`, `xptusd`, `hg.f`, `cb.f`, `cl.f`, `btc.v` из `chart_candles_daily`;
-   - структурные наблюдения `usd_share_reserves` (`IMF COFER`) и `us_debt` из `observations`;
-   - винтажи `FRED` и `CFTC COT` из `macro_vintage_obs` через `projectVintageAsOf`.
-   - Если `macro_vintage_obs` ещё не синхронизирована, сборщик не падает и возвращает готовые межрыночные и рыночные признаки по 8 тикерам `chart_candles_daily`, честно помечая винтажные блоки `available: false`.
-2. `server/gli-routes.ts`:
-   - `GET /api/gli/dataset-status` (`Cache-Control: no-store`): сводка покрытия всех 6 блоков `GLI`, глубина истории `xauusd`, число доступных факторов из реестра кандидатов, статус свежести винтажей `FRED`/`CFTC` и `disclaimer: GLI_DISCLAIMER_RU`;
-   - `POST /api/gli/sync-vintages` — **строго под `requireWriteAccess`** + in-flight дедупликация: запускает обновление `FRED` и `CFTC` в `macro_vintage_obs` с изоляцией ошибок по каждому ряду (`Promise.allSettled` — падение одного ряда не отменяет остальные) и возвращает `{ syncedSeries, failedSeries }`.
-   - Регистрация одной строкой в `server/chart-synthetic.ts` (`server/server.ts` не трогать!).
+### 3.2. `server/gli-fred-cftc.ts` (NEW, `≤ 245` строк)
 
-### 3.3. `scripts/gli-research-report.ts` (NEW, `≤ 220` строк)
+Проверено вживую на машине владельца (Node 22 `fetch` → `HTTP 200` на обоих источниках без ключей):
 
-1. Запуск: `npx tsx scripts/gli-research-report.ts` (поддерживает флаг `--sync` для предварительной докачки `FRED/CFTC`, без флага работает 100 % офлайн по локальной `data/invest.db`).
-2. Формирует артефакты §9 исходного исследования **строго по реальным расчётам на БД (0 выдуманных чисел)**:
-   - рейтинг до 20 лучших кандидатов по `Diebold–Mariano HAC t-stat` и `Spearman Rank IC` на горизонтах `1д / 5д / 20д / 63д` с поправкой `BY-FDR`;
-   - сравнение устойчивости `pre-2022` vs `post-2022` (наглядно проверяет гипотезу асимметрии `TIPS` и суверенной премии!);
-   - матрицу корреляций 6 ортогонализованных субиндексов и точность прогноза волатильности `HAR-RV`.
+1. **Парсер и загрузчик `FRED Public CSV` (`parseFredCsv`, `syncFredGliSeries`):**
+   - Базовый URL: `https://fred.stlouisfed.org/graph/fredgraph.csv?id=${fredId}&cosd=${startFrom}` (`startFrom` — инкрементально `MAX(obs_date)` из `macro_vintage_obs` для данного `seriesId` или `"2007-01-01"` при `full: true` / пустом ряде).
+   - **Точный формат живого `fredgraph.csv` (2026):**
+     - заголовок строки 0 имеет вид **`observation_date,<FRED_ID>`** (поддержать также legacy `DATE,<FRED_ID>`, регистронезависимо; если первая строка начинается с `<` / `<!DOCTYPE` — бросить ошибку `HTML challenge/error`);
+     - праздничные/пропущенные даты имеют вид **`2026-12-25,`** (пустая строка после запятой) либо **`2026-12-25,.`** — обе формы пропускать без ошибки и **без интерполяции**!
+   - **Правила `pub_date` и `available_at` (0 look-ahead):**
+     - дневные ряды (`DFII10`, `T10YIE`, `DGS2`, `DGS10`, `VIXCLS`, `SOFR`, `RRPONTSYD`, `DEXCHUS`, `DEXJPUS`): публикуются на следующий рабочий день → `pubDate = addDaysIso(obsDate, 1)`, `availableAt = pubDate` (+ в `projectVintageAsOf` дополнительно читаются с `cutoffMode = "strictly_prior_day"`);
+     - недельные ряды баланса ФРС H.4.1 (`WALCL`, `WTREGEN`, срез среды, релиз в четверг `16:30 ET` после закрытия Европы/РФ): `pubDate = addDaysIso(obsDate, 1)`, **`availableAt = addDaysIso(obsDate, 2)`** (пятница).
+   - Таймаут `fetchWithTimeout` = `15_000` мс, пауза вежливости `1_200` мс между запросами (в тестах инжектируемый `fetcher` и `gapMs = 0`).
+2. **Парсер и загрузчик `CFTC Disaggregated Futures` (`parseCftcGoldJson`, `syncCftcGoldSeries`):**
+   - Официальный Socrata endpoint:
+     `https://publicreporting.cftc.gov/resource/72hh-3qpy.json?cftc_contract_market_code=088691&$where=report_date_as_yyyy_mm_dd>='${startFrom}'&$order=report_date_as_yyyy_mm_dd%20ASC&$limit=2000`
+   - **Точная схема живого ответа Socrata (все числа приходят строками!):**
+     - `report_date_as_yyyy_mm_dd`: строка вида `"2026-12-28T00:00:00.000"` → `obsDate = raw.slice(0, 10)` (валидировать `/^\d{4}-\d{2}-\d{2}$/`);
+     - `open_interest_all`: `Number(row.open_interest_all)` (> 0);
+     - `m_money_positions_long_all`, `m_money_positions_short_all`: `Number(...)` → `cftc_gold_mm_net = mmLong - mmShort`;
+     - **`prod_merc_positions_long`**, **`prod_merc_positions_short`** *(внимание: в схеме Socrata у `prod_merc` НЕТ суффикса `_all` — fallback на `*_all`, если появится)* → `cftc_gold_prod_net = prodLong - prodShort`.
+   - **Пятнично-субботний барьер `available_at` (включая праздничные понедельничные отчёты):**
+     - отчёт CFTC выходит в пятницу в `15:30 ET` (`23:30 MSK`); вычислить пятницу той же недели `fridayIso = fridayOfIsoWeek(obsDate)` (`pubDate = fridayIso`) и установить **`availableAt = addDaysIso(fridayIso, 1)`** (суббота!). Это математически гарантирует, что ни один бар текущей недели (пн–пт) не видит свежий отчёт CFTC, а бар следующего понедельника его видит.
+3. Общий координатор `refreshGliVintages(db, { full, fetcher, gapMs })`:
+   - `WeakMap` in-flight дедупликация по инстансу `db` (по образцу `server/rmli-iss-sync.ts`);
+   - независимая обработка каждого ряда: сбой одного ряда логируется в `console.warn`, попадает в `failed: string[]` и не отменяет запись остальных в `synced: Record<string, number>`.
+
+### 3.3. `server/gli-dataset.ts` (NEW, `≤ 240` строк) + `server/gli-routes.ts` (NEW, `≤ 145` строк)
+
+1. `server/gli-dataset.ts`:
+   - мастер-ось: отсортированные свечи `readDailyCandles(db, "xauusd")` из `server/chart-store` (`0` HTTP, `TD-49 = 0`);
+   - межрыночные дневные свечи из `chart_candles_daily` (`dx.f`, `xagusd`, `xptusd`, `hg.f`, `cb.f`, `cl.f`, `btc.v`) выравниваются на ось золота через `projectDailyAsOf(..., "close_same_day", 15)`;
+   - винтажи `FRED`, `CFTC` и ручные винтажи из `macro_vintage_obs` выравниваются через `projectVintageAsOf` (`cutoffMode = "close_same_day"` для субботних `COT` и пятничных `H.4.1`, `"strictly_prior_day"` для дневных `FRED`, `maxValidAgeDays` по паспорту кандидата: `15` дн. для дневных, `21` дн. для недельных, `120` дн. для квартальных);
+   - при пустом винтаже `MOVE` облигационная волатильность считается по 20д стандартному отклонению $\Delta\text{DGS10} \cdot \sqrt{252}$ с маркером `// shortcut: TD-76 → docs/tech-debt.md`;
+   - функция `buildGliDatasetStatus(db)` возвращает `asOf`, `goldBarsCount`, `firstDate`, `lastDate`, сводку покрытия по 6 субиндексам и по каждому из 20 кандидатов (`available`, `obsCount`, `lastDate`, `missingPctPost2022`).
+2. `server/gli-routes.ts` + `server/chart-synthetic.ts`:
+   - `GET /api/gli/dataset-status` (`Cache-Control: no-store`, публичное чтение) → `{ ...buildGliDatasetStatus(database), disclaimer: GLI_DISCLAIMER_RU }`;
+   - `POST /api/gli/sync-vintages` (**`requireWriteAccess` строго первым аргументом!**) → вызывает `refreshGliVintages(database, { full: req.body?.full === true, ... })`, возвращает `200 { synced, failed }`;
+   - подключить `registerGliRoutes(app, db)` одной строкой в `registerMarketRatiosRoute` (`server/chart-synthetic.ts`).
+
+### 3.4. `scripts/gli-research-report.ts` (NEW, `≤ 225` строк)
+
+1. Запуск: `npx tsx scripts/gli-research-report.ts [--sync] [--full]`:
+   - без `--sync` открывает `data/invest.db` в `{ readonly: true }` (`0` сети, мгновенно работает даже без винтажей `FRED/CFTC` на 8 уже загруженных тикерах `chart_candles_daily`);
+   - с `--sync` открывает `data/invest.db` на запись, вызывает `refreshGliVintages(db, { full })`, печатает сводку `synced/failed`, затем строит полный отчёт.
+2. Печатает в markdown-таблицах (строго по реальным расчётам на БД, `0` выдуманных цифр — §10):
+   - **Таблицу 1:** Рейтинг кандидатов по всем 4 горизонтам (`1, 5, 20, 63` дн.) и срезам `full` / `post_2022` (`N`, `N_eff`, `Spearman IC`, `HAC t`, `RMSE_ratio vs Gold-AR`, `DM t`, `p_1s`, `BY q`, `FalseSignal%`, `beatsGoldAr`);
+   - **Таблицу 2:** Матрицу корреляций Пирсона между 6 ортогонализованными субиндексами (проверка отсутствия мультиколлинеарности);
+   - **Таблицу 3:** Точность прогноза волатильности `HAR-RV` (корреляция и MAE прогнозной и фактической реализованной волатильности на `5д` и `20д`).
 
 ---
 
 ## 4. 🛡 Граничные случаи & Защита архитектуры
 
-- **Единицы измерения FRED (`млн $` vs `млрд $`):** в `computeNetFedLiquidityPulse` масштабирование `RRPONTSYD * 1000` покрывается отдельным golden-тестом; при отсутствии хотя бы одной из 3 компонент (`WALCL`, `TGA`, `RRP`) на дату `t` чистая ликвидность равна `null` (никакого вычитания нуля вместо пропавшего `TGA`!).
-- **Пятничный барьер `COT`:** вторник–пятница текущей недели никогда не видят `COT` за текущий вторник (`available_at = obs_date + 4` кал. дня).
-- **Отсутствие `MOVE` в бесплатном FRED (`TD-74`):** при отсутствии винтажа `MOVE` фактор облигационной волатильности строится как каузальная 20-дневная реализованная волатильность приращений `DGS10` ($\text{sd}_{20}(\Delta \text{DGS10}) \cdot \sqrt{252}$), с маркером `// shortcut: TD-74 → docs/tech-debt.md`.
-- **Защита квот и секретов:** ключи `FRED_API_KEY` (если заданы в окружении) никогда не попадают в `console.*` или ответы `/api/gli/*`; `chart_candles_daily` не модифицируется (`TD-49 = 0`); `server/server.ts`, `ChartView.vue`, `useChartRender.ts` не затрагиваются (`+0` строк).
+- **Различие рыночных календарей 2022 г. (РФ vs Мир):** в `gli-factors.ts` **не** вызывать `applyStationaryTransform(..., true)` из `rmli-transforms.ts`, иначе цензура простоя МосБиржи `2022-02-21..2022-05-31` вырежет главный геополитический импульс `XAU/USD`!
+- **Единицы измерения FRED (`млн $` vs `млрд $`):** `WALCL` и `WTREGEN` в `FRED` идут в миллионах долларов, а `RRPONTSYD` — в миллиардах долларов (`× 1000`); пропуск любой из трёх ног в дату `t` обязан давать `null`, а не `0`.
+- **Точное окно `Purged Walk-Forward` с буфером исполнения:** таргет `ln(close[t+1+h] / open[t+1])` заглядывает на `h + 1` индекс вперёд от `t`, поэтому `purge` в `buildPurgedWalkForwardSplits` обязан быть равен **`h + 1`** (`trainIdx + h + 1 <= testStart`).
+- **Короткая или пустая таблица винтажей:** на свежей БД без `--sync` `GET /api/gli/dataset-status` и `gli-research-report.ts` отрабатывают со статусом `200` / `exit 0` на локальных свечах `xauusd`, `dx.f`, `xagusd`, `hg.f`, `cb.f`, `btc.v`.
 
 ---
 
-## 5. 🧪 Проверочные golden-кейсы (обязательны в `vitest`)
+## 5. 🧪 Проверочные golden-кейсы (обязательны в `vitest`, `0` живой сети)
 
-| ID | Что проверяет | Входные данные | Ожидаемый результат |
+| ID | Файл теста | Что проверяет | Входные данные → Ожидаемый результат |
 |---|---|---|---|
-| **GL-T1** | Единство единиц `Net Fed Liquidity` (`млн $` vs `млрд $`) и защита от частичного `null` | `WALCL = 7_000_000` (млн $), `TGA = 800_000` (млн $), `ON_RRP = 500` (млрд $); второй шаг — `TGA = null` | Шаг 1: $7\,000\,000 - 800\,000 - 500\times 1000 = \mathbf{5\,700\,000}$ млн $ ($5.7$ трлн $); Шаг 2: строго `null` |
-| **GL-T2** | Асимметричный шарнир `TIPS` (`computeRealYieldFeatures`) | `deltaTipsPp = -0.35` п.п. (смягчение) и `deltaTipsPp = +0.40` п.п. (ужесточение) | Смягчение: `easingImpulse = 0.35`, `tighteningDrag = 0`; ужесточение: `easingImpulse = 0`, `tighteningDrag = 0.40` |
-| **GL-T3** | Ортогонализация `USD/CNH` к `DXY` (`computeOrthogonalFxResidual`) | Искусственный ряд $\Delta\ln\text{USDCNH}_t = 0.5\cdot\Delta\ln\text{DXY}_t + \eta_t$, на последнем баре $\Delta\ln\text{DXY} = +0.02$, $\eta_T = +0.015$ | Остаток $e_T \approx +0.015$ ($\pm 10^{-3}$), корреляция ряда остатков с $\Delta\ln\text{DXY}$ на окне $\approx 0$ |
-| **GL-T4** | Нелинейный `COT Crowding Index` и отсутствие деления на ноль | 300 точек `netPctOi` в диапазоне `[-0.10, +0.30]`, текущее значение `+0.28` | `COTIndex = 95.0`, `crowdedLong = (95 - 85)/15 = 0.6667`, `washedOutShort = 0` |
-| **GL-T5** | Execution-Aligned таргет `open[t+1] → close[t+1+h]` (защита от фантомного лага закрытий) | Свечи `t=0` (`close=2600`), `t=1` (`open=2620, close=2630`), `t=2` (`open=2630, close=2672.4`), `h = 1` | Скачок `2600 → 2620` между `close[0]` и `open[1]` **не** входит в таргет дня `0`: $y_{0,1}^{\text{exec}} = \ln(2672.4 / 2620) = \ln(1.02) \approx \mathbf{0.0198026}$ |
-| **GL-T6** | HAC-тест Дибольда–Мариано против `Gold-AR` (`computeDieboldMarianoHac`) | (а) Фактор с истинным опережением $y_{t,5} = 0.6 X_t + \epsilon$; (б) независимый белый шум `mulberry32(7)` | (а) `oosRmseRatioVsAr < 0.90`, `dmHacStat > 2.0`, `beatsGoldAr === true`; (б) `beatsGoldAr === false` |
-| **GL-T7** | EN + RU regex-замок нейтрального тона и пороги каналов `metals-channels` | Все подписи зон `GLI`, `GLI_DISCLAIMER_RU`, `labelRu`; ожидаемый ход `+1.2 %` против спредов каналов | `0` совпадений с `/\b(strong\s+buy|strong\s+sell|buy|sell|покупай|покупать|продавай|продавать|шортить)\b/i`; ход `1.2 %` покрывает `exchange (0.1 %)` и `fund (1.0 %)`, но не покрывает `oms (3.0 %)` и `bars (6.0 %)` |
-| **GL-T8** | Защита лага публикации `CFTC COT` (вторник → пятница после закрытия) | Срез CFTC с `report_date = "2026-12-15"` (вторник), проверка `projectVintageAsOf` на датах оси `15, 16, 17, 18` (вт–пт) и `21` (пн) декабря | На `15..18` декабря отчёт от `12-15` **не виден** (читается предыдущая неделя); на `2026-12-21` — виден |
-| **GL-T9** | Парсер `FRED Public CSV` (пропуск точек `"."` выходных США без интерполяции) | CSV-фрагмент `DFII10` со строками `2026-12-24,2.14`, `2026-12-25,.`, `2026-12-28,2.11` | Распарсено ровно `2` валидных наблюдения (`2.14` и `2.11`), `available_at` строго сдвинут на `+1` раб. день |
-| **GL-T10** | HTTP-маршруты `/api/gli/*`, write-gate и инвариант `TD-49` | `GET /api/gli/dataset-status` и `POST /api/gli/sync-vintages` без токена при активном `DATA_TOKEN` | `GET` → `200` (`Cache-Control: no-store`); `POST` без токена → `401`; в `chart_candles_daily` `0` посторонних строк |
+| **GL-T1** | `gli-core.test.ts` | Масштаб `Net Fed Liquidity` (`млн $` vs `млрд $`) и запрет частичного нуля | `WALCL = 7_000_000`, `TGA = 800_000`, `RRP = 500` → **`5_700_000` млн $**; при `TGA = null` → строго `null` |
+| **GL-T2** | `gli-core.test.ts` | Асимметричный шарнир `TIPS` и отсутствие цензуры весны 2022 г. | `ΔTIPS = -0.35` → `easing = 0.35, tightening = 0`; `ΔTIPS = +0.40` → `easing = 0, tightening = 0.40`; точки на датах `2022-03-08..2022-04-15` **не** обнуляются в `null` |
+| **GL-T3** | `gli-core.test.ts` | Каузальная ортогонализация `FX` к `DXY` | $\Delta\ln\text{FX}_t = 0.5\,\Delta\ln\text{DXY}_t + \eta_t$; при $\Delta\ln\text{DXY}_T = +0.02, \eta_T = +0.015$ остаток $e_T \approx +0.015$ ($\pm 10^{-3}$), $|\operatorname{corr}(e, \Delta\ln\text{DXY})| < 0.05$ |
+| **GL-T4** | `gli-core.test.ts` | `COT 3Y Percentile` и вырожденное плато | 300 точек `netPctOi ∈ [-0.10, +0.30]`, текущее `+0.28` → `cotIndex = 95`, `crowdedLong = 2/3`, `washedShort = 0`; на константном ряду → `cotIndex = 50` без `NaN` |
+| **GL-T5** | `gli-core.test.ts` | Execution-Aligned таргет `open[t+1] → close[t+1+h]` и `purge = h + 1` | `t=0 (close=2600)`, `t=1 (open=2620, close=2630)`, `t=2 (open=2630, close=2672.4)`, `h=1` → $y_{0,1} = \ln(2672.4/2620) = \ln(1.02) \approx 0.0198026$ (гэп `2600→2620` исключён!); на хвосте `h+1` точек → `null` |
+| **GL-T6** | `gli-core.test.ts` | `Gold-AR` vs `Gold-AR + Candidate` (HAC Diebold–Mariano + `BY-FDR`) | Синтетический `mulberry32(7)`: (а) истинный фактор $y_{t,5} = 0.6 X_t + \epsilon$ → `deltaMse < 0`, `dmTStat < -2.0`, `oosRmseRatio < 0.90`, `beatsGoldAr === true`; (б) чистый шум → `beatsGoldAr === false` |
+| **GL-T7** | `gli-core.test.ts` | EN+RU regex-замок нейтрального тона + барьеры `metals-channels` | Все строки `GLI_UI_STRINGS_FOR_AUDIT` дают `0` совпадений с `GLI_TONE_BANNED_RE`; ход `+1.2%` окупает `exchange (0.1%)` и `fund (1.0%)`, но не окупает `oms (1.5%)` и `bars (6.0%)` |
+| **GL-T8** | `gli-routes.test.ts` | Парсер живого формата `FRED Public CSV` (`observation_date` + пустая ячейка праздника) | CSV `observation_date,DFII10\n2026-12-24,2.87\n2026-12-25,\n2026-12-28,.` → ровно `1` запись (`obsDate="2026-12-24", value=2.87, availableAt="2026-12-25"`), HTML-страница бросает ошибку |
+| **GL-T9** | `gli-routes.test.ts` | Парсер живого формата `CFTC Socrata JSON` и пятнично-субботний барьер `available_at` | Строковый JSON Socrata с `report_date_as_yyyy_mm_dd: "2026-12-15T00:00:00.000"` (вт) и праздничным `"2026-12-28T00:00:00.000"` (пн), `prod_merc_positions_long` без `_all`: числа распарсены, на датах пн–пт текущей недели `projectVintageAsOf` **не видит** новый отчёт, в понедельник следующей недели — видит |
+| **GL-T10** | `gli-routes.test.ts` | Инкрементальный `cosd` / `$where` и изоляция сбоя одного ряда | Повторный `refreshGliVintages` передаёт `cosd=` от `MAX(obs_date)` в URL фейкового `fetcher`; `HTTP 500` на одном ряде попадает в `failed`, остальные успешно пишутся в `macro_vintage_obs` |
+| **GL-T11** | `gli-routes.test.ts` | HTTP `/api/gli/*`, `requireWriteAccess` и `TD-49` | `GET /api/gli/dataset-status` → `200` (`no-store`); `POST /api/gli/sync-vintages` без `DATA_TOKEN` → `401`, с токеном → `200`; `SELECT COUNT(*) FROM chart_candles_daily` до и после синка неизменен (`TD-49 = 0`) |
 
 ---
 
 ## 6. ✅ Definition of Done (обязательно для кодера, `AGENTS.md` §9)
 
 - [ ] `pnpm typecheck` **и** `pnpm typecheck:node` — exit 0 (главный статический шлюз)
-- [ ] `pnpm test` — все зелёные; добавлены `gli-core.test.ts` и `gli-routes.test.ts` (`GL-T1..GL-T10`)
+- [ ] `pnpm test` — все зелёные (`204` тест-файла, включая `gli-core.test.ts` и `gli-routes.test.ts`, кейсы `GL-T1..GL-T11`)
 - [ ] `pnpm build` succeeds → `dist/` + `dist/server/server.js`
-- [ ] dev-smoke: `pnpm dev` поднимает `:5173` и `:7777`; `GET /` = 200, `GET /api/gli/dataset-status` = 200 (`Cache-Control: no-store`), `npx tsx scripts/gli-research-report.ts` отрабатывает без ошибок на локальной БД
+- [ ] dev-smoke: `pnpm dev` поднимает `:5173` и `:7777`; `GET /` = 200, `GET /api/gli/dataset-status` = 200 (`Cache-Control: no-store`), `npx tsx scripts/gli-research-report.ts` отрабатывает без ошибок
 - [ ] `docker build .` — **не требуется** (dev-only); только по явной задаче о деплое
 - [ ] вкладки «График» (`xauusd`), «Рынок» и «Драгметаллы» открываются без ошибок консоли
-- [ ] `grep -rn "as any\|@ts-ignore" src/ server/` → 0
+- [ ] `grep -rn "as any\|@ts-ignore\|@ts-expect-error" src/ server/` → 0
 - [ ] секреты только из серверного `.env` (`0` новых обязательных секретов); `POST /api/gli/sync-vintages` защищён `requireWriteAccess`
 - [ ] расчётная логика проверена ручными числовыми кейсами (`GL-T1..GL-T7`: входные числа → ожидаемые суммы/ряды)
-- [ ] диф минимален (`AGENTS.md` §6.7): общее ядро винтажей и статистики переиспользовано с `RMLI` без копипасты, все файлы `< 300` строк, все функции `< 80` строк; маркер `shortcut: TD-74` записан в `docs/tech-debt.md`
-- [ ] документация синхронна: обновлены `docs/data-sources.md`, выполнен `pnpm docs:sync`, `pnpm docs:check` зелёный
+- [ ] диф минимален (`AGENTS.md` §6.7): общее ядро винтажей и статистики переиспользовано с `RMLI` без копипасты, все файлы `< 300` строк, все функции `< 80` строк; маркер `shortcut: TD-76` записан в `docs/tech-debt.md`; anti-scope `+0` строк
+- [ ] документация синхронна: обновлены `docs/data-sources.md` и `docs/tech-debt.md`, выполнен `pnpm docs:sync`, `pnpm docs:check` зелёный
 - [ ] отчёт исполнителя заканчивается списком пропущенного и оставшихся рисков
