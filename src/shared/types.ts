@@ -189,6 +189,14 @@ export const FORECAST_METRICS = [
   "usd_share_reserves",
   "us_debt",
   "event",
+  // RMLI Этап R3: 6 ratio-метрик избыточной доходности к ФДМ. money_market не
+  // включается: его таргет — сюрприз ставки ΔRUONIA, а не отношение wealth-индексов.
+  "rmli_imoex_tr",
+  "rmli_ofz_tr",
+  "rmli_cny_rub",
+  "rmli_xau_rub",
+  "rmli_corp_credit",
+  "rmli_export_domestic",
 ] as const;
 
 export type ForecastMetric = (typeof FORECAST_METRICS)[number];

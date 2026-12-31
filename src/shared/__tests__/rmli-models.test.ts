@@ -8,20 +8,12 @@ import { describe, expect, it } from "vitest";
 import { mulberry32 } from "../rmli-stats";
 import { applyStationaryTransform, computeCausalRobustZ, projectDailyAsOf } from "../rmli-transforms";
 import {
-  annotateCausal,
-  computeCalibratedProbUp,
-  computeConformalInterval,
-  evaluateMarketHorizonModel,
-  buildMarketForecast,
-  type EvaluateParams,
+  annotateCausal, buildMarketForecast, computeCalibratedProbUp, computeConformalInterval,
+  evaluateMarketHorizonModel, type EvaluateParams,
 } from "../rmli-calibration";
 import { fitTimeDecayedRidge, predictRidgeWithDrivers } from "../rmli-ridge";
 import { buildRmliFeatureColumns, computeMacroState } from "../rmli-macro-state";
-import {
-  RMLI_GATE_REASONS_RU,
-  RMLI_REGIME_LABELS_RU,
-  type RmliFeatureColumn,
-} from "../rmli-model-types";
+import { RMLI_GATE_REASONS_RU, RMLI_REGIME_LABELS_RU, type RmliFeatureColumn } from "../rmli-model-types";
 import { RMLI_CORE10_IDS, RMLI_CORE10_SPECS, type RmliCoreFactorId } from "../rmli-types";
 
 const N_DAYS = 1200;
@@ -75,7 +67,6 @@ describe("RM-T11: Time-Decayed Ridge + цензура 2022", () => {
     featureCols: cols, y: yy, axisDates: axis, trainIndices: axis.map((_, i) => i),
     horizonDays: HORIZON, anchorIndex: axis.length, alpha: 0.05,
   });
-
   it("восстанавливает новый наклон (ошибка < 0.01), intercept не сжат к 0", () => {
     const model = fit(y);
     expect(model).not.toBeNull();
@@ -83,7 +74,6 @@ describe("RM-T11: Time-Decayed Ridge + цензура 2022", () => {
     expect(Math.abs(model!.betas[idx]! - 2)).toBeLessThan(0.01);
     expect(model!.intercept).toBeGreaterThan(2.5);
   });
-
   it("выброс y=-10 внутри окна 2022 не меняет веса (Δ < 1e-12)", () => {
     const spikeIdx = axis.indexOf("2022-03-15");
     expect(spikeIdx).toBeGreaterThan(0);
@@ -101,7 +91,6 @@ describe("RM-T12: Split Conformal и байесовская P(>cash)", () => {
   const residuals = Array.from({ length: 200 }, () => rng() + rng() - 1);
   const rngY = mulberry32(8);
   const fresh = Array.from({ length: 2000 }, () => rngY() + rngY() - 1);
-
   it("покрытие [p10..p90] >= 0.78, p10 <= p50 <= p90", () => {
     const interval = computeConformalInterval(0.5, residuals, 40)!;
     expect(interval.p10).toBeLessThanOrEqual(interval.p50);
@@ -109,7 +98,6 @@ describe("RM-T12: Split Conformal и байесовская P(>cash)", () => {
     const covered = fresh.filter((v) => v >= interval.p10 - 0.5 && v <= interval.p90 - 0.5).length;
     expect(covered / fresh.length).toBeGreaterThanOrEqual(0.78);
   });
-
   it("probUp строго монотонна по ŷ; N_eff=2 ближе к 0.5, чем N_eff=40", () => {
     const p1 = computeCalibratedProbUp(-1, residuals, 40);
     const p2 = computeCalibratedProbUp(0, residuals, 40);
@@ -129,7 +117,6 @@ describe("RM-T13: пять триггеров статуса «Не знаю»",
     expect(forecast.status).toBe("abstain");
     expect(forecast.abstainReasons).toContain("insufficient_factors");
   });
-
   it("insufficient_oos: нет дат после 2023 года", () => {
     const s = makeScenario({ n: 460, beta: 1, noise: 0.2, liveX: 1, featureCount: 6, start: "2021-06-01" });
     const params = feature(s.cols, s.y, s.axis);
@@ -138,7 +125,6 @@ describe("RM-T13: пять триггеров статуса «Не знаю»",
     expect(forecast.abstainReasons).toContain("insufficient_oos");
     expect(forecast.oosPost2022.oosCount).toBe(0);
   });
-
   it("oos_gate_failed: ровно эта причина (гейт не пройден, прочее вне полос)", () => {
     const s = makeScenario({ n: 800, beta: 1, offset: -1.5, noise: 0.05, liveX: -1, featureCount: 6 });
     const params = feature(s.cols, s.y, s.axis);
@@ -149,9 +135,7 @@ describe("RM-T13: пять триггеров статуса «Не знаю»",
     expect(forecast.abstainReasons).toEqual(["oos_gate_failed"]);
   });
 
-  // Примечание: порог издержек (κ=0.5·se) и нейтральная полоса (0.08) перекрываются
-  // при симметричном пуле остатков — совместное срабатывание prob_band допустимо;
-  // триггер ниже подтверждён численно (|point| <= cost + κ·se).
+  // Примечание: пороги κ=0.5·se и полосы 0.08 перекрываются при симметричном пуле остатков — совместное срабатывание prob_band допустимо (проверено численно).
   it("below_cost_hurdle: ожидание не превышает издержки + κ·seOos", () => {
     const s = makeScenario({ n: 378, beta: 1, noise: 0.3, liveX: 0.05, featureCount: 6, start: "2022-08-01" });
     const params = feature(s.cols, s.y, s.axis);
@@ -164,7 +148,6 @@ describe("RM-T13: пять триггеров статуса «Не знаю»",
       forecast.txCostLog + 0.5 * forecast.seOosLog!,
     );
   });
-
   it("prob_band: малый N_eff сжимает вероятность в нейтральную зону", () => {
     const s = makeScenario({ n: 693, beta: 1, noise: 0.3, liveX: 0.12, featureCount: 6, start: "2023-01-03", flip: true });
     const params = feature(s.cols, s.y, s.axis, "money_market", 126);
@@ -181,14 +164,12 @@ describe("RM-T14-доп: каузальное окно annotateCausal (pCal то
   const points = Array.from({ length: 120 }, (_, i) => ({ t: i, yhat: 0.5, y: 0.5, residual: 0.1 + 0.001 * (i % 7) }));
   const annotate = (pts: typeof points) => annotateCausal(pts, HORIZON).map((p) => p.pCal);
   const corrupt = (pred: (t: number) => boolean) => points.map((p) => (pred(p.t) ? { ...p, residual: 5 } : p));
-
   it("порча БУДУЩИХ остатков не меняет pCal ранних точек (Δ === 0)", () => {
     const cleanCal = annotate(points);
     const dirtyCal = annotate(corrupt((t) => t >= 80));
     for (let t = 0; t < 80; t += 1) expect(dirtyCal[t]).toBe(cleanCal[t]);
     expect(dirtyCal[119]).not.toBe(cleanCal[119]); // окно реально работает
   });
-
   it("порча ЗАВЕРШЁННЫХ остатков меняет поздние pCal, но не ранние", () => {
     const cleanCal = annotate(points);
     const dirtyCal = annotate(corrupt((t) => t <= 30));
@@ -225,7 +206,6 @@ describe("RM-T15: RMLI_t и regex-замок нейтрального тона",
   const axis = dateAxis(700);
   const raw = {} as Record<RmliCoreFactorId, Array<number | null>>;
   for (const spec of RMLI_CORE10_SPECS) raw[spec.id] = axis.map((_, i) => spec.polarity * (50 + i * 0.05));
-
   it("rmliScore ∈ [-100, +100] и > 0 при позитивных по полярности шоках", () => {
     const score = computeMacroState(raw, axis).rmliScore;
     expect(score).not.toBeNull();
@@ -233,7 +213,6 @@ describe("RM-T15: RMLI_t и regex-замок нейтрального тона",
     expect(Math.abs(score!)).toBeLessThanOrEqual(100);
     expect(buildRmliFeatureColumns(raw, axis).some((c) => c.id === "ofz_inversion_hinge")).toBe(true);
   });
-
   it("banned-regex даёт 0 совпадений по всем русским константам", () => {
     for (const label of Object.values(RMLI_REGIME_LABELS_RU)) expect(BANNED.test(label)).toBe(false);
     for (const label of Object.values(RMLI_GATE_REASONS_RU)) expect(BANNED.test(label)).toBe(false);
@@ -252,6 +231,40 @@ describe("RM-T16a: projectDailyAsOf maxValidAgeDays", () => {
   });
 });
 
+describe("P2-регрессии R2: честные счётчики и directionalHitRate=0", () => {
+  function macroStateOf(dailyOnly: boolean) {
+    const axis = dateAxis(300);
+    const raw = {} as Record<RmliCoreFactorId, Array<number | null>>;
+    for (const spec of RMLI_CORE10_SPECS) {
+      raw[spec.id] = !dailyOnly && spec.frequency !== "daily" ? axis.map(() => null) : axis.map((_, i) => 10 + spec.polarity * i * 0.01);
+    }
+    return computeMacroState(raw, axis);
+  }
+  it("P2-1: 6 ежедневных факторов → 6/10, полный набор → 10/10; блоки из 6", () => {
+    const partial = macroStateOf(false);
+    expect(partial.totalFactors).toBe(10);
+    expect(partial.activeFactors).toBe(6);
+    expect(partial.totalBlocks).toBe(6);
+    expect(partial.activeBlocks).toBeGreaterThanOrEqual(1);
+    expect(partial.activeBlocks).toBeLessThanOrEqual(6);
+    const full = macroStateOf(true);
+    expect(full.activeFactors).toBe(10);
+    expect(full.totalFactors).toBe(10);
+    expect(full.activeBlocks).toBe(6);
+    expect(full.totalBlocks).toBe(6);
+  });
+  it("P2-2: все знаки противоположны факту → directionalHitRate === 0, не null", () => {
+    // Один WF-фолд: история (train 0..230) учит отрицательную связь, OOS (252..272) — y > 0.
+    const axis = dateAxis(273);
+    const x: Array<number | null> = axis.map((_, i) => i * 0.1);
+    const y: Array<number | null> = axis.map((_, i) => (i < 252 ? -0.5 * i : 100));
+    const cols = [0, 1, 2, 3].map((j) => colOf(RMLI_CORE10_IDS[j]!, x.map((v) => (v ?? 0) + j * 1e-6)));
+    const metrics = evaluateMarketHorizonModel(feature(cols, y, axis)).oosFull;
+    expect(metrics.oosCount).toBeGreaterThan(0);
+    expect(metrics.directionalHitRate).toBe(0);
+  });
+});
+
 describe("RM-T16a-доп: макро-фичи проходят цензуру и Z-клип", () => {
   it("стационарная трансформация + каузальный Z без NaN", () => {
     const axis = dateAxis(300);
@@ -262,7 +275,6 @@ describe("RM-T16a-доп: макро-фичи проходят цензуру и
     expect(allFinite(z)).toBe(true);
     for (const c of buildRmliFeatureColumns(raw, axis)) expect(allFinite(c.values)).toBe(true);
   });
-
   it("predictRidgeWithDrivers возвращает топ-3 вклада", () => {
     const s = makeScenario({ n: 700, beta: 1.5, noise: 0.1, liveX: 1, featureCount: 6, start: "2023-01-03", seed: 3 });
     const model = fitTimeDecayedRidge({

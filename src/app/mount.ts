@@ -7,7 +7,7 @@ import CurrencyCalculator from "./components/CurrencyCalculator.vue";
 import MetalsCalculator from "./components/MetalsCalculator.vue";
 import RealestateCalculator from "./components/RealestateCalculator.vue";
 import AdvisorCalculator from "./components/AdvisorCalculator.vue";
-import MarketDashboard from "./components/MarketDashboard.vue";
+import MarketWorkspace from "./components/MarketWorkspace.vue";
 import ForecastBook from "./components/ForecastBook.vue";
 import PortfolioView from "./components/PortfolioView.vue";
 import SessionAuthControl from "./components/SessionAuthControl.vue";
@@ -65,7 +65,7 @@ export function mountAdvisorCalculator(): void {
 export function mountMarketDashboard(): void {
   const el = document.getElementById("market-root");
   if (!el) throw new Error("[vue] missing #market-root");
-  createApp(MarketDashboard).mount(el);
+  createApp(MarketWorkspace).mount(el);
 }
 
 /** Forecast book tab (UI over /api/fc/*). */

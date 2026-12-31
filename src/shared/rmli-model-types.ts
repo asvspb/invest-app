@@ -102,6 +102,8 @@ export interface RmliMacroState {
   regimeLabelRu: string;
   blocks: Record<RmliBlockId, number | null>;
   activeFactors: number; totalFactors: number;
+  /** P2-1 R2: честные счётчики блоков — доступно / всего (6). */
+  activeBlocks: number; totalBlocks: number;
   factorZScores: Record<string, number | null>;
 }
 

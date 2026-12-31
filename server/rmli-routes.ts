@@ -12,7 +12,12 @@ import { getDb } from "./db";
 import { requireWriteAccess } from "./write-access";
 import { buildRmliDatasetStatus } from "./rmli-dataset";
 import { buildRmliForecastPayload, clearRmliForecastCache } from "./rmli-forecast";
+import { captureRmliForecastSnapshot, isRmliSnapshotHorizon } from "./rmli-snapshot";
 import { listVintageCoverage, upsertVintageBatch } from "./rmli-schema";
+
+interface SnapshotRequestBody {
+  horizon?: unknown;
+}
 
 /**
  * Лимит батча импорта винтажей одним POST-запросом: согласован с глобальным
@@ -119,6 +124,24 @@ export function registerRmliRoutes(app: Express, db?: Database.Database): void {
     } catch (err) {
       console.error("rmli vintage upsert failed:", (err as Error).message);
       res.status(500).json({ error: "rmli_vintage_error" });
+    }
+  });
+
+  // Еженедельный снимок RMLI в Книгу прогнозов: 201 при создании, 200 — no-op недели.
+  app.post("/api/rmli/snapshot", requireWriteAccess, (req: Request, res: Response) => {
+    const body = req.body as SnapshotRequestBody;
+    const horizon = body?.horizon ?? 63;
+    if (!isRmliSnapshotHorizon(horizon)) {
+      res.status(400).json({ error: "Invalid horizon: expected 21, 63 or 126" });
+      return;
+    }
+    try {
+      const result = captureRmliForecastSnapshot(database, horizon);
+      res.setHeader("Cache-Control", "no-store");
+      res.status(result.createdCount > 0 ? 201 : 200).json(result);
+    } catch (err) {
+      console.error("rmli snapshot failed:", (err as Error).message);
+      res.status(500).json({ error: "rmli_snapshot_error" });
     }
   });
 }

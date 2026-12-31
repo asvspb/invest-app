@@ -136,7 +136,8 @@ function sliceMetrics(points: readonly AnnotatedPoint[], horizonDays: number, ma
     brierModel,
     brierClimatology,
     brierSkillScore: bss,
-    directionalHitRate: hits > 0 ? hits / rows.length : null,
+    // P2-2 R2: rows.length > 0 гарантирован выше; 0 попаданий = строго 0, не null.
+    directionalHitRate: hits / rows.length,
     netExcessReturnAnn: net,
     conformalCoverage80: eligible.length > 0 ? eligible.filter((p) => p.covered).length / eligible.length : null,
     gatePassed: gate.gatePassed,

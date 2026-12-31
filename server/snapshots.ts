@@ -8,6 +8,7 @@ import { fetchWithTimeout, isRecord } from "./http";
 import { parseCbrKeyRateHtml, parseCbrMetallXml, parseCbrXml } from "./cbr-parse";
 import { parseIssMarketData } from "./moex";
 import { captureMarketImpliedForecast } from "./market-implied-snapshot";
+import { captureRmliForecastSnapshot } from "./rmli-snapshot";
 
 const SNAPSHOT_INTERVAL_MS = 60 * 60 * 1000;
 const CBR_DAILY = "https://www.cbr.ru/scripts/XML_daily.asp";
@@ -244,6 +245,12 @@ export function startSnapshots(): void {
       captureMarketImpliedForecast(getDb());
     } catch (err) {
       console.warn("Market implied snapshot failed:", (err as Error).message);
+    }
+    try {
+      // RMLI v1 (rmli-snapshot.ts, 0 HTTP, TD-49 = 0): ошибка не роняет основной цикл.
+      captureRmliForecastSnapshot(getDb(), 63);
+    } catch (err) {
+      console.warn("[rmli-snapshot]", (err as Error).message);
     }
   };
   run();

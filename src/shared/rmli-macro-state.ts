@@ -110,10 +110,19 @@ export function computeMacroState(
   }
   const blocks = {} as Record<RmliBlockId, number | null>;
   const blockMeans: number[] = [];
+  let activeFactors = 0;
+  for (const spec of RMLI_CORE10_SPECS) {
+    const z = factorZScores[spec.id];
+    if (z !== null && z !== undefined && Number.isFinite(z)) activeFactors += 1;
+  }
+  let activeBlocks = 0;
   for (const block of RMLI_BLOCKS) {
     const mean = meanFinite(blockValues[block]);
     blocks[block] = mean;
-    if (mean !== null) blockMeans.push(mean);
+    if (mean !== null) {
+      blockMeans.push(mean);
+      activeBlocks += 1;
+    }
   }
   const score = blockMeans.length >= RMLI_MIN_BLOCKS
     ? Math.max(-RMLI_SCALE, Math.min(RMLI_SCALE,
@@ -124,8 +133,10 @@ export function computeMacroState(
     rmliScore: score,
     regimeLabelRu: regimeLabel(score),
     blocks,
-    activeFactors: blockMeans.length,
-    totalFactors: RMLI_BLOCKS.length,
+    activeFactors,
+    totalFactors: RMLI_CORE10_SPECS.length,
+    activeBlocks,
+    totalBlocks: RMLI_BLOCKS.length,
     factorZScores,
   };
 }
