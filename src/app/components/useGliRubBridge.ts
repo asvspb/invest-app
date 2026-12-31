@@ -19,7 +19,8 @@ interface CacheEntry {
 }
 
 let cache: CacheEntry | null = null;
-let inFlight: Promise<GliRubBridgePayload | null> | null = null;
+// Дедуп по флагу: обычный запрос не должен «съедать» клик «Подтянуть FX из RMLI».
+const inFlight = new Map<boolean, Promise<GliRubBridgePayload | null>>();
 
 function cachedPayload(): GliRubBridgePayload | null {
   return cache !== null && Date.now() - cache.at < CACHE_TTL_MS ? cache.payload : null;
@@ -56,9 +57,10 @@ export function useGliRubBridge(): GliRubBridgeApi {
     else loading.value = true;
     error.value = null;
     try {
-      inFlight = inFlight ?? fetchBridge(includeRmli);
-      const payload = await inFlight;
-      inFlight = null;
+      const pending = inFlight.get(includeRmli) ?? fetchBridge(includeRmli);
+      inFlight.set(includeRmli, pending);
+      const payload = await pending;
+      inFlight.delete(includeRmli);
       if (!alive) return;
       if (payload !== null) {
         bridge.value = payload;
@@ -67,7 +69,7 @@ export function useGliRubBridge(): GliRubBridgeApi {
         error.value = NETWORK_OFFLINE_ERROR;
       }
     } finally {
-      inFlight = null;
+      inFlight.delete(includeRmli);
       if (alive) {
         loading.value = false;
         rmliBusy.value = false;

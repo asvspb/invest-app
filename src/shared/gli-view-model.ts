@@ -116,6 +116,7 @@ export const GLI_UI_TEXT = {
   driversEmpty: "Драйверы недоступны",
   channelYes: "покрывает",
   channelNo: "нет",
+  bipolarMin: "−100", bipolarMid: "0", bipolarMax: "+100",
   loading: "Загрузка…",
   snapshotOk: "Прогноз зафиксирован в Книге прогнозов",
   snapshotNoop: "На этой неделе прогноз уже зафиксирован",
@@ -162,7 +163,7 @@ export const GLI_RUB_BRIDGE_TEXT = {
 /** Тексты компактного бейджа GLI в панели «Сигналы» «Графика» (Этап G4). */
 export const GLI_CHART_BADGE_TEXT = {
   title: "GLI (XAU/USD)", loading: "Загрузка GLI…", unavailable: "GLI недоступен",
-  open: "Открыть GLI", median20: "медиана 20 дн.",
+  open: "Открыть GLI", median20: "медиана 20 дн.", scoreLabel: "GLI_t",
   mode: {
     aligned: "Контуры согласованы", conflict: "Контуры разнонаправлены",
     single: "Осторожный режим (1 контур)", abstain: "Все контуры в нейтральной зоне",

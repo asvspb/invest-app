@@ -11,6 +11,7 @@ import {
   computeFxAnnualVol,
   type GliRubBridgePayload,
 } from "../src/shared/gli-rub-bridge";
+import type { RmliForecastPayload } from "../src/shared/rmli-model-types";
 import { buildGliForecastPayload } from "./gli-forecast";
 import { buildRmliForecastPayload, peekRmliForecastCache } from "./rmli-forecast";
 import {
@@ -34,6 +35,17 @@ function lastPoint(series: SeriesMap): { asOf: string; value: number } | null {
     if (Number.isFinite(value) && (best === null || date > best.asOf)) best = { asOf: date, value };
   }
   return best;
+}
+
+/** RMLI horizons (Record<horizon, forecast[]>) → плоский список только cny_rub. */
+export function extractRmliCnyHorizons(
+  horizons: RmliForecastPayload["horizons"],
+): Array<{ horizonDays: number; market: string; status: string; pointExcessLog: number | null }> {
+  return Object.values(horizons).flat()
+    .filter((f) => f.market === "cny_rub")
+    .map((f) => ({
+      horizonDays: f.horizonDays, market: f.market, status: f.status, pointExcessLog: f.pointExcessLog,
+    }));
 }
 
 /** Последнее положительное значение ряда (ЦБ Au, ₽/г) или null. */
@@ -64,18 +76,12 @@ export function buildGliRubBridgePayload(
   const cbrGoldRubPerGram = lastPositive(readMarketHistoryMap(db, "gold"));
 
   // Record<GliHorizonDays, …> → плоский массив для чистого моста.
-  const gliHorizons = (Object.values(gli.horizons) as Array<{
-    horizonDays: number; status: string; pointLog: number | null;
-    p10Log: number | null; p90Log: number | null;
-  }>).map((h) => ({
+  const gliHorizons = Object.values(gli.horizons).map((h) => ({
     horizonDays: h.horizonDays, status: h.status,
     pointLog: h.pointLog, p10Log: h.p10Log, p90Log: h.p90Log,
   }));
-  const rmliHorizons = rmli === null ? null : (Object.values(rmli.horizons) as unknown as Array<{
-    horizonDays: number; market: string; status: string; pointExcessLog: number | null;
-  }>).flatMap((f) => f.market === "cny_rub"
-    ? [{ horizonDays: f.horizonDays, market: f.market, status: f.status, pointExcessLog: f.pointExcessLog }]
-    : []);
+  // RMLI: horizons = Record<RmliHorizonDays, RmliMarketForecast[]> → flat + фильтр cny_rub.
+  const rmliHorizons = rmli === null ? null : extractRmliCnyHorizons(rmli.horizons);
 
   return buildGliRubBridge({
     gli: { asOf: gli.asOf, lastCloseUsd: gli.lastCloseUsd, horizons: gliHorizons },

@@ -1,7 +1,7 @@
 /**
- * @fileoverview GLI Этап G3: golden-кейсы GL-T24..GL-T26 (docs/ai/spec-gli-stage3.md
+ * @fileoverview GLI Этап G3: golden-кейсы GL-T24..GL-T25 (docs/ai/spec-gli-stage3.md
  * §5) на :memory: SQLite — полный цикл снимок→scoreForecast (полярность Brier),
- * аудит Polymarket/WGC, HTTP-маршруты, checksum кэша, TD-49 = 0.
+ * аудит Polymarket/WGC, TD-49 = 0. HTTP-маршруты GL-T26 — в gli-forecast-routes.test.ts.
  */
 
 import Database from "better-sqlite3";
@@ -15,11 +15,7 @@ import { nearestObservation, scoreForecast } from "../score";
 import type { GliForecastPayload } from "../../src/shared/gli-model-types";
 import type { Forecast, Observation } from "../../src/shared/types";
 
-const TOKEN = "test-data-token";
-const AUTH = { Authorization: `Bearer ${TOKEN}` };
 const MADE_AT = "2026-11-01T12:00:00Z";
-
-;
 
 /** Ось xauusd, заканчивающаяся на asOf с ценой 3600. */
 function seedGoldAxis(db: Database.Database, asOf: string, close: number): void {
@@ -220,5 +216,3 @@ describe("GL-T25: book comparison + stale guard", () => {
     expect(stale.reason).toBe("stale_gold_axis");
   });
 });
-
-// GL-T26: HTTP-маршруты, checksum кэша, TD-49.

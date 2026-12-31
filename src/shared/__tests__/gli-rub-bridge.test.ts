@@ -43,25 +43,25 @@ function bridgeInput(overrides: Partial<GliRubBridgeInput> = {}): GliRubBridgeIn
 
 // GL-T27: мост XAU/USD → XAU/RUB.
 describe("GL-T27: XAU/RUB bridge", () => {
-  it("паритет, масштабирование cny_rub 21→20, квадратура интервала", () => {
+  it("паритет, масштабирование cny_rub 21→20, квадратура интервала (литералы ТЗ §5)", () => {
     const out = buildGliRubBridge(bridgeInput());
     const h20 = out.horizons.find((h) => h.horizonDays === 20)!;
-    expect(out.spotXauRubPerGram as number).toBeCloseTo(3600 * 90 / 31.1034768, 2);
+    // Литералы GL-T27 из ТЗ: 10416.84 / 0.01 / 0.03 / 3.04545 / 0.057766 / 0.070263 / 10734.08.
+    expect(out.spotXauRubPerGram as number).toBeCloseTo(10416.84, 2);
     expect(h20.fxMode).toBe("rmli_cny_rub_proxy");
-    expect(h20.fxLog).toBeCloseTo(0.0105 * (20 / 21), 6);
-    expect(h20.xauRubPointLog).toBeCloseTo(0.02 + 0.0105 * (20 / 21), 6);
-    expect(h20.xauRubReturnPct).toBeCloseTo(Math.expm1(h20.xauRubPointLog as number) * 100, 1);
+    expect(h20.fxLog).toBeCloseTo(0.01, 6);
+    expect(h20.xauRubPointLog).toBeCloseTo(0.03, 6);
+    expect(h20.xauRubReturnPct as number).toBeCloseTo(3.04545, 2);
     const usdHalf = (0.06 - (-0.02)) / 2;
     const fxHalf = Z_90 * 0.16 * Math.sqrt(20 / TRADING_DAYS_PER_YEAR);
     const rubHalf = Math.hypot(usdHalf, fxHalf);
     expect(fxHalf).toBeCloseTo(0.057766, 4);
     expect(rubHalf).toBeCloseTo(0.070263, 4);
     expect(rubHalf).toBeGreaterThan(usdHalf);
-    const xauRubLog = h20.xauRubPointLog as number;
-    expect(h20.p10RubLog).toBeCloseTo(xauRubLog - rubHalf, 6);
-    expect(h20.p90RubLog).toBeCloseTo(xauRubLog + rubHalf, 6);
-    const rubBase = out.spotRubBase as number;
-    expect(h20.projectedRubPerGram).toBeCloseTo(rubBase * Math.exp(xauRubLog), 2);
+    expect(h20.p10RubLog as number).toBeCloseTo(0.03 - 0.070263, 4);
+    expect(h20.p90RubLog as number).toBeCloseTo(0.03 + 0.070263, 4);
+    expect(h20.projectedRubPerGram as number).toBeCloseTo(10734.08, 1);
+    expect(h20.p10RubPerGram as number).toBeCloseTo((out.spotRubBase as number) * Math.exp(0.03 - 0.070263), 0);
   });
 
   it("FX-режимы: короткий горизонт нейтрален; холодный/abstain RMLI нейтрален", () => {
@@ -101,11 +101,29 @@ describe("GL-T27: XAU/RUB bridge", () => {
     expect(missing[0]!.coversAbs).toBe(false);
   });
 
-  it("computeFxAnnualVol: окно 60, ddof=1, годовая; null при коротком ряде", () => {
-    const spots = Array.from({ length: 100 }, (_, i) => 90 + Math.sin(i / 6) * 2);
-    const vol = computeFxAnnualVol(spots, 60);
+  it("null-споты: проекция null, но xauRubReturnPct и hurdles (4 канала) всё равно считаются", () => {
+    const out = buildGliRubBridge(bridgeInput({ usdRubSpot: null, cbrGoldRubPerGram: null }));
+    expect(out.spotXauRubPerGram).toBeNull();
+    expect(out.spotRubBase).toBeNull();
+    const h20 = out.horizons.find((h) => h.horizonDays === 20)!;
+    expect(h20.projectedRubPerGram).toBeNull();
+    expect(h20.xauRubReturnPct).not.toBeNull();
+    expect(h20.hurdles).toHaveLength(4);
+    expect(h20.hurdles.find((h) => h.id === "exchange")!.status).not.toBe("missing");
+    // Дефолтные барьеры — из SSOT compareMetalsChannels/METALS_CHANNEL_DEFAULTS (bars 6% → 6.19%).
+    expect(h20.hurdles.find((h) => h.id === "bars")!.breakEvenPct).toBeCloseTo(6.19, 2);
+  });
+
+  it("computeFxAnnualVol: точный эталон ddof=1 и годовая шкала; null при коротком ряде", () => {
+    const rets = Array.from({ length: 20 }, (_, i) => (i % 2 === 0 ? 0.02 : -0.02));
+    const spots = [100];
+    for (const r of rets) spots.push(spots[spots.length - 1]! * Math.exp(r));
+    const sampleVar = rets.reduce((a, r) => a + r * r, 0) / 19; // mean = 0
+    expect(computeFxAnnualVol(spots, 60)!).toBeCloseTo(Math.sqrt(sampleVar) * Math.sqrt(252), 8);
+    const noisy = Array.from({ length: 100 }, (_, i) => 90 + Math.sin(i / 6) * 2);
+    const vol = computeFxAnnualVol(noisy, 60);
     expect(vol).not.toBeNull();
     expect(vol!).toBeGreaterThan(0);
-    expect(computeFxAnnualVol(spots.slice(0, 10), 60)).toBeNull();
+    expect(computeFxAnnualVol(noisy.slice(0, 10), 60)).toBeNull();
   });
 });

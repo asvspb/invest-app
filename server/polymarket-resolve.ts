@@ -89,10 +89,21 @@ interface PendingEventRow {
   notes: string | null;
 }
 
-/** Слаг контракта: author после префикса polymarket:, или первый slug в notes. */
+const NOTES_SLUG_PATTERNS: readonly RegExp[] = [
+  /(?:^|[?&/\s])slug[=:]\s*([a-z0-9][a-z0-9-]*)/i,
+  /\/markets?\/([a-z0-9][a-z0-9-]*)/i,
+];
+
+/** Слаг контракта: author после префикса polymarket:, иначе slug из notes. */
 function slugOf(row: PendingEventRow): string | null {
   if (row.author !== null && row.author.toLowerCase().startsWith("polymarket")) {
-    return row.author.slice("polymarket".length).replace(/^[:\s]+/, "").trim() || null;
+    const fromAuthor = row.author.slice("polymarket".length).replace(/^[:\s]+/, "").trim();
+    if (fromAuthor !== "") return fromAuthor;
+  }
+  const notes = row.notes ?? "";
+  for (const re of NOTES_SLUG_PATTERNS) {
+    const m = re.exec(notes);
+    if (m?.[1]) return m[1];
   }
   return null;
 }
@@ -102,13 +113,20 @@ export async function resolveClosedPolymarketEvents(
   db: Database.Database,
   fetcher: typeof fetchWithTimeout = fetchWithTimeout,
 ): Promise<PolymarketResolveSummary> {
+  // Уже разрезолвленные исключаются в SQL (иначе LIMIT залипает на первых 20 строках).
   const rows = db.prepare(
-    `SELECT author, target_date, notes FROM forecasts
-     WHERE metric = 'event' AND source = 'polymarket'
-       AND LOWER(author) LIKE 'polymarket%'
-       AND target_date <= date('now', '+1 day')
-     LIMIT ${20}`,
-  ).all() as PendingEventRow[];
+    `SELECT f.author, f.target_date, f.notes FROM forecasts f
+     WHERE f.metric = 'event' AND f.source = 'polymarket'
+       AND LOWER(f.author) LIKE 'polymarket%'
+       AND f.target_date <= date('now', '+1 day')
+       AND NOT EXISTS (
+         SELECT 1 FROM observations o
+         WHERE o.metric = 'event' AND o.as_of_date = f.target_date
+           AND o.source = 'event_res:' || f.author
+       )
+     ORDER BY f.target_date ASC, f.author ASC
+     LIMIT ?`,
+  ).all(MAX_RESOLVE_BATCH) as PendingEventRow[];
   const summary: PolymarketResolveSummary = { checked: 0, resolved: 0, skipped: 0, errors: [] };
   for (const row of rows) {
     if (row.author === null) { summary.skipped += 1; continue; }

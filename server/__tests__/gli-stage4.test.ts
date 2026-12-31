@@ -22,7 +22,12 @@ import {
 } from "../polymarket-resolve";
 import { scoreForecast } from "../score";
 import { gliDatasetStateKey } from "../gli-dataset";
+import { extractRmliCnyHorizons } from "../gli-rub-bridge";
+import { buildGliRubBridge } from "../../src/shared/gli-rub-bridge";
+import { resolveClosedPolymarketEvents } from "../polymarket-resolve";
+import { fetchWithTimeout } from "../http";
 import type { Forecast } from "../../src/shared/types";
+import type { RmliMarketForecast, RmliOosMetrics } from "../../src/shared/rmli-model-types";
 
 const TOKEN = "test-data-token";
 const AUTH = { Authorization: `Bearer ${TOKEN}` };
@@ -162,6 +167,14 @@ describe("GL-T29: /api/gli/rub-bridge + /api/gli/resolve-events", () => {
       body: JSON.stringify({ author: "polymarket:gold-a", targetDate: TARGET_DATE, outcome: 2 }),
     });
     expect(badOutcome.status).toBe(400);
+    // P1-4: строгий тип outcome — null/true/"1"/отсутствие отклоняются (без Number()).
+    for (const bad of [null, true, "1", undefined]) {
+      const res = await fetch(`${baseUrl}/api/gli/resolve-events`, {
+        method: "POST", headers: { "content-type": "application/json", ...AUTH },
+        body: JSON.stringify({ author: "polymarket:gold-a", targetDate: TARGET_DATE, outcome: bad }),
+      });
+      expect(res.status).toBe(400);
+    }
     const ok = await fetch(`${baseUrl}/api/gli/resolve-events`, {
       method: "POST", headers: { "content-type": "application/json", ...AUTH },
       body: JSON.stringify({ author: "polymarket:gold-a", targetDate: TARGET_DATE, outcome: 1 }),
@@ -171,5 +184,91 @@ describe("GL-T29: /api/gli/rub-bridge + /api/gli/resolve-events", () => {
     expect(body.mode).toBe("manual");
     expect(body.saved).toBe(true);
     expect(lookupEventResolution(db, "polymarket:gold-a", TARGET_DATE)).toBe(1);
+  });
+});
+
+const EMPTY_OOS: RmliOosMetrics = {
+  oosCount: 0, effectiveN: 0, maeModel: null, maeZeroExcess: null, brierModel: null,
+  brierClimatology: null, brierSkillScore: null, directionalHitRate: null,
+  netExcessReturnAnn: null, conformalCoverage80: null, gatePassed: false, gateReason: "no_oos",
+};
+
+function rmliRow(
+  market: RmliMarketForecast["market"], horizonDays: RmliMarketForecast["horizonDays"],
+  pointExcessLog: number | null, status: RmliMarketForecast["status"],
+): RmliMarketForecast {
+  return {
+    market, horizonDays, status, abstainReasons: [], pointExcessLog,
+    p10ExcessLog: null, p50ExcessLog: null, p90ExcessLog: null, probAboveCash: null,
+    seOosLog: null, txCostLog: 0, topDrivers: [], oosPost2022: EMPTY_OOS, oosFull: EMPTY_OOS,
+    selectedAlpha: null, activeFeatureCount: 0,
+  };
+}
+
+// P1-1 регрессия: RMLI horizons = Record<21|63|126, forecast[]> — cny_rub извлекается и даёт прокси.
+describe("GL-T29b: RMLI FX proxy adapter", () => {
+  it("extractRmliCnyHorizons разворачивает вложенные массивы и фильтрует только cny_rub", () => {
+    const horizons = {
+      21: [rmliRow("imoex_tr", 21, 0.5, "above_cash"), rmliRow("cny_rub", 21, 0.0105, "above_cash")],
+      63: [rmliRow("cny_rub", 63, 0.02, "above_cash")],
+      126: [rmliRow("ofz_tr", 126, null, "abstain")],
+    };
+    const cny = extractRmliCnyHorizons(horizons);
+    expect(cny.map((f) => [f.horizonDays, f.market])).toEqual([[21, "cny_rub"], [63, "cny_rub"]]);
+    const out = buildGliRubBridge({
+      gli: { asOf: "2026-12-31", lastCloseUsd: 3600, horizons: [
+        { horizonDays: 20, status: "below_baseline", pointLog: 0.02, p10Log: -0.02, p90Log: 0.06 },
+        { horizonDays: 63, status: "below_baseline", pointLog: 0.05, p10Log: -0.03, p90Log: 0.13 },
+      ] },
+      rmli: { asOf: "2026-12-31", horizons: cny },
+      usdRubSpot: 90, usdRubAsOf: "2026-12-31", cbrGoldRubPerGram: null, fxAnnualVol60d: 0.16,
+    });
+    const h20 = out.horizons.find((h) => h.horizonDays === 20)!;
+    const h63 = out.horizons.find((h) => h.horizonDays === 63)!;
+    expect(h20.fxMode).toBe("rmli_cny_rub_proxy");
+    expect(h20.fxLog).toBeCloseTo(0.0105 * (20 / 21), 6);
+    expect(h63.fxMode).toBe("rmli_cny_rub_proxy");
+    expect(h63.fxLog).toBeCloseTo(0.02, 6);
+  });
+});
+
+// P1-3: resolveClosedPolymarketEvents — инъецированный fetcher, повторы, ошибки.
+describe("GL-T28b: resolveClosedPolymarketEvents", () => {
+  it("резолвит закрытый контракт, повторный синк не дублирует и не дёргает сеть", async () => {
+    const db = new Database(":memory:");
+    db.exec(BOOK_DDL);
+    insertEventForecast(db, fcRow("polymarket:will-gold-x", 0.45));
+    const calls: string[] = [];
+    const fetcher: typeof fetchWithTimeout = async (url) => {
+      calls.push(url);
+      return new Response(JSON.stringify([{ closed: true, outcomePrices: '["1","0"]' }]), { status: 200 });
+    };
+    const first = await resolveClosedPolymarketEvents(db, fetcher);
+    expect(first.checked).toBe(1);
+    expect(first.resolved).toBe(1);
+    expect(first.errors).toEqual([]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("slug=will-gold-x");
+    expect(lookupEventResolution(db, "polymarket:will-gold-x", TARGET_DATE)).toBe(1);
+    const second = await resolveClosedPolymarketEvents(db, fetcher);
+    expect(second.checked).toBe(0);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("HTTP-ошибка Gamma API попадает в errors и не роняет батч; slug из notes как fallback", async () => {
+    const db = new Database(":memory:");
+    db.exec(BOOK_DDL);
+    insertEventForecast(db, { ...fcRow("polymarket:", 0.30), notes: "see https://polymarket.com/market/will-gold-y" });
+    let calledUrl = "";
+    const fetcher: typeof fetchWithTimeout = async (url) => {
+      calledUrl = url;
+      return new Response("ошибка", { status: 500 });
+    };
+    const summary = await resolveClosedPolymarketEvents(db, fetcher);
+    expect(calledUrl).toContain("slug=will-gold-y");
+    expect(summary.errors).toHaveLength(1);
+    expect(summary.resolved).toBe(0);
+    expect(summary.errors[0]).toContain("gamma HTTP 500");
+    expect(lookupEventResolution(db, "polymarket:", TARGET_DATE)).toBeNull();
   });
 });

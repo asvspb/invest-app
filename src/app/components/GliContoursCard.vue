@@ -51,7 +51,7 @@ const statusRu = (c: { status: string; abstainReasons: string[] }): string =>
       <div class="gli-bipolar-zero" />
       <div class="gli-bipolar-marker" :style="{ left: gliPositionPct + '%' }" />
     </div>
-    <div class="gli-bipolar-labels"><span>−100</span><span>0</span><span>+100</span></div>
+    <div class="gli-bipolar-labels"><span>{{ GLI_UI_TEXT.bipolarMin }}</span><span>{{ GLI_UI_TEXT.bipolarMid }}</span><span>{{ GLI_UI_TEXT.bipolarMax }}</span></div>
     <div class="gli-alignment" :class="alignmentClass">{{ alignment.textRu }}</div>
     <div class="gli-table-wrap">
       <table class="gli-table">

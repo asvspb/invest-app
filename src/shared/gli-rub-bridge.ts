@@ -6,7 +6,7 @@
  * docs/ai/spec-gli-stage4.md §2.1.
  */
 
-import { compareMetalsChannels } from "./metals-channels";
+import { compareMetalsChannels, METALS_CHANNEL_DEFAULTS } from "./metals-channels";
 
 export const TROY_OUNCE_GRAMS = 31.1034768;
 export const Z_90 = 1.28155;
@@ -47,11 +47,11 @@ export const GLI_HURDLE_CHANNEL_NAMES_RU: Record<string, string> = {
   bars: "Слитки",
 };
 
-/** Каналы по умолчанию из SSOT compareMetalsChannels (Au, 100 000 ₽, текущая цена ₽/г). */
+/** Каналы по умолчанию из SSOT compareMetalsChannels + METALS_CHANNEL_DEFAULTS (Au). */
 export function defaultChannelHurdles(basePriceRubPerGram: number): GliChannelHurdleInput[] {
   return compareMetalsChannels({
     amount: BRIDGE_REF_AMOUNT_RUB, basePrice: basePriceRubPerGram, metal: "Au",
-    barsSpreadPercent: 6, omsSpreadPercent: 1.5, fundFeePercent: 0.5, exchangeFeePercent: 0.05,
+    ...METALS_CHANNEL_DEFAULTS,
   }).channels.map((c) => ({
     id: c.channel, name: GLI_HURDLE_CHANNEL_NAMES_RU[c.channel] ?? c.channel,
     breakEvenPct: c.breakEvenGrowthPercent,
@@ -170,11 +170,10 @@ export function buildGliRubBridge(input: GliRubBridgeInput): GliRubBridgePayload
   const spotRubBase = input.cbrGoldRubPerGram !== null && input.cbrGoldRubPerGram > 0
     ? input.cbrGoldRubPerGram
     : spotXauRubPerGram;
-  // Каналы по умолчанию: барьеры безубыточности относительно текущей цены ₽/г.
+  // Каналы по умолчанию — из SSOT (барьеры безубытка не зависят от наличия спота):
+  // при null-споте hurdles всё равно считаются (§4 ТЗ), с положительной базой-заглушкой.
   const channels = input.channels
-    ?? (spotRubBase !== null && spotRubBase > 0
-      ? defaultChannelHurdles(spotRubBase)
-      : []);
+    ?? defaultChannelHurdles(spotRubBase !== null && spotRubBase > 0 ? spotRubBase : BRIDGE_REF_AMOUNT_RUB);
 
   const horizons = input.gli.horizons.map((h) => {
     const { fxMode, fxLog } = resolveFxMode(h, input.rmli);

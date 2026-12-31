@@ -33,7 +33,7 @@ function openGli(): void { activateTab("gli"); }
     <div v-else-if="error && !ensemble" class="tv-sig-gli-line">{{ GLI_CHART_BADGE_TEXT.unavailable }}</div>
     <template v-else-if="ensemble">
       <div class="tv-sig-gli-line">
-        GLI_t: <strong>{{ ensemble.gliScore === null ? "—" : ensemble.gliScore }}</strong> · {{ ensemble.zoneLabelRu }}
+        {{ GLI_CHART_BADGE_TEXT.scoreLabel }}: <strong>{{ ensemble.gliScore === null ? "—" : ensemble.gliScore }}</strong> · {{ ensemble.zoneLabelRu }}
       </div>
       <div class="tv-sig-gli-line">{{ modeLabel }}</div>
       <div class="tv-sig-gli-line">{{ GLI_CHART_BADGE_TEXT.median20 }}: {{ median20 }}</div>

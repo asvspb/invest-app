@@ -65,7 +65,7 @@ describe("GL-T15: no look-ahead with labelSpan = h + 1", () => {
         arCols: [1, 5, 20, 63].map((lag) => logRet(closes, lag)), exoCols: [exoBase], h: 5 });
     })();
     expect(inside.firstFoldBetas).not.toEqual(base.firstFoldBetas);
-  });
+  }, 20_000); // тяжёлый (3× evaluateGliModelVsGoldAr): дефолтные 5 с таймаутят под нагрузкой
 
   it("live-модель: беты и конформный [p10..p90] каузальны к хвостовому искажению", () => {
     const base = run(false);
@@ -78,7 +78,7 @@ describe("GL-T15: no look-ahead with labelSpan = h + 1", () => {
     expect(pertLive.pointLog).toBe(baseLive.pointLog);
     expect(pertLive.interval).toEqual(baseLive.interval);
     expect(pertLive.probUp).toBe(baseLive.probUp);
-  });
+  }, 20_000);
 });
 
 const DAY_MS = 86_400_000;
