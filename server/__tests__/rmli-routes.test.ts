@@ -4,6 +4,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { applyChartSchema } from "../chart-schema";
+import { ensureCbrFxHistorySchema } from "../cbr-fx-history";
 import { writeDailyCandles } from "../chart-store";
 import { registerRmliRoutes } from "../rmli-routes";
 import { applyRmliSchema, readVintageSeries } from "../rmli-schema";
@@ -83,6 +84,8 @@ describe("RM-T8..T10: /api/rmli/*", () => {
     process.env.DATA_TOKEN = TOKEN;
     db = new Database(":memory:");
     applyChartSchema(db);
+    // R2: urals_rub = urals_usd × USDRUB ЦБ (вариант б) — fixture'у нужна таблица курсов ЦБ.
+    ensureCbrFxHistorySchema(db);
     applyRmliSchema(db);
     seedAll(db);
     const app = express();

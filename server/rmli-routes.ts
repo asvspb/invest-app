@@ -1,7 +1,8 @@
 /**
- * @fileoverview REST API RMLI Этапа R1B: открытый read-only статус витрины и
- * защищённый requireWriteAccess импорт Point-in-Time винтажей (DATA_TOKEN /
- * сессия / loopback). docs/ai/spec-rmli-stage1.md §3.3.
+ * @fileoverview REST API RMLI: открытые read-only статус витрины и прогноз
+ * (GET /api/rmli/dataset-status, GET /api/rmli/forecast) и защищённый
+ * requireWriteAccess импорт Point-in-Time винтажей (DATA_TOKEN / сессия /
+ * loopback). docs/ai/spec-rmli-stage1.md §3.3, docs/ai/spec-rmli-stage2.md §3.3.
  */
 
 import type Database from "better-sqlite3";
@@ -10,10 +11,15 @@ import { RMLI_DISCLAIMER_RU, type VintageObservation } from "../src/shared/rmli-
 import { getDb } from "./db";
 import { requireWriteAccess } from "./write-access";
 import { buildRmliDatasetStatus } from "./rmli-dataset";
+import { buildRmliForecastPayload, clearRmliForecastCache } from "./rmli-forecast";
 import { listVintageCoverage, upsertVintageBatch } from "./rmli-schema";
 
-/** Лимит батча импорта винтажей одним POST-запросом. */
-const MAX_VINTAGE_BATCH = 2000;
+/**
+ * Лимит батча импорта винтажей одним POST-запросом: согласован с глобальным
+ * express.json() 100 KB (server/server.ts) — 400 строк ≈ 65–75 KB JSON,
+ * поднимать глобальный лимит не требуется (P2-1 ревью R1).
+ */
+const MAX_VINTAGE_BATCH = 400;
 
 /** Белый список винтажных рядов, разрешённых к записи (месячные макропубликации). */
 const ALLOWED_VINTAGE_SERIES_IDS: readonly string[] = [
@@ -89,6 +95,16 @@ export function registerRmliRoutes(app: Express, db?: Database.Database): void {
     }
   });
 
+  app.get("/api/rmli/forecast", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      res.json(buildRmliForecastPayload(database));
+    } catch (err) {
+      console.error("rmli forecast failed:", (err as Error).message);
+      res.status(500).json({ error: "rmli_forecast_error" });
+    }
+  });
+
   app.post("/api/rmli/vintage", requireWriteAccess, (req: Request, res: Response) => {
     const body = req.body as VintageRequestBody;
     const parsed = parseVintageItems(body?.items);
@@ -98,6 +114,7 @@ export function registerRmliRoutes(app: Express, db?: Database.Database): void {
     }
     try {
       upsertVintageBatch(database, parsed.items);
+      clearRmliForecastCache(database);
       res.status(201).json({ upserted: parsed.items.length });
     } catch (err) {
       console.error("rmli vintage upsert failed:", (err as Error).message);

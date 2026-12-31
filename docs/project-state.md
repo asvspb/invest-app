@@ -9,14 +9,14 @@
 |---|---|
 | Вкладки | 12 |
 | Корни `*-root` | 13 |
-| Модули `src/shared` | 181 |
-| Модули `server` | 91 |
+| Модули `src/shared` | 185 |
+| Модули `server` | 92 |
 | Vue SFC | 104 |
 | Композаблы | 43 |
 | CSS-файлы | 32 |
 | Таблицы SQLite | 18 |
-| API-маршруты | 65 |
-| Тест-файлы | 193 (shared 120, server 54, app 18, other 1) |
+| API-маршруты | 66 |
+| Тест-файлы | 195 (shared 121, server 55, app 18, other 1) |
 
 ## Вкладки
 
@@ -100,6 +100,7 @@
 - `GET /api/profile`
 - `GET /api/quotes`
 - `GET /api/rmli/dataset-status`
+- `GET /api/rmli/forecast`
 - `GET /api/ruonia`
 - `GET /api/sandbox/resolve`
 - `GET /api/sandbox/search`

@@ -17,13 +17,14 @@ import {
   type RmliHorizonDays,
 } from "../src/shared/rmli-types";
 import { buildPurgedWalkForwardSplits, computeHacRegressionStat, stationaryBlockPermutationPValue, applyByFdr } from "../src/shared/rmli-stats";
+import { applyStationaryTransform } from "../src/shared/rmli-transforms";
 import { computeBaselinePredictions, computeForwardExcessTargets } from "../src/shared/rmli-targets";
 import {
-  buildForwardTargetMap,
   buildMasterAxis,
+  buildRawFactorMap,
   buildTargetInputs,
-  buildTransformedFactor,
 } from "../server/rmli-dataset";
+import { buildRmliForecastPayload } from "../server/rmli-forecast";
 
 const DB_PATH = "data/invest.db";
 const SCREENING_PERMUTATIONS = 200;
@@ -51,33 +52,38 @@ interface ScreenRow {
 }
 
 function collectPairs(
-  db: Database.Database,
-  axis: readonly string[],
-  factorId: RmliCoreFactorId,
-  transform: Parameters<typeof buildTransformedFactor>[2],
+  transformed: ReadonlyArray<number | null>,
   targets: ReadonlyArray<number | null>,
+  axis: readonly string[],
   startInclusive: string,
 ): { x: Array<number | null>; y: Array<number | null> } {
-  const factor = buildTransformedFactor(db, axis, factorId, transform);
   const x: Array<number | null> = [];
   const y: Array<number | null> = [];
   for (let t = 0; t < axis.length; t += 1) {
     if (axis[t]! < startInclusive) continue;
-    x.push(factor[t] ?? null);
+    x.push(transformed[t] ?? null);
     y.push(targets[t] ?? null);
   }
   return { x, y };
 }
 
-function forwardTargetsFor(db: Database.Database, axis: readonly string[], horizon: RmliHorizonDays): Record<string, Array<number | null>> {
-  const input = buildTargetInputs(db, axis);
-  return computeForwardExcessTargets(input, horizon).targets;
-}
-
 function runScreening(db: Database.Database, axis: readonly string[]): ScreenRow[] {
+  // P2-4d: сырые факторы и трансформации считаются один раз до цикла скрининга —
+  // внутри вложенного цикла повторных обращений к SQLite нет.
+  const rawFactors = buildRawFactorMap(db, axis);
+  const transformedCache = new Map<string, Array<number | null>>();
+  const transformedOf = (factorId: RmliCoreFactorId, transform: string): Array<number | null> => {
+    const key = `${factorId}__${transform}`;
+    const cached = transformedCache.get(key);
+    if (cached !== undefined) return cached;
+    const series = applyStationaryTransform(rawFactors[factorId], transform as Parameters<typeof applyStationaryTransform>[1], axis, true);
+    transformedCache.set(key, series);
+    return series;
+  };
+  const targetInput = buildTargetInputs(db, axis);
   const targetsByHorizon = new Map<RmliHorizonDays, Record<string, Array<number | null>>>();
   for (const horizon of RMLI_HORIZONS) {
-    targetsByHorizon.set(horizon, forwardTargetsFor(db, axis, horizon));
+    targetsByHorizon.set(horizon, computeForwardExcessTargets(targetInput, horizon).targets);
   }
   const allRows: ScreenRow[] = [];
   for (const horizon of RMLI_HORIZONS) {
@@ -87,9 +93,10 @@ function runScreening(db: Database.Database, axis: readonly string[]): ScreenRow
       if (!series) continue;
       for (const spec of RMLI_CORE10_SPECS) {
         for (const transform of spec.transforms) {
+          const transformed = transformedOf(spec.id, transform);
           for (const regime of ["full", "post_2022"] as const) {
             const start = regime === "full" ? "0000-01-01" : RMLI_POST_2022_START;
-            const { x, y } = collectPairs(db, axis, spec.id, transform, series, start);
+            const { x, y } = collectPairs(transformed, series, axis, start);
             const stat = computeHacRegressionStat(x, y, horizon);
             if (stat === null || stat.sampleN < MIN_SAMPLE_N) continue;
             const blockP = stationaryBlockPermutationPValue(
@@ -140,8 +147,8 @@ function finalizeFdr(rows: ScreenRow[]): ScreenRow[] {
   return rows;
 }
 
-function zeroExcessMae(db: Database.Database, axis: readonly string[]): number | null {
-  const targets = buildForwardTargetMap(db, axis);
+function zeroExcessMae(targetInput: ReturnType<typeof buildTargetInputs>, axis: readonly string[]): number | null {
+  const targets = computeForwardExcessTargets(targetInput, WF_HORIZON_MAX).targets;
   const imoex = targets.imoex_tr;
   if (!imoex || imoex.every((v) => v === null)) return null;
   const { zeroExcess } = computeBaselinePredictions(imoex, WF_HORIZON_MAX);
@@ -162,6 +169,25 @@ function zeroExcessMae(db: Database.Database, axis: readonly string[]): number |
   return errs.length === 0 ? null : errs.reduce((a, b) => a + b, 0) / errs.length;
 }
 
+const PCT = (v: number | null): string => (v === null ? "—" : `${(100 * v).toFixed(2)}%`);
+
+/** CLI --models: компактная markdown-таблица прогнозов 3 горизонта × 7 рынков. */
+function printModels(db: Database.Database): void {
+  const payload = buildRmliForecastPayload(db);
+  console.info(`RMLI forecast: asOf=${payload.asOf} RMLI_t=${payload.macroState.rmliScore ?? "—"} «${payload.macroState.regimeLabelRu}» seeded=${payload.datasetSummary.vintageSeeded}`);
+  console.info("| H | Рынок | Статус | point | [P10..P90] | P(>cash) | post22 BSS | NetAnn | gate | причины |");
+  console.info("|---|---|---|---|---|---|---|---|---|---|");
+  for (const horizon of RMLI_HORIZONS) {
+    for (const f of payload.horizons[horizon]) {
+      const band = f.p10ExcessLog === null ? "—"
+        : `[${(100 * f.p10ExcessLog).toFixed(2)}% .. ${(100 * f.p90ExcessLog).toFixed(2)}%]`;
+      console.info(
+        `| ${horizon} | ${f.market} | ${f.status} | ${PCT(f.pointExcessLog)} | ${band} | ${PCT(f.probAboveCash)} | ${f.oosPost2022.brierSkillScore === null ? "—" : f.oosPost2022.brierSkillScore.toFixed(3)} | ${PCT(f.oosPost2022.netExcessReturnAnn)} | ${f.oosPost2022.gatePassed ? "да" : "нет"} | ${f.abstainReasons.join(",") || "—"} |`,
+      );
+    }
+  }
+}
+
 function main(): void {
   if (!fs.existsSync(DB_PATH)) {
     console.info(`БД ${DB_PATH} не найдена — запустите pnpm dev для сборки кешей. Отчёт пропущен.`);
@@ -170,6 +196,11 @@ function main(): void {
   const db = new Database(DB_PATH, { readonly: true });
   const axis = buildMasterAxis(db);
   console.info(`RMLI research report: ось ${axis.length} торговых дней, ${axis[0] ?? "?"} … ${axis.at(-1) ?? "?"}`);
+  if (process.argv.includes("--models")) {
+    printModels(db);
+    db.close();
+    return;
+  }
   const rows = runScreening(db, axis);
   console.info("| Фактор | Трансф. | Рынок | H | Режим | N | N_eff | IC | HAC t | Block p | BY q | q<=0.10 |");
   console.info("|---|---|---|---|---|---|---|---|---|---|---|---|");
@@ -178,7 +209,7 @@ function main(): void {
       `| ${r.factor} | ${r.transform} | ${r.market} | ${r.horizon} | ${r.regime} | ${r.n} | ${r.nEff} | ${r.ic} | ${r.hacT} | ${r.blockP ?? "—"} | ${r.byQ ?? "—"} | ${r.pass ? "да" : "нет"} |`,
     );
   }
-  const mae = zeroExcessMae(db, axis);
+  const mae = zeroExcessMae(buildTargetInputs(db, axis), axis);
   console.info(`Zero Excess (100% RUSFARIND) OOS MAE на 126д: ${mae === null ? "нет данных" : mae.toFixed(6)}`);
   db.close();
 }

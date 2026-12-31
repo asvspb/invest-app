@@ -115,7 +115,7 @@ export const RMLI_CORE10_SPECS: readonly RmliFactorSpec[] = [
   { id: "infl_expect", block: "C", labelRu: "Инфляционные ожидания населения (винтаж)", polarity: -1, maxValidAgeDays: 45, transforms: ["level", "diff_63d"], frequency: "monthly" },
   { id: "cny_rub_mom", block: "D", labelRu: "Импульс CNY/RUB", polarity: -1, maxValidAgeDays: 10, transforms: ["log_ret_21d", "log_ret_63d"], frequency: "daily" },
   { id: "fx_exporter_sales", block: "E", labelRu: "Продажи валюты экспортёрами (винтаж)", polarity: 1, maxValidAgeDays: 45, transforms: ["level", "diff_63d"], frequency: "monthly" },
-  { id: "urals_rub", block: "E", labelRu: "Цена Urals (винтаж, USD/баррель)", polarity: 1, maxValidAgeDays: 45, transforms: ["log_ret_21d", "log_ret_63d"], frequency: "monthly" },
+  { id: "urals_rub", block: "E", labelRu: "Цена Urals в рублях (винтаж × USD/RUB ЦБ)", polarity: 1, maxValidAgeDays: 45, transforms: ["log_ret_21d", "log_ret_63d"], frequency: "monthly" },
   { id: "m2x_yoy", block: "F", labelRu: "Денежная масса M2X, годовой темп (винтаж)", polarity: 1, maxValidAgeDays: 50, transforms: ["level", "diff_63d"], frequency: "monthly" },
   { id: "corp_gspread", block: "F", labelRu: "Кредитный спред корпоративных облигаций к ОФЗ", polarity: -1, maxValidAgeDays: 10, transforms: ["level", "diff_21d"], frequency: "daily" },
 ];
