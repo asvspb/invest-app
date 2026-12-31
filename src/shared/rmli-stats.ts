@@ -5,7 +5,7 @@
  * генератор Purged Walk-Forward фолдов без утечки перекрытия.
  */
 
-import type { PurgedFold, RmliHorizonDays } from "./rmli-types";
+import type { PurgedFold } from "./rmli-types";
 
 const MIN_PAIRS = 30;
 const VARIANCE_FLOOR = 1e-12;
@@ -103,7 +103,7 @@ function pairSample(
 export function computeHacRegressionStat(
   xRaw: ReadonlyArray<number | null>,
   yRaw: ReadonlyArray<number | null>,
-  horizonDays: RmliHorizonDays,
+  horizonDays: number,
 ): HacRegressionStat | null {
   const { xs, ys } = pairSample(xRaw, yRaw);
   const n = xs.length;

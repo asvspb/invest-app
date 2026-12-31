@@ -112,7 +112,7 @@ function binaryLogLoss(p: number, outcome: 0 | 1): number {
 }
 
 /** Одностороннее p для H_1: E[d] < 0 (нормальное приближение, как в rmli-stats). */
-function normalCdf(z: number): number {
+export function normalCdf(z: number): number {
   const t = Math.abs(z) / Math.SQRT2;
   const poly = 1 + 0.196854 * t + 0.115194 * t * t + 0.000344 * t ** 3 + 0.019527 * t ** 4;
   const erfc = 1 / poly ** 4;
