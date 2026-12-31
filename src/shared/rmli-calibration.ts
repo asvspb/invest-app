@@ -23,6 +23,22 @@ const EVAL_MIN_TRAIN_OBS = 252;
 const EVAL_WF_STEP_OBS = 63;
 const CLIMATOLOGY_FLOOR = 1e-9;
 const PROB_FLOOR = 1e-12;
+/** Жёсткий предел отката live-якоря: не глубже 5 торговых дней (1 неделя). */
+const RMLI_LIVE_ANCHOR_LOOKBACK = 5;
+
+/** Откат live-якоря ≤5 торг. дней до точки с ≥4 конечными фичами; иначе lastIndex. */
+export function resolveLiveAnchorIndex(featureCols: readonly RmliFeatureColumn[], lastIndex: number): number {
+  if (lastIndex < 0) return -1;
+  const isFiniteAt = (idx: number) =>
+    featureCols.filter((col) => {
+      const v = col.values[idx];
+      return v !== undefined && v !== null && Number.isFinite(v);
+    }).length;
+  for (let idx = lastIndex; idx >= Math.max(0, lastIndex - RMLI_LIVE_ANCHOR_LOOKBACK); idx -= 1) {
+    if (isFiniteAt(idx) >= RMLI_MIN_ACTIVE_FEATURES) return idx;
+  }
+  return lastIndex;
+}
 
 export interface ConformalInterval { p10: number; p50: number; p90: number; rmse: number; seOos: number }
 export interface RmliOosPoint { t: number; yhat: number; y: number | null; residual: number | null }
@@ -204,19 +220,20 @@ function abstainForecast(params: EvaluateParams & { evaluation: RmliMarketEvalua
 export function buildMarketForecast(params: EvaluateParams & { evaluation: RmliMarketEvaluation }): RmliMarketForecast {
   const txCost = RMLI_TX_COST_BY_MARKET[params.market];
   const lastIndex = params.axisDates.length - 1;
+  const liveIndex = resolveLiveAnchorIndex(params.featureCols, lastIndex);
   const trainIndices: number[] = [];
-  for (let s = 0; s <= lastIndex - params.horizonDays; s += 1) trainIndices.push(s);
+  for (let s = 0; s <= liveIndex - params.horizonDays; s += 1) trainIndices.push(s);
   const alpha = selectRidgeAlphaPurged({
     featureCols: params.featureCols, y: params.y, axisDates: params.axisDates,
-    trainIndices, horizonDays: params.horizonDays, requiredFiniteAtIndex: lastIndex,
+    trainIndices, horizonDays: params.horizonDays, requiredFiniteAtIndex: liveIndex,
   });
   const model = fitTimeDecayedRidge({
     featureCols: params.featureCols, y: params.y, axisDates: params.axisDates,
-    trainIndices, horizonDays: params.horizonDays, anchorIndex: params.axisDates.length, alpha,
-    requiredFiniteAtIndex: lastIndex,
+    trainIndices, horizonDays: params.horizonDays, anchorIndex: liveIndex + 1, alpha,
+    requiredFiniteAtIndex: liveIndex,
   });
   if (model === null) return abstainForecast(params, 0);
-  const pred = predictRidgeWithDrivers(model, params.featureCols, lastIndex);
+  const pred = predictRidgeWithDrivers(model, params.featureCols, liveIndex);
   if (pred === null) return abstainForecast(params, model.activeColIds.length);
   const postResiduals = params.evaluation.points
     .filter((p) => params.axisDates[p.t]! >= RMLI_POST_2022_START && p.residual !== null)

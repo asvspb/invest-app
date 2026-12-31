@@ -22,6 +22,7 @@ import {
   readCbrFxMap,
   readMarketHistoryMap,
   readRuoniaMap,
+  spliceCashIndexTr,
   unionDates,
   type SeriesMap,
 } from "./rmli-series";
@@ -41,15 +42,11 @@ export function buildMasterAxis(db: Database.Database): string[] {
   return axis.length > 0 ? axis : unionDates([readMarketHistoryMap(db, "MCFTR")]);
 }
 
-/** cashTr: RUSFARIND, до 2018-01-09 — синтетический индекс капитализации RUONIA. */
+/** cashTr: RUSFARIND, до 2018-01-09 — синтетический индекс капитализации RUONIA (бесшовная склейка). */
 export function buildCashIndexTr(db: Database.Database, axis: readonly string[]): Array<number | null> {
   const rusfar = projectDailyAsOf(readMarketHistoryMap(db, "RUSFARIND"), axis, "close_same_day");
   const ruoniaIdx = projectDailyAsOf(buildRuoniaCapitalizationIndex(readRuoniaMap(db)), axis, "strictly_prior_day");
-  return axis.map((d, t) => {
-    const rusfarValue = rusfar[t] ?? null;
-    if (rusfarValue !== null) return rusfarValue;
-    return d < RUSFARIND_START ? ruoniaIdx[t] ?? null : null;
-  });
+  return spliceCashIndexTr(axis, rusfar, ruoniaIdx, RUSFARIND_START);
 }
 
 /** ЦБ-золото с реализацией сдвига публикации +1 торговый день (строго прошлые фиксинги). */

@@ -108,16 +108,16 @@ export interface RmliFactorSpec {
 
 /** Декларативный реестр 10 якорных факторов (docs/plan-rmli.md §4.2). */
 export const RMLI_CORE10_SPECS: readonly RmliFactorSpec[] = [
-  { id: "ofz_10y", block: "A", labelRu: "Доходность ОФЗ 10Y", polarity: -1, maxValidAgeDays: 10, transforms: ["diff_21d", "diff_63d"], frequency: "daily" },
-  { id: "ofz_slope_10y2y", block: "A", labelRu: "Наклон кривой ОФЗ 10Y−2Y", polarity: 1, maxValidAgeDays: 10, transforms: ["level", "diff_21d"], frequency: "daily" },
-  { id: "rate_expect_1y", block: "B", labelRu: "Рыночные ожидания ставки на год (RU01Y − КС)", polarity: -1, maxValidAgeDays: 10, transforms: ["level", "diff_21d"], frequency: "daily" },
-  { id: "ruonia_spread", block: "B", labelRu: "RUONIA относительно ключевой ставки", polarity: 1, maxValidAgeDays: 10, transforms: ["level", "diff_21d"], frequency: "daily" },
+  { id: "ofz_10y", block: "A", labelRu: "Доходность ОФЗ 10Y", polarity: -1, maxValidAgeDays: 15, transforms: ["diff_21d", "diff_63d"], frequency: "daily" },
+  { id: "ofz_slope_10y2y", block: "A", labelRu: "Наклон кривой ОФЗ 10Y−2Y", polarity: 1, maxValidAgeDays: 15, transforms: ["level", "diff_21d"], frequency: "daily" },
+  { id: "rate_expect_1y", block: "B", labelRu: "Рыночные ожидания ставки на год (RU01Y − КС)", polarity: -1, maxValidAgeDays: 15, transforms: ["level", "diff_21d"], frequency: "daily" },
+  { id: "ruonia_spread", block: "B", labelRu: "RUONIA относительно ключевой ставки", polarity: 1, maxValidAgeDays: 15, transforms: ["level", "diff_21d"], frequency: "daily" },
   { id: "infl_expect", block: "C", labelRu: "Инфляционные ожидания населения (винтаж)", polarity: -1, maxValidAgeDays: 45, transforms: ["level", "diff_63d"], frequency: "monthly" },
-  { id: "cny_rub_mom", block: "D", labelRu: "Импульс CNY/RUB", polarity: -1, maxValidAgeDays: 10, transforms: ["log_ret_21d", "log_ret_63d"], frequency: "daily" },
+  { id: "cny_rub_mom", block: "D", labelRu: "Импульс CNY/RUB", polarity: -1, maxValidAgeDays: 15, transforms: ["log_ret_21d", "log_ret_63d"], frequency: "daily" },
   { id: "fx_exporter_sales", block: "E", labelRu: "Продажи валюты экспортёрами (винтаж)", polarity: 1, maxValidAgeDays: 45, transforms: ["level", "diff_63d"], frequency: "monthly" },
   { id: "urals_rub", block: "E", labelRu: "Цена Urals в рублях (винтаж × USD/RUB ЦБ)", polarity: 1, maxValidAgeDays: 45, transforms: ["log_ret_21d", "log_ret_63d"], frequency: "monthly" },
   { id: "m2x_yoy", block: "F", labelRu: "Денежная масса M2X, годовой темп (винтаж)", polarity: 1, maxValidAgeDays: 50, transforms: ["level", "diff_63d"], frequency: "monthly" },
-  { id: "corp_gspread", block: "F", labelRu: "Кредитный спред корпоративных облигаций к ОФЗ", polarity: -1, maxValidAgeDays: 10, transforms: ["level", "diff_21d"], frequency: "daily" },
+  { id: "corp_gspread", block: "F", labelRu: "Кредитный спред корпоративных облигаций к ОФЗ", polarity: -1, maxValidAgeDays: 15, transforms: ["level", "diff_21d"], frequency: "daily" },
 ];
 
 export interface PurgedFold {

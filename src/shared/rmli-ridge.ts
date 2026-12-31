@@ -52,6 +52,53 @@ function colValueAt(col: RmliFeatureColumn, index: number): number | null {
   return v !== undefined && v !== null && Number.isFinite(v) ? v : null;
 }
 
+interface SelectedColsAndRows {
+  activeCols: RmliFeatureColumn[];
+  validRows: number[];
+}
+
+/**
+ * Отбор активных колонок с экспоненциально взвешенным покрытием (веса = у Ridge),
+ * сортировка по wCov, жадный сброс самой редкой колонки при validRows < 180.
+ */
+function selectActiveColumnsAndRows(
+  params: FitRidgeParams,
+  usable: readonly number[],
+  halfLife: number,
+): SelectedColsAndRows | null {
+  const weights = usable.map((s) => {
+    const age = Math.max(0, params.anchorIndex - params.horizonDays - s);
+    return Math.pow(2, -age / halfLife);
+  });
+  const weightTotal = weights.reduce((acc, w) => acc + w, 0);
+  const scored = params.featureCols
+    .map((col, order) => {
+      if (params.requiredFiniteAtIndex !== undefined && colValueAt(col, params.requiredFiniteAtIndex) === null) {
+        return null;
+      }
+      let finiteWeight = 0;
+      for (let i = 0; i < usable.length; i += 1) {
+        if (colValueAt(col, usable[i]!) !== null) finiteWeight += weights[i]!;
+      }
+      const wCov = weightTotal > 0 ? finiteWeight / weightTotal : 0;
+      return wCov >= RMLI_MIN_FEATURE_COVERAGE ? { col, wCov, order } : null;
+    })
+    .filter((entry): entry is { col: RmliFeatureColumn; wCov: number; order: number } => entry !== null)
+    .sort((a, b) => b.wCov - a.wCov || a.order - b.order);
+  let activeCols = scored.map((entry) => entry.col);
+  let validRows = intersectionRows(usable, activeCols);
+  while (validRows.length < RMLI_MIN_TRAIN_ROWS && activeCols.length > RMLI_MIN_ACTIVE_FEATURES) {
+    activeCols = activeCols.slice(0, -1);
+    validRows = intersectionRows(usable, activeCols);
+  }
+  if (activeCols.length < RMLI_MIN_ACTIVE_FEATURES || validRows.length < RMLI_MIN_TRAIN_ROWS) return null;
+  return { activeCols, validRows };
+}
+
+function intersectionRows(usable: readonly number[], activeCols: readonly RmliFeatureColumn[]): number[] {
+  return usable.filter((s) => activeCols.every((col) => colValueAt(col, s) !== null));
+}
+
 /** Time-Decayed Ridge: null — не хватает активных фич или train-строк. */
 export function fitTimeDecayedRidge(params: FitRidgeParams): RmliRidgeModel | null {
   const halfLife = params.halfLifeDays ?? RMLI_HALF_LIFE_DAYS;
@@ -62,18 +109,10 @@ export function fitTimeDecayedRidge(params: FitRidgeParams): RmliRidgeModel | nu
     return !isCensoredBreakDate(params.axisDates[s + params.horizonDays]);
   });
   if (usable.length === 0) return null;
-  const activeCols = params.featureCols.filter((col) => {
-    let finite = 0;
-    for (const s of usable) if (colValueAt(col, s) !== null) finite += 1;
-    if (finite / usable.length < RMLI_MIN_FEATURE_COVERAGE) return false;
-    if (params.requiredFiniteAtIndex !== undefined) {
-      return colValueAt(col, params.requiredFiniteAtIndex) !== null;
-    }
-    return true;
-  });
-  if (activeCols.length < RMLI_MIN_ACTIVE_FEATURES) return null;
-  const validRows = usable.filter((s) => activeCols.every((col) => colValueAt(col, s) !== null));
-  if (validRows.length < RMLI_MIN_TRAIN_ROWS) return null;
+  const selected = selectActiveColumnsAndRows(params, usable, halfLife);
+  if (selected === null) return null;
+  const activeCols = selected.activeCols;
+  const validRows = selected.validRows;
   let weightSum = 0;
   const weights = validRows.map((s) => {
     const age = Math.max(0, params.anchorIndex - params.horizonDays - s);
@@ -108,14 +147,10 @@ export function fitTimeDecayedRidge(params: FitRidgeParams): RmliRidgeModel | nu
   const betas = choleskySolve(a, [...b]);
   const intercept = meanY - betas.reduce((acc, beta, j) => acc + beta * meanX[j]!, 0);
   return {
-    intercept,
-    betas: [...betas],
-    meanX,
+    intercept, betas: [...betas], meanX,
     activeColIds: activeCols.map((col) => col.id),
-    factorIds: activeCols.map((col) => col.factorId),
-    labelRus: activeCols.map((col) => col.labelRu),
-    alpha: params.alpha,
-    trainRows: validRows.length,
+    factorIds: activeCols.map((col) => col.factorId), labelRus: activeCols.map((col) => col.labelRu),
+    alpha: params.alpha, trainRows: validRows.length,
   };
 }
 
