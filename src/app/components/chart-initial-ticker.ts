@@ -4,6 +4,7 @@
  * событие обновляет уже смонтированный ChartView.
  */
 
+import { ref } from "vue";
 import { CHART_TICKER_GROUPS, normalizeCustomTicker } from "./chart-tickers";
 import { activateTab } from "../../ui/tabs";
 
@@ -31,7 +32,11 @@ export function readStoredTicker(): string | null {
   try { return sessionStorage.getItem(CHART_TICKER_STORAGE_KEY); } catch { return null; }
 }
 
+/** Реактивный активный тикер «Графика» (Этап G4): обновляется writeStoredTicker. */
+export const activeChartTicker = ref(resolveInitialTicker(readStoredTicker(), isValidChartTicker));
+
 export function writeStoredTicker(ticker: string): void {
+  activeChartTicker.value = ticker;
   try { sessionStorage.setItem(CHART_TICKER_STORAGE_KEY, ticker); } catch { /* storage disabled */ }
 }
 

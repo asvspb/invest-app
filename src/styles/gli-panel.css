@@ -104,10 +104,44 @@
 .gli-audit-row { font-size: 0.78rem; color: var(--color-text-secondary); overflow-wrap: anywhere; }
 .gli-disclaimer { font-size: 0.75rem; color: var(--color-text-muted); }
 
+/* G4B: мост XAU/RUB, полоса барьеров в калькуляторе, бейдж GLI в «Сигналах». */
+.gli-bridge-spot, .gli-bridge-grid {
+  display: flex; flex-wrap: wrap; gap: 0.35rem 0.75rem;
+  font-size: 0.82rem; color: var(--color-text-secondary); margin-bottom: 0.4rem;
+}
+.gli-rub-bridge .gli-btn { margin-top: 0.4rem; }
+
+.metals-gli-hurdle {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem;
+  margin: 0.5rem 0; padding: 0.45rem 0.6rem; border-radius: 6px;
+  border: 1px solid var(--color-border); background: var(--color-surface-subtle);
+  font-size: 0.8rem; color: var(--color-text-secondary); min-width: 0;
+}
+.metals-gli-line { color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.metals-gli-open {
+  padding: 0.2rem 0.55rem; border-radius: 6px; cursor: pointer; font-size: 0.78rem;
+  border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-primary);
+}
+.metals-gli-open:hover { background: var(--color-surface-hover); }
+
+.tv-sig-gli {
+  display: flex; flex-direction: column; gap: 0.2rem; margin: 0.5rem 0; padding: 0.5rem 0.6rem;
+  border-radius: 6px; border: 1px solid var(--color-border); background: var(--color-surface-subtle);
+  font-size: 0.8rem; color: var(--color-text-secondary); min-width: 0;
+}
+.tv-sig-gli-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; color: var(--color-text-primary); }
+.tv-sig-gli-open {
+  padding: 0.15rem 0.5rem; border-radius: 6px; cursor: pointer; font-size: 0.75rem;
+  border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-primary);
+}
+.tv-sig-gli-open:hover { background: var(--color-surface-hover); }
+.tv-sig-gli-line { color: var(--color-text-secondary); overflow-wrap: anywhere; }
+
 @media (max-width: 390px) {
   .gli-panel { gap: 0.6rem; }
   .gli-subindex-grid { grid-template-columns: repeat(2, 1fr); }
   .gli-index-value { font-size: 1.5rem; }
   .gli-panel-actions { width: 100%; }
   .gli-panel-actions .gli-btn { flex: 1 1 auto; }
+  .gli-bridge-spot, .gli-bridge-grid { flex-direction: column; }
 }

@@ -16,7 +16,14 @@ import {
   logReturnToPct,
 } from "./rmli-view-model";
 import type { GliHorizonDays } from "./gli-types";
-import type { GliForecastPayload } from "./gli-model-types";
+import {
+  GLI_STATUS_LABELS_RU,
+  GLI_VOL_REGIME_LABELS_RU,
+  type GliForecastPayload,
+} from "./gli-model-types";
+import { GLI_HURDLE_CHANNEL_NAMES_RU } from "./gli-rub-bridge";
+
+export { GLI_STATUS_LABELS_RU, GLI_VOL_REGIME_LABELS_RU };
 
 export {
   bipolarPosition,
@@ -102,6 +109,13 @@ export const GLI_UI_TEXT = {
   oosTitle: "OOS-аудит post-2022",
   bookTitle: "Аудит в Книге прогнозов: GLI v1 vs Polymarket / WGC",
   groupLabel: "Режим раздела драгметаллов",
+  horizonGroupLabel: "Горизонт прогноза",
+  contoursTitle: "Индекс GLI и контуры",
+  sovereignTitle: "Суверенная премия золота",
+  horizonTitlePrefix: "Горизонт",
+  driversEmpty: "Драйверы недоступны",
+  channelYes: "покрывает",
+  channelNo: "нет",
   loading: "Загрузка…",
   snapshotOk: "Прогноз зафиксирован в Книге прогнозов",
   snapshotNoop: "На этой неделе прогноз уже зафиксирован",
@@ -114,6 +128,47 @@ export const GLI_UI_TEXT = {
   metalsGliSegment: "Мониторинг GLI (XAU/USD)",
 } as const;
 
+/** Заголовки таблицы контуров (SSOT, tone-аудит GL-T29). */
+export const GLI_CONTOUR_TABLE_HEADERS_RU: readonly string[] = ["Контур", "Статус", "Факторы", "DM t", "BSS", "Гейт"];
+
+/** Названия 6 субиндексов (SSOT). */
+export const GLI_SUBINDEX_TITLES_RU: Record<string, string> = {
+  dollar_pressure: "Доллар", real_yield_pressure: "Реальные ставки", liquidity_pulse: "Ликвидность",
+  risk_vol_regime: "Риск/вол.", physical_sovereign: "Физспрос", positioning_cot: "COT",
+};
+
+/** Тексты моста XAU/USD → XAU/RUB и полосы барьеров (Этап G4). */
+export const GLI_RUB_BRIDGE_TEXT = {
+  title: "Мост XAU/USD → XAU/RUB (производная от FX)",
+  spotLabel: "Спот XAU/RUB", spotXauLabel: "Паритет XAU/USD × USD/RUB", spotCbrLabel: "Ориентир ЦБ",
+  moveLabel: "Ожидаемый ход в рублях", projectedLabel: "Проекция ₽/г",
+  rangeLabel: "Интервал P10…P90, ₽/г", fxModeLabel: "Режим FX",
+  fxMode: {
+    short_horizon_neutral: "Короткий горизонт: FX без вклада", rmli_cny_rub_proxy: "RMLI CNY/RUB (прокси)",
+    rmli_cold_neutral: "RMLI холодный кэш: FX без вклада", rmli_abstain_neutral: "RMLI воздержался: FX без вклада",
+  } as Record<string, string>,
+  rmliButton: "Подтянуть FX из RMLI", rmliBusy: "Загрузка FX из RMLI…",
+  hurdleColChannel: "Канал", hurdleColBreakEven: "Безубыток", hurdleColMargin: "Запас", hurdleColStatus: "Статус",
+  hurdleStatus: {
+    covers: "Покрывает", below_hurdle: "Ниже порога", downside: "Ожидается снижение", missing: "Нет данных",
+  } as Record<string, string>,
+  noData: "—", error: "Мост XAU/RUB недоступен", openGli: "Открыть GLI",
+  disclaimer: "Рублёвая оценка — производная от XAU/USD и валютного курса; статистическая витрина без оценок активов.",
+  hurdleBarLoading: "Полоса барьеров GLI: загрузка…", hurdleBarFallback: "Полоса барьеров GLI недоступна",
+  hurdleBarCovers: "каналов покрывают ход", hurdleBarDownside: "ожидается снижение — каналы работают только на росте",
+  hurdleBarAbstain: "воздержание — барьеры не оценены",
+} as const;
+
+/** Тексты компактного бейджа GLI в панели «Сигналы» «Графика» (Этап G4). */
+export const GLI_CHART_BADGE_TEXT = {
+  title: "GLI (XAU/USD)", loading: "Загрузка GLI…", unavailable: "GLI недоступен",
+  open: "Открыть GLI", median20: "медиана 20 дн.",
+  mode: {
+    aligned: "Контуры согласованы", conflict: "Контуры разнонаправлены",
+    single: "Осторожный режим (1 контур)", abstain: "Все контуры в нейтральной зоне",
+  } as Record<string, string>,
+} as const;
+
 const GLI_ALIGNMENT_TEXTS_RU: ReadonlyArray<string> = [
   "Расхождение контуров: долгосрочный и краткосрочный горизонты направлены разнонаправленно",
   "Согласованный режим активных контуров",
@@ -121,13 +176,25 @@ const GLI_ALIGNMENT_TEXTS_RU: ReadonlyArray<string> = [
   "Все 3 контура в нейтральном режиме («Не знаю»)",
 ];
 
-/** Плоский массив строк витрины G3 для regex-аудита тона (GL-T21). */
-export const GLI_G3_UI_STRINGS_FOR_AUDIT: readonly string[] = [
-  ...Object.values(GLI_ABSTAIN_REASON_LABELS_RU),
-  ...Object.values(GLI_CHANNEL_LABELS_RU),
-  ...Object.values(GLI_UI_TEXT),
-  ...GLI_ALIGNMENT_TEXTS_RU,
-];
+/** Рекурсивный сбор строк из словаря/объекта для tone-аудита. */
+function collectStrings(value: unknown, out: string[]): void {
+  if (typeof value === "string") { out.push(value); return; }
+  if (value !== null && typeof value === "object") {
+    for (const v of Object.values(value as Record<string, unknown>)) collectStrings(v, out);
+  }
+}
+
+/** Плоский массив строк витрины G3/G4 для regex-аудита тона (GL-T21, GL-T29). */
+export const GLI_G3_UI_STRINGS_FOR_AUDIT: readonly string[] = (() => {
+  const out: string[] = [];
+  collectStrings([
+    GLI_ABSTAIN_REASON_LABELS_RU, GLI_CHANNEL_LABELS_RU, GLI_STATUS_LABELS_RU,
+    GLI_VOL_REGIME_LABELS_RU, GLI_SUBINDEX_TITLES_RU, GLI_CONTOUR_TABLE_HEADERS_RU,
+    GLI_UI_TEXT, GLI_ALIGNMENT_TEXTS_RU, GLI_RUB_BRIDGE_TEXT, GLI_CHART_BADGE_TEXT,
+    GLI_HURDLE_CHANNEL_NAMES_RU,
+  ], out);
+  return out;
+})();
 
 export interface GliSnapshotNote { kind: "ok" | "info" | "err"; text: string }
 

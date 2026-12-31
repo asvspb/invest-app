@@ -10,10 +10,18 @@ import {
   formatExcessPct,
   formatGliHorizonLabel,
   formatUsdPrice,
+  GLI_CHART_BADGE_TEXT,
   GLI_G3_UI_STRINGS_FOR_AUDIT,
+  GLI_RUB_BRIDGE_TEXT,
+  GLI_STATUS_LABELS_RU,
+  GLI_UI_TEXT,
+  GLI_VOL_REGIME_LABELS_RU,
 } from "../gli-view-model";
 import { GLI_TONE_BANNED_RE, type GliHorizonDays } from "../gli-types";
 import type { GliForecastPayload } from "../gli-model-types";
+import {
+  activeChartTicker, isValidChartTicker, resolveInitialTicker, writeStoredTicker,
+} from "../../app/components/chart-initial-ticker";
 
 function stubPayload(overrides: {
   horizons: Partial<Record<GliHorizonDays, { status: string; pointLog: number | null; probUp: number | null }>>;
@@ -142,5 +150,31 @@ describe("GL-T23: forecast draft", () => {
   it("null-цена/пустой горизонт → null", () => {
     expect(buildGliForecastDraft({ payload: stubPayload({ lastCloseUsd: null, horizons: {} }) })).toBeNull();
     expect(buildGliForecastDraft({ payload: stubPayload({ asOf: null, horizons: {} }) })).toBeNull();
+  });
+});
+
+// GL-T29 (фронт): аудит строк G4 и реактивный activeChartTicker.
+describe("GL-T29: G4 UI strings audit + activeChartTicker", () => {
+  it("audit-массив содержит словари G4 (статусы, режимы вол., мост RUB, бейдж, horizonGroupLabel)", () => {
+    const all = new Set(GLI_G3_UI_STRINGS_FOR_AUDIT);
+    for (const s of Object.values(GLI_STATUS_LABELS_RU)) expect(all.has(s)).toBe(true);
+    for (const s of Object.values(GLI_VOL_REGIME_LABELS_RU)) expect(all.has(s)).toBe(true);
+    for (const s of Object.values(GLI_RUB_BRIDGE_TEXT.fxMode)) expect(all.has(s)).toBe(true);
+    for (const s of Object.values(GLI_RUB_BRIDGE_TEXT.hurdleStatus)) expect(all.has(s)).toBe(true);
+    for (const s of Object.values(GLI_CHART_BADGE_TEXT.mode)) expect(all.has(s)).toBe(true);
+    expect(all.has(GLI_RUB_BRIDGE_TEXT.rmliButton)).toBe(true);
+    expect(all.has(GLI_CHART_BADGE_TEXT.open)).toBe(true);
+    expect(all.has(GLI_UI_TEXT.horizonGroupLabel)).toBe(true);
+    for (const s of GLI_G3_UI_STRINGS_FOR_AUDIT) expect(GLI_TONE_BANNED_RE.test(s)).toBe(false);
+  });
+
+  it("writeStoredTicker обновляет activeChartTicker; resolveInitialTicker остаётся чистой", () => {
+    expect(resolveInitialTicker("IMOEX", isValidChartTicker)).toBe("IMOEX");
+    expect(resolveInitialTicker(null, isValidChartTicker)).toBe("xauusd");
+    writeStoredTicker("xauusd");
+    expect(activeChartTicker.value).toBe("xauusd");
+    writeStoredTicker("IMOEX");
+    expect(activeChartTicker.value).toBe("IMOEX");
+    writeStoredTicker("xauusd");
   });
 });

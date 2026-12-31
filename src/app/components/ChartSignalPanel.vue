@@ -3,9 +3,13 @@ import { computed, ref, type AxisState, type InsightKind, type SignalReport } fr
 import { AXIS_LABELS, type AxisId } from "@shared/chart-indicator-guide-text";
 import { VOLATILITY_REGIME_LABELS } from "@shared/chart-signal-guide";
 import { useChartMacroContext } from "./useChartMacroContext";
+import { activeChartTicker } from "./chart-initial-ticker";
+import ChartGliBadge from "./ChartGliBadge.vue";
 
 const props = defineProps<{ report: SignalReport; flags: Record<string, boolean> }>();
 const emit = defineEmits<{ toggle: [toggleId: string]; close: [] }>();
+
+const isXauUsd = computed(() => activeChartTicker.value === "xauusd");
 
 const MACRO_TITLES: Record<string, string> = {
   calm: "Спокойно", elevated: "Повышенное напряжение", stress: "Высокое напряжение", na: "Нет данных",
@@ -71,6 +75,8 @@ function axisBadge(axis: AxisState): string {
       </div>
       <p v-if="macroGuideOpen" class="tv-sig-macro-guide">{{ macro.guideText }}</p>
     </div>
+
+    <ChartGliBadge v-if="isXauUsd" :open="true" />
 
     <div v-for="insight in report.insights" :key="insight.id" class="tv-sig-card" :class="`tv-sig-kind-${insight.kind}`">
       <div class="tv-sig-card-title">{{ KIND_TITLES[insight.kind] }}: {{ insight.title }}</div>

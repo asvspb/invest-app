@@ -4,6 +4,7 @@ import { formatDecimal, formatNumber, formatRate } from "@shared/format";
 import type { MetalsChannelId } from "@shared/metals-channels";
 import { useMetalsCalculator } from "./useMetalsCalculator";
 import CompareBars, { type CompareBarItem } from "./ui/CompareBars.vue";
+import MetalsGliHurdleBar from "./MetalsGliHurdleBar.vue";
 
 const {
   metal, amount, buyPrice, sellPrice, holdPeriod, hasDocs,
@@ -240,6 +241,7 @@ const dealRows = computed(() => {
               </tbody>
             </table>
           </div>
+          <MetalsGliHurdleBar v-if="metal === 'Au' && channels" :channels="channels" />
           <p v-if="channels" class="field-hint">Экономия — разница между лучшим и худшим каналом
             при продаже по базовой цене. Спреды и комиссии — допущения.</p>
         </div>

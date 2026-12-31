@@ -1,51 +1,42 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import {
-  GLI_ABSTAIN_REASON_LABELS_RU, describeGliContourAlignment, formatUsdPrice,
+  bipolarPosition, describeGliContourAlignment, formatUsdPrice,
+  GLI_ABSTAIN_REASON_LABELS_RU, GLI_CONTOUR_TABLE_HEADERS_RU, GLI_STATUS_LABELS_RU,
+  GLI_SUBINDEX_TITLES_RU, GLI_UI_TEXT,
 } from "../../shared/gli-view-model";
 import type { GliForecastPayload } from "../../shared/gli-model-types";
 import { GLI_CONTOUR_LABELS_RU, type GliContourId } from "../../shared/gli-types";
 
 const props = defineProps<{ payload: GliForecastPayload }>();
 
-const CONTOUR_ROWS: Array<{ id: GliContourId; title: string }> = [
-  { id: "market_short", title: `Краткосрочный · ${props.payload.contours.market_short.primaryHorizonDays}д` },
-  { id: "intermarket_mid", title: `Среднесрочный · ${props.payload.contours.intermarket_mid.primaryHorizonDays}д` },
-  { id: "macro_long", title: `Долгосрочный · ${props.payload.contours.macro_long.primaryHorizonDays}д` },
-];
+const CONTOUR_IDS: readonly GliContourId[] = ["market_short", "intermarket_mid", "macro_long"];
+const SUBINDEX_IDS = [
+  "dollar_pressure", "real_yield_pressure", "liquidity_pulse",
+  "risk_vol_regime", "physical_sovereign", "positioning_cot",
+] as const;
 
-const SUBINDEX_ROWS: Array<{ id: keyof GliForecastPayload["descriptiveState"]["subindices"]; title: string }> = [
-  { id: "dollar_pressure", title: "Доллар" },
-  { id: "real_yield_pressure", title: "Реальные ставки" },
-  { id: "liquidity_pulse", title: "Ликвидность" },
-  { id: "risk_vol_regime", title: "Риск/вол." },
-  { id: "physical_sovereign", title: "Физспрос" },
-  { id: "positioning_cot", title: "COT" },
-];
-
+// P2-2 (ревью G3/G4): горизонт контура в заголовке строки, SSOT подписей.
+const contourRows = computed(() => CONTOUR_IDS.map((id) => ({
+  id,
+  title: `${GLI_CONTOUR_LABELS_RU[id]} · ${props.payload.contours[id].primaryHorizonDays}д`,
+})));
+const subindices = computed(() => SUBINDEX_IDS.map((id) => ({
+  id, title: GLI_SUBINDEX_TITLES_RU[id] ?? id, value: props.payload.descriptiveState.subindices[id],
+})));
 const ensemble = computed(() => props.payload.ensemble);
-// P1-4 (ревью G3): биполярная шкала [-100..+100] с нулевой риской и маркером.
-const gliPositionPct = computed(() =>
-  ensemble.value.gliScore === null ? null : ((ensemble.value.gliScore + 100) * 50) / 100);
-// P1-3 (ревью G3): детектор согласованности — SSOT из gli-view-model.
+const gliPositionPct = computed(() => bipolarPosition(ensemble.value.gliScore));
 const alignment = computed(() => describeGliContourAlignment(props.payload.contours));
 const alignmentClass = computed(() => `gli-align-${alignment.value.kind}`);
-const alignmentText = computed(() => alignment.value.textRu);
-const subindices = computed(() =>
-  SUBINDEX_ROWS.map((r) => ({ ...r, value: props.payload.descriptiveState.subindices[r.id] })));
 const sovereign = computed(() => props.payload.descriptiveState.sovereignPremium);
-
-const STATUS_RU: Record<string, string> = {
-  above_baseline: "Выше базы", below_baseline: "Ниже базы", neutral_abstain: "Нейтрально",
-};
 const statusRu = (c: { status: string; abstainReasons: string[] }): string =>
   c.abstainReasons.map((r) => GLI_ABSTAIN_REASON_LABELS_RU[r] ?? r).join(", ")
-  || (STATUS_RU[c.status] ?? c.status);
+  || (GLI_STATUS_LABELS_RU[c.status as keyof typeof GLI_STATUS_LABELS_RU] ?? c.status);
 </script>
 
 <template>
   <section class="gli-card gli-contours">
-    <h4 class="gli-card-title">Индекс GLI и контуры</h4>
+    <h4 class="gli-card-title">{{ GLI_UI_TEXT.contoursTitle }}</h4>
 
     <div class="gli-index-row">
       <div class="gli-index-value" :class="{ 'gli-index-negative': (ensemble.gliScore ?? 0) < 0, 'gli-index-positive': (ensemble.gliScore ?? 0) > 0 }">
@@ -61,15 +52,15 @@ const statusRu = (c: { status: string; abstainReasons: string[] }): string =>
       <div class="gli-bipolar-marker" :style="{ left: gliPositionPct + '%' }" />
     </div>
     <div class="gli-bipolar-labels"><span>−100</span><span>0</span><span>+100</span></div>
-    <div class="gli-alignment" :class="alignmentClass">{{ alignmentText }}</div>
+    <div class="gli-alignment" :class="alignmentClass">{{ alignment.textRu }}</div>
     <div class="gli-table-wrap">
       <table class="gli-table">
         <thead>
-          <tr><th>Контур</th><th>Статус</th><th>Факторы</th><th>DM t</th><th>BSS</th><th>Гейт</th></tr>
+          <tr><th v-for="h in GLI_CONTOUR_TABLE_HEADERS_RU" :key="h">{{ h }}</th></tr>
         </thead>
         <tbody>
-          <tr v-for="row in CONTOUR_ROWS" :key="row.id">
-            <td>{{ GLI_CONTOUR_LABELS_RU[row.id] }}</td>
+          <tr v-for="row in contourRows" :key="row.id">
+            <td>{{ row.title }}</td>
             <td>{{ statusRu(payload.contours[row.id]) }}</td>
             <td>{{ payload.contours[row.id].admittedExogenousIds.join(", ") || "—" }}</td>
             <td>{{ payload.contours[row.id].oosPost2022.dmTStatVsAr.toFixed(2) }}</td>
@@ -86,7 +77,7 @@ const statusRu = (c: { status: string; abstainReasons: string[] }): string =>
       </div>
     </div>
     <div class="gli-sovereign">
-      <span class="gli-sovereign-title">Суверенная премия золота</span>
+      <span class="gli-sovereign-title">{{ GLI_UI_TEXT.sovereignTitle }}</span>
       <span class="gli-sovereign-value">z = {{ sovereign.zScore === null ? "—" : sovereign.zScore.toFixed(2) }}</span>
       <span class="gli-sovereign-streak">серия {{ sovereign.ewmaStreakBars }} бар. · прогрев {{ sovereign.warmupComplete ? "завершён" : "идёт" }}</span>
     </div>

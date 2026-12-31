@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import {
-  GLI_ABSTAIN_REASON_LABELS_RU, GLI_CHANNEL_LABELS_RU,
+  GLI_ABSTAIN_REASON_LABELS_RU, GLI_CHANNEL_LABELS_RU, GLI_STATUS_LABELS_RU,
+  GLI_UI_TEXT, GLI_VOL_REGIME_LABELS_RU,
   computeRangeBarGeometry, formatExcessPct, formatPctValue, formatProbPct,
+  type GliBookAuditPayload,
 } from "../../shared/gli-view-model";
 import type { GliHorizonForecast } from "../../shared/gli-model-types";
-import { GLI_UI_TEXT, type GliBookAuditPayload } from "../../shared/gli-view-model";
 import { DIRECTION_LABELS, sourceLabel } from "./forecast-labels";
 
 const props = defineProps<{ horizon: GliHorizonForecast; bookAudit: GliBookAuditPayload | null }>();
@@ -13,12 +14,12 @@ const props = defineProps<{ horizon: GliHorizonForecast; bookAudit: GliBookAudit
 const REASON_LIMIT = 3;
 // P2 (ревью G3): геометрия полосы — переиспользование rmli-view-model.
 const rangeBar = computed(() => computeRangeBarGeometry(
-  props.horizon.p10Log, props.horizon.pointLog, props.horizon.p90Log));// P1-5 (ревью G3): русские подписи причин abstain вместо сырых кодов.
+  props.horizon.p10Log, props.horizon.pointLog, props.horizon.p90Log));
+// P1-5 (ревью G3): русские подписи причин abstain вместо сырых кодов.
 const statusRu = computed(() => {
   const hz = props.horizon;
   if (hz.abstainReasons.length === 0) {
-    return hz.status === "above_baseline" ? "Выше базы"
-      : hz.status === "below_baseline" ? "Ниже базы" : "Нейтрально";
+    return GLI_STATUS_LABELS_RU[hz.status] ?? hz.status;
   }
   return hz.abstainReasons
     .slice(0, REASON_LIMIT)
@@ -27,8 +28,8 @@ const statusRu = computed(() => {
 });
 const vol = computed(() => props.horizon.volatility);
 const volLabel = computed(() => vol.value.modelUsed === "har_rv_x" ? "HAR-RV-X" : "HAR-RV");
-const volRegimeRu = computed(() => vol.value.regime === "compression"
-  ? "Сжатие" : vol.value.regime === "expansion" ? "Расширение" : "Нормальный");
+const volRegimeRu = computed(() => GLI_VOL_REGIME_LABELS_RU[vol.value.regime]
+  ?? vol.value.regimeLabelRu ?? vol.value.regime);
 const channels = computed(() => Object.entries(props.horizon.channelCovers)
   .map(([id, covers]) => ({ id, title: GLI_CHANNEL_LABELS_RU[id] ?? id, covers })));
 const drivers = computed(() => props.horizon.topDrivers);
@@ -41,7 +42,7 @@ const fmtSigned = (v: number | null): string => v === null ? "—" : formatExces
 
 <template>
   <section class="gli-card gli-horizon">
-    <h4 class="gli-card-title">Горизонт {{ horizon.horizonDays }} дн. · {{ statusRu }}</h4>
+    <h4 class="gli-card-title">{{ GLI_UI_TEXT.horizonTitlePrefix }} {{ horizon.horizonDays }} дн. · {{ statusRu }}</h4>
     <div class="gli-point-row">
       <span class="gli-point-value">{{ fmtSigned(horizon.pointLog) }}</span>
       <span class="gli-prob">P(>0): {{ formatProbPct(horizon.probUp) }}</span>
@@ -58,23 +59,23 @@ const fmtSigned = (v: number | null): string => v === null ? "—" : formatExces
     </div>
     <div class="gli-channel-row">
       <span v-for="c in channels" :key="c.id" class="gli-channel-chip" :class="{ 'gli-channel-covers': c.covers }">
-        {{ c.title }}: {{ c.covers ? "покрывает" : "нет" }}
+        {{ c.title }}: {{ c.covers ? GLI_UI_TEXT.channelYes : GLI_UI_TEXT.channelNo }}
       </span>
     </div>
     <div class="gli-drivers">
       <span v-for="d in drivers" :key="d.factorId" class="gli-driver-chip">
         {{ d.factorId }}: {{ d.shapleyLog >= 0 ? "+" : "" }}{{ d.shapleyLog.toFixed(4) }}
       </span>
-      <span v-if="drivers.length === 0" class="gli-driver-chip">Драйверы недоступны</span>
+      <span v-if="drivers.length === 0" class="gli-driver-chip">{{ GLI_UI_TEXT.driversEmpty }}</span>
     </div>
     <div class="gli-invalidation">{{ horizon.invalidationRu }}</div>
     <div class="gli-oos-row">
-      OOS post-2022: DM t {{ oos.dmTStatVsAr.toFixed(2) }} · RMSE-доля {{ oos.oosRmseRatio.toFixed(3) }} ·
+      {{ GLI_UI_TEXT.oosTitle }}: DM t {{ oos.dmTStatVsAr.toFixed(2) }} · RMSE-доля {{ oos.oosRmseRatio.toFixed(3) }} ·
       BSS {{ formatPctValue(oos.brierSkillScore) }} · Net Ann {{ formatPctValue(oos.netReturnAnn) }} ·
       Покрытие 80% {{ formatProbPct(oos.conformalCoverage80) }}
     </div>
     <div class="gli-audit">
-      <span class="gli-audit-title">Аудит в Книге прогнозов: GLI v1 vs Polymarket / WGC</span>
+      <span class="gli-audit-title">{{ GLI_UI_TEXT.bookTitle }}</span>
       <div v-for="s in auditSummary" :key="s.source" class="gli-audit-row">
         {{ sourceLabel(s.source) }}: всего {{ s.totalCount }} · оценено {{ s.evaluatedCount }} ·
         MAE {{ s.mae === null ? "—" : s.mae.toFixed(2) }} · Brier {{ s.avgBrier === null ? "—" : s.avgBrier.toFixed(3) }}
