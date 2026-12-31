@@ -30,17 +30,32 @@ function isVisibleAt(obs: VintageObservation, cutoffIso: string, mode: VintageCu
   return hasTime ? obs.availableAt <= cutoffIso : availDay <= cutoffIso.slice(0, 10);
 }
 
+function isNonDecreasingDates(axisDates: readonly string[]): boolean {
+  for (let i = 1; i < axisDates.length; i += 1) {
+    if (axisDates[i - 1]! > axisDates[i]!) return false;
+  }
+  return true;
+}
+
 /**
- * Требование №1 ТЗ: для каждой торговой даты оси выбрать последнюю опубликованную
- * ревизию (максимальный obsDate, при равенстве — максимальный revisionSeq),
- * видимую на момент отсечки; протухший по возрасту факт → null (без заполнения).
+ * Приоритет best-наблюдения: максимум (obsDate, revisionSeq); при полном
+ * равенстве — последняя по порядку вставки запись (как в эталонном скане).
  */
-export function projectVintageAsOf(
+const bestVintageWins = (
+  candidate: VintageObservation, candidateIdx: number,
+  best: VintageObservation | null, bestIdx: number,
+): boolean =>
+  best === null || candidate.obsDate > best.obsDate
+  || (candidate.obsDate === best.obsDate && candidate.revisionSeq > best.revisionSeq)
+  || (candidate.obsDate === best.obsDate && candidate.revisionSeq === best.revisionSeq && candidateIdx > bestIdx);
+
+/** Эталонный полный скан (fallback для немонотонной оси): O(|axis|·|obs|). */
+export function projectVintageScan(
   observations: readonly VintageObservation[],
   axisDates: readonly string[],
   maxValidAgeDays: number,
   cutoffMode: VintageCutoffMode,
-  ageBasis: VintageAgeBasis = "availableAt",
+  ageBasis: VintageAgeBasis,
 ): Array<number | null> {
   const sorted = [...observations].sort(
     (a, b) => a.obsDate.localeCompare(b.obsDate) || a.revisionSeq - b.revisionSeq,
@@ -57,6 +72,62 @@ export function projectVintageAsOf(
     const basisDate = ageBasis === "availableAt" ? chosen.availableAt.slice(0, 10) : chosen.obsDate;
     if (diffCalendarDays(tradeDate, basisDate) > maxValidAgeDays) return null;
     return chosen.value;
+  });
+}
+
+/** Дата, начиная с которой наблюдение видно (предикат видимости монотонен по tradeDate). */
+function vintageVisibilityKey(obs: VintageObservation, cutoffMode: VintageCutoffMode): string {
+  if (cutoffMode === "strictly_prior_day") return obs.availableAt.slice(0, 10);
+  if (obs.availableAt.includes("T")) {
+    const datePart = obs.availableAt.slice(0, 10);
+    return obs.availableAt.slice(10) <= CLOSE_CUTOFF_TIME ? datePart : addDaysIsoLocal(datePart);
+  }
+  return obs.availableAt.slice(0, 10);
+}
+
+function addDaysIsoLocal(dateIso: string): string {
+  return new Date(Date.parse(`${dateIso}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * Требование №1 ТЗ: для каждой торговой даты оси выбрать последнюю опубликованную
+ * ревизию (максимальный obsDate, при равенстве — максимальный revisionSeq),
+ * видимую на момент отсечки; протухший по возрасту факт → null (без заполнения).
+ * Монотонная ось идёт по двухкурсорному пути O(N + M) (P2-G1-1), немонотонная —
+ * по эталонному полному скану; выходы совпадают поэлементно (GL-T12).
+ */
+export function projectVintageAsOf(
+  observations: readonly VintageObservation[],
+  axisDates: readonly string[],
+  maxValidAgeDays: number,
+  cutoffMode: VintageCutoffMode,
+  ageBasis: VintageAgeBasis = "availableAt",
+): Array<number | null> {
+  if (!isNonDecreasingDates(axisDates)) {
+    return projectVintageScan(observations, axisDates, maxValidAgeDays, cutoffMode, ageBasis);
+  }
+  const valid = observations
+    .map((obs, idx) => ({ obs, idx }))
+    .filter(({ obs }) => obs.value !== null && Number.isFinite(obs.value));
+  const sortedByVis = [...valid].sort((a, b) =>
+    vintageVisibilityKey(a.obs, cutoffMode).localeCompare(vintageVisibilityKey(b.obs, cutoffMode)));
+  let cursor = 0;
+  let best: VintageObservation | null = null;
+  let bestIdx = -1;
+  return axisDates.map((tradeDate) => {
+    while (cursor < sortedByVis.length) {
+      const { obs, idx } = sortedByVis[cursor]!;
+      if (!isVisibleAt(obs, tradeDate + (cutoffMode === "strictly_prior_day" ? "T00:00:00+03:00" : CLOSE_CUTOFF_TIME), cutoffMode)) break;
+      if (bestVintageWins(obs, idx, best, bestIdx)) {
+        best = obs;
+        bestIdx = idx;
+      }
+      cursor += 1;
+    }
+    if (best === null) return null;
+    const basisDate = ageBasis === "availableAt" ? best.availableAt.slice(0, 10) : best.obsDate;
+    if (diffCalendarDays(tradeDate, basisDate) > maxValidAgeDays) return null;
+    return best.value;
   });
 }
 

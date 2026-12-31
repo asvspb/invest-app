@@ -181,6 +181,7 @@ export function computeNetFedLiquidity(
  * Нелинейный индекс позиционирования COT (GL-T4): стохастический перцентиль
  * нетто-позиций Money Managers на каузальном 3-летнем окне (756 торг. дней,
  * minObs 120); вырожденное плато даёт 50 без NaN; шарниры > 85 и < 15.
+ * Ядро — computeCotCrowdingFromNetPctOi (переиспользуется в gli-dataset).
  */
 export function computeCotCrowding(params: {
   mmLong: ReadonlyArray<number | null>;
@@ -192,6 +193,15 @@ export function computeCotCrowding(params: {
     if (!isVal(l) || !isVal(s) || !isVal(oi) || oi <= 0) return null;
     return (l - s) / oi;
   });
+  return computeCotCrowdingFromNetPctOi(netPctOi);
+}
+
+/** Ядро COT по готовому ряду netPctOi (P2-G1-3: дедупликация с gli-dataset). */
+export function computeCotCrowdingFromNetPctOi(netPctOi: ReadonlyArray<number | null>): {
+  cotIndex: Array<number | null>;
+  crowdedLong: Array<number | null>;
+  washedShort: Array<number | null>;
+} {
   const cotIndex = netPctOi.map((x, t) => {
     if (!isVal(x)) return null;
     let minW = Infinity, maxW = -Infinity, n = 0;
@@ -209,6 +219,17 @@ export function computeCotCrowding(params: {
     crowdedLong: cotIndex.map((v) => (isVal(v) ? Math.max(0, v - COT_CROWDED_LEVEL) / (100 - COT_CROWDED_LEVEL) : null)),
     washedShort: cotIndex.map((v) => (isVal(v) ? Math.max(0, COT_WASHED_LEVEL - v) / COT_WASHED_LEVEL : null)),
   };
+}
+
+/** Число подряд идущих конечных значений, заканчивающихся в t (0 на null). */
+export function computeNonNullStreak(values: ReadonlyArray<number | null>): number[] {
+  const out = new Array<number>(values.length).fill(0);
+  let streak = 0;
+  for (let t = 0; t < values.length; t += 1) {
+    streak = isVal(values[t]) ? streak + 1 : 0;
+    out[t] = streak;
+  }
+  return out;
 }
 
 /** HAR-прогноз годовой волатильности: взвешенная комбинация v1/v5/v20. */

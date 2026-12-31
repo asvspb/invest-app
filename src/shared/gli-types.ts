@@ -47,14 +47,30 @@ export interface GliZone {
 /**
  * 5 строго нейтральных зон вместо запрещённых торговых императивов
  * (regex-замок GL-T7): зона описывает вклад факторов, а не рекомендацию.
+ * Границы непрерывны на [-100, +100] — дробные значения не проваливаются.
  */
 export const GLI_ZONES: readonly GliZone[] = [
   { id: "strong_support", lowerInclusive: 60, upperInclusive: 100, labelRu: "Сильная поддержка факторов" },
-  { id: "moderate_support", lowerInclusive: 21, upperInclusive: 59, labelRu: "Умеренная поддержка факторов" },
+  { id: "moderate_support", lowerInclusive: 20, upperInclusive: 60, labelRu: "Умеренная поддержка факторов" },
   { id: "neutral_abstain", lowerInclusive: -20, upperInclusive: 20, labelRu: "Нейтральная зона / нет статистического преимущества" },
-  { id: "moderate_pressure", lowerInclusive: -59, upperInclusive: -21, labelRu: "Умеренное давление факторов" },
+  { id: "moderate_pressure", lowerInclusive: -60, upperInclusive: -20, labelRu: "Умеренное давление факторов" },
   { id: "strong_pressure", lowerInclusive: -100, upperInclusive: -60, labelRu: "Сильное давление факторов" },
 ];
+
+const GLI_ZONE_BY_ID = new Map(GLI_ZONES.map((z) => [z.id, z]));
+
+/** Непрерывный резолвер зоны: abstained/null/не-конечное → neutral_abstain. */
+export function resolveGliZone(gliScore: number | null, abstained = false): GliZone {
+  if (abstained || gliScore === null || !Number.isFinite(gliScore)) {
+    return GLI_ZONE_BY_ID.get("neutral_abstain")!;
+  }
+  const id: GliZoneId = gliScore >= 60 ? "strong_support"
+    : gliScore > 20 ? "moderate_support"
+    : gliScore <= -60 ? "strong_pressure"
+    : gliScore < -20 ? "moderate_pressure"
+    : "neutral_abstain";
+  return GLI_ZONE_BY_ID.get(id)!;
+}
 
 export const GLI_DISCLAIMER_RU =
   "Факторное ядро золота GLI — статистическая витрина связей рядов. Показатели " +
