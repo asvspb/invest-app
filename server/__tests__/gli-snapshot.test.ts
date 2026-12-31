@@ -172,7 +172,7 @@ describe("GL-T25: book comparison + stale guard", () => {
     expect(audit.polymarketGold).toHaveLength(1);
     expect(audit.polymarketGold[0]!.author).toContain("gold");
     expect(audit.gliRecent).toHaveLength(1);
-    const sources = audit.summaries.map((s) => s.source);
+    const sources = (audit.summaries as Array<{ source: string }>).map((s) => s.source);
     expect(sources).toContain("gli_v1");
     expect(sources).toContain("polymarket");
     expect(sources).toContain("wgc");

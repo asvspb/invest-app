@@ -4,7 +4,7 @@ import BankCalculator from "./components/BankCalculator.vue";
 import BondsWorkspace from "./components/BondsWorkspace.vue";
 import RetailCalculator from "./components/RetailCalculator.vue";
 import CurrencyCalculator from "./components/CurrencyCalculator.vue";
-import MetalsCalculator from "./components/MetalsCalculator.vue";
+import MetalsWorkspace from "./components/MetalsWorkspace.vue";
 import RealestateCalculator from "./components/RealestateCalculator.vue";
 import AdvisorCalculator from "./components/AdvisorCalculator.vue";
 import MarketWorkspace from "./components/MarketWorkspace.vue";
@@ -44,7 +44,7 @@ export function mountCurrencyCalculator(): void {
 export function mountMetalsCalculator(): void {
   const el = document.getElementById("metals-root");
   if (!el) throw new Error("[vue] missing #metals-root");
-  createApp(MetalsCalculator).mount(el);
+  createApp(MetalsWorkspace).mount(el);
 }
 
 /** Real-estate calculator is fully Vue-owned inside its tab panel. */

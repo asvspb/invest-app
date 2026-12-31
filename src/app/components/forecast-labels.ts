@@ -26,6 +26,7 @@ export const FORECAST_LABELS: Record<string, string> = {
   rmli_xau_rub: "RMLI: Золото (XAU/RUB / ФДМ)",
   rmli_corp_credit: "RMLI: Корпоративный долг к ОФЗ",
   rmli_export_domestic: "RMLI: Экспортёры vs Внутренний спрос",
+  xauusd: "Золото XAU/USD, $",
 };
 
 export const FORECAST_GROUPS: Array<{ title: string; ids: string[] }> = [
@@ -56,6 +57,8 @@ export function forecastLabel(metric: string): string {
 /** Этап M5.2: человекочитаемые подписи источников прогнозов. */
 export const SOURCE_LABELS: Record<string, string> = {
   market_implied: "Рынок ОФЗ (implied)",
+  gli_v1: "GLI v1 (ансамбль золота)",
+  wgc: "World Gold Council",
   rmli_v1: "RMLI v1 (макро-модель)",
   cbr_survey: "Опрос ЦБ",
   polymarket: "Polymarket",

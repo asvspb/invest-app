@@ -113,6 +113,24 @@ export const GLI_G3_UI_STRINGS_FOR_AUDIT: readonly string[] = [
   ...Object.values(GLI_UI_TEXT),
 ];
 
+export interface GliSnapshotResult {
+  asOf: string | null;
+  horizonDays: number;
+  observationsUpserted: number;
+  created: boolean;
+  targetDate: string | null;
+  reason?: string;
+}
+
+export interface GliBookAuditPayload {
+  asOf: string;
+  summaries: Array<{ source: string; totalCount: number; evaluatedCount: number; mae: number | null;
+    meanBias: number | null; directionHitPct: number | null; directionSample: number;
+    avgBrier: number | null; brierSample: number }>;
+  polymarketGold: Array<{ author: string; targetDate: string; probability: number | null; notes: string | null }>;
+  gliRecent: Array<{ author: string; targetDate: string; predictedValue: number; direction: string | null; probability: number | null }>;
+}
+
 export interface GliDraftForecast {
   metric: "xauusd";
   source: "gli_v1";

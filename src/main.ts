@@ -28,6 +28,7 @@ import "./styles/ui-polish.css";
 import "./styles/market-breadth.css";
 import "./styles/market-valuation.css";
 import "./styles/rmli-panel.css";
+import "./styles/gli-panel.css";
 
 import {
   mountAdvisorCalculator,

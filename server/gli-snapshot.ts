@@ -13,7 +13,11 @@ import {
   summarizeScoresBySource,
   type SourceScoreSummary,
 } from "../src/shared/forecast-calibration";
-import { buildGliForecastDraft, type GliDraftForecast } from "../src/shared/gli-view-model";
+import {
+  buildGliForecastDraft,
+  type GliBookAuditPayload,
+  type GliSnapshotResult,
+} from "../src/shared/gli-view-model";
 import { buildGliForecastPayload } from "./gli-forecast";
 import { readGoldAxis } from "./gli-dataset";
 import { nearestObservation, scoreForecast } from "./score";
@@ -22,15 +26,6 @@ import type { Forecast, ForecastScore, Observation } from "../src/shared/types";
 const STALE_GOLD_AXIS_DAYS = 7;
 const OBS_TAIL_BARS = 120;
 const AUDIT_LIMIT = 5;
-
-export interface GliSnapshotResult {
-  asOf: string | null;
-  horizonDays: number;
-  observationsUpserted: number;
-  created: boolean;
-  targetDate: string | null;
-  reason?: string;
-}
 
 /** Подкачка хвоста xauusd в observations (source="gli_local"), одна транзакция. */
 export function captureGliObservations(db: Database.Database, tailBars = OBS_TAIL_BARS): number {
@@ -112,13 +107,6 @@ export function captureGliForecastSnapshot(
   return { asOf, horizonDays, observationsUpserted, created: true, targetDate: draft.targetDate };
 }
 
-export interface GliBookAuditPayload {
-  asOf: string;
-  summaries: SourceScoreSummary[];
-  polymarketGold: Array<{ author: string; targetDate: string; probability: number | null; notes: string | null }>;
-  gliRecent: Array<{ author: string; targetDate: string; predictedValue: number; direction: string | null; probability: number | null }>;
-}
-
 const isPolymarketGold = (r: ForecastRow): boolean =>
   r.source === "polymarket"
   && (r.author !== null && /gold/i.test(r.author) || (r.notes !== null && /gold/i.test(r.notes)));
@@ -138,7 +126,7 @@ export function buildGliBookComparison(db: Database.Database): GliBookAuditPaylo
     const score: ForecastScore = scoreForecast(forecast, actual?.value ?? null, baseline?.value ?? null);
     return { forecast, score };
   });
-  const summaries = summarizeScoresBySource(scored).filter((s) =>
+  const summaries: SourceScoreSummary[] = summarizeScoresBySource(scored).filter((s) =>
     ["gli_v1", "polymarket", "wgc"].includes(s.source));
   return {
     asOf: new Date().toISOString(),
