@@ -20,6 +20,12 @@ export const FORECAST_LABELS: Record<string, string> = {
   usd_share_reserves: "Доля USD в резервах, %",
   us_debt: "Госдолг США, $ млрд",
   event: "Событие, вероятность",
+  rmli_imoex_tr: "RMLI: Акции (MCFTR / ФДМ)",
+  rmli_ofz_tr: "RMLI: Гособлигации (RGBITR / ФДМ)",
+  rmli_cny_rub: "RMLI: Юань (CNY/RUB / ФДМ)",
+  rmli_xau_rub: "RMLI: Золото (XAU/RUB / ФДМ)",
+  rmli_corp_credit: "RMLI: Корпоративный долг к ОФЗ",
+  rmli_export_domestic: "RMLI: Экспортёры vs Внутренний спрос",
 };
 
 export const FORECAST_GROUPS: Array<{ title: string; ids: string[] }> = [
@@ -31,6 +37,10 @@ export const FORECAST_GROUPS: Array<{ title: string; ids: string[] }> = [
   },
   { title: "Внешнее", ids: ["usd_share_reserves", "us_debt"] },
   { title: "События", ids: ["event"] },
+  {
+    title: "RMLI (избыточная доходность)",
+    ids: ["rmli_imoex_tr", "rmli_ofz_tr", "rmli_cny_rub", "rmli_xau_rub", "rmli_corp_credit", "rmli_export_domestic"],
+  },
 ];
 
 export const DIRECTION_LABELS: Record<string, string> = {
@@ -46,6 +56,7 @@ export function forecastLabel(metric: string): string {
 /** Этап M5.2: человекочитаемые подписи источников прогнозов. */
 export const SOURCE_LABELS: Record<string, string> = {
   market_implied: "Рынок ОФЗ (implied)",
+  rmli_v1: "RMLI v1 (макро-модель)",
   cbr_survey: "Опрос ЦБ",
   polymarket: "Polymarket",
   metaculus: "Metaculus",

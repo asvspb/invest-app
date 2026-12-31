@@ -1,0 +1,99 @@
+/* Панель «Прогноз RMLI» (Этап R3B) — только токены темы, dark и light. */
+
+.rmli-panel { display: flex; flex-direction: column; gap: 0.9rem; }
+
+.rmli-toolbar { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; justify-content: space-between; }
+.rmli-toolbar__meta { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.rmli-toolbar__asof { font-size: 12.5px; color: var(--color-text-secondary); }
+
+.rmli-btn {
+  border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+  background: transparent; color: var(--color-text-secondary);
+  font-size: 12.5px; padding: 6px 12px; cursor: pointer;
+}
+.rmli-btn:hover:not(:disabled) { color: var(--color-text-primary); border-color: var(--color-border-hover); }
+.rmli-btn:disabled { opacity: 0.55; cursor: default; }
+.rmli-btn--primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }
+.rmli-btn--primary:hover:not(:disabled) { background: var(--color-primary-hover); color: var(--color-on-primary); }
+
+.rmli-note { font-size: 12.5px; margin: 0; color: var(--color-text-secondary); }
+.rmli-note--ok { color: var(--color-success); }
+.rmli-note--info { color: var(--color-text-muted); }
+.rmli-note--err { color: var(--color-danger); }
+
+.rmli-banner {
+  margin: 0; padding: 8px 12px; border-radius: var(--radius-sm); font-size: 12.5px; line-height: 1.5;
+  color: var(--color-warning); background: var(--color-warning-light); border: 1px solid var(--color-warning-border);
+}
+
+.rmli-title { font-size: 14px; font-weight: 600; margin: 0 0 0.5rem; color: var(--color-text-primary); }
+.rmli-title--sub { font-size: 12.5px; font-weight: 600; margin-top: 0.9rem; color: var(--color-text-secondary); }
+
+/* Уровень 1: RMLI_t */
+.rmli-level1 { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 0.9rem; background: var(--color-surface); }
+.rmli-score { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.4rem; }
+.rmli-score__value { font-size: 22px; font-weight: 700; min-width: 4.5ch; color: var(--color-text-primary); }
+.rmli-scale { position: relative; flex: 1 1 160px; height: 8px; border-radius: 4px;
+  background: linear-gradient(90deg, var(--color-danger-light), var(--color-surface-subtle), var(--color-success-light));
+  border: 1px solid var(--color-border); }
+.rmli-scale__zero { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--color-text-muted); }
+.rmli-scale__marker { position: absolute; top: -4px; width: 3px; height: 16px; margin-left: -1.5px;
+  border-radius: 2px; background: var(--color-primary); }
+.rmli-scale__caption { font-size: 11px; color: var(--color-text-muted); white-space: nowrap; }
+.rmli-coverage { display: block; font-size: 12px; color: var(--color-text-muted); margin-bottom: 0.6rem; }
+
+.rmli-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.5rem; }
+.rmli-tile { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;
+  border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle); padding: 6px 9px; min-width: 0; }
+.rmli-tile__label { font-size: 11.5px; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rmli-tile__z { font-size: 12px; font-weight: 600; color: var(--color-text-primary); }
+
+/* Уровень 2: карточки рынков */
+.rmli-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0.75rem; }
+.rmli-card { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0;
+  border: 1px solid var(--color-border); border-radius: var(--radius-md);
+  background: var(--color-surface); padding: 0.85rem; }
+.rmli-card--diagnostic { border-style: dashed; }
+.rmli-card__head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.rmli-card__title { font-size: 13.5px; font-weight: 600; margin: 0; color: var(--color-text-primary); }
+
+.rmli-badge { font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+  border: 1px solid var(--color-border); color: var(--color-text-secondary); background: var(--color-surface-subtle); }
+.rmli-badge--above_cash { color: var(--color-success); background: var(--color-success-light); border-color: var(--color-success-border); }
+.rmli-badge--below_cash { color: var(--color-danger); background: var(--color-danger-light); border-color: var(--color-danger-border); }
+.rmli-badge--abstain { color: var(--color-text-muted); }
+.rmli-badge--diag { color: var(--color-primary); background: var(--color-primary-light); border-color: var(--color-primary-border); }
+
+.rmli-card__main { display: flex; gap: 1.25rem; flex-wrap: wrap; }
+.rmli-card__metric { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rmli-card__metric-label { font-size: 11px; color: var(--color-text-muted); }
+.rmli-card__metric-value { font-size: 16px; font-weight: 700; color: var(--color-text-primary); }
+
+.rmli-bar__track { position: relative; height: 10px; border-radius: 5px;
+  background: var(--color-surface-subtle); border: 1px solid var(--color-border); }
+.rmli-bar__interval { position: absolute; top: 1px; bottom: 1px; border-radius: 4px;
+  background: color-mix(in srgb, var(--color-primary) 18%, transparent); }
+.rmli-bar__zero { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--color-text-muted); }
+.rmli-bar__point { position: absolute; top: 1px; bottom: 1px; width: 3px; margin-left: -1.5px;
+  border-radius: 2px; background: var(--color-primary); }
+.rmli-bar__labels { display: flex; justify-content: space-between; font-size: 11px; color: var(--color-text-muted); }
+
+.rmli-card__reasons { margin: 0; padding-left: 1.1rem; font-size: 11.5px; color: var(--color-text-secondary); }
+.rmli-card__driver-list { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
+.rmli-driver { font-size: 11.5px; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rmli-driver--pos { color: var(--color-success); }
+.rmli-driver--neg { color: var(--color-danger); }
+
+.rmli-card__oos { display: flex; flex-wrap: wrap; gap: 0.4rem 0.75rem; font-size: 11px;
+  color: var(--color-text-muted); border-top: 1px solid var(--color-divider); padding-top: 0.5rem; }
+.rmli-oos-gate { font-weight: 600; color: var(--color-text-secondary); }
+.rmli-oos-gate--pass { color: var(--color-success); }
+
+.rmli-disclaimer { margin: 0; font-size: 11px; line-height: 1.5; color: var(--color-text-muted); }
+
+@media (max-width: 480px) {
+  .rmli-grid { grid-template-columns: 1fr; }
+  .rmli-tiles { grid-template-columns: 1fr; }
+  .rmli-toolbar { flex-direction: column; align-items: stretch; }
+}

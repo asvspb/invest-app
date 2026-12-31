@@ -27,6 +27,7 @@ import "./styles/chart-volume-profile.css";
 import "./styles/ui-polish.css";
 import "./styles/market-breadth.css";
 import "./styles/market-valuation.css";
+import "./styles/rmli-panel.css";
 
 import {
   mountAdvisorCalculator,

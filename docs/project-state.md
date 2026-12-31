@@ -9,14 +9,14 @@
 |---|---|
 | Вкладки | 12 |
 | Корни `*-root` | 13 |
-| Модули `src/shared` | 185 |
-| Модули `server` | 92 |
-| Vue SFC | 104 |
-| Композаблы | 43 |
-| CSS-файлы | 32 |
+| Модули `src/shared` | 186 |
+| Модули `server` | 93 |
+| Vue SFC | 107 |
+| Композаблы | 44 |
+| CSS-файлы | 33 |
 | Таблицы SQLite | 18 |
-| API-маршруты | 66 |
-| Тест-файлы | 195 (shared 121, server 55, app 18, other 1) |
+| API-маршруты | 67 |
+| Тест-файлы | 197 (shared 122, server 56, app 18, other 1) |
 
 ## Вкладки
 
@@ -121,6 +121,7 @@
 - `POST /api/portfolio/policies`
 - `POST /api/portfolio/rebalance/confirm`
 - `POST /api/portfolio/transactions`
+- `POST /api/rmli/snapshot`
 - `POST /api/rmli/vintage`
 - `POST /api/sector/event`
 - `POST /api/sector/fundamentals`
