@@ -30,7 +30,8 @@ export type RmliDerivedId =
   | "breadth_sma50"
   | "breadth_sma200"
   | "erp_proxy"
-  | "imoexf_basis";
+  | "imoexf_basis"
+  | "brent_rub";
 
 export type RmliExtendedSource =
   | { kind: "candle"; ticker: string }
@@ -55,7 +56,7 @@ export const RMLI_EXTENDED_SPECS: readonly RmliExtendedSpec[] = [
   { id: "ofz_5y", labelRu: "Доходность ОФЗ 5Y", source: { kind: "candle", ticker: "RU05Y" }, transform: "level" },
   { id: "ofz_in_real_yield", labelRu: "Инфляционные ожидания рынка (breakeven 5Y, винтаж)", source: { kind: "vintage", vintageId: "breakeven_5y" }, transform: "level" },
   { id: "cny_rub_vol21", labelRu: "21-д волатильность CNY/RUB", source: { kind: "derived", derivedId: "cny_rub_vol21" }, transform: "level" },
-  { id: "brent_rub", labelRu: "Brent в рублях (синтетика/история)", source: { kind: "candle", ticker: "SYN:BRENT_RUB" }, transform: "level" },
+  { id: "brent_rub", labelRu: "Brent в рублях (cb.f × USD/RUB ЦБ)", source: { kind: "derived", derivedId: "brent_rub" }, transform: "log_ret_21d" },
   { id: "breadth_sma50", labelRu: "Ширина IMOEX > SMA50", source: { kind: "derived", derivedId: "breadth_sma50" }, transform: "level" },
   { id: "breadth_sma200", labelRu: "Ширина IMOEX > SMA200", source: { kind: "derived", derivedId: "breadth_sma200" }, transform: "level" },
   { id: "imoex_vol21", labelRu: "21-д волатильность IMOEX", source: { kind: "derived", derivedId: "imoex_vol21" }, transform: "level" },

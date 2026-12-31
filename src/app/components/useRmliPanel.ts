@@ -68,11 +68,13 @@ export function useRmliPanel() {
     const requestGeneration = ++snapshotGen;
     snapshotBusy.value = true;
     snapshotNote.value = null;
+    // Горизонт фиксируется до await: смена селектора во время запроса не искрит снимок.
+    const capturedHorizon = horizon.value;
     try {
       const { ok, status, body, networkError } = await apiFetchRaw<RmliSnapshotResponse>("/api/rmli/snapshot", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ horizon: horizon.value }),
+        body: JSON.stringify({ horizon: capturedHorizon }),
         timeoutMs: FETCH_TIMEOUT_MS,
       });
       if (requestGeneration !== snapshotGen) return;
@@ -81,7 +83,7 @@ export function useRmliPanel() {
       } else if (status === STATUS_SNAPSHOT_CREATED) {
         snapshotNote.value = {
           kind: "ok",
-          text: RMLI_UI_TEXT.snapshotOk(body?.createdCount ?? 0, formatHorizonLabel(horizon.value)),
+          text: RMLI_UI_TEXT.snapshotOk(body?.createdCount ?? 0, formatHorizonLabel(capturedHorizon)),
         };
       } else if (ok && status === STATUS_SNAPSHOT_NOOP) {
         snapshotNote.value = { kind: "info", text: RMLI_UI_TEXT.snapshotAlready };

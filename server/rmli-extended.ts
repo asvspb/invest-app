@@ -11,11 +11,14 @@ import {
 } from "../src/shared/rmli-incremental";
 import type { RmliFeatureColumn } from "../src/shared/rmli-model-types";
 import { applyStationaryTransform, computeCausalRobustZ, projectDailyAsOf, projectVintageAsOf } from "../src/shared/rmli-transforms";
-import { readCandleMap, readMarketHistoryMap, type SeriesMap } from "./rmli-series";
+import { readCandleMap, readCbrFxMap, readMarketHistoryMap, type SeriesMap } from "./rmli-series";
 import { readIssDailyMap, readVintageSeries } from "./rmli-schema";
 import { breadthTickers } from "./market-breadth";
 
-const MARKET_AGE_DAYS = 10;
+/** Возраст рыночных данных: 15 дней — под новогодние каникулы (выровнено с R4.1). */
+const MARKET_AGE_DAYS = 15;
+/** Проценты → доли: доходность ОФЗ в процентах годовых. */
+const PCT_TO_DECIMAL = 100;
 const GOLD_AGE_DAYS = 15;
 const VINTAGE_AGE_DAYS = 45;
 const SMA50 = 50;
@@ -91,8 +94,8 @@ function breadthAboveSma(db: Database.Database, axis: readonly string[], window:
   });
 }
 
-/** ERP-прокси: 1Y лог-спред MCFTR/IMOEX (TR-премия) − доходность ОФЗ 5Y. */
-function erpProxy(db: Database.Database, axis: readonly string[]): Array<number | null> {
+/** ERP-прокси: 1Y лог-спред MCFTR/IMOEX (TR-премия) − доходность ОФЗ 5Y (в долях). */
+export function erpProxy(db: Database.Database, axis: readonly string[]): Array<number | null> {
   const mcftr = rawCandle(db, axis, "MCFTR");
   const imoex = rawCandle(db, axis, "IMOEX");
   const ofz5y = rawCandle(db, axis, "RU05Y");
@@ -103,7 +106,22 @@ function erpProxy(db: Database.Database, axis: readonly string[]): Array<number 
     const i = imoex[t];
     const r = ofz5y[t];
     if ([pastM, pastI, m, i, r].some((v) => v === null || v === undefined || (v as number) <= 0)) return null;
-    return Math.log((m as number) / (pastM as number)) - Math.log((i as number) / (pastI as number)) - (r as number);
+    // Доходность ОФЗ — в процентах годовых → доля (/100): erpProxy ≈ −0.05,
+    // сопоставимо с лог-спредом (ln(1.2)−ln(1.1) ≈ 0.087).
+    return Math.log((m as number) / (pastM as number)) - Math.log((i as number) / (pastI as number)) - (r as number) / PCT_TO_DECIMAL;
+  });
+}
+
+/** Brent в рублях: cb.f × USDRUB ЦБ (оба strictly_prior_day, TD-49 = 0). */
+function brentRub(db: Database.Database, axis: readonly string[]): Array<number | null> {
+  const brent = rawCandle(db, axis, "cb.f");
+  const usdRub = projectDailyAsOf(readCbrFxMap(db, "USD"), axis, "strictly_prior_day", MARKET_AGE_DAYS);
+  return axis.map((_, t) => {
+    const b = brent[t];
+    const fx = usdRub[t];
+    return b !== null && b !== undefined && b > 0 && fx !== null && fx !== undefined && fx > 0
+      ? b * fx
+      : null;
   });
 }
 
@@ -132,6 +150,7 @@ function rawSeriesOf(db: Database.Database, axis: readonly string[], spec: RmliE
         case "breadth_sma200": return breadthAboveSma(db, axis, SMA200);
         case "erp_proxy": return erpProxy(db, axis);
         case "imoexf_basis": return imoexfBasis(db, axis);
+        case "brent_rub": return brentRub(db, axis);
       }
   }
 }

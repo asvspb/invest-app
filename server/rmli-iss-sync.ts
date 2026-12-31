@@ -1,8 +1,7 @@
 /**
  * @fileoverview Инкрементальная синхронизация 5 рядов MOEX ISS в rmli_iss_daily
- * (Этап R4A): RUSFARCNY, RVI, IMOEXF, YIELD:RUCBTRAA3YNS, YIELD:RUGBITR3Y.
- * fetchWithTimeout, пагинация с MAX_PAGES, in-flight dedup; 0 записей в
- * chart_candles_daily / market_history_daily (инвариант TD-49).
+ * (RUSFARCNY, RVI, IMOEXF, YIELD:RUCBTRAA3YNS, YIELD:RUGBITR3Y): пагинация по
+ * rawCount/MAX_PAGES, in-flight dedup; 0 записей в chart_candles_daily (TD-49).
  */
 
 import type Database from "better-sqlite3";
@@ -14,9 +13,9 @@ const PAGE_SIZE = 100;
 const MAX_PAGES = 40;
 const HISTORY_START = "2018-01-01";
 const DAY_MS = 86_400_000;
-/** Репо-ставка юаня теоретически может быть 0 и отрицательной в стрессе: допуск [-5..100]. */
+/** Репо-ставка юаня в дефиците 2024 пробивала 100% годовых: допуск [-5..300]. */
 const RUSFAR_MIN = -5;
-const RUSFAR_MAX = 100;
+const RUSFAR_MAX = 300;
 
 export interface RmliIssSeriesDef {
   id: string;
@@ -50,24 +49,32 @@ function historyTableOf(raw: unknown): IssHistoryTable {
   return (typeof raw === "object" && raw !== null ? raw : {}) as IssHistoryTable;
 }
 
+/** Результат разбора одной страницы ISS: валидные точки + сырая длина страницы. */
+export interface IssParsedPage {
+  points: Array<{ date: string; value: number }>;
+  rawCount: number;
+}
+
 /**
- * Парсер истории ISS: читает TRADEDATE и запрошенную колонку (обёртка
- * { history: {...} } или плоская таблица); отбрасывает null / NaN /
+ * Разбор одной страницы истории ISS: читает TRADEDATE и запрошенную колонку
+ * (обёртка { history: {...} } или плоская таблица); отбрасывает null / NaN /
  * не-конечные / <= 0. allowNonPositive — для репо-ставки RUSFARCNY
- * (теоретически 0 и краткосрочно отрицательная): допуск [-5..100].
+ * (теоретически 0 и краткосрочно отрицательная): допуск [-5..300].
+ * rawCount — длина сырой страницы ДО фильтрации: пагинация останавливается
+ * по нему (страница без YIELD — это не конец истории).
  */
-export function parseIssHistoryColumn(
+export function parseIssHistoryPage(
   raw: unknown,
   columnName: string,
   allowNonPositive = false,
-): Array<{ date: string; value: number }> {
+): IssParsedPage {
   const table = historyTableOf(raw);
   const columns = Array.isArray(table.columns) ? table.columns as unknown[] : [];
   const rows = Array.isArray(table.data) ? table.data as unknown[] : [];
   const dateIdx = columns.indexOf("TRADEDATE");
   const colIdx = columns.indexOf(columnName);
   const out: Array<{ date: string; value: number }> = [];
-  if (dateIdx < 0 || colIdx < 0) return out;
+  if (dateIdx < 0 || colIdx < 0) return { points: out, rawCount: rows.length };
   for (const row of rows) {
     if (!Array.isArray(row)) continue;
     const date = row[dateIdx];
@@ -78,7 +85,16 @@ export function parseIssHistoryColumn(
     if (allowNonPositive && (value < RUSFAR_MIN || value > RUSFAR_MAX)) continue;
     out.push({ date, value });
   }
-  return out;
+  return { points: out, rawCount: rows.length };
+}
+
+/** Обёртка обратной совместимости: только валидные точки страницы. */
+export function parseIssHistoryColumn(
+  raw: unknown,
+  columnName: string,
+  allowNonPositive = false,
+): Array<{ date: string; value: number }> {
+  return parseIssHistoryPage(raw, columnName, allowNonPositive).points;
 }
 
 export interface RmliIssSyncOptions {
@@ -117,9 +133,10 @@ async function fetchAllPages(
     const url = `${ISS_BASE}/${def.path}.json?from=${startFrom}&iss.meta=off&iss.only=history&start=${start}`;
     const resp = await fetcher(url);
     if (!resp.ok) throw new Error(`HTTP ${resp.status} for ${def.id} (start=${start})`);
-    const points = parseIssHistoryColumn(await resp.json(), def.column, def.isRepoRate);
+    const { points, rawCount } = parseIssHistoryPage(await resp.json(), def.column, def.isRepoRate);
     all.push(...points);
-    if (points.length < PAGE_SIZE) return all;
+    // Стоп строго по сырой длине страницы: страница без валидных YIELD/CLOSE — не конец истории.
+    if (rawCount < PAGE_SIZE) return all;
   }
   return all;
 }

@@ -119,9 +119,11 @@ export function registerRmliRoutes(
     }
   });
 
-  app.get("/api/rmli/forecast", (_req: Request, res: Response) => {
+  app.get("/api/rmli/forecast", (req: Request, res: Response) => {
     res.setHeader("Cache-Control", "no-store");
     try {
+      // ?refresh=1|true — сброс кэша прогноза (UI «Обновить» после внешних правок).
+      if (req.query.refresh === "1" || req.query.refresh === "true") clearRmliForecastCache(database);
       res.json(buildRmliForecastPayload(database));
     } catch (err) {
       console.error("rmli forecast failed:", (err as Error).message);
@@ -137,8 +139,7 @@ export function registerRmliRoutes(
       return;
     }
     try {
-      upsertVintageBatch(database, parsed.items);
-      clearRmliForecastCache(database);
+      upsertVintageBatch(database, parsed.items); clearRmliForecastCache(database);
       res.status(201).json({ upserted: parsed.items.length });
     } catch (err) {
       console.error("rmli vintage upsert failed:", (err as Error).message);

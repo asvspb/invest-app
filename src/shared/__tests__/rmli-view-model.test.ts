@@ -18,7 +18,7 @@ import {
   type RmliDraftContext,
 } from "../rmli-view-model";
 import { type RmliMarketForecast } from "../rmli-model-types";
-import { RMLI_DISCLAIMER_RU, type RmliHorizonDays } from "../rmli-types";
+import { RMLI_CORE10_SPECS, RMLI_DISCLAIMER_RU, type RmliHorizonDays } from "../rmli-types";
 
 const HORIZON = 63 as const;
 const LN_105 = Math.log(1.05);
@@ -169,7 +169,22 @@ describe("RM-T20: buildRmliForecastDrafts — полярность Brier и ин
     const tiles = blockTiles({ asOf: "x", rmliScore: 5, regimeLabelRu: "", blocks: { A: 1, B: null, C: 2, D: null, E: 3, F: null },
       activeFactors: 3, totalFactors: 10, activeBlocks: 3, totalBlocks: 6, factorZScores: {} });
     expect(tiles).toHaveLength(6);
-    expect(tiles[0]).toEqual({ id: "A", label: "Ставка и ликвидность", z: 1 });
+    expect(tiles[0]).toEqual({ id: "A", label: "Кривая ОФЗ", z: 1 });
     expect(tiles[1]!.z).toBeNull();
+  });
+});
+describe("RM-T36: метки блоков A–F 1-к-1 с RMLI_CORE10_SPECS", () => {
+  it("каждый блок A..F непуст в RMLI_CORE10_SPECS, метки каноничны, тон нейтрален", () => {
+    const tiles = blockTiles({ asOf: "x", rmliScore: 0, regimeLabelRu: "",
+      blocks: { A: null, B: null, C: null, D: null, E: null, F: null },
+      activeFactors: 0, totalFactors: 10, activeBlocks: 0, totalBlocks: 6, factorZScores: {} });
+    expect(tiles.map((t) => t.label)).toEqual([
+      "Кривая ОФЗ", "Ставка и ликвидность", "Инфляционные ожидания",
+      "Валютный импульс", "Экспорт и нефть", "Деньги и кредит",
+    ]);
+    for (const tile of tiles) { // канон: блок представлен факторами; тон нейтрален
+      expect(RMLI_CORE10_SPECS.filter((s) => s.block === tile.id).length).toBeGreaterThan(0);
+      expect(RMLI_TONE_BANNED_RE.test(tile.label)).toBe(false);
+    }
   });
 });

@@ -100,7 +100,7 @@ describe("RM-T24: инкрементальный отбор (парный OOS, H
       RMLI_EXTENDED_SPECS.filter((s) => s.source.kind === kind).length;
     expect(bySource("iss")).toBe(2); // rvi_level, rusfar_cny_level (imoexf_basis — derived, читает ISS)
     expect(bySource("vintage")).toBe(14); // breakeven_5y + 13 опциональных R4
-    expect(bySource("derived")).toBe(6);
+    expect(bySource("derived")).toBe(7); // + brent_rub (R4.2: cb.f × USDRUB ЦБ)
   });
 });
 

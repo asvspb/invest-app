@@ -89,13 +89,14 @@ export const RMLI_MARKET_LABELS: Readonly<Record<RmliTxMarketId, string>> = {
   export_vs_domestic: "Экспортёры vs Внутренний спрос",
 };
 
+/** Метки блоков 1-к-1 с составом RMLI_CORE10_SPECS (rmli-types.ts — канон). */
 export const RMLI_BLOCK_LABELS: Readonly<Record<RmliBlockId, string>> = {
-  A: "Ставка и ликвидность",
-  B: "Инфляция и ожидания",
-  C: "Внешний сектор",
-  D: "Кредит и спред",
-  E: "Валюта и кэрри",
-  F: "Риск и импульс",
+  A: "Кривая ОФЗ", // ofz_10y, ofz_slope_10y2y
+  B: "Ставка и ликвидность", // rate_expect_1y, ruonia_spread
+  C: "Инфляционные ожидания", // infl_expect
+  D: "Валютный импульс", // cny_rub_mom
+  E: "Экспорт и нефть", // fx_exporter_sales, urals_rub
+  F: "Деньги и кредит", // m2x_yoy, corp_gspread
 };
 
 export const RMLI_STATUS_LABELS: Readonly<Record<RmliSignalStatus, string>> = {

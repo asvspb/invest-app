@@ -96,13 +96,17 @@ function parseCsv(text) {
   return { rows, errors };
 }
 
+/** Кандидаты .env: корень репозитория и server/.env (серверные env). */
+const ENV_CANDIDATES = ['.env', 'server/.env'];
+
 function loadToken(args) {
   if (args.token) return args.token;
   if (process.env.DATA_TOKEN) return process.env.DATA_TOKEN;
-  const envPath = resolve('server/.env');
-  if (existsSync(envPath)) {
+  for (const rel of ENV_CANDIDATES) {
+    const envPath = resolve(rel);
+    if (!existsSync(envPath)) continue;
     const m = readFileSync(envPath, 'utf8').match(/^DATA_TOKEN=(.+)$/m);
-    if (m) return m[1].trim();
+    if (m) return m[1].trim().replace(/^["']|["']$/g, '');
   }
   return null;
 }
@@ -127,7 +131,7 @@ async function main() {
   }
   const token = loadToken(args);
   if (!token) {
-    console.error('DATA_TOKEN не найден: передайте --token, экспортируйте DATA_TOKEN или заполните server/.env');
+    console.error('DATA_TOKEN не найден: передайте --token, экспортируйте DATA_TOKEN или заполните .env / server/.env');
     process.exit(1);
   }
   const url = args.url ?? DEFAULT_URL;

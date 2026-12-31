@@ -81,24 +81,38 @@ export function computeCalibratedProbUp(pointPred: number, residuals: readonly n
   return Math.max(PROB_FLOOR, Math.min(1 - PROB_FLOOR, 0.5 + shrink * (pRaw - 0.5)));
 }
 
-export interface AnnotatedPoint extends RmliOosPoint { pCal: number; covered: boolean | null; conformalEligible: boolean }
+export interface AnnotatedPoint extends RmliOosPoint {
+  pCal: number;
+  /** Климатология P(y>0) по фактам с s + h <= t (строго каузально, до срезов). */
+  pClimatology: number;
+  covered: boolean | null;
+  conformalEligible: boolean;
+}
 
-/** Каузальная аннотация: pCal/покрытие только по остаткам s + h <= t. */
+/** Каузальная аннотация: pCal/pClimatology/покрытие только по точкам s + h <= t. */
 export function annotateCausal(points: readonly RmliOosPoint[], horizonDays: number): AnnotatedPoint[] {
   const done: number[] = [];
+  let doneYCount = 0;
+  let doneWins = 0;
   let queued = 0;
   return points.map((p) => {
     while (queued < points.length && points[queued]!.t + horizonDays <= p.t) {
-      const r = points[queued]!.residual;
-      if (r !== null) done.push(r);
+      const prev = points[queued]!;
+      if (prev.residual !== null) done.push(prev.residual);
+      if (prev.y !== null) {
+        doneYCount += 1;
+        if (prev.y > 0) doneWins += 1;
+      }
       queued += 1;
     }
     const eligible = done.length >= CAUSAL_MIN_RESIDUALS;
     const effN = Math.max(1, done.length / horizonDays);
     const interval = eligible ? computeConformalInterval(p.yhat, done, effN) : null;
+    const pClimatology = doneYCount >= CAUSAL_MIN_RESIDUALS ? doneWins / doneYCount : 0.5;
     return {
       ...p,
       pCal: eligible ? computeCalibratedProbUp(p.yhat, done, effN) : 0.5,
+      pClimatology,
       covered: interval !== null && p.y !== null ? p.y >= interval.p10 && p.y <= interval.p90 : null,
       conformalEligible: interval !== null,
     };
@@ -136,8 +150,9 @@ function sliceMetrics(points: readonly AnnotatedPoint[], horizonDays: number, ma
   if (rows.length === 0) return emptyMetrics();
   const txCost = RMLI_TX_COST_BY_MARKET[market];
   const effectiveN = Math.max(1, rows.length / horizonDays);
-  const pBar = meanOf(rows.map((p) => ((p.y as number) > 0 ? 1 : 0)));
-  const brierClimatology = pBar * (1 - pBar);
+  // Строго каузальная климатология: pClimatology уже посчитана в annotateCausal
+  // по фактам s + h <= t — тот же информационный горизонт, что у pCal.
+  const brierClimatology = meanOf(rows.map((p) => (p.pClimatology - ((p.y as number) > 0 ? 1 : 0)) ** 2));
   const brierModel = meanOf(rows.map((p) => (p.pCal - ((p.y as number) > 0 ? 1 : 0)) ** 2));
   const bss = brierClimatology <= CLIMATOLOGY_FLOOR ? 0 : 1 - brierModel / brierClimatology;
   const hits = rows.filter((p) => (p.yhat > 0) === ((p.y as number) > 0)).length;
