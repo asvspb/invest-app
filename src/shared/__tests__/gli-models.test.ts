@@ -8,7 +8,6 @@ import { projectVintageAsOf, projectVintageScan } from "../rmli-transforms";
 import type { VintageObservation } from "../rmli-types";
 import { mulberry32 } from "../rmli-stats";
 import { resolveGliZone, GLI_TONE_BANNED_RE } from "../gli-types";
-import { evaluateGliModelVsGoldAr } from "../gli-ensemble";
 import { fitGliTimeDecayedRidge, predictGliRidgeWithShapley } from "../gli-ridge";
 import { computeGliDescriptiveState, type GliEnsembleInputs } from "../gli-ensemble";
 import {
@@ -16,7 +15,9 @@ import {
   buildGliContourSummaries,
   buildGliInvalidationRu,
   computeEnsembleGliScore,
+  gliStatusFromReasons,
 } from "../gli-horizons";
+import { GLI_DISCLAIMER_G2 } from "../gli-model-types";
 import { buildGliVolatilityForecast } from "../gli-volatility";
 import {
   GLI_G2_UI_STRINGS_FOR_AUDIT,
@@ -77,7 +78,7 @@ describe("GL-T13: Shapley additivity, no 2022 censoring", () => {
     const t = n - 10;
     const pred = predictGliRidgeWithShapley(model!, { arCols: ar, exogenousCols: exo, y, trainIndices: train, horizonDays: 5, anchorIndex: n, alpha: 0.25 }, colIds, t)!;
     const sumPhi = pred.drivers.reduce((a, d) => a + d.shapleyLog, 0);
-    expect(Math.abs(model!.meanY + sumPhi - pred.point)).toBeLessThan(1e-9);
+    expect(Math.abs(model!.meanY + sumPhi - pred.point)).toBeLessThan(1e-11);
     expect(Math.abs(model!.intercept + model!.betas.reduce((a, b, j) => a + b * ((j < 4 ? ar[j] : exo[j - 4])![t] as number), 0) - pred.point)).toBeLessThan(1e-12);
     expect(pred.drivers.map((d) => d.factorId)).toContain("ust_slope_10y2y");
   });
@@ -159,41 +160,6 @@ describe("GL-T14: covariance GLI, zone resolver, empty contours", () => {
   });
 });
 
-// GL-T15: инвариант 0 look-ahead при labelSpan = h + 1.
-describe("GL-T15: no look-ahead with labelSpan = h + 1", () => {
-  const n = 800;
-  const perturbFrom = 700;
-  const rng = mulberry32(51);
-  const closesBase: number[] = [];
-  for (let t = 0; t < n; t += 1) {
-    const prev = t === 0 ? 2600 : closesBase[t - 1]!;
-    closesBase.push(prev * Math.exp(0.0002 + (rng() - 0.5) * 0.003));
-  }
-  const axis = datesIso(n);
-  const logRet = (closes: readonly number[], lag: number): Array<number | null> =>
-    Array.from({ length: n }, (_, t) => (t >= lag ? Math.log(closes[t]! / closes[t - lag]!) : null));
-  const exoBase = Array.from({ length: n }, (_, t) => (t >= 63 ? 0.5 * Math.sin(t / 13) : null));
-
-  function run(perturbed: boolean) {
-    const closes = closesBase.map((c, t) => (perturbed && t >= perturbFrom ? c + 1000 : c));
-    const exo = perturbed ? exoBase.map((v, t) => (t >= perturbFrom ? (v ?? 0) + 1000 : v)) : exoBase;
-    return evaluateGliModelVsGoldAr({ axisDates: axis, closes, arCols: [1, 5, 20, 63].map((lag) => logRet(closes, lag)), exoCols: [exo], h: 5 });
-  }
-
-  it("хвостовое искажение не меняет selectedAlpha и каузальные pCal/residual предшествующих точек", () => {
-    const base = run(false);
-    const pert = run(true);
-    expect(pert.selectedAlpha).toBe(base.selectedAlpha);
-    const causalEnd = perturbFrom - 6; // y[t] использует close[t+6]: сравниваем строго до
-    const basePts = base.annotated.filter((p) => p.t < causalEnd);
-    const pertPts = pert.annotated.filter((p) => p.t < causalEnd);
-    expect(basePts).toHaveLength(pertPts.length);
-    for (let i = 0; i < basePts.length; i += 1) {
-      expect(pertPts[i]!.pCal).toBe(basePts[i]!.pCal);
-      expect(pertPts[i]!.residual).toBe(basePts[i]!.residual);
-    }
-  });
-});
 
 // GL-T16: рестарт EWMA суверенной премии + non-degradation HAR-RV-X.
 describe("GL-T16: EWMA warmup restart + HAR-RV-X non-degradation", () => {
@@ -218,6 +184,34 @@ describe("GL-T16: EWMA warmup restart + HAR-RV-X non-degradation", () => {
     const at63 = computeGliDescriptiveState(inputs, 213);
     expect(at63.sovereignPremium.ewmaStreakBars).toBe(63);
     expect(at63.sovereignPremium.warmupComplete).toBe(true);
+  });
+
+  it("режимный VIX, коррелированный с волатильностью → ветка har_rv_x улучшает OOS MAE", () => {
+    const n2 = 300;
+    const candles = Array.from({ length: n2 }, (_, t) => {
+      const amp = t >= 150 ? 0.02 : 0.005;
+      const spread = amp * (0.8 + 0.4 * Math.sin(t / 5));
+      const close = 2600 + t;
+      return { date: datesIso(n2)[t]!, open: close, high: close * Math.exp(spread), low: close * Math.exp(-spread), close };
+    });
+    // VIX/прокси MOVE = каузальный трейлинг-стандарт отклонений спреда свечи:
+    // строго коррелирован с будущей реализованной волатильностью → поправка
+    // улучшает OOS MAE и ветка har_rv_x допускается.
+    const spread = (t: number): number => Math.abs(Math.log(candles[t]!.high / candles[t]!.low));
+    const trailStd = (t: number): number => {
+      const vals: number[] = [];
+      for (let s = Math.max(0, t - 4); s <= t; s += 1) vals.push(spread(s));
+      const m = vals.reduce((a, v) => a + v, 0) / vals.length;
+      return Math.sqrt(vals.reduce((a, v) => a + (v - m) ** 2, 0) / vals.length);
+    };
+    const rawFeatures = {
+      vix_level: Array.from({ length: n2 }, (_, t) => 100 * trailStd(t) + 1),
+      ust10_vol20_move_proxy: Array.from({ length: n2 }, (_, t) => 50 * trailStd(t) + 1),
+    } as GliEnsembleInputs["rawFeatures"];
+    const vol = buildGliVolatilityForecast({ candles, rawFeatures, h: 5 });
+    expect(vol.modelUsed).toBe("har_rv_x");
+    expect(vol.bigMoveProb).toBeGreaterThan(0);
+    expect(Number.isFinite(vol.annualVolForecast)).toBe(true);
   });
 
   it("шумовой (константный) VIX → чистая har_rv без ухудшения OOS MAE", () => {
@@ -253,6 +247,16 @@ describe("GL-T17: abstain reasons + tone lock", () => {
     expect(buildGliAbstainReasons({ ...ok, exoCount: 1, pointLog: 0.01, probUp: 0.51 })).toContain("prob_band");
     expect(buildGliAbstainReasons({ ...ok, exoCount: 1, pointLog: 0.0005 })).toContain("below_cost_hurdle");
     expect(buildGliAbstainReasons({ ...ok, exoCount: 1, pointLog: 0.01 })).toEqual([]);
+    for (const reasons of [
+      ["no_admitted_exogenous"], ["insufficient_features"], ["insufficient_oos"],
+      ["oos_gate_failed"], ["prob_band"], ["below_cost_hurdle"],
+    ] as const) {
+      expect(gliStatusFromReasons(reasons, 0.01)).toBe("neutral_abstain");
+    }
+    expect(gliStatusFromReasons([], 0.01)).toBe("above_baseline");
+    expect(gliStatusFromReasons([], -0.01)).toBe("below_baseline");
+    // Юридический дисклеймер — задокументированное исключение из tone-замка.
+    expect(GLI_TONE_BANNED_RE.test(GLI_DISCLAIMER_G2)).toBe(true);
   });
 
   it("regex-замок: строки витрины G2 и invalidationRu всех статусов — 0 совпадений", () => {

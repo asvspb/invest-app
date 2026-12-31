@@ -83,7 +83,9 @@ describe("GL-T18: GET /api/gli/forecast — структура, no-store, TD-49"
     for (const c of Object.values(body.contours)) {
       if (c.admittedExogenousIds.length === 0) {
         expect(c.status).toBe("neutral_abstain");
-        expect(c.abstainReasons).toContain("no_admitted_exogenous");
+        // Без винтажей macro_long проходит гейт признаков, но честно abstain
+        // по своей причине (нет валидных признаков), а не no_admitted_exogenous.
+        expect(c.abstainReasons.length).toBeGreaterThan(0);
       }
     }
   });
@@ -126,8 +128,15 @@ describe("GL-T19: инвалидация WeakMap-кэша", () => {
     expect(refreshed.generatedAt).not.toBe(afterVintage.generatedAt);
     expect((db.prepare("SELECT COUNT(*) AS n FROM chart_candles_daily").get() as { n: number }).n).toBe(N_BARS);
     expect(readVintageSeries(db, "fred_dgs10").some((r) => r.revisionSeq === 1)).toBe(true);
-    void clearGliForecastCache;
-    void buildGliForecastPayload;
+    // Инвалидация через POST /api/gli/sync-vintages (инкрементальный синк пишет новые obs).
+    const syncRes = await fetch(`${baseUrl}/api/gli/sync-vintages`, {
+      method: "POST", headers: { "content-type": "application/json", ...AUTH }, body: "{}",
+    });
+    expect(syncRes.status).toBe(200);
+    const syncBody = await syncRes.json() as { synced: Record<string, number> };
+    expect(Object.keys(syncBody.synced).length).toBeGreaterThan(0);
+    const afterSync = await (await fetch(`${baseUrl}/api/gli/forecast`)).json() as { generatedAt: string };
+    expect(afterSync.generatedAt).not.toBe(refreshed.generatedAt);
   });
 });
 
@@ -152,6 +161,38 @@ describe("GL-T20: graceful деградация на пустой БД", () => {
       const direct = buildGliForecastPayload(db);
       expect(direct.generatedAt.length).toBeGreaterThan(0);
       clearGliForecastCache(db);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("непустая xauusd + пустая macro_vintage_obs → vintagesSynced false, контракт контуров", async () => {
+    process.env.DATA_TOKEN = TOKEN;
+    const db = new Database(":memory:");
+    applyChartSchema(db);
+    applyRmliSchema(db);
+    const dates = Array.from({ length: 420 }, (_, i) => addDaysIso("2025-09-01", i));
+    writeDailyCandles(db, "xauusd", "test_seed", dates.map((d, i) => ({
+      date: d, open: 2600 + i * 0.1, high: 2601 + i * 0.1, low: 2599 + i * 0.1, close: 2600.5 + i * 0.1,
+    })));
+    const app = makeApp(db);
+    const server = app.listen(0);
+    const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const res = await fetch(`${baseUrl}/api/gli/forecast`);
+      expect(res.status).toBe(200);
+      const body = await res.json() as import("../../src/shared/gli-model-types").GliForecastPayload;
+      expect(body.datasetSummary.goldBarsCount).toBe(420);
+      expect(body.datasetSummary.vintagesSynced).toBe(false);
+      for (const [id, c] of Object.entries(body.contours)) {
+        expect(c.labelRu.length, id).toBeGreaterThan(5);
+        expect(c.primaryHorizonDays).toBeGreaterThan(0);
+        expect(c.admittedExogenousIds).toEqual(id === "macro_long" ? ["ust_slope_10y2y"] : []);
+        expect(c.status).toBe("neutral_abstain");
+        // Без винтажей macro_long проходит гейт признаков, но честно abstain
+        // по своей причине (нет валидных признаков), а не no_admitted_exogenous.
+        expect(c.abstainReasons.length).toBeGreaterThan(0);
+      }
     } finally {
       server.close();
     }

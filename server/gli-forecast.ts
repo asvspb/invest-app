@@ -18,7 +18,10 @@ import {
 import { buildGliHorizonForecast, buildGliContourSummaries, computeEnsembleGliScore } from "../src/shared/gli-horizons";
 import { computeGoldExecutionTargets } from "../src/shared/gli-bench";
 import {
+  emptyGliOosMetrics,
   GLI_ADMITTED_CANDIDATES,
+  GLI_ADMITTED_EXOGENOUS_BY_CONTOUR,
+  GLI_CONTOUR_PRIMARY_HORIZON,
   GLI_CONTOURS,
   GLI_DISCLAIMER_G2,
   GLI_GOLD_AR_FACTOR_ID,
@@ -26,8 +29,9 @@ import {
   type GliForecastPayload,
   type GliHorizonDays,
 } from "../src/shared/gli-model-types";
-import { GLI_CANDIDATE_SPECS, GLI_DISCLAIMER_RU, resolveGliZone } from "../src/shared/gli-types";
-import { buildGliCandidateFeatures, readGoldAxis } from "./gli-dataset";
+import { GLI_CANDIDATE_SPECS, GLI_CONTOUR_LABELS_RU, GLI_DISCLAIMER_RU, resolveGliZone } from "../src/shared/gli-types";
+import { buildGliCandidateFeaturesCached, gliDatasetStateKey, readGoldAxis } from "./gli-dataset";
+import { GLI_VINTAGE_SERIES_IDS } from "./rmli-routes";
 
 const CACHE_TTL_MS = 5 * 60_000;
 const TAIL_Z_WINDOW = 504;
@@ -38,21 +42,15 @@ const isVal = (v: number | null | undefined): v is number =>
 interface CachedGliForecast { payload: GliForecastPayload; generatedAt: number; key: string }
 const cache = new WeakMap<Database.Database, CachedGliForecast>();
 
-/** Счётчик и максимальный available_at винтажей контура GLI — одним запросом. */
-function gliVintageStats(db: Database.Database): { count: number; maxAvailableAt: string | null } {
-  const ids = GLI_CANDIDATE_SPECS.filter((s) => s.vintage.seriesId !== null)
-    .flatMap((s) => [s.vintage.seriesId as string, "cftc_gold_oi", "cftc_gold_prod_net"]);
-  const placeholders = ids.map(() => "?").join(",");
+/** Состояние БД для ключа кэша: §3.1 — COUNT(*), MAX(available_at) по всем рядам
+ *  macro_vintage_obs + ось xauusd по дешёвым агрегатам (без чтения свечей). */
+/** GLI-винтажи синхронизированы (счётчик по 17 рядам контура GLI). */
+function gliVintagesSynced(db: Database.Database): boolean {
+  const placeholders = GLI_VINTAGE_SERIES_IDS.map(() => "?").join(",");
   const row = db.prepare(
-    `SELECT COUNT(*) AS n, MAX(available_at) AS maxAvail FROM macro_vintage_obs WHERE series_id IN (${placeholders})`,
-  ).get(...ids) as { n: number; maxAvail: string | null };
-  return { count: row.n, maxAvailableAt: row.maxAvail };
-}
-
-function cacheKey(db: Database.Database, axis: ReturnType<typeof readGoldAxis>): string {
-  const { count, maxAvailableAt } = gliVintageStats(db);
-  const lastGoldDate = axis.length > 0 ? axis[axis.length - 1]!.date : "empty";
-  return `${lastGoldDate}:${axis.length}:${count}:${maxAvailableAt ?? "none"}`;
+    `SELECT COUNT(*) AS n FROM macro_vintage_obs WHERE series_id IN (${placeholders})`,
+  ).get(...GLI_VINTAGE_SERIES_IDS) as { n: number };
+  return row.n > 0;
 }
 
 /** Инвалидация кэша: после refreshGliVintages / POST /api/rmli/vintage / ?refresh=1. */
@@ -71,7 +69,7 @@ function assemblePayload(inputs: GliEnsembleInputs, vintagesSynced: boolean): Gl
   const horizons = {} as GliForecastPayload["horizons"];
   for (const h of GLI_HORIZONS_G2) {
     const y = computeGoldExecutionTargets(inputs.candles, h);
-    evals[h] = evaluateGliModelVsGoldAr({ axisDates: inputs.axisDates, closes, arCols, exoCols, h });
+    evals[h] = evaluateGliModelVsGoldAr({ axisDates: inputs.axisDates, candles: inputs.candles, arCols, exoCols, h });
     horizons[h] = buildGliHorizonForecast({
       h, evalResult: evals[h], candles: inputs.candles, rawFeatures: inputs.rawFeatures,
       arCols, exoCols, colIds, y, liveIndex, lastCloseUsd,
@@ -126,15 +124,17 @@ function gracefulPayload(): GliForecastPayload {
       volatility: { modelUsed: "har_rv", annualVolForecast: 0, horizonVolLog: 0, atr15LogThreshold: 0,
         bigMoveProb: 0, ratio5to20: 1, regime: "normal", regimeLabelRu: "Нормальный режим волатильности" },
       topDrivers: [], invalidationRu: "Условие отмены наблюдения: данных недостаточно, витрина в нейтральном режиме.",
-      oosPost2022: emptyMetrics(), oosFull: emptyMetrics(), selectedAlpha: null,
+      oosPost2022: emptyGliOosMetrics(), oosFull: emptyGliOosMetrics(), selectedAlpha: null,
     };
   }
   const contours = {} as GliForecastPayload["contours"];
   for (const c of GLI_CONTOURS) {
     contours[c] = {
-      contour: c, labelRu: "", primaryHorizonDays: 20, admittedExogenousIds: [],
+      contour: c, labelRu: GLI_CONTOUR_LABELS_RU[c],
+      primaryHorizonDays: GLI_CONTOUR_PRIMARY_HORIZON[c],
+      admittedExogenousIds: GLI_ADMITTED_EXOGENOUS_BY_CONTOUR[c],
       status: "neutral_abstain", abstainReasons: ["no_admitted_exogenous"], pointLog: null,
-      probUp: null, standardizedSignal: null, oosPost2022: emptyMetrics(), topDrivers: [],
+      probUp: null, standardizedSignal: null, oosPost2022: emptyGliOosMetrics(), topDrivers: [],
     };
   }
   return {
@@ -147,12 +147,6 @@ function gracefulPayload(): GliForecastPayload {
   };
 }
 
-function emptyMetrics() {
-  return { oosCount: 0, effectiveN: 0, oosRmseAr: 0, oosRmseModel: 0, oosRmseRatio: 1, dmTStatVsAr: 0,
-    dmPValueOneSided: 1, brierModel: 0, brierClimatology: 0, brierSkillScore: 0, directionalHitRate: 0,
-    conformalCoverage80: 0, netReturnAnn: 0, gatePassed: false };
-}
-
 function emptySubindices(): GliForecastPayload["descriptiveState"]["subindices"] {
   return {
     dollar_pressure: null, real_yield_pressure: null, liquidity_pulse: null,
@@ -162,19 +156,19 @@ function emptySubindices(): GliForecastPayload["descriptiveState"]["subindices"]
 
 /** Сборка payload с кэшем: холодный старт < 2 с, тёплый кэш — мгновенный ответ. */
 export function buildGliForecastPayload(db: Database.Database): GliForecastPayload {
-  const axis = readGoldAxis(db);
-  if (axis.length === 0) return gracefulPayload();
-  const key = cacheKey(db, axis);
+  const key = gliDatasetStateKey(db);
   const cached = cache.get(db);
   if (cached && cached.key === key && Date.now() - cached.generatedAt < CACHE_TTL_MS) return cached.payload;
-  const { count } = gliVintageStats(db);
+  const axis = readGoldAxis(db);
+  if (axis.length === 0) return gracefulPayload();
+  const synced = gliVintagesSynced(db);
   const inputs: GliEnsembleInputs = {
     axisDates: axis.map((c) => c.date),
     candles: axis,
-    rawFeatures: buildGliCandidateFeatures(db, axis),
-    vintagesSynced: count > 0,
+    rawFeatures: buildGliCandidateFeaturesCached(db, axis),
+    vintagesSynced: synced,
   };
-  const payload = assemblePayload(inputs, count > 0);
+  const payload = assemblePayload(inputs, synced);
   cache.set(db, { payload, generatedAt: Date.now(), key });
   return payload;
 }

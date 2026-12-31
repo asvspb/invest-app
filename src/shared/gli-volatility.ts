@@ -10,6 +10,7 @@ import {
   computeGoldHarVolatility,
   computeHarAnnualForecast,
 } from "./gli-factors";
+import { computeCausalRobustZ } from "./rmli-transforms";
 import {
   GLI_LIVE_ANCHOR_LOOKBACK,
   GLI_VOL_COMPRESSION_RATIO,
@@ -19,6 +20,7 @@ import {
   type GliVolatilityForecast,
 } from "./gli-model-types";
 import type { GliEnsembleInputs } from "./gli-ensemble";
+import { GLI_POST_2022_START } from "./gli-types";
 
 const CORRECTION_MIN = 0.7;
 const CORRECTION_MAX = 1.3;
@@ -36,7 +38,11 @@ function lastFinite(values: ReadonlyArray<number | null>, from: number): number 
   return null;
 }
 
-interface VolWindow { t: number; annual: number; realized: number; zvix: number; zmove: number }
+interface VolWindow {
+  t: number; date: string; annual: number; realized: number;
+  /** Каузально стандартизованные уровни VIX и прокси MOVE (robustZ, безразмерные). */
+  zvix: number; zmove: number;
+}
 
 function fitVolCorrection(windows: ReadonlyArray<VolWindow>): { vix: number; move: number } | null {
   const train = windows.slice(0, Math.floor(windows.length * TRAIN_SPLIT));
@@ -53,13 +59,16 @@ function fitVolCorrection(windows: ReadonlyArray<VolWindow>): { vix: number; mov
   return { vix: clamp((s22 * t1 - s12 * t2) / det), move: clamp((s11 * t2 - s12 * t1) / det) };
 }
 
-/** Non-degradation: поправка допускается только при строгом улучшении OOS MAE. */
+/**
+ * Non-degradation: поправка допускается только при строгом улучшении OOS MAE.
+ * Срез OOS — строго post_2022 (ревью G2 P2), как у гейта направленной модели.
+ */
 function pickVolModel(
   windows: ReadonlyArray<VolWindow>,
   w: { vix: number; move: number } | null,
 ): "har_rv" | "har_rv_x" {
   if (w === null) return "har_rv";
-  const oos = windows.slice(Math.floor(windows.length * TRAIN_SPLIT));
+  const oos = windows.filter((x) => x.date >= GLI_POST_2022_START);
   if (oos.length === 0) return "har_rv";
   const maeBase = oos.reduce((a, x) => a + Math.abs(x.annual - x.realized), 0) / oos.length;
   const maeX = oos.reduce((a, x) => {
@@ -79,8 +88,10 @@ export function buildGliVolatilityForecast(params: {
   const last = params.candles.length - 1;
   const v1 = lastFinite(har.v1, last), v5 = lastFinite(har.v5, last), v20 = lastFinite(har.v20, last);
   const base = v1 !== null && v5 !== null && v20 !== null ? computeHarAnnualForecast(v1, v5, v20) : 0;
-  const zVix = params.rawFeatures.vix_level ?? [];
-  const zMove = params.rawFeatures.ust10_vol20_move_proxy ?? [];
+  // Сырые уровни VIX (~10..80) и прокси MOVE (~0.05..0.5) несопоставимы по
+  // масштабу — стандартизуем каузальным robustZ (вес поправки безразмерный).
+  const zVix = computeCausalRobustZ(params.rawFeatures.vix_level ?? []);
+  const zMove = computeCausalRobustZ(params.rawFeatures.ust10_vol20_move_proxy ?? []);
   const windows: VolWindow[] = [];
   for (let t = 0; t + params.h < har.v1.length; t += 1) {
     if (!isVal(har.v1[t]) || !isVal(har.v5[t]) || !isVal(har.v20[t]) || !isVal(zVix[t]) || !isVal(zMove[t])) continue;
@@ -91,7 +102,7 @@ export function buildGliVolatilityForecast(params: {
     }
     if (ahead.length !== params.h) continue;
     windows.push({
-      t,
+      t, date: params.candles[t]!.date,
       annual: computeHarAnnualForecast(har.v1[t] as number, har.v5[t] as number, har.v20[t] as number),
       realized: Math.sqrt(ahead.reduce((a, x) => a + x * x, 0) / ahead.length),
       zvix: zVix[t] as number, zmove: zMove[t] as number,
@@ -103,6 +114,8 @@ export function buildGliVolatilityForecast(params: {
     ? Math.max(CORRECTION_MIN, Math.min(CORRECTION_MAX, 1 + w.vix * liveZvix + w.move * liveZmove)) : 1;
   const modelUsed = pickVolModel(windows, w);
   const annual = modelUsed === "har_rv_x" ? base * correction : base;
+  // P2 (ревью G2): вероятность крупного сдвига — от выбранной модели, а не base.
+  const bigMoveVol = annual;
   const ratio = v5 !== null && v20 !== null && v20 > 0 ? v5 / v20 : null;
   const regime: GliVolRegimeId = ratio === null ? "normal"
     : ratio < GLI_VOL_COMPRESSION_RATIO ? "compression"
@@ -112,7 +125,7 @@ export function buildGliVolatilityForecast(params: {
     annualVolForecast: annual,
     horizonVolLog: annual * Math.sqrt(params.h / 252),
     atr15LogThreshold: v20 !== null ? 1.5 * v20 * Math.sqrt(params.h / 252) : 0,
-    bigMoveProb: v20 !== null ? computeBigMoveProbability(base, v20, params.h) : 0,
+    bigMoveProb: v20 !== null ? computeBigMoveProbability(bigMoveVol, v20, params.h) : 0,
     ratio5to20: ratio ?? 1,
     regime,
     regimeLabelRu: GLI_VOL_REGIME_LABELS_RU[regime],

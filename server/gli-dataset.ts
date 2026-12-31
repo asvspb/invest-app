@@ -52,6 +52,32 @@ export interface GliDatasetStatus {
 
 type Series = Array<number | null>;
 
+/** Дешёвый ключ состояния датасета (ось xauusd + винтажи) — один COUNT/MAX. */
+export function gliDatasetStateKey(db: Database.Database): string {
+  const v = db.prepare("SELECT COUNT(*) AS n, MAX(available_at) AS m FROM macro_vintage_obs").get() as { n: number; m: string | null };
+  const g = db.prepare("SELECT COUNT(*) AS n, MAX(trade_date) AS d FROM chart_candles_daily WHERE ticker = 'xauusd'").get() as { n: number; d: string | null };
+  return `${g.d ?? "empty"}:${g.n}:${v.n}:${v.m ?? "none"}`;
+}
+
+const featuresCache = new WeakMap<Database.Database, {
+  key: string; features: Record<GliCandidateId, Array<number | null>>;
+}>();
+
+/** Признаки кандидатов с кэшем по состоянию БД (общий для status и forecast). */
+export function buildGliCandidateFeaturesCached(
+  db: Database.Database,
+  axis: ReturnType<typeof readGoldAxis>,
+): Record<GliCandidateId, Array<number | null>> {
+  const key = gliDatasetStateKey(db);
+  const cached = featuresCache.get(db);
+  if (cached && cached.key === key) return cached.features;
+  const features = buildGliCandidateFeatures(db, axis);
+  featuresCache.set(db, { key, features });
+  return features;
+}
+
+const statusCache = new WeakMap<Database.Database, { key: string; status: GliDatasetStatus }>();
+
 /** Карта close по датам для тикера chart_candles_daily. */
 function closeMap(db: Database.Database, ticker: string): Map<string, number> {
   return new Map(readDailyCandles(db, ticker).map((c) => [c.date, c.close]));
@@ -175,8 +201,18 @@ export function buildGliCandidateFeatures(
   };
 }
 
-/** Статус датасета GLI: покрытие оси, субиндексов и каждого из 20 кандидатов. */
+/** Статус датасета GLI: покрытие оси, субиндексов и каждого из 20 кандидатов
+ *  (кэш по состоянию БД — холодный расчёт ~0.5 с, повторные вызовы < 5 мс). */
 export function buildGliDatasetStatus(db: Database.Database): GliDatasetStatus {
+  const key = gliDatasetStateKey(db);
+  const cached = statusCache.get(db);
+  if (cached && cached.key === key) return cached.status;
+  const status = buildGliDatasetStatusUncached(db);
+  statusCache.set(db, { key, status });
+  return status;
+}
+
+function buildGliDatasetStatusUncached(db: Database.Database): GliDatasetStatus {
   const axis = readGoldAxis(db);
   const axisDates = axis.map((c) => c.date);
   const features = buildGliCandidateFeatures(db, axis);

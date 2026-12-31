@@ -230,29 +230,61 @@ function robustScale(windowSorted: readonly number[], med: number): number | nul
   return iqrScale > MAD_EPS ? iqrScale : null;
 }
 
+function insertSortedArr(arr: number[], v: number): void {
+  let lo = 0;
+  let hi = arr.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (arr[mid]! < v) lo = mid + 1;
+    else hi = mid;
+  }
+  arr.splice(lo, 0, v);
+}
+
+function removeOneSorted(arr: number[], v: number): void {
+  let lo = 0;
+  let hi = arr.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (arr[mid]! < v) lo = mid + 1;
+    else hi = mid;
+  }
+  if (arr[lo] === v) arr.splice(lo, 1);
+}
+
 /**
  * Каузальный робастный Z-score: окно только прошлого/текущего, MAD с fallback
  * на IQR, клип ±3.5; на плато (MAD = 0 и IQR = 0) — строго 0, без NaN/Infinity.
+ * Отсортированное окно поддерживается инкрементально (вставка/удаление O(W)),
+ * семантика идентична наивному пересбору+сортировке на каждой точке (GL-тесты).
  */
 export function computeCausalRobustZ(
   values: ReadonlyArray<number | null>,
   windowSize = ROBUST_Z_WINDOW,
   minObs = ROBUST_Z_MIN_OBS,
 ): Array<number | null> {
-  return values.map((current, t) => {
-    if (current === null || !Number.isFinite(current)) return null;
-    const from = Math.max(0, t - windowSize + 1);
-    const window: number[] = [];
-    for (let s = from; s <= t; s += 1) {
-      const v = values[s];
-      if (v !== null && v !== undefined && Number.isFinite(v)) window.push(v);
+  const out: Array<number | null> = new Array<number | null>(values.length).fill(null);
+  const sortedWindow: number[] = [];
+  for (let t = 0; t < values.length; t += 1) {
+    const current = values[t];
+    if (current !== null && current !== undefined && Number.isFinite(current)) {
+      insertSortedArr(sortedWindow, current);
     }
-    if (window.length < minObs) return null;
-    const sorted = [...window].sort((a, b) => a - b);
-    const med = medianOf(sorted);
-    const scale = robustScale(sorted, med);
-    if (scale === null) return 0;
+    const outgoing = t - windowSize;
+    if (outgoing >= 0) {
+      const u = values[outgoing];
+      if (u !== null && u !== undefined && Number.isFinite(u)) removeOneSorted(sortedWindow, u);
+    }
+    if (current === null || current === undefined || !Number.isFinite(current)) continue;
+    if (sortedWindow.length < minObs) continue;
+    const med = medianOf(sortedWindow);
+    const scale = robustScale(sortedWindow, med);
+    if (scale === null) {
+      out[t] = 0;
+      continue;
+    }
     const z = (current - med) / scale;
-    return Math.max(-ROBUST_Z_CLIP, Math.min(ROBUST_Z_CLIP, z));
-  });
+    out[t] = Math.max(-ROBUST_Z_CLIP, Math.min(ROBUST_Z_CLIP, z));
+  }
+  return out;
 }

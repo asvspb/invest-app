@@ -20,6 +20,18 @@ const CFTC_LIMIT = 2000;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86_400_000;
 
+/**
+ * 17 рядов контура GLI (docs/ai/spec-gli-stage1.md §3.1): FRED Public CSV (11),
+ * CFTC Socrata (3), ручные/квартальные винтажи золота (3 — поддержка Этапа G2+).
+ * SSOT реестра: rmli-routes реэкспортирует, gli-forecast использует для флага synced.
+ */
+export const GLI_VINTAGE_SERIES_IDS: readonly string[] = [
+  "fred_dfii10", "fred_t10yie", "fred_dgs2", "fred_dgs10", "fred_vixcls",
+  "fred_sofr", "fred_walcl", "fred_wtregen", "fred_rrpontsyd", "fred_dexchus", "fred_dexjpus",
+  "cftc_gold_oi", "cftc_gold_mm_net", "cftc_gold_prod_net",
+  "wgc_cb_tonnes", "gld_holdings_tonnes", "sge_premium_usd",
+];
+
 export type GliSyncFetcher = typeof fetchWithTimeout;
 
 export interface GliSyncOptions {

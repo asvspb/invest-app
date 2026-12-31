@@ -5,9 +5,20 @@
  * docs/ai/spec-gli-stage2.md §2.3. Все русские подписи — под regex-замок тона.
  */
 
+import { GLI_CONTOUR_LABELS_RU as GLI_CONTOUR_LABELS_RU_G2 } from "./gli-types";
 import type { GliCandidateId, GliContourId, GliHorizonDays, GliSubindexId, GliZoneId } from "./gli-types";
 
 export const GLI_CONTOURS = ["market_short", "intermarket_mid", "macro_long"] as const;
+
+/** Нулевые OOS-метрики — SSOT для пустых контуров/горизонтов и graceful-пейлоада. */
+export function emptyGliOosMetrics(): GliOosMetrics {
+  return {
+    oosCount: 0, effectiveN: 0, oosRmseAr: 0, oosRmseModel: 0, oosRmseRatio: 1,
+    dmTStatVsAr: 0, dmPValueOneSided: 1, brierModel: 0, brierClimatology: 0,
+    brierSkillScore: 0, directionalHitRate: 0, conformalCoverage80: 0, netReturnAnn: 0,
+    gatePassed: false,
+  };
+}
 export type { GliContourId, GliHorizonDays };
 import type { MetalsChannelId } from "./metals-channels";
 
@@ -161,11 +172,7 @@ export interface GliForecastPayload {
   disclaimer: string;
 }
 
-export const GLI_CONTOUR_LABELS_G2: Record<GliContourId, string> = {
-  market_short: "Краткосрочный рыночный контур",
-  intermarket_mid: "Среднесрочный межрыночный контур",
-  macro_long: "Долгосрочный макроконтур",
-};
+
 
 export const GLI_VOL_REGIME_LABELS_RU: Record<GliVolRegimeId, string> = {
   compression: "Сжатие волатильности",
@@ -187,9 +194,12 @@ export const GLI_DISCLAIMER_G2 =
 export const GLI_GOLD_AR_FACTOR_ID = "gold_ar_momentum";
 export const GLI_GOLD_AR_FACTOR_LABEL_RU = "Собственный импульс золота AR(1/5/20/63)";
 
-/** Плоский массив строк витрины G2 для regex-аудита тона (GL-T17). */
+/** Плоский массив строк витрины G2 для regex-аудита тона (GL-T17).
+ *  GLI_DISCLAIMER_G2 намеренно НЕ входит: юридический дисклеймер содержит
+ *  оборот «не являются инвестиционной рекомендацией» и проверяется отдельно
+ *  (GL-T17, исключение дисклеймера из tone-замка — как в RMLI). */
 export const GLI_G2_UI_STRINGS_FOR_AUDIT: readonly string[] = [
-  ...Object.values(GLI_CONTOUR_LABELS_G2),
+  ...Object.values(GLI_CONTOUR_LABELS_RU_G2),
   ...Object.values(GLI_VOL_REGIME_LABELS_RU),
   ...Object.values(GLI_STATUS_LABELS_RU),
   GLI_GOLD_AR_FACTOR_LABEL_RU,

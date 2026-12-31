@@ -8,7 +8,12 @@
  */
 
 import { computeCausalRobustZ } from "./rmli-transforms";
-import { annotateCausal, type AnnotatedPoint, type RmliOosPoint } from "./rmli-calibration";
+import {
+  computeCalibratedProbUp,
+  computeConformalInterval,
+  type AnnotatedPoint,
+  type RmliOosPoint,
+} from "./rmli-calibration";
 import { buildPurgedWalkForwardSplits, normalCdf } from "./rmli-stats";
 import { dieboldMarianoT } from "./rmli-incremental";
 import { computeNonNullStreak } from "./gli-factors";
@@ -26,6 +31,7 @@ import {
   type GliSubindexId,
 } from "./gli-types";
 import {
+  emptyGliOosMetrics,
   GLI_FALLBACK_ALPHA,
   GLI_DM_GATE_MAX_T,
   GLI_EXCHANGE_HURDLE_LOG,
@@ -45,16 +51,11 @@ export interface GliEnsembleInputs {
 
 const TAIL_Z_WINDOW = 504;
 const SIGNAL_EPS = 0.001;
-const ANNOT_WARMUP_POINTS = 750;
+/** Порогeligible пула — синхронно с CAUSAL_MIN_RESIDUALS в rmli-calibration (приватная). */
+const CAUSAL_MIN_RESIDUALS = 20;
 
 const isVal = (v: number | null | undefined): v is number =>
   v !== null && v !== undefined && Number.isFinite(v);
-
-function emptyMetrics(): GliOosMetrics {
-  return { oosCount: 0, effectiveN: 0, oosRmseAr: 0, oosRmseModel: 0, oosRmseRatio: 1,
-    dmTStatVsAr: 0, dmPValueOneSided: 1, brierModel: 0, brierClimatology: 0,
-    brierSkillScore: 0, directionalHitRate: 0, conformalCoverage80: 0, netReturnAnn: 0, gatePassed: false };
-}
 
 interface PairedPoint {
   t: number; yhat: number; yhat0: number; y: number;
@@ -74,8 +75,10 @@ function netReturnAnn(pairs: ReadonlyArray<PairedPoint>, h: number): number {
 }
 
 /** GliOosMetrics по парным точкам среза (full или post_2022) + 4-условный гейт. */
-function metricsFromPairs(pairs: ReadonlyArray<PairedPoint>, h: number, exoCount: number): GliOosMetrics {
-  if (pairs.length === 0) return emptyMetrics();
+function metricsFromPairs(
+  pairs: ReadonlyArray<PairedPoint>, h: number, exoCount: number, withGate: boolean,
+): GliOosMetrics {
+  if (pairs.length === 0) return emptyGliOosMetrics();
   const e1 = pairs.map((p) => p.yhat - p.y);
   const e0 = pairs.map((p) => p.yhat0 - p.y);
   const d = e1.map((v, i) => v * v - e0[i]! * e0[i]!);
@@ -104,7 +107,9 @@ function metricsFromPairs(pairs: ReadonlyArray<PairedPoint>, h: number, exoCount
     netReturnAnn: netReturnAnn(pairs, h),
     gatePassed: false,
   };
-  metrics.gatePassed = exoCount > 0 && metrics.oosCount >= GLI_MIN_OOS_POST2022
+  // Гейт допуска считается строго на срезе post_2022; для oosFull поле false
+  // (ревью G2 P2: полный гейт по full вводит в заблуждение).
+  metrics.gatePassed = withGate && exoCount > 0 && metrics.oosCount >= GLI_MIN_OOS_POST2022
     && metrics.oosRmseRatio < 1 && metrics.dmTStatVsAr <= GLI_DM_GATE_MAX_T
     && metrics.brierSkillScore > 0 && metrics.netReturnAnn > 0;
   return metrics;
@@ -142,6 +147,8 @@ const linearPoint = (model: GliRidgeModel, cols: ReadonlyArray<ReadonlyArray<num
 
 export interface GliModelEval {
   annotated: AnnotatedPoint[];
+  /** Беты Model 1 первого фолда — диагностика границы purge h+1 (GL-T15). */
+  firstFoldBetas: ReadonlyArray<number> | null;
   oosFull: GliOosMetrics;
   oosPost2022: GliOosMetrics;
   selectedAlpha: number | null;
@@ -152,24 +159,27 @@ export interface GliModelEval {
 /** Парный Purged Walk-Forward Gold-AR(4) vs Gold-AR(4)+exogenous; гейт по post_2022. */
 export function evaluateGliModelVsGoldAr(params: {
   axisDates: readonly string[];
-  closes: ReadonlyArray<number>;
+  candles: ReadonlyArray<{ date: string; open: number; high: number; low: number; close: number }>;
   arCols: ReadonlyArray<ReadonlyArray<number | null>>;
   exoCols: ReadonlyArray<ReadonlyArray<number | null>>;
   h: number;
 }): GliModelEval {
-  const { axisDates, closes, arCols, exoCols, h } = params;
-  const y = computeGoldExecutionTargets(
-    axisDates.map((date, i) => ({ date, open: closes[i]!, close: closes[i]! })), h);
+  const { axisDates, candles, arCols, exoCols, h } = params;
+  // P1-2 (ревью G2): OOS-оценка строго execution-aligned, как боевая модель —
+  // таргет ln(close[t+1+h]/open[t+1]) по реальным свечам (open не подменяется).
+  const y = computeGoldExecutionTargets(candles, h);
   const folds = buildPurgedWalkForwardSplits({
     totalObs: axisDates.length, horizonDays: h + 1, minTrainObs: 252, stepObs: 63 });
   const pred0ByT = new Map<number, number>();
   const points: RmliOosPoint[] = [];
   let selectedAlpha: number | null = null;
+  let firstFoldBetas: ReadonlyArray<number> | null = null;
   for (const fold of folds) {
     const anchor = fold.testIndices[0]!;
     const model0 = fitRidgeOn({ arCols, exoCols: [] }, y, fold.trainIndices, anchor, h, GLI_FALLBACK_ALPHA);
     const alpha1 = selectGliAlphaPurged({ arCols, exogenousCols: exoCols, y, trainIndices: fold.trainIndices, horizonDays: h, anchorIndex: anchor });
     const model1 = fitRidgeOn({ arCols, exoCols }, y, fold.trainIndices, anchor, h, alpha1);
+    if (firstFoldBetas === null && model1 !== null && model0 !== null) firstFoldBetas = [...model1.betas];
     if (model1 !== null && model0 !== null) selectedAlpha = alpha1;
     for (const t of fold.testIndices) {
       const target = y[t];
@@ -178,15 +188,15 @@ export function evaluateGliModelVsGoldAr(params: {
       const p1 = linearPoint(model1, [...arCols, ...exoCols], t);
       if (p0 === null || p1 === null) continue;
       pred0ByT.set(t, p0);
-      points.push({ t, yhat: p1, y: target, residual: p1 - target });
+      // Контракт rmli-calibration: residual = y − yhat (знак остатка конформела).
+      points.push({ t, yhat: p1, y: target, residual: target - p1 });
     }
   }
-  // annotateCausal стоит O(P² log) (сортировка пула на каждой точке): подаём
-  // хвост от (первая post_2022 − ANNOT_WARMUP_POINTS); срез post_2022 полон,
-  // oosFull покрывает область аннотации (>= 2021-09 на живой БД).
-  const firstPost = axisDates.findIndex((d) => d >= GLI_POST_2022_START);
-  const annotStart = Math.max(0, (firstPost < 0 ? axisDates.length : firstPost) - ANNOT_WARMUP_POINTS);
-  const annotated = annotateCausal(points.filter((p) => p.t >= annotStart), h + 1);
+  // P1-3 (ревью G2): полный набор OOS-точек в причинную аннотацию (oosFull
+  // действительно с первого фолда). Скорость — annotateGliCausal: тот же
+  // причинный план и те же экспортированные хелперы rmli-calibration, но пул
+  // остатков поддерживается отсортированным инкрементально (без re-sort O(P² log)).
+  const annotated = annotateGliCausal(points, h + 1);
   const pairs: PairedPoint[] = annotated
     .map((p) => ({ t: p.t, yhat: p.yhat, yhat0: pred0ByT.get(p.t) ?? p.yhat, y: p.y ?? NaN,
       pCal: p.pCal, pClimatology: p.pClimatology, covered: p.covered }))
@@ -199,12 +209,59 @@ export function evaluateGliModelVsGoldAr(params: {
     ? Math.sqrt(postYhat.reduce((a, v) => a + (v - mean) ** 2, 0) / (postYhat.length - 1)) : 0;
   return {
     annotated,
-    oosFull: metricsFromPairs(pairs, h, exoCols.length),
-    oosPost2022: metricsFromPairs(post, h, exoCols.length),
+    firstFoldBetas,
+    oosFull: metricsFromPairs(pairs, h, exoCols.length, false),
+    oosPost2022: metricsFromPairs(post, h, exoCols.length, true),
     selectedAlpha,
     postYhatByT,
     postYhatSd,
   };
+}
+
+function insertSorted(arr: number[], v: number): void {
+  let lo = 0, hi = arr.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (arr[mid]! < v) lo = mid + 1; else hi = mid; }
+  arr.splice(lo, 0, v);
+}
+
+/**
+ * Причинная аннотация GLI — точный эквивалент annotateCausal (rmli-calibration),
+ * но пул завершённых остатков поддерживается отсортированным инкрементально:
+ * computeConformalInterval получает pre-sorted массив (Timsort O(n)) вместо
+ * re-sort O(n log n) на каждой точке — полный OOS вместо хвоста (P1-3 ревью G2).
+ * Эквивалентность закреплена тестом GL-T15b (deep-equal с annotateCausal).
+ */
+export function annotateGliCausal(points: readonly RmliOosPoint[], horizonDays: number): AnnotatedPoint[] {
+  const done: number[] = [];
+  const sortedDone: number[] = [];
+  let doneYCount = 0;
+  let doneWins = 0;
+  let queued = 0;
+  return points.map((p) => {
+    while (queued < points.length && points[queued]!.t + horizonDays <= p.t) {
+      const prev = points[queued]!;
+      if (prev.residual !== null) {
+        done.push(prev.residual);
+        insertSorted(sortedDone, prev.residual);
+      }
+      if (prev.y !== null) {
+        doneYCount += 1;
+        if (prev.y > 0) doneWins += 1;
+      }
+      queued += 1;
+    }
+    const eligible = done.length >= CAUSAL_MIN_RESIDUALS;
+    const effN = Math.max(1, done.length / horizonDays);
+    const interval = eligible ? computeConformalInterval(p.yhat, sortedDone, effN) : null;
+    const pClimatology = doneYCount >= CAUSAL_MIN_RESIDUALS ? doneWins / doneYCount : 0.5;
+    return {
+      ...p,
+      pCal: eligible ? computeCalibratedProbUp(p.yhat, done, effN) : 0.5,
+      pClimatology,
+      covered: interval !== null && p.y !== null ? p.y >= interval.p10 && p.y <= interval.p90 : null,
+      conformalEligible: interval !== null,
+    };
+  });
 }
 
 /** Описательные 6 субиндексов + суверенная премия с контрактом прогрева EWMA. */
@@ -213,8 +270,9 @@ export function computeGliDescriptiveState(inputs: GliEnsembleInputs, liveIndex:
   sovereignPremium: { zScore: number | null; ewmaStreakBars: number; warmupComplete: boolean };
 } {
   const sovereignRaw = inputs.rawFeatures.sovereign_prem_z ?? [];
-  const streak = computeNonNullStreak(sovereignRaw.slice(Math.max(0, liveIndex - TAIL_Z_WINDOW), liveIndex + 1));
-  const ewmaStreakBars = streak[streak.length - 1] ?? 0;
+  // P1-4 (ревью G2): streak по всему ряду (O(n)), а не по хвосту — иначе
+  // ewmaStreakBars зажимается шириной окна (505 вместо реальных тысяч).
+  const ewmaStreakBars = computeNonNullStreak(sovereignRaw)[liveIndex] ?? 0;
   const warmupComplete = ewmaStreakBars >= GLI_SOVEREIGN_WARMUP_BARS;
   const bySubindex = new Map<GliSubindexId, number[]>();
   for (const spec of GLI_CANDIDATE_SPECS) {

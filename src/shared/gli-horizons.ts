@@ -23,6 +23,7 @@ import {
   type GliEnsembleInputs,
   type GliModelEval,
 } from "./gli-ensemble";
+import { GLI_CONTOUR_LABELS_RU } from "./gli-types";
 import {
   GLI_ABSTAIN_PROB_BAND,
   GLI_ABSTAIN_SE_MULT,
@@ -114,8 +115,15 @@ export function buildGliAbstainReasons(params: {
   return reasons;
 }
 
-const statusOf = (reasons: ReadonlyArray<GliAbstainReason>, pointLog: number | null): GliDirectionalStatus =>
-  reasons.length > 0 || pointLog === null ? "neutral_abstain" : pointLog > 0 ? "above_baseline" : "below_baseline";
+/** Статус горизонта: любая причина abstain (или нет точки) → neutral_abstain (GL-T17). */
+export function gliStatusFromReasons(
+  reasons: ReadonlyArray<GliAbstainReason>,
+  pointLog: number | null,
+): GliDirectionalStatus {
+  return reasons.length > 0 || pointLog === null ? "neutral_abstain" : pointLog > 0 ? "above_baseline" : "below_baseline";
+}
+
+const statusOf = gliStatusFromReasons;
 
 /** Детерминированное нейтральное условие отмены с ценовым коридором ATR15. */
 export function buildGliInvalidationRu(params: {
@@ -168,7 +176,8 @@ export function buildGliHorizonForecast(params: {
     abstainReasons: reasons,
     pointLog: live.pointLog,
     p10Log: live.interval?.p10 ?? null,
-    p50Log: live.pointLog,
+    // P2 (ревью G2): конформная медиана вместо точечного прогноза.
+    p50Log: live.interval?.p50 ?? null,
     p90Log: live.interval?.p90 ?? null,
     probUp: live.probUp,
     seOosLog: seOos,
@@ -248,7 +257,7 @@ export function buildGliContourSummaries(params: {
     const admitted = GLI_ADMITTED_EXOGENOUS_BY_CONTOUR[contour];
     if (admitted.length === 0) {
       out[contour] = {
-        contour, labelRu: GLI_CONTOUR_LABELS_LOCAL[contour],
+        contour, labelRu: GLI_CONTOUR_LABELS_RU[contour],
         primaryHorizonDays: GLI_CONTOUR_PRIMARY_HORIZON[contour],
         admittedExogenousIds: admitted,
         status: "neutral_abstain", abstainReasons: ["no_admitted_exogenous"],
@@ -261,7 +270,7 @@ export function buildGliContourSummaries(params: {
     const hz = params.horizons[h];
     const sd = params.evals[h].postYhatSd;
     out[contour] = {
-      contour, labelRu: GLI_CONTOUR_LABELS_LOCAL[contour],
+      contour, labelRu: GLI_CONTOUR_LABELS_RU[contour],
       primaryHorizonDays: h,
       admittedExogenousIds: admitted,
       status: hz.status,
@@ -276,8 +285,4 @@ export function buildGliContourSummaries(params: {
   return out;
 }
 
-const GLI_CONTOUR_LABELS_LOCAL: Record<GliContourId, string> = {
-  market_short: "Краткосрочный рыночный контур",
-  intermarket_mid: "Среднесрочный межрыночный контур",
-  macro_long: "Долгосрочный макроконтур",
-};
+
