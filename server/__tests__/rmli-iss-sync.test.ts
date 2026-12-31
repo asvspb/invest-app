@@ -129,7 +129,9 @@ describe("RM-T26: парсер ISS, инкрементальная синхро�
     expect(first.failed).toEqual([]);
     expect(first.synced.RUSFARCNY).toBe(2);
     // P0-фикс: живой ISS читается из { history }; P1-фикс: from= на каждый запрос.
+    // P1-runtime: схема http://, как во всех остальных ISS-модулях (https обрывается на TLS).
     expect(urls.length).toBeGreaterThan(0);
+    expect(urls.every((u) => u.startsWith("http://iss.moex.com/iss/history/"))).toBe(true);
     expect(urls.every((u) => u.includes("from=2018-01-01"))).toBe(true);
     const second = await refreshRmliIssSeries(db, { fetcher });
     expect(second.synced.RUSFARCNY).toBe(0);

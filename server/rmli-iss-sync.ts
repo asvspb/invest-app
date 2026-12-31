@@ -9,7 +9,7 @@ import type Database from "better-sqlite3";
 import { fetchWithTimeout } from "./http";
 import { upsertIssDailyBatch } from "./rmli-schema";
 
-const ISS_BASE = "https://iss.moex.com/iss/history";
+const ISS_BASE = "http://iss.moex.com/iss/history";
 const PAGE_SIZE = 100;
 const MAX_PAGES = 40;
 const HISTORY_START = "2018-01-01";
