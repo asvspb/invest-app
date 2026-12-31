@@ -45,6 +45,16 @@ export function scoreForecast(
     directionHit: null,
     brier: null,
   };
+  // metric='event': бинарный исход 0|1 (резолюция Polymarket). Любое другое
+  // actual (в т.ч. цена золота) игнорируется — защита от ценовой подмены.
+  if (forecast.metric === "event") {
+    if (actual !== 0 && actual !== 1) return { ...base, actualValue: null };
+    return {
+      ...base, actualValue: actual, absError: null, pctError: null, directionHit: null,
+      brier: forecast.probability !== null ? (forecast.probability - actual) ** 2 : null,
+    };
+  }
+
   if (actual === null) return base;
 
   const absError = actual - forecast.predicted_value;

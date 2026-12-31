@@ -5,19 +5,13 @@
  */
 
 import Database from "better-sqlite3";
-import express from "express";
-import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { applyChartSchema } from "../chart-schema";
-import { applyRmliSchema } from "../rmli-schema";
 import { writeDailyCandles } from "../chart-store";
-import { registerGliRoutes } from "../gli-routes";
 import { buildGliBookComparison, captureGliForecastSnapshot, isPolymarketGold } from "../gli-snapshot";
 import { BOOK_DDL } from "./gli-snapshot.test-helpers";
 import type { ForecastRow } from "../gli-snapshot";
 import { nearestObservation, scoreForecast } from "../score";
-import { gliDatasetStateKey } from "../gli-dataset";
 import type { GliForecastPayload } from "../../src/shared/gli-model-types";
 import type { Forecast, Observation } from "../../src/shared/types";
 

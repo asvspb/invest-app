@@ -6,6 +6,7 @@ import type Database from "better-sqlite3";
 import type { Express, Request, Response } from "express";
 import { getDb } from "./db";
 import { daysBetween, nearestObservation, scoreForecast } from "./score";
+import { lookupEventResolution } from "./polymarket-resolve";
 import { FORECAST_METRICS } from "../src/shared/types";
 import type { Forecast, ForecastMetric, Observation, ScoredForecast } from "../src/shared/types";
 import { summarizeScoresBySource } from "../src/shared/forecast-calibration";
@@ -82,7 +83,11 @@ function scoreForecasts(db: Database.Database): ScoredForecast[] {
 
   return past.map((forecast) => {
     if (forecast.metric === "event") {
-      return { forecast, score: scoreForecast(forecast, null, null), note: "event: Brier only at resolution" };
+      // G4: исход event-контракта — 0|1 из observations (event_res:||author).
+      const outcome = forecast.author !== null
+        ? lookupEventResolution(db, forecast.author, forecast.target_date)
+        : null;
+      return { forecast, score: scoreForecast(forecast, outcome, null), note: "event: Brier only at resolution" };
     }
     const series = allObs.filter((o) => o.metric === forecast.metric);
     const actual = nearestObservation(series, forecast.target_date);

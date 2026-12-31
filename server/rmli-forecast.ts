@@ -118,6 +118,17 @@ export function buildRmliForecastPayload(db: Database.Database): RmliForecastPay
   return payload;
 }
 
+/** G4: read-only peek кэша — возвращает payload при тёплом кэше, иначе null,
+ *  без запуска вычислений (0 мс; мост XAU/RUB по умолчанию не триггерит холодный RMLI). */
+export function peekRmliForecastCache(db: Database.Database): RmliForecastPayload | null {
+  const axis = buildMasterAxis(db);
+  const key = cacheKey(db, axis);
+  const hit = forecastCache.get(db);
+  return hit !== undefined && hit.key === key && Date.now() - hit.generatedAtMs < CACHE_TTL_MS
+    ? hit.payload
+    : null;
+}
+
 /** Горизонт блока паспорта: 63 (3 мес.) — центральный из RMLI_HORIZONS. */
 const PASSPORT_HORIZON: RmliHorizonDays = 63;
 

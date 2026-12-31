@@ -22,6 +22,7 @@ import { buildGliForecastPayload } from "./gli-forecast";
 import type { GliForecastPayload } from "../src/shared/gli-model-types";
 import { readGoldAxis } from "./gli-dataset";
 import { nearestObservation, scoreForecast } from "./score";
+import { lookupEventResolution } from "./polymarket-resolve";
 import type { Forecast, ForecastScore, Observation } from "../src/shared/types";
 
 const STALE_GOLD_AXIS_DAYS = 7;
@@ -137,8 +138,11 @@ export function buildGliBookComparison(db: Database.Database): GliBookAuditPaylo
   const scored = bookRows.map((r) => {
     const forecast = rowToForecast(r);
     if (forecast.metric === "event") {
-      // Brier-only: у event-контрактов нет ценовой шкалы (P1-1 ревью G3).
-      return { forecast, score: scoreForecast(forecast, null, null) };
+      // G4: event-контракты — исход 0|1 из observations (event_res:), без цен.
+      const outcome = forecast.author !== null
+        ? lookupEventResolution(db, forecast.author, forecast.target_date)
+        : null;
+      return { forecast, score: scoreForecast(forecast, outcome, null) };
     }
     const series = obsByMetric.get(forecast.metric) ?? [];
     const baseline = nearestObservation(series, forecast.made_at.slice(0, 10));
