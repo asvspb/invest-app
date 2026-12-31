@@ -52,11 +52,23 @@ export interface GliDatasetStatus {
 
 type Series = Array<number | null>;
 
-/** Дешёвый ключ состояния датасета (ось xauusd + винтажи) — один COUNT/MAX. */
+/** Вспомогательные тикеры межрыночного контура GLI (входят в ключ кэша). */
+const HELPER_TICKERS = ["dx.f", "xagusd", "hg.f", "cb.f", "btc.v"] as const;
+
+/** Дешёвый ключ состояния датасета (ось xauusd + помощники + винтажи). */
 export function gliDatasetStateKey(db: Database.Database): string {
   const v = db.prepare("SELECT COUNT(*) AS n, MAX(available_at) AS m FROM macro_vintage_obs").get() as { n: number; m: string | null };
   const g = db.prepare("SELECT COUNT(*) AS n, MAX(trade_date) AS d FROM chart_candles_daily WHERE ticker = 'xauusd'").get() as { n: number; d: string | null };
-  return `${g.d ?? "empty"}:${g.n}:${v.n}:${v.m ?? "none"}`;
+  const h = db.prepare(
+    `SELECT COUNT(*) AS n, MAX(trade_date) AS d FROM chart_candles_daily WHERE ticker IN (${HELPER_TICKERS.map(() => "?").join(",")})`,
+  ).get(...HELPER_TICKERS) as { n: number; d: string | null };
+  return `${g.d ?? "empty"}:${g.n}:${h.d ?? "none"}:${h.n}:${v.n}:${v.m ?? "none"}`;
+}
+
+/** Сброс кэшей признаков и статуса (вызывается из clearGliForecastCache). */
+export function clearGliDatasetCaches(db: Database.Database): void {
+  featuresCache.delete(db);
+  statusCache.delete(db);
 }
 
 const featuresCache = new WeakMap<Database.Database, {

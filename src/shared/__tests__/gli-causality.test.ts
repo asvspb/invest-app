@@ -4,7 +4,8 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { evaluateGliModelVsGoldAr } from "../gli-ensemble";
+import { annotateCausal } from "../rmli-calibration";
+import { annotateGliCausal, evaluateGliModelVsGoldAr } from "../gli-ensemble";
 import { fitGliLiveModel } from "../gli-horizons";
 import { computeGoldExecutionTargets } from "../gli-bench";
 import { mulberry32 } from "../rmli-stats";
@@ -46,12 +47,13 @@ describe("GL-T15: no look-ahead with labelSpan = h + 1", () => {
     }
   });
 
-  it("граница purge h+1: искажение close[testStart+1] не меняет беты первого фолда", () => {
+  it("граница purge h+1: искажение close[testStart] не меняет беты первого фолда", () => {
     // Беты фолда 0 зависят от train s ≤ 252−(h+1)=246 (label s использует close[s+6] ≤ 252).
-    // При баге purge=h в train попал бы s=247 с label по close[253] → беты изменились бы.
+    // При баге purge=h в train попал бы s=246 с label по close[252] → беты изменились бы
+    // (именно поэтому возмущается close[252], а не close[253] — ревью G2 P2-3).
     const base = run(false);
     const atBoundary = (() => {
-      const closes = closesBase.map((c, t) => (t === 253 ? c + 1000 : c));
+      const closes = closesBase.map((c, t) => (t === 252 ? c + 1000 : c));
       return evaluateGliModelVsGoldAr({ axisDates: axis, candles: candlesOf(closes),
         arCols: [1, 5, 20, 63].map((lag) => logRet(closes, lag)), exoCols: [exoBase], h: 5 });
     })();
@@ -87,3 +89,22 @@ function datesIso(n: number, start = "2024-01-01"): string[] {
 function candlesOf(closes: readonly number[]): Array<{ date: string; open: number; high: number; low: number; close: number }> {
   return closes.map((c, t) => ({ date: datesIso(closes.length)[t]!, open: t === 0 ? c : closes[t - 1]!, high: c, low: c, close: c }));
 }
+
+// GL-T15b: annotateGliCausal — точный эквивалент annotateCausal (ревью G2 P2-2).
+describe("GL-T15b: annotateGliCausal deep-equals annotateCausal", () => {
+  it("pCal/pClimatology/covered/conformalEligible/residual совпадают поэлементно", () => {
+    const rng = mulberry32(71);
+    const n = 600;
+    const points = Array.from({ length: n }, (_, t) => {
+      const hasY = t > 10 && rng() > 0.15;
+      const y = hasY ? Math.sin(t / 9) : null;
+      const yhat = 0.3 * Math.sin(t / 11) + (rng() - 0.5) * 0.2;
+      return { t, yhat, y, residual: y === null ? null : y - yhat };
+    });
+    const reference = annotateCausal(points, 6);
+    const optimized = annotateGliCausal(points, 6);
+    expect(optimized).toEqual(reference);
+    expect(optimized.filter((p) => p.conformalEligible).length).toBeGreaterThan(400);
+    expect(optimized.filter((p) => p.covered === true).length).toBeGreaterThan(0);
+  });
+});

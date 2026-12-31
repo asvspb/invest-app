@@ -109,15 +109,19 @@ export function projectVintageAsOf(
   const valid = observations
     .map((obs, idx) => ({ obs, idx }))
     .filter(({ obs }) => obs.value !== null && Number.isFinite(obs.value));
-  const sortedByVis = [...valid].sort((a, b) =>
-    vintageVisibilityKey(a.obs, cutoffMode).localeCompare(vintageVisibilityKey(b.obs, cutoffMode)));
+  // Ключи видимости предвычисляются один раз (O(M)) — компаратор не пересчитывает
+  // строки M·log M раз; cutoffIso строки склеиваются один раз на дату оси.
+  const keyed = valid.map(({ obs, idx }) => ({ obs, idx, key: vintageVisibilityKey(obs, cutoffMode) }));
+  const sortedByVis = keyed.sort((a, b) => a.key.localeCompare(b.key));
+  const cutoffSuffix = cutoffMode === "strictly_prior_day" ? "T00:00:00+03:00" : CLOSE_CUTOFF_TIME;
   let cursor = 0;
   let best: VintageObservation | null = null;
   let bestIdx = -1;
   return axisDates.map((tradeDate) => {
+    const cutoffIso = tradeDate + cutoffSuffix;
     while (cursor < sortedByVis.length) {
       const { obs, idx } = sortedByVis[cursor]!;
-      if (!isVisibleAt(obs, tradeDate + (cutoffMode === "strictly_prior_day" ? "T00:00:00+03:00" : CLOSE_CUTOFF_TIME), cutoffMode)) break;
+      if (!isVisibleAt(obs, cutoffIso, cutoffMode)) break;
       if (bestVintageWins(obs, idx, best, bestIdx)) {
         best = obs;
         bestIdx = idx;
@@ -230,7 +234,8 @@ function robustScale(windowSorted: readonly number[], med: number): number | nul
   return iqrScale > MAD_EPS ? iqrScale : null;
 }
 
-function insertSortedArr(arr: number[], v: number): void {
+/** Вставка в отсортированный массив O(W) — SSOT для annotateGliCausal. */
+export function insertSortedArr(arr: number[], v: number): void {
   let lo = 0;
   let hi = arr.length;
   while (lo < hi) {

@@ -25,6 +25,7 @@ import {
 } from "./gli-ensemble";
 import { GLI_CONTOUR_LABELS_RU } from "./gli-types";
 import {
+  emptyGliOosMetrics,
   GLI_ABSTAIN_PROB_BAND,
   GLI_ABSTAIN_SE_MULT,
   GLI_ADMITTED_EXOGENOUS_BY_CONTOUR,
@@ -147,6 +148,7 @@ export function buildGliHorizonForecast(params: {
   evalResult: GliModelEval;
   candles: GliEnsembleInputs["candles"];
   rawFeatures: GliEnsembleInputs["rawFeatures"];
+  volZ: { zvix: ReadonlyArray<number | null>; zmove: ReadonlyArray<number | null> };
   arCols: ReadonlyArray<ReadonlyArray<number | null>>;
   exoCols: ReadonlyArray<ReadonlyArray<number | null>>;
   colIds: readonly string[];
@@ -158,7 +160,7 @@ export function buildGliHorizonForecast(params: {
     arCols: params.arCols, exoCols: params.exoCols, colIds: params.colIds,
     y: params.y, h: params.h, liveIndex: params.liveIndex, evalResult: params.evalResult,
   });
-  const vol = buildGliVolatilityForecast({ candles: params.candles, rawFeatures: params.rawFeatures, h: params.h });
+  const vol = buildGliVolatilityForecast({ candles: params.candles, rawFeatures: params.rawFeatures, h: params.h, volZ: params.volZ });
   const seOos = live.interval?.seOos ?? null;
   const reasons = buildGliAbstainReasons({
     exoCount: params.exoCols.length,
@@ -246,12 +248,7 @@ export function buildGliContourSummaries(params: {
   horizons: Record<GliHorizonDays, GliHorizonForecast>;
   evals: Record<GliHorizonDays, GliModelEval>;
 }): Record<GliContourId, GliContourSummary> {
-  const emptyMetrics: GliOosMetrics = {
-    oosCount: 0, effectiveN: 0, oosRmseAr: 0, oosRmseModel: 0, oosRmseRatio: 1,
-    dmTStatVsAr: 0, dmPValueOneSided: 1, brierModel: 0, brierClimatology: 0,
-    brierSkillScore: 0, directionalHitRate: 0, conformalCoverage80: 0, netReturnAnn: 0,
-    gatePassed: false,
-  };
+  const emptyMetrics = emptyGliOosMetrics();
   const out = {} as Record<GliContourId, GliContourSummary>;
   for (const contour of GLI_CONTOURS) {
     const admitted = GLI_ADMITTED_EXOGENOUS_BY_CONTOUR[contour];

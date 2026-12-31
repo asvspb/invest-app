@@ -125,28 +125,29 @@ export function computeRealYieldFeatures(params: {
   const d63Dxy = computeCausalLogRet(params.dxyClose, 63);
   const n = d63Gold.length;
   const residuals: Array<number | null> = new Array<number | null>(n).fill(null);
+  // Каузальная 2-факторная проекция за один проход O(n): накопительные суммы
+  // центрированных статистик (Σab − n·m1·m2 ≡ Σ(a−m1)(b−m2) тождественно).
+  let cnt = 0, sumX1 = 0, sumX2 = 0, sumY = 0;
+  let sumX1sq = 0, sumX2sq = 0, sumX1X2 = 0, sumX1Y = 0, sumX2Y = 0;
   for (let t = 0; t < n; t += 1) {
-    if (!isVal(d63Gold[t])) continue;
-    let sxx1 = 0, sxx2 = 0, sx1x2 = 0, sx1y = 0, sx2y = 0, m1 = 0, m2 = 0, my = 0, cnt = 0;
-    for (let s = 0; s <= t; s += 1) {
-      const y = d63Gold[s], x1 = d63Tips[s], x2 = d63Dxy[s];
-      if (!isVal(y) || !isVal(x1) || !isVal(x2)) continue;
-      m1 += x1; m2 += x2; my += y; cnt += 1;
+    const y = d63Gold[t], x1 = d63Tips[t], x2 = d63Dxy[t];
+    if (isVal(y) && isVal(x1) && isVal(x2)) {
+      cnt += 1; sumX1 += x1; sumX2 += x2; sumY += y;
+      sumX1sq += x1 * x1; sumX2sq += x2 * x2; sumX1X2 += x1 * x2;
+      sumX1Y += x1 * y; sumX2Y += x2 * y;
     }
+    if (!isVal(y) || !isVal(x1) || !isVal(x2)) continue;
     if (cnt < SOVEREIGN_MIN_OBS) continue;
-    m1 /= cnt; m2 /= cnt; my /= cnt;
-    for (let s = 0; s <= t; s += 1) {
-      const y = d63Gold[s], x1 = d63Tips[s], x2 = d63Dxy[s];
-      if (!isVal(y) || !isVal(x1) || !isVal(x2)) continue;
-      const a = x1 - m1, b = x2 - m2;
-      sxx1 += a * a; sxx2 += b * b; sx1x2 += a * b; sx1y += a * (y - my); sx2y += b * (y - my);
-    }
+    const m1 = sumX1 / cnt, m2 = sumX2 / cnt, my = sumY / cnt;
+    const sxx1 = sumX1sq - cnt * m1 * m1;
+    const sxx2 = sumX2sq - cnt * m2 * m2;
+    const sx1x2 = sumX1X2 - cnt * m1 * m2;
+    const sx1y = sumX1Y - cnt * m1 * my;
+    const sx2y = sumX2Y - cnt * m2 * my;
     const det = sxx1 * sxx2 - sx1x2 ** 2;
     if (Math.abs(det) <= VARIANCE_FLOOR) continue;
     const b1 = (sxx2 * sx1y - sx1x2 * sx2y) / det;
     const b2 = (sxx1 * sx2y - sx1x2 * sx1y) / det;
-    const y = d63Gold[t]!, x1 = d63Tips[t], x2 = d63Dxy[t];
-    if (!isVal(x1) || !isVal(x2)) continue;
     residuals[t] = y - (my + b1 * (x1 - m1) + b2 * (x2 - m2));
   }
   // EWMA-сглаживание остатка: prev = smoothed[t−1], сброс на null-разрыве.

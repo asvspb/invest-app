@@ -7,7 +7,7 @@
  * docs/ai/spec-gli-stage2.md §2.5. Чистый модуль: без DOM/HTTP, TD-49 = 0.
  */
 
-import { computeCausalRobustZ } from "./rmli-transforms";
+import { computeCausalRobustZ, insertSortedArr } from "./rmli-transforms";
 import {
   computeCalibratedProbUp,
   computeConformalInterval,
@@ -218,12 +218,6 @@ export function evaluateGliModelVsGoldAr(params: {
   };
 }
 
-function insertSorted(arr: number[], v: number): void {
-  let lo = 0, hi = arr.length;
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (arr[mid]! < v) lo = mid + 1; else hi = mid; }
-  arr.splice(lo, 0, v);
-}
-
 /**
  * Причинная аннотация GLI — точный эквивалент annotateCausal (rmli-calibration),
  * но пул завершённых остатков поддерживается отсортированным инкрементально:
@@ -242,7 +236,7 @@ export function annotateGliCausal(points: readonly RmliOosPoint[], horizonDays: 
       const prev = points[queued]!;
       if (prev.residual !== null) {
         done.push(prev.residual);
-        insertSorted(sortedDone, prev.residual);
+        insertSortedArr(sortedDone, prev.residual);
       }
       if (prev.y !== null) {
         doneYCount += 1;

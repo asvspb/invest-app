@@ -30,8 +30,8 @@ import {
   type GliHorizonDays,
 } from "../src/shared/gli-model-types";
 import { GLI_CANDIDATE_SPECS, GLI_CONTOUR_LABELS_RU, GLI_DISCLAIMER_RU, resolveGliZone } from "../src/shared/gli-types";
-import { buildGliCandidateFeaturesCached, gliDatasetStateKey, readGoldAxis } from "./gli-dataset";
-import { GLI_VINTAGE_SERIES_IDS } from "./rmli-routes";
+import { buildGliCandidateFeaturesCached, clearGliDatasetCaches, gliDatasetStateKey, readGoldAxis } from "./gli-dataset";
+import { GLI_VINTAGE_SERIES_IDS } from "./gli-fred-cftc"; // P2-1: без цикла через rmli-routes
 
 const CACHE_TTL_MS = 5 * 60_000;
 const TAIL_Z_WINDOW = 504;
@@ -56,6 +56,7 @@ function gliVintagesSynced(db: Database.Database): boolean {
 /** Инвалидация кэша: после refreshGliVintages / POST /api/rmli/vintage / ?refresh=1. */
 export function clearGliForecastCache(db: Database.Database): void {
   cache.delete(db);
+  clearGliDatasetCaches(db); // P2-6: features/status кэши сбрасываются синхронно
 }
 
 function assemblePayload(inputs: GliEnsembleInputs, vintagesSynced: boolean): GliForecastPayload {
@@ -67,11 +68,16 @@ function assemblePayload(inputs: GliEnsembleInputs, vintagesSynced: boolean): Gl
   const colIds = [...Array<string>(4).fill(GLI_GOLD_AR_FACTOR_ID), ...GLI_ADMITTED_CANDIDATES.map(String)];
   const evals = {} as Record<GliHorizonDays, GliModelEval>;
   const horizons = {} as GliForecastPayload["horizons"];
+  // Резерв 1 (ревью G2): Z-колонки волатильности считаются один раз на пейлоад.
+  const volZ = {
+    zvix: computeCausalRobustZ(inputs.rawFeatures.vix_level ?? []),
+    zmove: computeCausalRobustZ(inputs.rawFeatures.ust10_vol20_move_proxy ?? []),
+  };
   for (const h of GLI_HORIZONS_G2) {
     const y = computeGoldExecutionTargets(inputs.candles, h);
     evals[h] = evaluateGliModelVsGoldAr({ axisDates: inputs.axisDates, candles: inputs.candles, arCols, exoCols, h });
     horizons[h] = buildGliHorizonForecast({
-      h, evalResult: evals[h], candles: inputs.candles, rawFeatures: inputs.rawFeatures,
+      h, evalResult: evals[h], candles: inputs.candles, rawFeatures: inputs.rawFeatures, volZ,
       arCols, exoCols, colIds, y, liveIndex, lastCloseUsd,
     });
   }
@@ -133,7 +139,11 @@ function gracefulPayload(): GliForecastPayload {
       contour: c, labelRu: GLI_CONTOUR_LABELS_RU[c],
       primaryHorizonDays: GLI_CONTOUR_PRIMARY_HORIZON[c],
       admittedExogenousIds: GLI_ADMITTED_EXOGENOUS_BY_CONTOUR[c],
-      status: "neutral_abstain", abstainReasons: ["no_admitted_exogenous"], pointLog: null,
+      // P2-7: на пустой БД у macro_long есть допущенный фактор, но нет данных —
+      // причина честно insufficient_features, а не no_admitted_exogenous.
+      status: "neutral_abstain",
+      abstainReasons: GLI_ADMITTED_EXOGENOUS_BY_CONTOUR[c].length > 0 ? ["insufficient_features"] : ["no_admitted_exogenous"],
+      pointLog: null,
       probUp: null, standardizedSignal: null, oosPost2022: emptyGliOosMetrics(), topDrivers: [],
     };
   }

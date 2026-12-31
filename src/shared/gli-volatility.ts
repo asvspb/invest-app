@@ -83,15 +83,18 @@ export function buildGliVolatilityForecast(params: {
   candles: GliEnsembleInputs["candles"];
   rawFeatures: GliEnsembleInputs["rawFeatures"];
   h: number;
+  /** Предрасчитанные каузальные Z-колонки VIX/прокси MOVE (общие для горизонтов). */
+  volZ?: { zvix: ReadonlyArray<number | null>; zmove: ReadonlyArray<number | null> };
 }): GliVolatilityForecast {
   const har = computeGoldHarVolatility(params.candles);
   const last = params.candles.length - 1;
   const v1 = lastFinite(har.v1, last), v5 = lastFinite(har.v5, last), v20 = lastFinite(har.v20, last);
   const base = v1 !== null && v5 !== null && v20 !== null ? computeHarAnnualForecast(v1, v5, v20) : 0;
   // Сырые уровни VIX (~10..80) и прокси MOVE (~0.05..0.5) несопоставимы по
-  // масштабу — стандартизуем каузальным robustZ (вес поправки безразмерный).
-  const zVix = computeCausalRobustZ(params.rawFeatures.vix_level ?? []);
-  const zMove = computeCausalRobustZ(params.rawFeatures.ust10_vol20_move_proxy ?? []);
+  // масштабу — стандартизуем каузальным robustZ (вес поправки безразмерный);
+  // колонки переиспользуются между горизонтами через volZ (ревью G2, резерв 1).
+  const zVix = params.volZ?.zvix ?? computeCausalRobustZ(params.rawFeatures.vix_level ?? []);
+  const zMove = params.volZ?.zmove ?? computeCausalRobustZ(params.rawFeatures.ust10_vol20_move_proxy ?? []);
   const windows: VolWindow[] = [];
   for (let t = 0; t + params.h < har.v1.length; t += 1) {
     if (!isVal(har.v1[t]) || !isVal(har.v5[t]) || !isVal(har.v20[t]) || !isVal(zVix[t]) || !isVal(zMove[t])) continue;
