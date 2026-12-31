@@ -56,8 +56,19 @@ export function gliCompleteCaseRows(
   });
 }
 
-/** Time-Decayed Ridge золота; null — нехватка train-строк (GLI_MIN_TRAIN_ROWS). */
-export function fitGliTimeDecayedRidge(params: FitGliRidgeParams): GliRidgeModel | null {
+export interface GliRidgeMoment {
+  meanX: number[];
+  meanY: number;
+  gram: number[][];
+  rhs: number[];
+  rows: number;
+}
+
+/** Взвешенные моменты (X^T W X, X^T W y, средние) — НЕ зависят от alpha,
+ *  поэтому считаются один раз на фолд (быстрый подбор alpha — 4 СЛАУ 5×5). */
+export function computeGliRidgeMoment(
+  params: Omit<FitGliRidgeParams, "alpha">,
+): GliRidgeMoment | null {
   const cols = [...params.arCols, ...params.exogenousCols];
   const halfLife = params.halfLifeDays ?? GLI_HALF_LIFE_DAYS;
   const labelSpan = params.horizonDays + 1;
@@ -76,42 +87,58 @@ export function fitGliTimeDecayedRidge(params: FitGliRidgeParams): GliRidgeModel
     rows.reduce((acc, s, i) => acc + normWeights[i]! * (col[s] as number), 0),
   );
   const k = cols.length;
-  const a: number[][] = Array.from({ length: k }, () => new Array<number>(k).fill(0));
-  const b = new Array<number>(k).fill(0);
+  const gram: number[][] = Array.from({ length: k }, () => new Array<number>(k).fill(0));
+  const rhs = new Array<number>(k).fill(0);
   for (let i = 0; i < rows.length; i += 1) {
-    const dx = cols.map((col, j) => (col[rows[i]!] as number) - meanX[j]!);
-    const dy = (params.y[rows[i]!] as number) - meanY;
+    const s = rows[i]!;
+    const dy = (params.y[s] as number) - meanY;
     for (let p = 0; p < k; p += 1) {
-      b[p] = (b[p] ?? 0) + normWeights[i]! * dx[p]! * dy;
-      for (let q = p; q < k; q += 1) a[p]![q] = (a[p]![q] ?? 0) + normWeights[i]! * dx[p]! * dx[q]!;
+      const dxp = (cols[p]![s] as number) - meanX[p]!;
+      rhs[p] = (rhs[p] ?? 0) + normWeights[i]! * dxp * dy;
+      const grow = gram[p]!;
+      for (let q = p; q < k; q += 1) {
+        grow[q] = (grow[q] ?? 0) + normWeights[i]! * dxp * ((cols[q]![s] as number) - meanX[q]!);
+      }
     }
   }
-  for (let p = 0; p < k; p += 1) {
-    a[p]![p] = (a[p]![p] ?? 0) + params.alpha;
-    for (let q = 0; q < p; q += 1) a[p]![q] = a[q]![p]!;
-  }
-  const betas = choleskySolve(a, [...b]);
+  return { meanX, meanY, gram, rhs, rows: rows.length };
+}
+
+/** Решение Ridge по готовым моментам: (X^T W X + alpha·I)·β = X^T W y. */
+export function solveGliRidge(moment: GliRidgeMoment, alpha: number): GliRidgeModel {
+  const a = moment.gram.map((row, p) =>
+    row.map((v, q) => (p === q ? v + alpha : q >= p ? v : moment.gram[q]![p]!)));
+  const betas = choleskySolve(a, [...moment.rhs]);
   // Свободный член без штрафа: intercept = meanY − Σβ·meanX (центрирование).
-  const intercept = meanY - betas.reduce((acc, beta, j) => acc + beta * meanX[j]!, 0);
-  return { intercept, betas: [...betas], meanX, meanY, alpha: params.alpha, trainRows: rows.length };
+  const intercept = moment.meanY - betas.reduce((acc, beta, j) => acc + beta * moment.meanX[j]!, 0);
+  return { intercept, betas: [...betas], meanX: moment.meanX, meanY: moment.meanY, alpha, trainRows: moment.rows };
+}
+
+/** Time-Decayed Ridge золота; null — нехватка train-строк (GLI_MIN_TRAIN_ROWS). */
+export function fitGliTimeDecayedRidge(params: FitGliRidgeParams): GliRidgeModel | null {
+  const moment = computeGliRidgeMoment(params);
+  return moment === null ? null : solveGliRidge(moment, params.alpha);
 }
 
 export interface SelectGliAlphaParams extends Omit<FitGliRidgeParams, "alpha"> {}
 
-/** Inner Purged CV (purge = h + 1): ties MSE → больший alpha; нехватка строк → fallback. */
+/** Inner Purged CV (purge = h + 1): ties MSE → больший alpha; нехватка строк → fallback.
+ *  Моменты считаются один раз на innerTrain — перебор alpha это 4 СЛАУ 5×5. */
 export function selectGliAlphaPurged(params: SelectGliAlphaParams): number {
   const from = Math.floor(params.trainIndices.length * 0.75);
   const innerVal = params.trainIndices.slice(from);
   const innerValStart = innerVal[0] ?? 0;
   const innerTrain = params.trainIndices.filter((s) => s <= innerValStart - (params.horizonDays + 1));
   if (innerTrain.length < GLI_MIN_TRAIN_ROWS || innerVal.length < 20) return GLI_FALLBACK_ALPHA;
+  const moment = computeGliRidgeMoment({ ...params, trainIndices: innerTrain, anchorIndex: innerValStart });
+  if (moment === null) return GLI_FALLBACK_ALPHA;
+  const cols = [...params.arCols, ...params.exogenousCols];
   let bestAlpha = GLI_FALLBACK_ALPHA;
   let bestMse = Number.POSITIVE_INFINITY;
   for (let g = GLI_RIDGE_ALPHA_GRID.length - 1; g >= 0; g -= 1) {
     const alpha = GLI_RIDGE_ALPHA_GRID[g]!;
-    const model = fitGliTimeDecayedRidge({ ...params, trainIndices: innerTrain, anchorIndex: innerValStart, alpha });
-    if (model === null) continue;
-    const mse = gliInnerMse(model, [...params.arCols, ...params.exogenousCols], params.y, innerVal);
+    const model = solveGliRidge(moment, alpha);
+    const mse = gliInnerMse(model, cols, params.y, innerVal);
     if (mse < bestMse - 1e-15) {
       bestMse = mse;
       bestAlpha = alpha;

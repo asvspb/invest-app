@@ -1,16 +1,14 @@
 /**
- * @fileoverview Исследовательский CLI GLI (Этап G1B): рейтинг 20 кандидатов
- * золота против Gold-AR (Purged Walk-Forward, Diebold–Mariano + BY-FDR),
- * корреляции 6 субиндексов и точность HAR-RV строго по локальной data/invest.db.
- * Запуск: `npx tsx scripts/gli-research-report.ts [--sync] [--full]`.
- * Без --sync — readonly, 0 сети; работает и без винтажей FRED/CFTC.
+ * @fileoverview Исследовательский CLI GLI (Этапы G1B + G2B): рейтинг 20 кандидатов
+ * золота против Gold-AR (Purged Walk-Forward, Diebold–Mariano + BY-FDR) с
+ * раздельными срезами IC/HAC (full / post_2022), корреляции 6 субиндексов,
+ * точность HAR-RV и режим `--models` — сводка ансамбля, 3 контура, 4 горизонта.
+ * Запуск: `npx tsx scripts/gli-research-report.ts [--sync] [--full] [--models]`.
  */
 
 import Database from "better-sqlite3";
 import fs from "node:fs";
-import {
-  computeCausalRobustZ,
-} from "../src/shared/rmli-transforms";
+import { computeCausalRobustZ } from "../src/shared/rmli-transforms";
 import { computeHacRegressionStat } from "../src/shared/rmli-stats";
 import {
   computeGoldExecutionTargets,
@@ -21,22 +19,22 @@ import { computeGoldHarVolatility, computeHarAnnualForecast } from "../src/share
 import {
   GLI_CANDIDATE_SPECS,
   GLI_HORIZONS,
+  GLI_POST_2022_START,
   GLI_SUBINDICES,
   GLI_SUBINDEX_LABELS_RU,
   type GliCandidateId,
   type GliSubindexId,
 } from "../src/shared/gli-types";
+import type { GliForecastPayload } from "../src/shared/gli-model-types";
 import { buildGliCandidateFeatures, readGoldAxis } from "../server/gli-dataset";
+import { buildGliForecastPayload } from "../server/gli-forecast";
 import { refreshGliVintages } from "../server/gli-fred-cftc";
 
 const DB_PATH = "data/invest.db";
 const HAR_HORIZONS = [5, 20] as const;
 
-function parseArgs(argv: readonly string[]): { sync: boolean; full: boolean } {
-  return {
-    sync: argv.includes("--sync"),
-    full: argv.includes("--full"),
-  };
+function parseArgs(argv: readonly string[]): { sync: boolean; full: boolean; models: boolean } {
+  return { sync: argv.includes("--sync"), full: argv.includes("--full"), models: argv.includes("--models") };
 }
 
 function openDb(sync: boolean): Database.Database {
@@ -46,7 +44,7 @@ function openDb(sync: boolean): Database.Database {
 
 type OmitRow = Omit<ReturnType<typeof finalizeGliCandidateRanking>[number], "byFdrQ" | "beatsGoldAr">;
 
-/** Таблица 1: рейтинг кандидатов по 4 горизонтам × full/post_2022. */
+/** Таблица 1: рейтинг кандидатов по 4 горизонтам × full/post_2022 (IC/HAC — по срезу). */
 function buildRankingRows(
   db: Database.Database,
 ): ReturnType<typeof finalizeGliCandidateRanking> {
@@ -60,15 +58,17 @@ function buildRankingRows(
       const targets = computeGoldExecutionTargets(axis, h);
       const outcomes = evaluateCandidateVsGoldAr({ candles: axis, axisDates, horizonDays: h, candidate });
       for (const outcome of outcomes) {
-        rows.push({ ...outcome, candidateId: spec.id, labelRu: spec.labelRu, subindex: spec.subindex, contour: spec.contour, horizonDays: h });
-      }
-      const hac = computeHacRegressionStat(candidate, targets, h);
-      if (hac === null) continue;
-      for (const row of rows) {
-        if (row.candidateId === spec.id && row.horizonDays === h) {
-          row.spearmanIc = hac.spearmanIc;
-          row.hacTStat = hac.hacTStat;
-        }
+        // P2-G1-2: IC/HAC строго по срезу режима строки, а не по полной истории.
+        const slice = (vals: ReadonlyArray<number | null>): Array<number | null> =>
+          outcome.regime === "post_2022"
+            ? vals.filter((_, t) => axisDates[t] >= GLI_POST_2022_START)
+            : [...vals];
+        const hac = computeHacRegressionStat(slice(candidate), slice(targets), h);
+        rows.push({
+          ...outcome, candidateId: spec.id, labelRu: spec.labelRu, subindex: spec.subindex,
+          contour: spec.contour, horizonDays: h,
+          spearmanIc: hac?.spearmanIc ?? 0, hacTStat: hac?.hacTStat ?? 0,
+        });
       }
     }
   }
@@ -173,25 +173,33 @@ function printTable3(axis: ReturnType<typeof readGoldAxis>): void {
   }
 }
 
-function main(): void {
-  const { sync, full } = parseArgs(process.argv);
-  const db = openDb(sync);
-  try {
-    if (sync) {
-      console.log("Синхронизация винтажей FRED/CFTC...");
-      refreshGliVintages(db, { full }).then((result) => {
-        console.log(`synced: ${JSON.stringify(result.synced)}`);
-        console.log(`failed: ${JSON.stringify(result.failed)}`);
-        printReport(db);
-      }).catch((err: unknown) => {
-        console.error("sync failed:", (err as Error).message);
-        process.exitCode = 1;
-      });
-      return;
-    }
-    printReport(db);
-  } finally {
-    if (!sync) db.close();
+/** Режим --models: сводка ансамбля, 3 контура и 4 горизонта из payload. */
+function printModels(payload: GliForecastPayload): void {
+  const d = payload.descriptiveState;
+  const subs = GLI_SUBINDICES.map((s) => {
+    const v = d.subindices[s];
+    return `${s}=${v === null ? "—" : v.toFixed(2)}`;
+  }).join(", ");
+  console.log("\n## Модели G2: сводка ансамбля");
+  console.log(`- asOf: ${payload.asOf ?? "—"}; XAU/USD: ${payload.lastCloseUsd ?? "—"}; сгенерировано: ${payload.generatedAt}`);
+  console.log(`- GLI_t: ${payload.ensemble.gliScore ?? "—"}; зона: ${payload.ensemble.zoneLabelRu}; активные контуры: ${payload.ensemble.activeContourCount}/3; ковариационный фактор: ${payload.ensemble.covarianceNormFactor ?? "—"}`);
+  console.log(`- Суверенная премия: z=${d.sovereignPremium.zScore?.toFixed(2) ?? "—"}, streak=${d.sovereignPremium.ewmaStreakBars}, прогрев=${d.sovereignPremium.warmupComplete ? "да" : "нет"}`);
+  console.log(`- Субиндексы: ${subs}`);
+  console.log("\n## Модели G2: контуры");
+  console.log("| Контур | Допущенные факторы | Статус | DM t (post-2022) | RMSE ratio | BSS | NetAnn % | Гейт |");
+  console.log("|---|---|---|---|---|---|---|---|");
+  for (const c of Object.values(payload.contours)) {
+    console.log(`| ${c.contour} | ${c.admittedExogenousIds.join(", ") || "—"} | ${c.status}${c.abstainReasons.length > 0 ? ` (${c.abstainReasons.join(", ")})` : ""} | ${c.oosPost2022.dmTStatVsAr.toFixed(2)} | ${c.oosPost2022.oosRmseRatio.toFixed(3)} | ${c.oosPost2022.brierSkillScore.toFixed(3)} | ${(c.oosPost2022.netReturnAnn * 100).toFixed(1)} | ${c.oosPost2022.gatePassed ? "да" : "нет"} |`);
+  }
+  console.log("\n## Модели G2: горизонты");
+  console.log("| h | Статус | Point % | [P10..P90] % | P(>0) | HAR vol % | P(\\|Δ\\|>1.5·ATR) | Биржа/БПИФ/ОМС/Слитки | Драйверы Шепли |");
+  console.log("|---|---|---|---|---|---|---|---|---|");
+  for (const hz of Object.values(payload.horizons)) {
+    const pct = (x: number | null, digits = 2): string => (x === null ? "—" : (x * 100).toFixed(digits));
+    const covers = hz.channelCovers;
+    const drivers = hz.topDrivers.map((d) => `${d.factorId}=${d.shapleyLog.toFixed(4)}`).join(", ") || "—";
+    console.log(`| ${hz.horizonDays} | ${hz.status}${hz.abstainReasons.length > 0 ? ` (${hz.abstainReasons.join(", ")})` : ""} | ${pct(hz.pointLog)} | [${pct(hz.p10Log)}..${pct(hz.p90Log)}] | ${pct(hz.probUp, 1)} | ${pct(hz.volatility.annualVolForecast, 1)} | ${pct(hz.volatility.bigMoveProb, 1)} | ${covers.exchange ? "да" : "нет"}/${covers.fund ? "да" : "нет"}/${covers.oms ? "да" : "нет"}/${covers.bars ? "да" : "нет"} | ${drivers} |`);
+    console.log(`| | Отмена: ${hz.invalidationRu.slice(0, 140)}${hz.invalidationRu.length > 140 ? "…" : ""} | | | | | | | |`);
   }
 }
 
@@ -203,6 +211,33 @@ function printReport(db: Database.Database): void {
   const features = buildGliCandidateFeatures(db, axis);
   printTable2(buildSubindexSeries(features));
   printTable3(axis);
+}
+
+function main(): void {
+  const { sync, full, models } = parseArgs(process.argv);
+  const db = openDb(sync);
+  const close = (): void => db.close();
+  if (models) {
+    printModels(buildGliForecastPayload(db));
+    close();
+    return;
+  }
+  if (sync) {
+    console.log("Синхронизация винтажей FRED/CFTC...");
+    refreshGliVintages(db, { full }).then((result) => {
+      console.log(`synced: ${JSON.stringify(result.synced)}`);
+      console.log(`failed: ${JSON.stringify(result.failed)}`);
+      printReport(db);
+      close();
+    }).catch((err: unknown) => {
+      console.error("sync failed:", (err as Error).message);
+      close();
+      process.exitCode = 1;
+    });
+    return;
+  }
+  printReport(db);
+  close();
 }
 
 main();

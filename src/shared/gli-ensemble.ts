@@ -45,6 +45,7 @@ export interface GliEnsembleInputs {
 
 const TAIL_Z_WINDOW = 504;
 const SIGNAL_EPS = 0.001;
+const ANNOT_WARMUP_POINTS = 750;
 
 const isVal = (v: number | null | undefined): v is number =>
   v !== null && v !== undefined && Number.isFinite(v);
@@ -180,7 +181,12 @@ export function evaluateGliModelVsGoldAr(params: {
       points.push({ t, yhat: p1, y: target, residual: p1 - target });
     }
   }
-  const annotated = annotateCausal(points, h + 1);
+  // annotateCausal стоит O(P² log) (сортировка пула на каждой точке): подаём
+  // хвост от (первая post_2022 − ANNOT_WARMUP_POINTS); срез post_2022 полон,
+  // oosFull покрывает область аннотации (>= 2021-09 на живой БД).
+  const firstPost = axisDates.findIndex((d) => d >= GLI_POST_2022_START);
+  const annotStart = Math.max(0, (firstPost < 0 ? axisDates.length : firstPost) - ANNOT_WARMUP_POINTS);
+  const annotated = annotateCausal(points.filter((p) => p.t >= annotStart), h + 1);
   const pairs: PairedPoint[] = annotated
     .map((p) => ({ t: p.t, yhat: p.yhat, yhat0: pred0ByT.get(p.t) ?? p.yhat, y: p.y ?? NaN,
       pCal: p.pCal, pClimatology: p.pClimatology, covered: p.covered }))

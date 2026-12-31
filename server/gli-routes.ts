@@ -1,8 +1,8 @@
 /**
- * @fileoverview REST API GLI (docs/ai/spec-gli-stage1.md §3.3): открытое чтение
- * статуса датасета золота (GET /api/gli/dataset-status, no-store) и защищённый
- * requireWriteAccess инкрементальный синк винтажей FRED/CFTC
- * (POST /api/gli/sync-vintages). 0 записей в chart_candles_daily (TD-49).
+ * @fileoverview REST API GLI (docs/ai/spec-gli-stage1.md §3.3, stage2 §3.2):
+ * открытые чтения статуса датасета и кэшированного прогноза (no-store),
+ * защищённый requireWriteAccess синк винтажей FRED/CFTC с инвалидацией кэша.
+ * 0 записей в chart_candles_daily (TD-49).
  */
 
 import type Database from "better-sqlite3";
@@ -11,6 +11,7 @@ import { GLI_DISCLAIMER_RU } from "../src/shared/gli-types";
 import { getDb } from "./db";
 import { requireWriteAccess } from "./write-access";
 import { buildGliDatasetStatus } from "./gli-dataset";
+import { buildGliForecastPayload, clearGliForecastCache } from "./gli-forecast";
 import { refreshGliVintages, type GliSyncOptions } from "./gli-fred-cftc";
 
 interface SyncRequestBody {
@@ -22,7 +23,7 @@ interface GliSyncResponse {
   failed: string[];
 }
 
-/** GET /api/gli/dataset-status: публичное чтение локального датасета золота. */
+/** Маршруты GLI: dataset-status, forecast (кэш), sync-vintages (write). */
 export function registerGliRoutes(app: Express, db?: Database.Database, syncOptions?: GliSyncOptions): void {
   const database = db ?? getDb();
 
@@ -37,6 +38,18 @@ export function registerGliRoutes(app: Express, db?: Database.Database, syncOpti
     }
   });
 
+  // Кэшированный прогноз ансамбля: ?refresh=1|true сбрасывает WeakMap-кэш.
+  app.get("/api/gli/forecast", (req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      if (req.query.refresh === "1" || req.query.refresh === "true") clearGliForecastCache(database);
+      res.json(buildGliForecastPayload(database));
+    } catch (err) {
+      console.error("gli forecast failed:", (err as Error).message);
+      res.status(500).json({ error: "gli_forecast_error" });
+    }
+  });
+
   // Синк винтажей FRED/CFTC: requireWriteAccess строго первым middleware.
   app.post("/api/gli/sync-vintages", requireWriteAccess, (req: Request, res: Response) => {
     res.setHeader("Cache-Control", "no-store");
@@ -47,6 +60,7 @@ export function registerGliRoutes(app: Express, db?: Database.Database, syncOpti
       gapMs: syncOptions?.gapMs,
     })
       .then((result: GliSyncResponse) => {
+        clearGliForecastCache(database);
         res.status(200).json(result);
       })
       .catch((err: unknown) => {

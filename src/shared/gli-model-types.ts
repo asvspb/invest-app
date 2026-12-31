@@ -179,6 +179,11 @@ export const GLI_STATUS_LABELS_RU: Record<GliDirectionalStatus, string> = {
   neutral_abstain: "Нейтральная зона / нет статистического преимущества",
 };
 
+export const GLI_DISCLAIMER_G2 =
+  "Ансамбль GLI — статистическая витрина связей рядов золота; статусы и зоны "
+  + "описывают исторические зависимости, не являются инвестиционной рекомендацией "
+  + "и не означают оценку активов или прогноз цены конкретного инструмента.";
+
 export const GLI_GOLD_AR_FACTOR_ID = "gold_ar_momentum";
 export const GLI_GOLD_AR_FACTOR_LABEL_RU = "Собственный импульс золота AR(1/5/20/63)";
 

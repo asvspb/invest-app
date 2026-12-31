@@ -16,6 +16,7 @@ import {
 import {
   computeCausalDiff,
   computeCausalLogRet,
+  computeCotCrowdingFromNetPctOi,
   computeGoldHarVolatility,
   computeNetFedLiquidity,
   computeOrthogonalFxResidual,
@@ -32,11 +33,6 @@ import {
 const ALIGN_MAX_AGE_DAYS = 15;
 const VOL_WINDOW = 20;
 const ANNUALIZATION_SQRT = Math.sqrt(252);
-const COT_STOCH_WINDOW = 756;
-const COT_STOCH_MIN_OBS = 120;
-const COT_CROWDED_LEVEL = 85;
-const COT_WASHED_LEVEL = 15;
-const STOCH_FLOOR = 1e-12;
 
 export interface GliDatasetStatus {
   asOf: string;
@@ -100,30 +96,6 @@ function rollingVol20(values: Series): Series {
   });
 }
 
-/** Стохастический перцентиль нетто-позиций COT на каузальном 3-летнем окне. */
-function cotStochasticIndex(netPctOi: Series): Series {
-  return netPctOi.map((x, t) => {
-    if (x === null || x === undefined || !Number.isFinite(x)) return null;
-    let minW = Infinity, maxW = -Infinity, n = 0;
-    for (let s = Math.max(0, t - COT_STOCH_WINDOW + 1); s <= t; s += 1) {
-      const v = netPctOi[s];
-      if (v === null || v === undefined || !Number.isFinite(v)) continue;
-      minW = Math.min(minW, v); maxW = Math.max(maxW, v); n += 1;
-    }
-    if (n < COT_STOCH_MIN_OBS) return null;
-    if (maxW - minW <= STOCH_FLOOR) return 50;
-    return 100 * (x - minW) / (maxW - minW);
-  });
-}
-
-const hinge = (idx: Series, level: number, invert: boolean): Series =>
-  idx.map((v) => {
-    if (v === null || v === undefined) return null;
-    const spread = invert ? level - v : v - level;
-    // §2.3.5: crowdedLong = max(0, idx − 85)/15, washedShort = max(0, 15 − idx)/15.
-    return Math.max(0, spread) / Math.max(1, invert ? level : 100 - level);
-  });
-
 /** Сборка всех 20 кандидатских признаков на оси золота (чистая, без HTTP). */
 export function buildGliCandidateFeatures(
   db: Database.Database,
@@ -158,7 +130,9 @@ export function buildGliCandidateFeatures(
     const oi = cotOi[t];
     return net !== null && oi !== null && oi !== undefined && oi > 0 ? net / oi : null;
   });
-  const cotIdx = cotStochasticIndex(netPctOi);
+  // P2-G1-3: ядро COT переиспользуется из gli-factors (дедупликация).
+  const cot = computeCotCrowdingFromNetPctOi(netPctOi);
+  const cotIdx = cot.cotIndex;
   return {
     dxy_mom_20d: dxyMom,
     cnh_ortho_20d: computeOrthogonalFxResidual(computeCausalLogRet(v("fred_dexchus"), 20), dxyMom),
@@ -196,8 +170,8 @@ export function buildGliCandidateFeatures(
       return x !== null && g !== null && g !== undefined ? x - g : null;
     }),
     cot_mm_index: cotIdx,
-    cot_crowded_long: hinge(cotIdx, COT_CROWDED_LEVEL, false),
-    cot_washed_short: hinge(cotIdx, COT_WASHED_LEVEL, true),
+    cot_crowded_long: cot.crowdedLong,
+    cot_washed_short: cot.washedShort,
   };
 }
 

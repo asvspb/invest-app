@@ -237,8 +237,12 @@ export function buildGliContourSummaries(params: {
   horizons: Record<GliHorizonDays, GliHorizonForecast>;
   evals: Record<GliHorizonDays, GliModelEval>;
 }): Record<GliContourId, GliContourSummary> {
-  const emptyOos = params.horizons[1].oosPost2022;
-  const emptyMetrics: GliOosMetrics = { ...emptyOos, oosCount: 0, gatePassed: false };
+  const emptyMetrics: GliOosMetrics = {
+    oosCount: 0, effectiveN: 0, oosRmseAr: 0, oosRmseModel: 0, oosRmseRatio: 1,
+    dmTStatVsAr: 0, dmPValueOneSided: 1, brierModel: 0, brierClimatology: 0,
+    brierSkillScore: 0, directionalHitRate: 0, conformalCoverage80: 0, netReturnAnn: 0,
+    gatePassed: false,
+  };
   const out = {} as Record<GliContourId, GliContourSummary>;
   for (const contour of GLI_CONTOURS) {
     const admitted = GLI_ADMITTED_EXOGENOUS_BY_CONTOUR[contour];

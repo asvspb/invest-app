@@ -14,6 +14,7 @@ import { buildRmliDatasetStatus } from "./rmli-dataset";
 import { buildRmliForecastPayload, clearRmliForecastCache } from "./rmli-forecast";
 import { captureRmliForecastSnapshot, isRmliSnapshotHorizon } from "./rmli-snapshot";
 import { listVintageCoverage, upsertVintageBatch } from "./rmli-schema";
+import { clearGliForecastCache } from "./gli-forecast";
 import { refreshRmliIssSeries, type RmliIssSyncOptions } from "./rmli-iss-sync";
 
 interface SnapshotRequestBody {
@@ -168,7 +169,7 @@ export function registerRmliRoutes(
       return;
     }
     try {
-      upsertVintageBatch(database, parsed.items); clearRmliForecastCache(database);
+      upsertVintageBatch(database, parsed.items); clearRmliForecastCache(database); clearGliForecastCache(database);
       res.status(201).json({ upserted: parsed.items.length });
     } catch (err) {
       console.error("rmli vintage upsert failed:", (err as Error).message);
