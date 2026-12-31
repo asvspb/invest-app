@@ -19,6 +19,7 @@ import {
   type GliSnapshotResult,
 } from "../src/shared/gli-view-model";
 import { buildGliForecastPayload } from "./gli-forecast";
+import type { GliForecastPayload } from "../src/shared/gli-model-types";
 import { readGoldAxis } from "./gli-dataset";
 import { nearestObservation, scoreForecast } from "./score";
 import type { Forecast, ForecastScore, Observation } from "../src/shared/types";
@@ -76,7 +77,7 @@ export function captureGliForecastSnapshot(
   db: Database.Database,
   horizonDays = 20,
   nowIso = new Date().toISOString(),
-  payloadOverride?: Parameters<typeof buildGliForecastPayload>[0] extends never ? never : ReturnType<typeof buildGliForecastPayload>,
+  payloadOverride?: GliForecastPayload,
 ): GliSnapshotResult {
   const observationsUpserted = captureGliObservations(db);
   const payload = payloadOverride ?? buildGliForecastPayload(db);
@@ -85,6 +86,7 @@ export function captureGliForecastSnapshot(
   if (asOf === null || Math.abs(diffCalendarDays(nowIso.slice(0, 10), asOf)) > STALE_GOLD_AXIS_DAYS) {
     return { ...base, reason: "stale_gold_axis" };
   }
+  // Нормализация горизонта: недопустимый откатывается к 20 (HTTP-слой валидирует 400).
   const allowed = [1, 5, 20, 63] as const;
   const horizon = (allowed as readonly number[]).includes(horizonDays) ? (horizonDays as 1 | 5 | 20 | 63) : 20;
   const draft = buildGliForecastDraft({ payload, horizon, madeAtIso: nowIso });
@@ -107,22 +109,39 @@ export function captureGliForecastSnapshot(
   return { asOf, horizonDays, observationsUpserted, created: true, targetDate: draft.targetDate };
 }
 
-const isPolymarketGold = (r: ForecastRow): boolean =>
+export const isPolymarketGold = (r: ForecastRow): boolean =>
   r.source === "polymarket"
   && (r.author !== null && /gold/i.test(r.author) || (r.notes !== null && /gold/i.test(r.notes)));
 
-/** Аудит Книги: сводка по источникам золота + открытые контракты Polymarket/WGC. */
+const GOLD_METRICS = new Set(["xauusd", "gold", "gold_rub"]);
+
+/** Аудит Книги: сводка по источникам золота + открытые контракты Polymarket/WGC.
+ *  P1-1 (ревью G3): скоринг строго по золотым рядам — Polymarket-контракты
+ *  фильтруются isPolymarketGold ДО сводки; metric='event' не сравнивается с
+ *  ценой (Brier-only при резолве, как в forecastRoutes); observations выбираются
+ *  по метрике контракта (xauusd/gold/gold_rub), без смешивания шкал. */
 export function buildGliBookComparison(db: Database.Database): GliBookAuditPayload {
   const rows = db.prepare(
     `SELECT metric, source, author, target_date, predicted_value, direction, probability, made_at, horizon_days, notes
      FROM forecasts WHERE metric IN ('xauusd', 'gold', 'gold_rub') OR source IN ('gli_v1', 'polymarket', 'wgc')
      ORDER BY made_at DESC`,
   ).all() as ForecastRow[];
-  const obs = db.prepare("SELECT * FROM observations WHERE metric = 'xauusd' ORDER BY as_of_date").all() as Observation[];
-  const scored = rows.map((r) => {
+  const bookRows = rows.filter((r) => r.source !== "polymarket" || isPolymarketGold(r));
+  const obsByMetric = new Map<string, Observation[]>();
+  for (const metric of GOLD_METRICS) {
+    obsByMetric.set(metric, db.prepare(
+      "SELECT * FROM observations WHERE metric = ? ORDER BY as_of_date",
+    ).all(metric) as Observation[]);
+  }
+  const scored = bookRows.map((r) => {
     const forecast = rowToForecast(r);
-    const baseline = nearestObservation(obs, forecast.made_at.slice(0, 10));
-    const actual = nearestObservation(obs, forecast.target_date);
+    if (forecast.metric === "event") {
+      // Brier-only: у event-контрактов нет ценовой шкалы (P1-1 ревью G3).
+      return { forecast, score: scoreForecast(forecast, null, null) };
+    }
+    const series = obsByMetric.get(forecast.metric) ?? [];
+    const baseline = nearestObservation(series, forecast.made_at.slice(0, 10));
+    const actual = nearestObservation(series, forecast.target_date);
     const score: ForecastScore = scoreForecast(forecast, actual?.value ?? null, baseline?.value ?? null);
     return { forecast, score };
   });

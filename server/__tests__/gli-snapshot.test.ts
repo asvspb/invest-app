@@ -116,7 +116,6 @@ describe("GL-T24: snapshot → scoreForecast cycle", () => {
 
   it("h=20 below/probUp 0.40 → created, target 2026-11-29; score: hit=true, brier=0.16", () => {
     const result = captureGliForecastSnapshot(db, 20, MADE_AT, stubPayload("2026-11-01", 3600));
-    console.log("DBG24", JSON.stringify(result));
     expect(result.created).toBe(true);
     expect(result.targetDate).toBe("2026-11-29");
     expect(result.observationsUpserted).toBe(120);
@@ -124,10 +123,8 @@ describe("GL-T24: snapshot → scoreForecast cycle", () => {
     expect(row.predicted_value).toBeCloseTo(3528.72, 2);
     expect(row.direction).toBe("down");
     expect(row.probability).toBeCloseTo(0.60, 6);
-    const obs = db.prepare("SELECT * FROM observations WHERE metric = 'xauusd' ORDER BY as_of_date").all() as Observation[];
     insertObs(db, "2026-11-29", 3500);
     const allObs = db.prepare("SELECT * FROM observations WHERE metric = 'xauusd' ORDER BY as_of_date").all() as Observation[];
-    void obs;
     const baseline = nearestObservation(allObs, row.made_at.slice(0, 10));
     const score = scoreForecast(row, 3500, baseline?.value ?? null);
     expect(score.directionHit).toBe(true);
@@ -138,6 +135,18 @@ describe("GL-T24: snapshot → scoreForecast cycle", () => {
     captureGliForecastSnapshot(db, 20, MADE_AT, stubPayload("2026-11-01", 3600));
     const second = captureGliForecastSnapshot(db, 20, MADE_AT, stubPayload("2026-11-01", 3600));
     expect(second.created).toBe(false);
+  });
+
+  it("cadence: 4 дня → created: false (target тот же); 8 дней + другой горизонт → created: true", () => {
+    captureGliForecastSnapshot(db, 20, MADE_AT, stubPayload("2026-11-01", 3600));
+    const fourDays = captureGliForecastSnapshot(db, 20, "2026-11-05T12:00:00Z", stubPayload("2026-11-05", 3620));
+    expect(fourDays.created).toBe(false);
+    // stubPayload даёт pointLog только h=20; для h=63 нужен направленный горизонт.
+    const h63Payload = stubPayload("2026-11-09", 3640);
+    h63Payload.horizons[63] = { ...h63Payload.horizons[63], status: "below_baseline", pointLog: -0.02, probUp: 0.4, abstainReasons: [] };
+    const eightDays = captureGliForecastSnapshot(db, 63, "2026-11-09T12:00:00Z", h63Payload);
+    expect(eightDays.created).toBe(true);
+    expect(eightDays.targetDate).toBe("2027-02-08");
   });
 
   it("устаревшая ось xauusd (> 7 дн.) → observations пишутся, forecasts нет", () => {

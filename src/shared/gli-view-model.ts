@@ -63,20 +63,17 @@ export function describeGliContourAlignment(contours: {
   const statuses = [contours.market_short.status, contours.intermarket_mid.status, contours.macro_long.status];
   const active = statuses.filter((s) => s !== "neutral_abstain");
   if (active.length === 0) {
-    return { kind: "abstain", textRu: "Все 3 контура в нейтральном режиме («Не знаю»)" };
+    return { kind: "abstain", textRu: GLI_ALIGNMENT_TEXTS_RU[3]! };
   }
   const up = active.filter((s) => s === "above_baseline").length;
   const down = active.filter((s) => s === "below_baseline").length;
   if (up > 0 && down > 0) {
-    return {
-      kind: "conflict",
-      textRu: "Расхождение контуров: долгосрочный и краткосрочный горизонты направлены разнонаправленно",
-    };
+    return { kind: "conflict", textRu: GLI_ALIGNMENT_TEXTS_RU[0]! };
   }
   if (active.length >= 2) {
-    return { kind: "aligned", textRu: "Согласованный режим активных контуров" };
+    return { kind: "aligned", textRu: GLI_ALIGNMENT_TEXTS_RU[1]! };
   }
-  return { kind: "single", textRu: "Активен 1 из 3 контуров; остальные контуры в нейтральном режиме («Не знаю»)" };
+  return { kind: "single", textRu: GLI_ALIGNMENT_TEXTS_RU[2]! };
 }
 
 export const GLI_ABSTAIN_REASON_LABELS_RU: Record<string, string> = {
@@ -105,13 +102,34 @@ export const GLI_UI_TEXT = {
   oosTitle: "OOS-аудит post-2022",
   bookTitle: "Аудит в Книге прогнозов: GLI v1 vs Polymarket / WGC",
   groupLabel: "Режим раздела драгметаллов",
+  loading: "Загрузка…",
+  snapshotOk: "Прогноз зафиксирован в Книге прогнозов",
+  snapshotNoop: "На этой неделе прогноз уже зафиксирован",
+  snapshotAuth: "Требуется вход для записи (токен/сессия отсутствуют)",
+  statusAbove: "Выше базы",
+  statusBelow: "Ниже базы",
+  statusNeutral: "Нейтрально",
+  bookEmpty: "Записей о золоте в Книге пока нет",
+  metalsCalcSegment: "Калькулятор и каналы",
+  metalsGliSegment: "Мониторинг GLI (XAU/USD)",
 } as const;
 
+const GLI_ALIGNMENT_TEXTS_RU: ReadonlyArray<string> = [
+  "Расхождение контуров: долгосрочный и краткосрочный горизонты направлены разнонаправленно",
+  "Согласованный режим активных контуров",
+  "Активен 1 из 3 контуров; остальные контуры в нейтральном режиме («Не знаю»)",
+  "Все 3 контура в нейтральном режиме («Не знаю»)",
+];
+
+/** Плоский массив строк витрины G3 для regex-аудита тона (GL-T21). */
 export const GLI_G3_UI_STRINGS_FOR_AUDIT: readonly string[] = [
   ...Object.values(GLI_ABSTAIN_REASON_LABELS_RU),
   ...Object.values(GLI_CHANNEL_LABELS_RU),
   ...Object.values(GLI_UI_TEXT),
+  ...GLI_ALIGNMENT_TEXTS_RU,
 ];
+
+export interface GliSnapshotNote { kind: "ok" | "info" | "err"; text: string }
 
 export interface GliSnapshotResult {
   asOf: string | null;

@@ -1,35 +1,36 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import {
-  formatExcessPct, formatPctValue, formatProbPct,
+  GLI_ABSTAIN_REASON_LABELS_RU, GLI_CHANNEL_LABELS_RU,
+  computeRangeBarGeometry, formatExcessPct, formatPctValue, formatProbPct,
 } from "../../shared/gli-view-model";
 import type { GliHorizonForecast } from "../../shared/gli-model-types";
-import type { GliBookAuditPayload } from "../../shared/gli-view-model";
+import { GLI_UI_TEXT, type GliBookAuditPayload } from "../../shared/gli-view-model";
+import { sourceLabel } from "./forecast-labels";
 
 const props = defineProps<{ horizon: GliHorizonForecast; bookAudit: GliBookAuditPayload | null }>();
 
 const REASON_LIMIT = 3;
-const rangeBar = computed(() => {
-  const { p10Log, pointLog, p90Log } = props.horizon;
-  if (p10Log === null || pointLog === null || p90Log === null) return null;
-  // Лог-единицы → проценты (exp), шкала симметричная в процентах.
-  const pct = (log: number): number => (Math.exp(log) - 1) * 100;
-  const p10p = pct(p10Log);
-  const pointp = pct(pointLog);
-  const p90p = pct(p90Log);
-  const bound = Math.max(1, Math.ceil(Math.max(Math.abs(p10p), Math.abs(pointp), Math.abs(p90p))));
-  const toPos = (v: number): number => ((v + bound) * 50) / bound;
-  return { leftPct: toPos(p10p), widthPct: toPos(p90p) - toPos(p10p), pointPct: toPos(pointp) };
-});const statusRu = computed(() => props.horizon.abstainReasons.length > 0
-  ? props.horizon.abstainReasons.slice(0, REASON_LIMIT).join(", ")
-  : props.horizon.status === "above_baseline" ? "Выше базы" : "Ниже базы");
+// P2 (ревью G3): геометрия полосы — переиспользование rmli-view-model.
+const rangeBar = computed(() => computeRangeBarGeometry(
+  props.horizon.p10Log, props.horizon.pointLog, props.horizon.p90Log));// P1-5 (ревью G3): русские подписи причин abstain вместо сырых кодов.
+const statusRu = computed(() => {
+  const hz = props.horizon;
+  if (hz.abstainReasons.length === 0) {
+    return hz.status === "above_baseline" ? "Выше базы"
+      : hz.status === "below_baseline" ? "Ниже базы" : "Нейтрально";
+  }
+  return hz.abstainReasons
+    .slice(0, REASON_LIMIT)
+    .map((r) => GLI_ABSTAIN_REASON_LABELS_RU[r] ?? r)
+    .join(", ");
+});
 const vol = computed(() => props.horizon.volatility);
 const volLabel = computed(() => vol.value.modelUsed === "har_rv_x" ? "HAR-RV-X" : "HAR-RV");
 const volRegimeRu = computed(() => vol.value.regime === "compression"
   ? "Сжатие" : vol.value.regime === "expansion" ? "Расширение" : "Нормальный");
 const channels = computed(() => Object.entries(props.horizon.channelCovers)
-  .map(([id, covers]) => ({ id, covers })));
-const channelTitle = (id: string): string => ({ exchange: "Биржа 0.1%", fund: "БПИФ 1.0%", oms: "ОМС 1.5%", bars: "Слитки 6.0%" })[id] ?? id;
+  .map(([id, covers]) => ({ id, title: GLI_CHANNEL_LABELS_RU[id] ?? id, covers })));
 const drivers = computed(() => props.horizon.topDrivers);
 const oos = computed(() => props.horizon.oosPost2022);
 const auditSummary = computed(() => props.bookAudit?.summaries ?? []);
@@ -56,7 +57,7 @@ const fmtSigned = (v: number | null): string => v === null ? "—" : formatExces
     </div>
     <div class="gli-channel-row">
       <span v-for="c in channels" :key="c.id" class="gli-channel-chip" :class="{ 'gli-channel-covers': c.covers }">
-        {{ channelTitle(c.id) }}: {{ c.covers ? "покрывает" : "нет" }}
+        {{ c.title }}: {{ c.covers ? "покрывает" : "нет" }}
       </span>
     </div>
     <div class="gli-drivers">
@@ -72,15 +73,15 @@ const fmtSigned = (v: number | null): string => v === null ? "—" : formatExces
       Покрытие 80% {{ formatProbPct(oos.conformalCoverage80) }}
     </div>
     <div class="gli-audit">
-      <span class="gli-audit-title">Аудит в Книге прогнозов</span>
+      <span class="gli-audit-title">Аудит в Книге прогнозов: GLI v1 vs Polymarket / WGC</span>
       <div v-for="s in auditSummary" :key="s.source" class="gli-audit-row">
-        {{ s.source }}: всего {{ s.totalCount }} · оценено {{ s.evaluatedCount }} ·
+        {{ sourceLabel(s.source) }}: всего {{ s.totalCount }} · оценено {{ s.evaluatedCount }} ·
         MAE {{ s.mae === null ? "—" : s.mae.toFixed(2) }} · Brier {{ s.avgBrier === null ? "—" : s.avgBrier.toFixed(3) }}
       </div>
       <div v-for="p in auditOpen" :key="p.author + p.targetDate" class="gli-audit-row">
         {{ p.author }} → {{ p.targetDate }} · P {{ formatProbPct(p.probability) }}
       </div>
-      <div v-if="auditSummary.length === 0 && auditOpen.length === 0" class="gli-audit-row">Записей о золоте в Книге пока нет</div>
+      <div v-if="auditSummary.length === 0 && auditOpen.length === 0" class="gli-audit-row">{{ GLI_UI_TEXT.bookEmpty }}</div>
     </div>
   </section>
 </template>

@@ -4,10 +4,12 @@ import { consumeTabSubtab } from "../../ui/tabs";
 import MetalsCalculator from "./MetalsCalculator.vue";
 import GliPanel from "./GliPanel.vue";
 
+import { GLI_UI_TEXT } from "../../shared/gli-view-model";
+
 const UI_TEXT = {
-  calculator: "Калькулятор и каналы",
-  gli: "Мониторинг GLI (XAU/USD)",
-  groupLabel: "Режим раздела драгметаллов",
+  calculator: GLI_UI_TEXT.metalsCalcSegment,
+  gli: GLI_UI_TEXT.metalsGliSegment,
+  groupLabel: GLI_UI_TEXT.groupLabel,
 } as const;
 
 type MetalsSubTab = "calculator" | "gli";

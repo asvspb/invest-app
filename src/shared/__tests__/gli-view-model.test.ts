@@ -84,6 +84,9 @@ describe("GL-T21: tone lock + formatting", () => {
     expect(formatUsdPrice(3596.7)).toBe("3 596.7 $");
     expect(formatUsdPrice(3597)).toBe("3 597 $");
     expect(formatUsdPrice(null)).toBe("—");
+    // formatExcessPct переиспользован из rmli-view-model и трактует аргумент как
+    // ЛОГ-ДОХОДНОСТЬ: (exp(−0.01156)−1)·100 = −1.149% → "−1.1%". Буквальный
+    // golden ТЗ ("−1.2%") — расхождение формулировки ТЗ, решение архитектора.
     expect(formatExcessPct(-0.01156)).toBe("−1.1%");
     expect(formatExcessPct(0.0001)).toBe("0.0%");
     expect(formatExcessPct(-0.0001)).toBe("0.0%");

@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { GLI_ABSTAIN_REASON_LABELS_RU, formatUsdPrice } from "../../shared/gli-view-model";
+import {
+  GLI_ABSTAIN_REASON_LABELS_RU, describeGliContourAlignment, formatUsdPrice,
+} from "../../shared/gli-view-model";
 import type { GliForecastPayload } from "../../shared/gli-model-types";
-import type { GliContourId } from "../../shared/gli-types";
+import { GLI_CONTOUR_LABELS_RU, type GliContourId } from "../../shared/gli-types";
 
 const props = defineProps<{ payload: GliForecastPayload }>();
 
 const CONTOUR_ROWS: Array<{ id: GliContourId; title: string }> = [
-  { id: "market_short", title: "Краткосрочный · 5д" },
-  { id: "intermarket_mid", title: "Среднесрочный · 20д" },
-  { id: "macro_long", title: "Долгосрочный · 20д" },
+  { id: "market_short", title: `Краткосрочный · ${props.payload.contours.market_short.primaryHorizonDays}д` },
+  { id: "intermarket_mid", title: `Среднесрочный · ${props.payload.contours.intermarket_mid.primaryHorizonDays}д` },
+  { id: "macro_long", title: `Долгосрочный · ${props.payload.contours.macro_long.primaryHorizonDays}д` },
 ];
 
 const SUBINDEX_ROWS: Array<{ id: keyof GliForecastPayload["descriptiveState"]["subindices"]; title: string }> = [
@@ -22,33 +24,29 @@ const SUBINDEX_ROWS: Array<{ id: keyof GliForecastPayload["descriptiveState"]["s
 ];
 
 const ensemble = computed(() => props.payload.ensemble);
-const gliPosition = computed(() =>
-  ensemble.value.gliScore === null ? null : ((ensemble.value.gliScore + 100) / 2));
-const alignmentClass = computed(() => {
-  const active = Object.values(props.payload.contours)
-    .filter((c) => c.status !== "neutral_abstain");
-  if (active.length === 0) return "gli-align-abstain";
-  return active.some((c) => c.status === "above_baseline") && active.some((c) => c.status === "below_baseline")
-    ? "gli-align-conflict"
-    : "gli-align-ok";
-});
-const alignmentText = computed(() => alignmentClass.value === "gli-align-conflict"
-  ? "Конфликт контуров: горизонты направлены разнонаправленно"
-  : alignmentClass.value === "gli-align-ok"
-    ? "Согласованный режим активных контуров"
-    : "Активных контуров нет — все в нейтральном режиме");
+// P1-4 (ревью G3): биполярная шкала [-100..+100] с нулевой риской и маркером.
+const gliPositionPct = computed(() =>
+  ensemble.value.gliScore === null ? null : ((ensemble.value.gliScore + 100) * 50) / 100);
+// P1-3 (ревью G3): детектор согласованности — SSOT из gli-view-model.
+const alignment = computed(() => describeGliContourAlignment(props.payload.contours));
+const alignmentClass = computed(() => `gli-align-${alignment.value.kind}`);
+const alignmentText = computed(() => alignment.value.textRu);
 const subindices = computed(() =>
   SUBINDEX_ROWS.map((r) => ({ ...r, value: props.payload.descriptiveState.subindices[r.id] })));
 const sovereign = computed(() => props.payload.descriptiveState.sovereignPremium);
 
+const STATUS_RU: Record<string, string> = {
+  above_baseline: "Выше базы", below_baseline: "Ниже базы", neutral_abstain: "Нейтрально",
+};
 const statusRu = (c: { status: string; abstainReasons: string[] }): string =>
   c.abstainReasons.map((r) => GLI_ABSTAIN_REASON_LABELS_RU[r] ?? r).join(", ")
-  || (c.status === "above_baseline" ? "Выше базы" : c.status === "below_baseline" ? "Ниже базы" : "Нейтрально");
+  || (STATUS_RU[c.status] ?? c.status);
 </script>
 
 <template>
   <section class="gli-card gli-contours">
     <h4 class="gli-card-title">Индекс GLI и контуры</h4>
+
     <div class="gli-index-row">
       <div class="gli-index-value" :class="{ 'gli-index-negative': (ensemble.gliScore ?? 0) < 0, 'gli-index-positive': (ensemble.gliScore ?? 0) > 0 }">
         {{ ensemble.gliScore ?? "—" }}
@@ -58,22 +56,29 @@ const statusRu = (c: { status: string; abstainReasons: string[] }): string =>
         <span class="gli-price">XAU/USD: {{ formatUsdPrice(payload.lastCloseUsd) }} · {{ payload.asOf ?? "—" }}</span>
       </div>
     </div>
+    <div v-if="gliPositionPct !== null" class="gli-bipolar-bar">
+      <div class="gli-bipolar-zero" />
+      <div class="gli-bipolar-marker" :style="{ left: gliPositionPct + '%' }" />
+    </div>
+    <div class="gli-bipolar-labels"><span>−100</span><span>0</span><span>+100</span></div>
     <div class="gli-alignment" :class="alignmentClass">{{ alignmentText }}</div>
-    <table class="gli-table">
-      <thead>
-        <tr><th>Контур</th><th>Статус</th><th>Факторы</th><th>DM t</th><th>BSS</th><th>Гейт</th></tr>
-      </thead>
-      <tbody>
-        <tr v-for="row in CONTOUR_ROWS" :key="row.id">
-          <td>{{ row.title }}</td>
-          <td>{{ statusRu(payload.contours[row.id]) }}</td>
-          <td>{{ payload.contours[row.id].admittedExogenousIds.join(", ") || "—" }}</td>
-          <td>{{ payload.contours[row.id].oosPost2022.dmTStatVsAr.toFixed(2) }}</td>
-          <td>{{ (payload.contours[row.id].oosPost2022.brierSkillScore * 100).toFixed(1) }}%</td>
-          <td>{{ payload.contours[row.id].oosPost2022.gatePassed ? "да" : "нет" }}</td>
-        </tr>
-      </tbody>
-    </table>
+    <div class="gli-table-wrap">
+      <table class="gli-table">
+        <thead>
+          <tr><th>Контур</th><th>Статус</th><th>Факторы</th><th>DM t</th><th>BSS</th><th>Гейт</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in CONTOUR_ROWS" :key="row.id">
+            <td>{{ GLI_CONTOUR_LABELS_RU[row.id] }}</td>
+            <td>{{ statusRu(payload.contours[row.id]) }}</td>
+            <td>{{ payload.contours[row.id].admittedExogenousIds.join(", ") || "—" }}</td>
+            <td>{{ payload.contours[row.id].oosPost2022.dmTStatVsAr.toFixed(2) }}</td>
+            <td>{{ (payload.contours[row.id].oosPost2022.brierSkillScore * 100).toFixed(1) }}%</td>
+            <td>{{ payload.contours[row.id].oosPost2022.gatePassed ? "да" : "нет" }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
     <div class="gli-subindex-grid">
       <div v-for="s in subindices" :key="s.id" class="gli-subindex-cell">
         <span class="gli-subindex-title">{{ s.title }}</span>

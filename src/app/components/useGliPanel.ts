@@ -2,7 +2,7 @@
  * @fileoverview Композабл панели GLI (Этап G3B): параллельная загрузка
  * forecast + book-audit, таймаут 30 с (холодный расчёт ~2.8 с после прогрева —
  * TD-77), раздельные поколения load/snapshot, мгновенная смена горизонта
- * на клиенте без сетевых запросов.
+ * на клиенте без сетевых запросов. Логика — функции уровня модуля (≤80 строк/функция).
  */
 
 import { onMounted, ref } from "vue";
@@ -10,7 +10,8 @@ import { apiFetchRaw, NETWORK_OFFLINE_ERROR } from "../api-client";
 import type { GliForecastPayload } from "../../shared/gli-model-types";
 import type { GliHorizonDays } from "../../shared/gli-types";
 import { GLI_HORIZONS_G2 } from "../../shared/gli-model-types";
-import type { GliBookAuditPayload } from "../../shared/gli-view-model";
+import { GLI_UI_TEXT } from "../../shared/gli-view-model";
+import type { GliBookAuditPayload, GliSnapshotNote } from "../../shared/gli-view-model";
 
 /** Холодный расчёт forecast ~2.8 с (TD-77) + запас; ручный ?refresh=1. */
 const FETCH_TIMEOUT_MS = 30_000;
@@ -19,9 +20,83 @@ const STATUS_SNAPSHOT_NOOP = 200;
 const STATUS_AUTH_401 = 401;
 const STATUS_AUTH_403 = 403;
 
-export interface GliSnapshotNote { kind: "ok" | "info" | "err"; text: string }
+interface GliPanelRefs {
+  data: ReturnType<typeof ref<GliForecastPayload | null>>;
+  bookAudit: ReturnType<typeof ref<GliBookAuditPayload | null>>;
+  error: ReturnType<typeof ref<string | null>>;
+  loading: ReturnType<typeof ref<boolean>>;
+  snapshotBusy: ReturnType<typeof ref<boolean>>;
+  snapshotNote: ReturnType<typeof ref<GliSnapshotNote | null>>;
+}
 
-interface SnapshotResponse { created: boolean; targetDate: string | null }
+async function loadInto(
+  refs: GliPanelRefs,
+  gen: number,
+  loadGen: { value: number },
+  refresh: boolean,
+): Promise<void> {
+  refs.loading.value = true;
+  refs.error.value = null;
+  try {
+    const [forecastRes, auditRes] = await Promise.all([
+      apiFetchRaw<GliForecastPayload>(refresh ? "/api/gli/forecast?refresh=1" : "/api/gli/forecast",
+        { timeoutMs: FETCH_TIMEOUT_MS }),
+      apiFetchRaw<GliBookAuditPayload>("/api/gli/book-audit", { timeoutMs: FETCH_TIMEOUT_MS }),
+    ]);
+    if (gen !== loadGen.value) return;
+    if (forecastRes.networkError || auditRes.networkError) {
+      refs.error.value = NETWORK_OFFLINE_ERROR;
+      return;
+    }
+    if (!forecastRes.ok) {
+      refs.error.value = `Ошибка загрузки прогноза (HTTP ${forecastRes.status})`;
+      return;
+    }
+    refs.data.value = forecastRes.body;
+    refs.bookAudit.value = auditRes.ok ? auditRes.body : null;
+  } finally {
+    if (gen === loadGen.value) refs.loading.value = false;
+  }
+}
+
+function snapshotNoteFor(status: number): GliSnapshotNote {
+  if (status === STATUS_SNAPSHOT_CREATED) {
+    return { kind: "ok", text: GLI_UI_TEXT.snapshotOk };
+  }
+  if (status === STATUS_SNAPSHOT_NOOP) {
+    return { kind: "info", text: GLI_UI_TEXT.snapshotNoop };
+  }
+  if (status === STATUS_AUTH_401 || status === STATUS_AUTH_403) {
+    return { kind: "err", text: GLI_UI_TEXT.snapshotAuth };
+  }
+  return { kind: "err", text: `Ошибка фиксации (HTTP ${status})` };
+}
+
+async function captureSnapshotInto(
+  refs: GliPanelRefs,
+  gen: number,
+  snapshotGen: { value: number },
+  horizonAtCall: GliHorizonDays,
+): Promise<void> {
+  refs.snapshotBusy.value = true;
+  refs.snapshotNote.value = null;
+  try {
+    const { status, networkError } = await apiFetchRaw<{ created: boolean }>("/api/gli/snapshot", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ horizon: horizonAtCall }),
+      timeoutMs: FETCH_TIMEOUT_MS,
+    });
+    if (gen !== snapshotGen.value) return;
+    refs.snapshotNote.value = networkError
+      ? { kind: "err", text: NETWORK_OFFLINE_ERROR }
+      : snapshotNoteFor(status);
+    const audit = await apiFetchRaw<GliBookAuditPayload>("/api/gli/book-audit", { timeoutMs: FETCH_TIMEOUT_MS });
+    if (gen === snapshotGen.value && audit.ok) refs.bookAudit.value = audit.body;
+  } finally {
+    if (gen === snapshotGen.value) refs.snapshotBusy.value = false;
+  }
+}
 
 export function useGliPanel() {
   const horizon = ref<GliHorizonDays>(20);
@@ -31,71 +106,14 @@ export function useGliPanel() {
   const error = ref<string | null>(null);
   const snapshotBusy = ref(false);
   const snapshotNote = ref<GliSnapshotNote | null>(null);
-  let loadGen = 0;
-  let snapshotGen = 0;
+  const loadGen = { value: 0 };
+  const snapshotGen = { value: 0 };
+  const refs: GliPanelRefs = { data, bookAudit, error, loading, snapshotBusy, snapshotNote };
 
-  async function load(refresh = false): Promise<void> {
-    const gen = ++loadGen;
-    loading.value = true;
-    error.value = null;
-    try {
-      const url = refresh ? "/api/gli/forecast?refresh=1" : "/api/gli/forecast";
-      const auditUrl = "/api/gli/book-audit";
-      const [forecastRes, auditRes] = await Promise.all([
-        apiFetchRaw<GliForecastPayload>(url, { timeoutMs: FETCH_TIMEOUT_MS }),
-        apiFetchRaw<GliBookAuditPayload>(auditUrl, { timeoutMs: FETCH_TIMEOUT_MS }),
-      ]);
-      if (gen !== loadGen) return;
-      if (forecastRes.networkError || auditRes.networkError) {
-        error.value = NETWORK_OFFLINE_ERROR;
-        return;
-      }
-      if (!forecastRes.ok) {
-        error.value = `Ошибка загрузки прогноза (HTTP ${forecastRes.status})`;
-        return;
-      }
-      data.value = forecastRes.body;
-      bookAudit.value = auditRes.ok ? auditRes.body : null;
-    } finally {
-      if (gen === loadGen) loading.value = false;
-    }
-  }
-
-  async function captureSnapshot(): Promise<void> {
-    const gen = ++snapshotGen;
-    const horizonAtCall = horizon.value;
-    snapshotBusy.value = true;
-    snapshotNote.value = null;
-    try {
-      const { status, networkError } = await apiFetchRaw<SnapshotResponse>("/api/gli/snapshot", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ horizon: horizonAtCall }),
-        timeoutMs: FETCH_TIMEOUT_MS,
-      });
-      if (gen !== snapshotGen) return;
-      if (networkError) {
-        snapshotNote.value = { kind: "err", text: NETWORK_OFFLINE_ERROR };
-        return;
-      }
-      if (status === STATUS_AUTH_401 || status === STATUS_AUTH_403) {
-        snapshotNote.value = { kind: "err", text: "Требуется вход для записи (токен/сессия отсутствуют)" };
-        return;
-      }
-      if (status === STATUS_SNAPSHOT_CREATED) {
-        snapshotNote.value = { kind: "ok", text: "Прогноз зафиксирован в Книге прогнозов" };
-      } else if (status === STATUS_SNAPSHOT_NOOP) {
-        snapshotNote.value = { kind: "info", text: "На этой неделе прогноз уже зафиксирован" };
-      } else {
-        snapshotNote.value = { kind: "err", text: `Ошибка фиксации (HTTP ${status})` };
-        return;
-      }
-      const audit = await apiFetchRaw<GliBookAuditPayload>("/api/gli/book-audit", { timeoutMs: FETCH_TIMEOUT_MS });
-      if (gen === snapshotGen && audit.ok) bookAudit.value = audit.body;
-    } finally {
-      if (gen === snapshotGen) snapshotBusy.value = false;
-    }
-  }
+  const load = async (refresh = false): Promise<void> =>
+    loadInto(refs, ++loadGen.value, loadGen, refresh);
+  const captureSnapshot = async (): Promise<void> =>
+    captureSnapshotInto(refs, ++snapshotGen.value, snapshotGen, horizon.value);
 
   onMounted(() => { void load(false); });
 

@@ -1,20 +1,22 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import { useGliPanel } from "./useGliPanel";
 import GliContoursCard from "./GliContoursCard.vue";
 import GliHorizonCard from "./GliHorizonCard.vue";
-import { formatGliHorizonLabel, formatProbPct } from "../../shared/gli-view-model";
+import {
+  GLI_UI_TEXT, formatGliHorizonLabel, formatProbPct,
+} from "../../shared/gli-view-model";
 import { GLI_DISCLAIMER_RU } from "../../shared/gli-types";
 
 const gli = useGliPanel();
 const LOCAL_TEXT = {
-  title: "Мониторинг золота GLI (XAU/USD)",
-  refresh: "Обновить",
-  snapshot: "Зафиксировать в Книгу",
+  title: GLI_UI_TEXT.panelTitle,
+  refresh: GLI_UI_TEXT.refresh,
+  snapshot: GLI_UI_TEXT.snapshot,
   snapshotBusy: "Фиксация…",
-  notSynced: "Винтажи FRED/CFTC не синхронизированы: часть факторов недоступна, статусы консервативны.",
-  groupLabel: "Горизонт прогноза",
-  loading: "Загрузка…",
+  notSynced: GLI_UI_TEXT.notSynced,
+  groupLabel: GLI_UI_TEXT.groupLabel,
+  loading: GLI_UI_TEXT.loading,
 } as const;
 
 const horizon = gli.horizon;
@@ -25,8 +27,6 @@ const noteClass = computed(() => gli.snapshotNote.value?.kind === "ok" ? "gli-no
 
 async function onRefresh(): Promise<void> { await gli.load(true); }
 async function onSnapshot(): Promise<void> { await gli.captureSnapshot(); }
-const busyRef = ref(false);
-void busyRef;
 </script>
 
 <template>
@@ -54,7 +54,7 @@ void busyRef;
       </div>
       <GliContoursCard :payload="gli.data.value" />
       <GliHorizonCard v-if="activeHorizon" :horizon="activeHorizon" :book-audit="gli.bookAudit.value" />
-      <div class="gli-disclaimer">P(>0) {{ formatProbPct(gli.data.value.horizons[horizon].probUp) }} · {{ GLI_DISCLAIMER_RU }}</div>
+      <div class="gli-disclaimer">P(>0) {{ formatProbPct(gli.data.value.horizons[horizon].probUp) }} · {{ gli.data.value?.disclaimer ?? GLI_DISCLAIMER_RU }}</div>
     </template>
   </div>
 </template>
