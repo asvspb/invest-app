@@ -27,6 +27,33 @@ interface SnapshotRequestBody {
  */
 const MAX_VINTAGE_BATCH = 400;
 
+/**
+ * 17 рядов контура GLI (docs/ai/spec-gli-stage1.md §3.1): FRED Public CSV (11),
+ * CFTC Socrata (3), ручные/квартальные винтажи золота (3 — поддержка Этапа G2+).
+ */
+export const GLI_VINTAGE_SERIES_IDS: readonly string[] = [
+  // FRED (11): дневные + недельные балансы ФРС H.4.1.
+  "fred_dfii10",
+  "fred_t10yie",
+  "fred_dgs2",
+  "fred_dgs10",
+  "fred_vixcls",
+  "fred_sofr",
+  "fred_walcl",
+  "fred_wtregen",
+  "fred_rrpontsyd",
+  "fred_dexchus",
+  "fred_dexjpus",
+  // CFTC Disaggregated Futures, контракт золота 088691.
+  "cftc_gold_oi",
+  "cftc_gold_mm_net",
+  "cftc_gold_prod_net",
+  // Ручные/квартальные винтажи золота (Этап G2+).
+  "wgc_cb_tonnes",
+  "gld_holdings_tonnes",
+  "sge_premium_usd",
+];
+
 /** Белый список винтажных рядов, разрешённых к записи (месячные макропубликации). */
 const ALLOWED_VINTAGE_SERIES_IDS: readonly string[] = [
   "m2x_yoy",
@@ -49,6 +76,8 @@ const ALLOWED_VINTAGE_SERIES_IDS: readonly string[] = [
   "bank_liquidity",
   "dep_top10_cbr",
   "npl_share",
+  // Контур GLI (docs/ai/spec-gli-stage1.md §3.1).
+  ...GLI_VINTAGE_SERIES_IDS,
 ];
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;

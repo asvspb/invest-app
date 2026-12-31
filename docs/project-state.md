@@ -10,13 +10,13 @@
 | Вкладки | 12 |
 | Корни `*-root` | 13 |
 | Модули `src/shared` | 191 |
-| Модули `server` | 95 |
+| Модули `server` | 98 |
 | Vue SFC | 108 |
 | Композаблы | 44 |
 | CSS-файлы | 33 |
 | Таблицы SQLite | 19 |
-| API-маршруты | 68 |
-| Тест-файлы | 203 (shared 125, server 59, app 18, other 1) |
+| API-маршруты | 70 |
+| Тест-файлы | 204 (shared 125, server 60, app 18, other 1) |
 
 ## Вкладки
 
@@ -80,6 +80,7 @@
 - `GET /api/fc/observations`
 - `GET /api/fc/score`
 - `GET /api/fc/score/by-source`
+- `GET /api/gli/dataset-status`
 - `GET /api/market/breadth`
 - `GET /api/market/macro-regime-series`
 - `GET /api/market/ratios`
@@ -117,6 +118,7 @@
 - `POST /api/fc/forecasts`
 - `POST /api/fc/market-implied/snapshot`
 - `POST /api/fc/observations`
+- `POST /api/gli/sync-vintages`
 - `POST /api/portfolio/lots`
 - `POST /api/portfolio/nav/recompute`
 - `POST /api/portfolio/policies`

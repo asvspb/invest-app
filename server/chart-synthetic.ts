@@ -24,6 +24,7 @@ import { registerMarketBreadthRoute } from "./market-breadth";
 import { registerMarketValuationRoute } from "./market-valuation";
 import { registerMarketMacroRegimeRoute } from "./market-macro-regime";
 import { registerRmliRoutes } from "./rmli-routes";
+import { registerGliRoutes } from "./gli-routes";
 
 export interface SyntheticChartFeedResult extends ChartFeedResult {
   synthetic: SyntheticStatsPayload;
@@ -142,6 +143,7 @@ export async function loadMarketRatiosSnapshot(
 
 export function registerMarketRatiosRoute(app: Express, db?: Database.Database): void {
   registerRmliRoutes(app, db);
+  registerGliRoutes(app, db);
   registerMarketStressRoute(app, db);
   registerMarketBreadthRoute(app, db);
   registerMarketValuationRoute(app, db);

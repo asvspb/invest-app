@@ -27,6 +27,11 @@ const ALLOWED_SERIES = new Set([
   'm2x_yoy', 'infl_exp_pop', 'fx_exporter_sales', 'urals_usd', 'breakeven_5y', 'corp_gspread_pp',
   'cpi_weekly', 'cpi_saar', 'corp_price_exp', 'cbr_bci', 'minfin_fx_ops', 'oil_gas_rev', 'budget_deficit',
   'ofz_auctions', 'credit_impulse_corp', 'credit_impulse_ret', 'bank_liquidity', 'dep_top10_cbr', 'npl_share',
+  // Контур GLI (docs/ai/spec-gli-stage1.md §3.1): FRED / CFTC / ручные винтажи золота.
+  'fred_dfii10', 'fred_t10yie', 'fred_dgs2', 'fred_dgs10', 'fred_vixcls', 'fred_sofr', 'fred_walcl',
+  'fred_wtregen', 'fred_rrpontsyd', 'fred_dexchus', 'fred_dexjpus',
+  'cftc_gold_oi', 'cftc_gold_mm_net', 'cftc_gold_prod_net',
+  'wgc_cb_tonnes', 'gld_holdings_tonnes', 'sge_premium_usd',
 ]);
 
 function parseArgs(argv) {
