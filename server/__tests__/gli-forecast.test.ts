@@ -80,14 +80,11 @@ describe("GL-T18: GET /api/gli/forecast — структура, no-store, TD-49"
     walk(body, "payload");
     const candleCountAfter = (db.prepare("SELECT COUNT(*) AS n FROM chart_candles_daily").get() as { n: number }).n;
     expect(candleCountAfter).toBe(candleCount);
-    for (const c of Object.values(body.contours)) {
-      if (c.admittedExogenousIds.length === 0) {
-        expect(c.status).toBe("neutral_abstain");
-        // Без винтажей macro_long проходит гейт признаков, но честно abstain
-        // по своей причине (нет валидных признаков), а не no_admitted_exogenous.
-        expect(c.abstainReasons.length).toBeGreaterThan(0);
-      }
-    }
+    // Пустые контуры (нет допущенных факторов) — строго no_admitted_exogenous.
+    expect(body.contours.market_short.status).toBe("neutral_abstain");
+    expect(body.contours.market_short.abstainReasons).toContain("no_admitted_exogenous");
+    expect(body.contours.intermarket_mid.status).toBe("neutral_abstain");
+    expect(body.contours.intermarket_mid.abstainReasons).toContain("no_admitted_exogenous");
   });
 });
 
@@ -189,9 +186,9 @@ describe("GL-T20: graceful деградация на пустой БД", () => {
         expect(c.primaryHorizonDays).toBeGreaterThan(0);
         expect(c.admittedExogenousIds).toEqual(id === "macro_long" ? ["ust_slope_10y2y"] : []);
         expect(c.status).toBe("neutral_abstain");
-        // Без винтажей macro_long проходит гейт признаков, но честно abstain
-        // по своей причине (нет валидных признаков), а не no_admitted_exogenous.
-        expect(c.abstainReasons.length).toBeGreaterThan(0);
+        // macro_long с допущенным фактором на пустых винтажах честно abstain
+        // по insufficient_features; пустые контуры — строго no_admitted_exogenous.
+        expect(c.abstainReasons).toContain(id === "macro_long" ? "insufficient_features" : "no_admitted_exogenous");
       }
     } finally {
       server.close();
