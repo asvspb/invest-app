@@ -97,3 +97,41 @@
   .rmli-tiles { grid-template-columns: 1fr; }
   .rmli-toolbar { flex-direction: column; align-items: stretch; }
 }
+
+/* --- Advisor BL bridge card (R4B): tokens, dark/light, 390px scroll --- */
+
+.adv-rmli-bl {
+  margin: 0.75rem 0;
+  border: 1px solid var(--color-divider);
+  border-radius: 8px;
+  background: var(--color-surface);
+  padding: 0.5rem 0.75rem;
+}
+.adv-rmli-bl-summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  list-style: revert;
+}
+.adv-rmli-bl-note { margin: 0.4rem 0 0.25rem; font-size: 12px; color: var(--color-text-muted); }
+.adv-rmli-bl-footnote { margin: 0.5rem 0 0.1rem; font-size: 11px; line-height: 1.5; color: var(--color-text-muted); }
+
+.adv-rmli-bl-scroll { overflow-x: auto; }
+.adv-rmli-bl-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.adv-rmli-bl-table th,
+.adv-rmli-bl-table td {
+  padding: 0.3rem 0.5rem;
+  border-bottom: 1px solid var(--color-divider);
+  text-align: left;
+  white-space: nowrap;
+  color: var(--color-text-secondary);
+}
+.adv-rmli-bl-table thead th { font-size: 11px; color: var(--color-text-muted); font-weight: 600; }
+.adv-rmli-bl-num { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 480px) {
+  .adv-rmli-bl-summary { font-size: 12px; }
+  .adv-rmli-bl-table th,
+  .adv-rmli-bl-table td { padding: 0.25rem 0.35rem; }
+}

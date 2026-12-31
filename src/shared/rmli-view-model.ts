@@ -43,9 +43,9 @@ const BIPOLAR_SPAN = 100;
 export function formatExcessPct(logVal: number | null, digits = PCT_DIGITS): string {
   const pct = logReturnToPct(logVal);
   if (pct === null) return "—";
-  const fixed = Math.abs(pct).toFixed(digits);
-  if (Math.abs(pct) < 5e-3) return "0.0%";
-  return `${pct > 0 ? "+" : MINUS_SIGN}${fixed}%`;
+  const zeroTol = 0.5 * Math.pow(10, -digits);
+  if (Math.abs(pct) < zeroTol) return `${(0).toFixed(digits)}%`;
+  return `${pct > 0 ? "+" : MINUS_SIGN}${Math.abs(pct).toFixed(digits)}%`;
 }
 
 /** Вероятность → целые проценты; "—" при null. */

@@ -69,6 +69,10 @@ describe("RM-T19: форматирование, геометрия полосы,
     expect(formatExcessPct(Math.log(1.042))).toBe("+4.2%");
     expect(formatExcessPct(Math.log(0.982))).toBe("−1.8%");
     expect(formatExcessPct(0)).toBe("0.0%");
+    // P2-3 R3: порог нуля 0.5·10^(−digits) — ±0.0002 никогда не даёт "+0.0%"/"−0.0%".
+    expect(formatExcessPct(0.0002)).toBe("0.0%");
+    expect(formatExcessPct(-0.0002)).toBe("0.0%");
+    expect(formatExcessPct(0.001)).toBe("+0.1%");
     expect(formatExcessPct(null)).toBe("—");
     expect(formatProbPct(0.72)).toBe("72%");
     expect(formatProbPct(null)).toBe("—");

@@ -7,6 +7,7 @@ import AdvisorAudit from "./AdvisorAudit.vue";
 import AdvisorDeposit from "./AdvisorDeposit.vue";
 import AdvisorDonut from "./AdvisorDonut.vue";
 import AdvisorGatesPanel from "./AdvisorGatesPanel.vue";
+import AdvisorRmliBridgeCard from "./AdvisorRmliBridgeCard.vue";
 import AdvisorIis3Panel from "./AdvisorIis3Panel.vue";
 import AdvisorParamsPanel from "./AdvisorParamsPanel.vue";
 import AdvisorAllocationTable from "./AdvisorAllocationTable.vue";
@@ -205,6 +206,7 @@ const TABS = computed(() => [
                 :bootstrap-label="bootstrapLabel" :busy="gatesBusy" :thresholds="riskThresholds"
                 :history-label="historyLabel"
                 @apply="handleApplyOptimizer" @run-full="runFullGates" />
+              <AdvisorRmliBridgeCard :mu="mu" />
               <div class="adv-policy-block">
                 <div class="form-group">
                   <label for="adv-policy-label">Метка версии политики</label>

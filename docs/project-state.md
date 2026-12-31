@@ -9,14 +9,14 @@
 |---|---|
 | Вкладки | 12 |
 | Корни `*-root` | 13 |
-| Модули `src/shared` | 186 |
-| Модули `server` | 93 |
-| Vue SFC | 107 |
+| Модули `src/shared` | 188 |
+| Модули `server` | 95 |
+| Vue SFC | 108 |
 | Композаблы | 44 |
 | CSS-файлы | 33 |
-| Таблицы SQLite | 18 |
-| API-маршруты | 67 |
-| Тест-файлы | 197 (shared 122, server 56, app 18, other 1) |
+| Таблицы SQLite | 19 |
+| API-маршруты | 68 |
+| Тест-файлы | 200 (shared 124, server 57, app 18, other 1) |
 
 ## Вкладки
 
@@ -52,6 +52,7 @@
 - `portfolio_nav`
 - `portfolio_transactions`
 - `rebalance_confirmations`
+- `rmli_iss_daily`
 - `ruonia_daily`
 - `sector_events`
 - `sector_indicators`
@@ -122,6 +123,7 @@
 - `POST /api/portfolio/rebalance/confirm`
 - `POST /api/portfolio/transactions`
 - `POST /api/rmli/snapshot`
+- `POST /api/rmli/sync-iss`
 - `POST /api/rmli/vintage`
 - `POST /api/sector/event`
 - `POST /api/sector/fundamentals`

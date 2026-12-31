@@ -37,74 +37,79 @@ export function useRmliPanel() {
   const snapshotBusy = ref(false);
   const snapshotNote = ref<RmliSnapshotNote | null>(null);
 
-  /** Номер поколения запроса: ответы устаревших поколений отбрасываются. */
-  let generation = 0;
-
-  function nextGeneration(): number {
-    generation += 1;
-    return generation;
-  }
+  /** Раздельные поколения: загрузка прогноза и снимок не сбрасывают друг друга (P2-1 R3). */
+  let loadGen = 0;
+  let snapshotGen = 0;
 
   async function loadForecast(forceRefresh = false): Promise<void> {
-    const requestGeneration = nextGeneration();
+    const requestGeneration = ++loadGen;
     loading.value = true;
     error.value = null;
-    const refresh = forceRefresh ? "&refresh=1" : "";
-    const { ok, status, body, networkError } = await apiFetchRaw<RmliForecastPayload>(
-      `/api/rmli/forecast?horizon=${horizon.value}${refresh}`,
-      { timeoutMs: FETCH_TIMEOUT_MS },
-    );
-    if (requestGeneration !== generation) return;
-    if (ok && body) {
-      data.value = body;
-    } else {
-      error.value = status === STATUS_NETWORK_FAIL
-        ? networkError ?? NETWORK_OFFLINE_ERROR
-        : RMLI_UI_TEXT.loadError;
+    try {
+      const refresh = forceRefresh ? "&refresh=1" : "";
+      const { ok, status, body, networkError } = await apiFetchRaw<RmliForecastPayload>(
+        `/api/rmli/forecast?horizon=${horizon.value}${refresh}`,
+        { timeoutMs: FETCH_TIMEOUT_MS },
+      );
+      if (requestGeneration !== loadGen) return;
+      if (ok && body) {
+        data.value = body;
+      } else {
+        error.value = status === STATUS_NETWORK_FAIL
+          ? networkError ?? NETWORK_OFFLINE_ERROR
+          : RMLI_UI_TEXT.loadError;
+      }
+    } finally {
+      if (requestGeneration === loadGen) loading.value = false;
     }
-    loading.value = false;
   }
 
   async function captureSnapshot(): Promise<void> {
-    const requestGeneration = nextGeneration();
+    const requestGeneration = ++snapshotGen;
     snapshotBusy.value = true;
     snapshotNote.value = null;
-    const { ok, status, body, networkError } = await apiFetchRaw<RmliSnapshotResponse>("/api/rmli/snapshot", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ horizon: horizon.value }),
-      timeoutMs: FETCH_TIMEOUT_MS,
-    });
-    if (requestGeneration !== generation) return;
-    snapshotBusy.value = false;
-    if (status === STATUS_FORBIDDEN_401 || status === STATUS_FORBIDDEN_403) {
-      snapshotNote.value = { kind: "err", text: RMLI_UI_TEXT.snapshotForbidden };
-    } else if (status === STATUS_SNAPSHOT_CREATED) {
-      snapshotNote.value = {
-        kind: "ok",
-        text: RMLI_UI_TEXT.snapshotOk(body?.createdCount ?? 0, formatHorizonLabel(horizon.value)),
-      };
-    } else if (ok && status === STATUS_SNAPSHOT_NOOP) {
-      snapshotNote.value = { kind: "info", text: RMLI_UI_TEXT.snapshotAlready };
-    } else {
-      snapshotNote.value = {
-        kind: "err",
-        text: status === STATUS_NETWORK_FAIL
-          ? networkError ?? NETWORK_OFFLINE_ERROR
-          : RMLI_UI_TEXT.snapshotError,
-      };
+    try {
+      const { ok, status, body, networkError } = await apiFetchRaw<RmliSnapshotResponse>("/api/rmli/snapshot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ horizon: horizon.value }),
+        timeoutMs: FETCH_TIMEOUT_MS,
+      });
+      if (requestGeneration !== snapshotGen) return;
+      if (status === STATUS_FORBIDDEN_401 || status === STATUS_FORBIDDEN_403) {
+        snapshotNote.value = { kind: "err", text: RMLI_UI_TEXT.snapshotForbidden };
+      } else if (status === STATUS_SNAPSHOT_CREATED) {
+        snapshotNote.value = {
+          kind: "ok",
+          text: RMLI_UI_TEXT.snapshotOk(body?.createdCount ?? 0, formatHorizonLabel(horizon.value)),
+        };
+      } else if (ok && status === STATUS_SNAPSHOT_NOOP) {
+        snapshotNote.value = { kind: "info", text: RMLI_UI_TEXT.snapshotAlready };
+      } else {
+        snapshotNote.value = {
+          kind: "err",
+          text: status === STATUS_NETWORK_FAIL
+            ? networkError ?? NETWORK_OFFLINE_ERROR
+            : RMLI_UI_TEXT.snapshotError,
+        };
+      }
+    } finally {
+      if (requestGeneration === snapshotGen) snapshotBusy.value = false;
     }
   }
 
+  // P2-2 R3: прогноз уже содержит все 3 горизонта — смена 1М/3М/6М мгновенна,
+  // повторный GET только если данные ещё не загружены.
   watch(horizon, () => {
     snapshotNote.value = null;
-    void loadForecast();
+    if (data.value === null) void loadForecast();
   });
   onMounted(() => void loadForecast());
 
-  /** Сброс in-flight поколения при размонтировании (KeepAlive держит состояние). */
+  /** Сброс in-flight поколений при размонтировании (KeepAlive держит состояние). */
   function dispose(): void {
-    generation += 1;
+    loadGen += 1;
+    snapshotGen += 1;
   }
   onUnmounted(dispose);
 
