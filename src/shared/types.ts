@@ -174,6 +174,7 @@ export const FORECAST_METRICS = [
   "usd_rub",
   "eur_rub",
   "gold",
+  "xauusd",
   "dep_top_1y",
   "imoex",
   "rtsi",

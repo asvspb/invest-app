@@ -57,12 +57,16 @@ const HELPER_TICKERS = ["dx.f", "xagusd", "hg.f", "cb.f", "btc.v"] as const;
 
 /** Дешёвый ключ состояния датасета (ось xauusd + помощники + винтажи). */
 export function gliDatasetStateKey(db: Database.Database): string {
-  const v = db.prepare("SELECT COUNT(*) AS n, MAX(available_at) AS m FROM macro_vintage_obs").get() as { n: number; m: string | null };
-  const g = db.prepare("SELECT COUNT(*) AS n, MAX(trade_date) AS d FROM chart_candles_daily WHERE ticker = 'xauusd'").get() as { n: number; d: string | null };
+  const v = db.prepare(
+    "SELECT COUNT(*) AS n, MAX(available_at) AS m, ROUND(COALESCE(SUM(value), 0), 4) AS s FROM macro_vintage_obs",
+  ).get() as { n: number; m: string | null; s: number };
+  const g = db.prepare(
+    "SELECT COUNT(*) AS n, MAX(trade_date) AS d, ROUND(COALESCE(SUM(close), 0), 2) AS s FROM chart_candles_daily WHERE ticker = 'xauusd'",
+  ).get() as { n: number; d: string | null; s: number };
   const h = db.prepare(
     `SELECT COUNT(*) AS n, MAX(trade_date) AS d FROM chart_candles_daily WHERE ticker IN (${HELPER_TICKERS.map(() => "?").join(",")})`,
   ).get(...HELPER_TICKERS) as { n: number; d: string | null };
-  return `${g.d ?? "empty"}:${g.n}:${h.d ?? "none"}:${h.n}:${v.n}:${v.m ?? "none"}`;
+  return `${g.d ?? "empty"}:${g.n}:${g.s}:${h.d ?? "none"}:${h.n}:${v.n}:${v.m ?? "none"}:${v.s}`;
 }
 
 /** Сброс кэшей признаков и статуса (вызывается из clearGliForecastCache). */
@@ -71,8 +75,12 @@ export function clearGliDatasetCaches(db: Database.Database): void {
   statusCache.delete(db);
 }
 
+/** P2 G3 (TD-сосед G2): TTL кэшей — ревизия значения без смены COUNT/MAX всё
+ *  равно сбрасывает ключ через checksum, TTL страхует устаревание по времени. */
+const DATASET_CACHE_TTL_MS = 5 * 60_000;
+
 const featuresCache = new WeakMap<Database.Database, {
-  key: string; features: Record<GliCandidateId, Array<number | null>>;
+  key: string; generatedAt: number; features: Record<GliCandidateId, Array<number | null>>;
 }>();
 
 /** Признаки кандидатов с кэшем по состоянию БД (общий для status и forecast). */
@@ -82,13 +90,13 @@ export function buildGliCandidateFeaturesCached(
 ): Record<GliCandidateId, Array<number | null>> {
   const key = gliDatasetStateKey(db);
   const cached = featuresCache.get(db);
-  if (cached && cached.key === key) return cached.features;
+  if (cached && cached.key === key && Date.now() - cached.generatedAt < DATASET_CACHE_TTL_MS) return cached.features;
   const features = buildGliCandidateFeatures(db, axis);
-  featuresCache.set(db, { key, features });
+  featuresCache.set(db, { key, generatedAt: Date.now(), features });
   return features;
 }
 
-const statusCache = new WeakMap<Database.Database, { key: string; status: GliDatasetStatus }>();
+const statusCache = new WeakMap<Database.Database, { key: string; generatedAt: number; status: GliDatasetStatus }>();
 
 /** Карта close по датам для тикера chart_candles_daily. */
 function closeMap(db: Database.Database, ticker: string): Map<string, number> {
@@ -218,9 +226,9 @@ export function buildGliCandidateFeatures(
 export function buildGliDatasetStatus(db: Database.Database): GliDatasetStatus {
   const key = gliDatasetStateKey(db);
   const cached = statusCache.get(db);
-  if (cached && cached.key === key) return cached.status;
+  if (cached && cached.key === key && Date.now() - cached.generatedAt < DATASET_CACHE_TTL_MS) return cached.status;
   const status = buildGliDatasetStatusUncached(db);
-  statusCache.set(db, { key, status });
+  statusCache.set(db, { key, generatedAt: Date.now(), status });
   return status;
 }
 

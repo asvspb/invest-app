@@ -9,12 +9,14 @@ import { parseCbrKeyRateHtml, parseCbrMetallXml, parseCbrXml } from "./cbr-parse
 import { parseIssMarketData } from "./moex";
 import { captureMarketImpliedForecast } from "./market-implied-snapshot";
 import { captureRmliForecastSnapshot } from "./rmli-snapshot";
+import { captureGliForecastSnapshot } from "./gli-snapshot";
 import { refreshRmliIssSeries } from "./rmli-iss-sync";
 
 const SNAPSHOT_INTERVAL_MS = 60 * 60 * 1000;
 /** Суточный троттлинг фоновой синхронизации MOEX ISS (не чаще 1 раза в 20 ч). */
 const RMLI_ISS_SYNC_MIN_INTERVAL_MS = 20 * 60 * 60 * 1000;
 let lastRmliIssSyncMs = 0;
+let gliBootWarmed = false;
 const CBR_DAILY = "https://www.cbr.ru/scripts/XML_daily.asp";
 const CBR_METALL = "https://www.cbr.ru/scripts/XML_metall.asp";
 const CBR_KEY_RATE = "https://www.cbr.ru/hd_base/KeyRate/";
@@ -255,6 +257,25 @@ export function startSnapshots(): void {
       captureRmliForecastSnapshot(getDb(), 63);
     } catch (err) {
       console.warn("[rmli-snapshot]", (err as Error).message);
+    }
+    if (!gliBootWarmed) {
+      // G3: первый синхронный проход пропускает холодный расчёт GLI (~2.8 с),
+      // прогрев кэша выполняется асинхронно через 1.5 с после старта (TD-77).
+      gliBootWarmed = true;
+      const warmup = setTimeout(() => {
+        try {
+          captureGliForecastSnapshot(getDb(), 20);
+        } catch (err) {
+          console.warn("[gli-snapshot]", (err as Error).message);
+        }
+      }, 1500);
+      warmup.unref();
+    } else {
+      try {
+        captureGliForecastSnapshot(getDb(), 20);
+      } catch (err) {
+        console.warn("[gli-snapshot]", (err as Error).message);
+      }
     }
     if (Date.now() - lastRmliIssSyncMs >= RMLI_ISS_SYNC_MIN_INTERVAL_MS) {
       lastRmliIssSyncMs = Date.now();

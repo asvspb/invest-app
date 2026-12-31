@@ -13,9 +13,14 @@ import { requireWriteAccess } from "./write-access";
 import { buildGliDatasetStatus } from "./gli-dataset";
 import { buildGliForecastPayload, clearGliForecastCache } from "./gli-forecast";
 import { refreshGliVintages, type GliSyncOptions } from "./gli-fred-cftc";
+import { buildGliBookComparison, captureGliForecastSnapshot } from "./gli-snapshot";
 
 interface SyncRequestBody {
   full?: unknown;
+}
+
+interface SnapshotRequestBody {
+  horizon?: unknown;
 }
 
 interface GliSyncResponse {
@@ -47,6 +52,35 @@ export function registerGliRoutes(app: Express, db?: Database.Database, syncOpti
     } catch (err) {
       console.error("gli forecast failed:", (err as Error).message);
       res.status(500).json({ error: "gli_forecast_error" });
+    }
+  });
+
+  // Еженедельный снимок gli_v1 в Книгу прогнозов (requireWriteAccess первым).
+  app.post("/api/gli/snapshot", requireWriteAccess, (req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    const body = req.body as SnapshotRequestBody;
+    const horizon = body?.horizon ?? 20;
+    if (![1, 5, 20, 63].includes(Number(horizon))) {
+      res.status(400).json({ error: "Invalid horizon: expected 1, 5, 20 or 63" });
+      return;
+    }
+    try {
+      const result = captureGliForecastSnapshot(database, Number(horizon));
+      res.status(result.created ? 201 : 200).json(result);
+    } catch (err) {
+      console.error("gli snapshot failed:", (err as Error).message);
+      res.status(500).json({ error: "gli_snapshot_error" });
+    }
+  });
+
+  // Аудит Книги прогнозов по золоту: gli_v1 vs Polymarket/WGC (открытое чтение).
+  app.get("/api/gli/book-audit", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      res.json(buildGliBookComparison(database));
+    } catch (err) {
+      console.error("gli book-audit failed:", (err as Error).message);
+      res.status(500).json({ error: "gli_book_audit_error" });
     }
   });
 

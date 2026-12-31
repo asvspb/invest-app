@@ -717,3 +717,9 @@
   (или официального API ICE BofA MOVE) заменить `rollingVol20` на прямой ряд винтажа
   `move_index` и снять маркер; сравнить корреляцию прокси с фактическим MOVE на
   пересечении историй и зафиксировать её в `docs/plan-gli.md`.
+
+### TD-77. GLI: холодный старт `GET /api/gli/forecast` ~2.8 с из-за O(P²) `Math.exp` в `computeCalibratedProbUp` — ОТКРЫТО 01.01.2027 (перф-waiver Этапа G2)
+
+- **Где:** `src/shared/rmli-calibration.ts` (`computeCalibratedProbUp` — anti-scope) × 4 горизонта `annotateGliCausal` (`src/shared/gli-ensemble.ts`).
+- **Что и почему:** полный OOS-аннотатор (P1-3 ревью G2) вызывает `computeCalibratedProbUp` на каждой точке — среднее сигмоид по растущему пулу остатков: Σ P²/2 ≈ 11.5M `Math.exp` на горизонт, ≈ 1.0–1.35 с × 4 горизонта. Профиль: Z-колонки 0.34 с, features 0.25 с, WF 0.36 с/горизонт, annotate 0.34 с/горизонт. Цель <2 с недостижима без правки anti-scope (инкрементальных сумм нет: сигмоида зависит от меняющихся `point`/`scale`).
+- **Закрытие (операционно, решение владельца — waiver `≤ 3.0 с`):** 5-минутный WeakMap-кэш `buildGliForecastPayload` (тёплый ответ 3–5 мс), асинхронный прогрев `captureGliForecastSnapshot(getDb(), 20)` через `setTimeout(..., 1500).unref()` после старта сервера (`snapshots.ts`) — первый заход пользователя попадает в тёплый кэш; `useGliPanel.ts` использует таймаут 30 с для ручного `?refresh=1`. Условие закрытия: векторизация/инкрементализация `computeCalibratedProbUp` в `rmli-calibration.ts` при следующем касании файла.
