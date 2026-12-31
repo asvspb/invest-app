@@ -201,8 +201,8 @@ function printIncremental(db: Database.Database, axis: readonly string[]): void 
   const coreCols = buildRmliFeatureColumns(buildRawFactorMap(db, axis), axis);
   const candidates = buildRmliExtendedColumns(db, axis);
   console.info(`Инкрементальный отбор: кандидатов доступно ${countExtendedAvailable(candidates)} / ${candidates.length}`);
-  console.info("| H | Кандидат | N | N_eff | ΔLogLoss | ΔBrier | DM t | p | BY q | Вердикт |");
-  console.info("|---|---|---|---|---|---|---|---|---|---|");
+  console.info("| H | Рынок | Кандидат | N | N_eff | ΔLogLoss | ΔBrier | DM t | p | BY q | Вердикт |");
+  console.info("|---|---|---|---|---|---|---|---|---|---|---|");
   const fmt = (v: number): string => Math.round(v * 100_000) / 100_000 === 0 ? "0" : v.toFixed(5);
   for (const horizon of RMLI_HORIZONS) {
     const targets = computeForwardExcessTargets(targetInput, horizon).targets;
@@ -218,7 +218,7 @@ function printIncremental(db: Database.Database, axis: readonly string[]): void 
     }
     for (const v of applyIncrementalAdmission(rows)) {
       console.info(
-        `| ${horizon} | ${v.candidateId} | ${v.nPaired} | ${v.nEff.toFixed(1)} | ${fmt(v.deltaLogLoss)} | ${fmt(v.deltaBrier)} | ${v.dmT.toFixed(2)} | ${v.pOneSided.toFixed(4)} | ${v.byQ === null ? "—" : v.byQ.toFixed(4)} | ${v.admitted ? "ADMIT" : "REJECT"} |`,
+        `| ${horizon} | ${v.market} | ${v.candidateId} | ${v.nPaired} | ${v.nEff.toFixed(1)} | ${fmt(v.deltaLogLoss)} | ${fmt(v.deltaBrier)} | ${v.dmT.toFixed(2)} | ${v.pOneSided.toFixed(4)} | ${v.byQ === null ? "—" : v.byQ.toFixed(4)} | ${v.admitted ? "ADMIT" : "REJECT"} |`,
       );
     }
   }

@@ -89,6 +89,7 @@ export interface IncrementalCandidateParams {
 }
 
 export interface IncrementalCandidateVerdict {
+  market: RmliTxMarketId;
   candidateId: string;
   nPaired: number;
   nEff: number;
@@ -188,10 +189,11 @@ export function evaluateIncrementalCandidate(params: IncrementalCandidateParams)
   }
   const mean = (arr: readonly number[]): number => arr.reduce((acc, v) => acc + v, 0) / arr.length;
   if (dLoss.length === 0) {
-    return { candidateId: params.candidateCol.id, nPaired: 0, nEff: 0, deltaLogLoss: 0, deltaBrier: 0, dmT: 0, pOneSided: 1 };
+    return { market: params.market, candidateId: params.candidateCol.id, nPaired: 0, nEff: 0, deltaLogLoss: 0, deltaBrier: 0, dmT: 0, pOneSided: 1 };
   }
   const { t, nEff } = dieboldMarianoT(dLoss, params.horizonDays);
   return {
+    market: params.market,
     candidateId: params.candidateCol.id,
     nPaired: dLoss.length,
     nEff,

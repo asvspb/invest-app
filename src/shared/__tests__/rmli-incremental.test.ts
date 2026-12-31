@@ -149,7 +149,7 @@ describe("RM-T25: MacroPassport v1/v2 обратная совместимост�
       version: 99, capturedAt: "x", asOf: "y", rmli: RMLI_BLOCK,
     }))).toBeNull();
     expect(verdictOf("x", {
-      nPaired: 0, nEff: 0, deltaLogLoss: 0, deltaBrier: 0, dmT: 0, pOneSided: 1, byQ: null, admitted: false,
+      market: "imoex_tr", nPaired: 0, nEff: 0, deltaLogLoss: 0, deltaBrier: 0, dmT: 0, pOneSided: 1, byQ: null, admitted: false,
     }).admitted).toBe(false);
   });
 });
