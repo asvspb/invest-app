@@ -6,7 +6,8 @@
 
 import { describe, expect, it } from "vitest";
 import { computeNetFedLiquidity, computeRealYieldFeatures, computeOrthogonalFxResidual,
-  computeCotCrowding, computeCausalDiff, computeGoldHarVolatility, computeBigMoveProbability } from "../gli-factors";
+  computeCotCrowding, computeCausalDiff, computeGoldHarVolatility, computeBigMoveProbability,
+  computeEwmaSmooth } from "../gli-factors";
 import { computeGoldExecutionTargets, evaluateCandidateVsGoldAr,
   finalizeGliCandidateRanking, evaluateGoldChannelHurdles } from "../gli-bench";
 import { buildPurgedWalkForwardSplits } from "../rmli-stats";
@@ -289,5 +290,10 @@ describe("sovereign premium EWMA regression", () => {
     const delta = tips[250]! - tips[230]!;
     expect(features.easingImpulse[250]).toBeCloseTo(Math.max(0, -delta), 12);
     expect(features.tighteningDrag[250]).toBeCloseTo(Math.max(0, delta), 12);
+  });
+
+  it("EWMA сбрасывается на null-разрыве: [1, null, 3] → [1, null, 3] (α=0.5)", () => {
+    expect(computeEwmaSmooth([1, null, 3], 0.5)).toEqual([1, null, 3]);
+    expect(computeEwmaSmooth([1, 3], 0.5)[1]).toBeCloseTo(2, 12);
   });
 });

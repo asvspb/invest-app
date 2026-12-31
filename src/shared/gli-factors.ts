@@ -84,6 +84,25 @@ export function computeOrthogonalFxResidual(
 }
 
 /**
+ * Каузальное EWMA-сглаживание: prev = out[t−1]; на null-разрыве рекурсия
+ * сбрасывается (следующее не-null значение стартует от себя, без «залипания»).
+ * Явный цикл: самоссылка в .map — TDZ.
+ */
+export function computeEwmaSmooth(
+  values: ReadonlyArray<number | null>,
+  alpha: number,
+): Array<number | null> {
+  const out: Array<number | null> = new Array<number | null>(values.length).fill(null);
+  let prev: number | null = null;
+  for (let t = 0; t < values.length; t += 1) {
+    const r = values[t];
+    if (isVal(r)) out[t] = isVal(prev) ? alpha * r + (1 - alpha) * prev : r;
+    prev = out[t] ?? null;
+  }
+  return out;
+}
+
+/**
  * Асимметричный шарнир TIPS (GL-T2) + суверенная премия золота: остаток
  * каузальной 2-факторной проекции Δ63 ln XAU на (Δ63 rTIPS, Δ63 ln DXY),
  * сглаженный EWMA (α = 1 − 2^{-1/63}) и стандартизованный каузальным
@@ -130,18 +149,8 @@ export function computeRealYieldFeatures(params: {
     if (!isVal(x1) || !isVal(x2)) continue;
     residuals[t] = y - (my + b1 * (x1 - m1) + b2 * (x2 - m2));
   }
-  // EWMA-сглаживание остатка: prev = smoothed[t−1] (каузальная рекурсия,
-  // при null-prev — стартовое значение r). Явный цикл: самоссылка в .map — TDZ.
-  const smoothed: Array<number | null> = new Array<number | null>(n).fill(null);
-  let prevSmoothed: number | null = null;
-  for (let t = 0; t < n; t += 1) {
-    const r = residuals[t];
-    if (!isVal(r)) continue;
-    smoothed[t] = isVal(prevSmoothed)
-      ? SOVEREIGN_EWMA_ALPHA * r + (1 - SOVEREIGN_EWMA_ALPHA) * prevSmoothed
-      : r;
-    prevSmoothed = smoothed[t] ?? null;
-  }
+  // EWMA-сглаживание остатка: prev = smoothed[t−1], сброс на null-разрыве.
+  const smoothed = computeEwmaSmooth(residuals, SOVEREIGN_EWMA_ALPHA);
   return { easingImpulse, tighteningDrag, sovereignDivergenceZ: computeCausalRobustZ(smoothed) };
 }
 
