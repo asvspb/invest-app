@@ -41,17 +41,27 @@ interface IssHistoryTable {
   data?: unknown;
 }
 
+/** Живой ISS (?iss.only=history) оборачивает таблицу в { history: {...} }. */
+function historyTableOf(raw: unknown): IssHistoryTable {
+  if (typeof raw === "object" && raw !== null) {
+    const obj = raw as Record<string, unknown>;
+    if (typeof obj.history === "object" && obj.history !== null) return obj.history as IssHistoryTable;
+  }
+  return (typeof raw === "object" && raw !== null ? raw : {}) as IssHistoryTable;
+}
+
 /**
- * Парсер истории ISS: читает TRADEDATE и запрошенную колонку; отбрасывает
- * null / NaN / не-конечные / <= 0. allowNonPositive — для репо-ставки
- * RUSFARCNY (теоретически 0 и краткосрочно отрицательная): допуск [-5..100].
+ * Парсер истории ISS: читает TRADEDATE и запрошенную колонку (обёртка
+ * { history: {...} } или плоская таблица); отбрасывает null / NaN /
+ * не-конечные / <= 0. allowNonPositive — для репо-ставки RUSFARCNY
+ * (теоретически 0 и краткосрочно отрицательная): допуск [-5..100].
  */
 export function parseIssHistoryColumn(
   raw: unknown,
   columnName: string,
   allowNonPositive = false,
 ): Array<{ date: string; value: number }> {
-  const table = (typeof raw === "object" && raw !== null ? raw : {}) as IssHistoryTable;
+  const table = historyTableOf(raw);
   const columns = Array.isArray(table.columns) ? table.columns as unknown[] : [];
   const rows = Array.isArray(table.data) ? table.data as unknown[] : [];
   const dateIdx = columns.indexOf("TRADEDATE");
@@ -88,19 +98,23 @@ function nextDayIso(date: string): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
 }
 
-function maxTradeDate(db: Database.Database): string | null {
-  const row = db.prepare("SELECT MAX(trade_date) AS maxDate FROM rmli_iss_daily").get() as { maxDate: string | null };
+/** Максимум trade_date конкретного ряда: упавший ряд добирается без {full:true}. */
+function maxTradeDate(db: Database.Database, seriesId: string): string | null {
+  const row = db
+    .prepare("SELECT MAX(trade_date) AS maxDate FROM rmli_iss_daily WHERE series_id = ?")
+    .get(seriesId) as { maxDate: string | null };
   return row.maxDate;
 }
 
-/** Пагинация истории ISS: start = 0, 100, … до неполной страницы / MAX_PAGES. */
+/** Пагинация истории ISS: from-фильтр + start = 0, 100, … до неполной страницы / MAX_PAGES. */
 async function fetchAllPages(
   def: RmliIssSeriesDef,
+  startFrom: string,
   fetcher: typeof fetchWithTimeout,
 ): Promise<Array<{ date: string; value: number }>> {
   const all: Array<{ date: string; value: number }> = [];
   for (let page = 0, start = 0; page < MAX_PAGES; page += 1, start += PAGE_SIZE) {
-    const url = `${ISS_BASE}/${def.path}.json?iss.meta=off&iss.only=history&start=${start}`;
+    const url = `${ISS_BASE}/${def.path}.json?from=${startFrom}&iss.meta=off&iss.only=history&start=${start}`;
     const resp = await fetcher(url);
     if (!resp.ok) throw new Error(`HTTP ${resp.status} for ${def.id} (start=${start})`);
     const points = parseIssHistoryColumn(await resp.json(), def.column, def.isRepoRate);
@@ -116,7 +130,7 @@ async function syncSeries(
   startFrom: string,
   fetcher: typeof fetchWithTimeout,
 ): Promise<number> {
-  const points = await fetchAllPages(def, fetcher);
+  const points = await fetchAllPages(def, startFrom, fetcher);
   const fresh = points.filter((p) => p.date >= startFrom);
   if (fresh.length > 0) upsertIssDailyBatch(db, def.id, def.source, fresh);
   return fresh.length;
@@ -124,13 +138,15 @@ async function syncSeries(
 
 async function runSync(db: Database.Database, options: RmliIssSyncOptions): Promise<RmliIssSyncResult> {
   const fetcher = options.fetcher ?? fetchWithTimeout;
-  const startFrom = options.full === true ? HISTORY_START : (() => {
-    const max = maxTradeDate(db);
-    return max === null ? HISTORY_START : nextDayIso(max);
-  })();
   const synced: Record<string, number> = {};
   const failed: string[] = [];
   for (const def of RMLI_ISS_SERIES) {
+    // Старт догрузки — по каждому ряду отдельно: сбой одного тикера не блокирует
+    // его же последующее добирание без {full:true}.
+    const startFrom = options.full === true ? HISTORY_START : (() => {
+      const max = maxTradeDate(db, def.id);
+      return max === null ? HISTORY_START : nextDayIso(max);
+    })();
     try {
       synced[def.id] = await syncSeries(db, def, startFrom, fetcher);
     } catch (err) {

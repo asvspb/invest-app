@@ -7,7 +7,7 @@
 import { computed, ref } from "vue";
 import { apiFetchRaw } from "../api-client";
 import type { RmliForecastPayload } from "../../shared/rmli-model-types";
-import { RMLI_STATUS_LABELS } from "../../shared/rmli-view-model";
+import { RMLI_STATUS_LABELS, RMLI_UI_TEXT } from "../../shared/rmli-view-model";
 import {
   computeRmliBlBridge,
   RMLI_BL_TEXT,
@@ -29,7 +29,6 @@ const CLASS_LABELS_RU: Readonly<Record<AssetClassId, string>> = {
   bank_deposits: "Банковские вклады",
 };
 
-const open = ref(false);
 const loaded = ref(false);
 const loading = ref(false);
 const errorText = ref<string | null>(null);
@@ -53,8 +52,10 @@ const fmtShift = (v: number): string => {
   return `${pp > 0 ? "+" : "−"}${Math.abs(pp).toFixed(2)}`;
 };
 
-async function onToggle(): Promise<void> {
-  if (!open.value || loaded.value || loading.value) return;
+/** Ленивая загрузка: только при фактическом раскрытии <details> (state читаем из event). */
+async function onToggle(event: Event): Promise<void> {
+  const el = event.currentTarget as HTMLDetailsElement | null;
+  if (!el?.open || loaded.value || loading.value) return;
   loading.value = true;
   errorText.value = null;
   try {
@@ -80,7 +81,7 @@ async function onToggle(): Promise<void> {
     <p v-else-if="errorText" class="form-error" role="alert">{{ errorText }}</p>
     <template v-else-if="bridge && data">
       <p class="adv-rmli-bl-note">
-        {{ RMLI_BL_TEXT.colClass }}: {{ data.asOf }} · RMLI_t = {{ data.macroState.rmliScore ?? "—" }}
+        {{ RMLI_UI_TEXT.asOfLabel }}: {{ data.asOf }} · RMLI_t = {{ data.macroState.rmliScore ?? "—" }}
         · {{ data.macroState.regimeLabelRu }}
       </p>
       <p v-if="!data.datasetSummary.vintageSeeded" class="adv-rmli-bl-note">{{ RMLI_BL_TEXT.vintageNote }}</p>

@@ -60,12 +60,28 @@ function seedIss(db: Database.Database, seriesId: string, dates: readonly string
 }
 
 const ISS_COLUMNS = ["BOARDID", "TRADEDATE", "CLOSE", "YIELD"];
-/** Мок ISS-истории: одна неполная страница (< 100 точек) — пагинация завершается сразу. */
+/** Мок ISS-истории в реальном формате { history: {...} }: < 100 точек — 1 страница. */
 function mockFetcher(payloads: Record<string, unknown>): RmliIssSyncOptions["fetcher"] {
   return (async () => ({
     ok: true, status: 200,
-    json: async () => payloads,
+    json: async () => ({ history: payloads }),
   })) as unknown as NonNullable<RmliIssSyncOptions["fetcher"]>;
+}
+
+/** Мок с записью URL и опциональным сбоем ряда (id входит в URL пути). */
+function recordingFetcher(
+  payloads: Record<string, unknown>,
+  urls: string[],
+  failingId?: string,
+): RmliIssSyncOptions["fetcher"] {
+  return (async (url: string) => {
+    urls.push(url);
+    const fail = failingId !== undefined && url.includes(failingId);
+    return {
+      ok: !fail, status: fail ? 500 : 200,
+      json: async () => ({ history: payloads }),
+    };
+  }) as unknown as NonNullable<RmliIssSyncOptions["fetcher"]>;
 }
 
 describe("RM-T26: парсер ISS, инкрементальная синхронизация, POST sync-iss", () => {
@@ -95,21 +111,29 @@ describe("RM-T26: парсер ISS, инкрементальная синхро�
       { date: "2026-06-02", value: 15.2 },
       { date: "2026-06-05", value: 6.1 },
     ]);
+    // Живой ISS оборачивает таблицу в { history: {...} } — парсер читает оба формата.
+    expect(parseIssHistoryColumn({ history: { columns: ISS_COLUMNS, data: [["IDX", "2026-06-01", 9.9, null]] } }, "CLOSE"))
+      .toEqual([{ date: "2026-06-01", value: 9.9 }]);
     expect(parseIssHistoryColumn(null, "CLOSE")).toEqual([]);
   });
-  it("refreshRmliIssSeries пишет rmli_iss_daily, повтор инкрементален, TD-49 = 0", async () => {
+  it("refreshRmliIssSeries пишет rmli_iss_daily, URL содержит from=, повтор инкрементален, TD-49 = 0", async () => {
     const db = new Database(":memory:");
     applyRmliSchema(db);
     const data = [
       ["IDX", "2026-06-01", 7.3, null],
       ["IDX", "2026-06-02", 7.4, null],
     ];
-    const fetcher = mockFetcher({ columns: ISS_COLUMNS, data });
+    const urls: string[] = [];
+    const fetcher = recordingFetcher({ columns: ISS_COLUMNS, data }, urls);
     const first = await refreshRmliIssSeries(db, { fetcher });
     expect(first.failed).toEqual([]);
     expect(first.synced.RUSFARCNY).toBe(2);
+    // P0-фикс: живой ISS читается из { history }; P1-фикс: from= на каждый запрос.
+    expect(urls.length).toBeGreaterThan(0);
+    expect(urls.every((u) => u.includes("from=2018-01-01"))).toBe(true);
     const second = await refreshRmliIssSeries(db, { fetcher });
     expect(second.synced.RUSFARCNY).toBe(0);
+    expect(urls.some((u) => u.includes("from=2026-06-03"))).toBe(true);
     // CLOSE-колонку парсят 3 ряда (RUSFARCNY/RVI/IMOEXF) × 2 точки; YIELD-ряды пусты.
     const count = db.prepare("SELECT COUNT(*) AS n FROM rmli_iss_daily").get() as { n: number };
     expect(count.n).toBe(6);
@@ -119,6 +143,29 @@ describe("RM-T26: парсер ISS, инкрементальная синхро�
       ).get(table) as { n: number };
       expect(exists.n).toBe(0);
     }
+    db.close();
+  });
+
+  it("per-series догрузка: упавший тикер добирается, успешный инкрементален", async () => {
+    const db = new Database(":memory:");
+    applyRmliSchema(db);
+    const data = [["IDX", "2026-06-01", 7.3, null], ["IDX", "2026-06-02", 7.4, null]];
+    const urls: string[] = [];
+    // Запуск 1: RUSFARCNY (HTTP 500) падает, RVI пишет 2 точки.
+    const firstFetcher = recordingFetcher({ columns: ISS_COLUMNS, data }, urls, "RUSFARCNY");
+    const first = await refreshRmliIssSeries(db, { fetcher: firstFetcher });
+    expect(first.synced.RVI).toBe(2);
+    expect(first.failed).toEqual(["RUSFARCNY"]);
+    // Запуск 2: RUSFARCNY добирается с HISTORY_START (его таблица пуста), RVI — 0 новых.
+    const secondUrls: string[] = [];
+    const secondFetcher = recordingFetcher({ columns: ISS_COLUMNS, data }, secondUrls);
+    const second = await refreshRmliIssSeries(db, { fetcher: secondFetcher });
+    expect(second.failed).toEqual([]);
+    expect(second.synced.RUSFARCNY).toBe(2);
+    expect(second.synced.RVI).toBe(0);
+    // RVI продолжает с MAX(trade_date)+1 = 2026-06-03, RUSFARCNY — с HISTORY_START.
+    expect(secondUrls.filter((u) => u.includes("RUSFARCNY")).every((u) => u.includes("from=2018-01-01"))).toBe(true);
+    expect(secondUrls.filter((u) => u.includes("RVI")).every((u) => u.includes("from=2026-06-03"))).toBe(true);
     db.close();
   });
 });
