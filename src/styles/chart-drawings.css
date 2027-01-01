@@ -41,6 +41,9 @@
 .tv-info-popover { pointer-events: auto; }
 
 .tv-legend-info {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   align-self: center;
   flex: none;
   width: 18px;
@@ -53,6 +56,8 @@
   font: italic 600 0.72rem/1 inherit;
   cursor: pointer;
 }
+.tv-legend-gear { font-style: normal; }
+.tv-legend-gear svg { display: block; }
 .tv-legend-info:hover { color: var(--color-text-primary); border-color: var(--color-text-muted); }
 
 .tv-info-popover {
