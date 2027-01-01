@@ -19,6 +19,15 @@ const DECEL_PEAK_RATIO = 0.70;
 const DECEL_ACCEL_RATIO = 0.35;
 /** Доля stageScore для фазы holding. */
 const HOLDING_SCORE = 0.35;
+/** Нормировка magnitude наклона: |s| / (RAW_MAG_NORM · thetaEnter). */
+export const RAW_MAG_NORM = 2;
+/** rawMag: floor клампа |s|/(2·thetaEnter) (0.5) и ceiling (1.0). */
+export const RAW_MAG_FLOOR = 0.5;
+export const RAW_MAG_CEIL = 1.0;
+/** Бонус magnitude за выход уровня на сторону тренда (confirmed_trend). */
+export const CONFIRMED_TREND_BONUS = 0.15;
+/** Множитель затухающего импульса (decelerating). */
+export const FADING_MULT = 0.80;
 
 /** Санитизация: валидная ISO-дата + конечный close (для rgbi — строго > 0), сортировка, дедуп (последний). */
 export function sanitizeCycleBars(bars: readonly KsCycleDailyBar[], positiveOnly: boolean): KsCycleDailyBar[] {
@@ -179,8 +188,9 @@ function finalizeBar(
   if (m.confirmedDir !== 0) {
     vote = m.confirmedDir;
     phase = levelDir === m.confirmedDir ? "confirmed_trend" : "early_turn";
-    const rawMag = Math.min(1, Math.max(0.5, Math.abs(s) / (2 * thIn))) + (levelDir === m.confirmedDir ? 0.15 : 0);
-    const damped = rawMag * (decelerating ? 0.80 : 1.00);
+    const rawMag = Math.min(RAW_MAG_CEIL, Math.max(RAW_MAG_FLOOR, Math.abs(s) / (RAW_MAG_NORM * thIn)))
+      + (levelDir === m.confirmedDir ? CONFIRMED_TREND_BONUS : 0);
+    const damped = rawMag * (decelerating ? FADING_MULT : 1.0);
     stageScore = m.confirmedDir * Math.min(1, Math.max(0, damped));
   } else if (levelDir !== 0 && m.lastNonZeroDir === levelDir && s * levelDir >= -thOut) {
     vote = levelDir;

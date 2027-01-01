@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { LegendArgs, LegendIndicator, ToastArgs } from "../components/chart-view-model";
-import { buildLegendIndicators, buildToasts } from "../components/chart-view-model";
+import { buildLegendIndicators, buildToasts, ksCycleLivePointForBar, ksCyclePointAt } from "../components/chart-view-model";
 import type { IndicatorPoint } from "@shared/indicators";
 import type { MacroHistPoint } from "@shared/ks-expect-indicator";
 import type { MacroPaneFlag } from "@shared/macro-hist-specs";
+import type { KsCyclePoint } from "@shared/ks-cycle-types";
 
 // chart-theme читает CSS-токены через getComputedStyle — вне DOM подставляем константы.
 vi.mock("../components/chart-theme", () => ({
@@ -246,5 +247,47 @@ describe("M5: легенда V при пропусках объёма", () => {
     expect(vValid?.hint).toContain("20%");
     const missing = buildLegendIndicators(argsBase({ index: 0, volume, showVolume: true }));
     expect(missing.find((item) => item.label.startsWith("V"))).toMatchObject({ label: "V (н/д · пропуски)", value: null });
+  });
+});
+
+describe("Цикл КС (P1-2): живая точка выравнивается на дату последней свечи ТФ", () => {
+  const mkPoint = (date: string): KsCyclePoint => ({
+    date, phase: "easing_working", direction: "easing", score: 0.5, strength: 50,
+    confirmCount: 2, availableStages: 3, inOrder: true, warmupMa200: false,
+    isLiveBar: true, divergences: [],
+    stages: {
+      zcyc: { key: "zcyc", order: 1, obsDate: date, lagDays: 0, rawValue: 1, ma200: 1, levelDev: 0, levelEasing: 0, levelDir: 1, slope20: 1, thresholdEnter: 1, confirmedDir: 1, vote: 1, stageScore: 1, phase: "confirmed_trend", isTurn: false, isEarlyBeforeMa200: false, decelerating: false },
+      ksExpect: { key: "ksExpect", order: 2, obsDate: date, lagDays: 0, rawValue: 1, ma200: 1, levelDev: 0, levelEasing: 0, levelDir: 1, slope20: 1, thresholdEnter: 1, confirmedDir: 1, vote: 1, stageScore: 1, phase: "confirmed_trend", isTurn: false, isEarlyBeforeMa200: false, decelerating: false },
+      rgbi: { key: "rgbi", order: 3, obsDate: "2026-12-25", lagDays: 0, rawValue: 100, ma200: 100, levelDev: 1, levelEasing: 1, levelDir: 1, slope20: 1, thresholdEnter: 1, confirmedDir: 1, vote: 1, stageScore: 1, phase: "confirmed_trend", isTurn: false, isEarlyBeforeMa200: false, decelerating: false },
+    },
+  });
+
+  it("D/W/M/Y: time живого бара = time последней свечи (замена бара, дублей нет)", () => {
+    // На живой сессии дата live-тика = дата последней свечи каждого ТФ: пятница
+    // 2026-12-25 (D/W), 2026-12-31 (M/Y). Точка заменяет последний бар, не вставляя новый.
+    for (const [liveDate, lastBarDate] of [
+      ["2026-12-25", "2026-12-25"], // D
+      ["2026-12-25", "2026-12-25"], // W: недельный бар = последний торговый день недели
+      ["2026-12-31", "2026-12-31"], // M
+      ["2026-12-31", "2026-12-31"], // Y
+    ] as const) {
+      const out = ksCycleLivePointForBar(mkPoint(liveDate), lastBarDate);
+      expect(out!.date).toBe(lastBarDate);
+      expect(out!.score).toBe(0.5);
+      expect(out!.isLiveBar).toBe(true);
+    }
+  });
+
+  it("live-дата раньше последнего отрисованного бара → точка отброшена (вставки нет)", () => {
+    expect(ksCycleLivePointForBar(mkPoint("2026-12-24"), "2026-12-25")).toBeNull();
+    expect(ksCycleLivePointForBar(null, "2026-12-25")).toBeNull();
+    expect(ksCycleLivePointForBar(mkPoint("2026-12-25"), "")).toBeNull();
+  });
+
+  it("ksCyclePointAt: O(1) по индексу кроссхейра, fallback — последняя непустая", () => {
+    const rows = [null, mkPoint("2026-12-18"), mkPoint("2026-12-25")];
+    expect(ksCyclePointAt(rows, 2)?.date).toBe("2026-12-25");
+    expect(ksCyclePointAt(rows, 0)?.date).toBe("2026-12-25");
+    expect(ksCyclePointAt(null, 2)).toBeNull();
   });
 });

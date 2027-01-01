@@ -26,6 +26,7 @@ import type { RvwapPoint } from "@shared/chart-rvwap";
 import type { ChartMaSettings } from "@shared/chart-settings-types";
 import type { OverlayKey, OverlayThemeStyle } from "./chart-theme";
 import { KS_CYCLE_UI_TEXT } from "@shared/ks-cycle-text";
+import type { KsCyclePoint } from "@shared/ks-cycle-types";
 
 /** Ключ/стиль MA-оверлея (дублирует контракт ChartToolbar для .ts-слоя, TS 7 шим). */
 export type MaKey = "ema20" | "sma50" | "sma200";
@@ -59,6 +60,22 @@ export function buildActiveOverlays(
   return defs.filter(([on]) => on).map(([, key, label, points]) => ({
     key, label, points, style: maStyles[key] ?? { color: MA_FALLBACK_COLORS.ema20, lineWidth: 2 },
   }));
+}
+
+/** Точка «Цикла КС» под кроссхейром: O(1) по индексу, fallback — последняя непустая. */
+export function ksCyclePointAt(rows: ReadonlyArray<KsCyclePoint | null> | null, index: number | null): KsCyclePoint | null {
+  if (!rows) return null;
+  return (index !== null ? rows[index] : undefined) ?? rows.filter((p) => p !== null).at(-1) ?? null;
+}
+
+/**
+ * Живая точка панели «Цикл КС» (P1-2): дата выравнивается на дату последней свечи
+ * активного ТФ (D/W/M/Y), как у выровненных баров; при live-дате раньше последнего
+ * отрисованного бара (дубль/сдвиг назад) точка отбрасывается.
+ */
+export function ksCycleLivePointForBar(live: KsCyclePoint | null, lastBarDate: string): KsCyclePoint | null {
+  if (live === null || lastBarDate === "" || live.date < lastBarDate) return null;
+  return { ...live, date: lastBarDate };
 }
 
 /** Режим OBV-iCalc по-русски — метка в легенде (статус-панель Pine). */

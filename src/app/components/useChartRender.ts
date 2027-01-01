@@ -18,16 +18,14 @@ import type { AutoFibResult } from "@shared/chart-auto-fib";
 import type { KsCyclePoint } from "@shared/ks-cycle-types";
 import { createStage2Overlays, type Stage2Handle } from "./chart-render-overlays";
 import type { ObvICalcResult } from "@shared/obv-icalc";
-import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
+import type { ChartSeriesKind, ChartUnit, ChartTimeframe } from "@shared/candles-aggregate";
 import type { MacroHistPoint } from "@shared/ks-expect-indicator";
 import { MACRO_PANE_SPECS, type MacroPaneKind } from "@shared/macro-hist-specs";
 import type { LiveQuote } from "@shared/quote-merge";
 import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, type CandleStyle, type ChartSeries, type LowerPaneKind, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
-import type { ChartTimeframe } from "@shared/candles-aggregate";
-import { applyLowerPaneData, restoreVisibleRange, seriesSignatureChanged, syncOverlays, type LowerPaneState } from "./chart-render-panes";
+import { applyLowerPaneData, clearSlotSeries, restoreVisibleRange, seriesSignatureChanged, syncOverlays, updateKsCycleSlot, type LowerPaneState } from "./chart-render-panes";
 import { syncPaneLabels } from "./chart-pane-labels";
 import { createLowerSeries, isHistogramSlot, lowerPaneStyle, LOWER_PANE_KINDS, syncSlotPriceLines, type LowerSlot } from "./chart-pane-styles";
-import { updateKsCycleLastBar } from "./chart-ks-cycle-pane";
 import { createVolumeHandle, type VolumeHandle } from "./chart-volume-handle";
 import { createFutureAxis, type FutureAxisController } from "./chart-axis-future";
 import { createFitController } from "./chart-render-fit";
@@ -177,10 +175,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
             ({ time: c.date as Time, open: c.open, high: c.high, low: c.low, close: c.close })));
         }
         // Даты предыдущего тикера не должны оставаться в скрытых сериях и оверлеях.
-        for (const slot of lower) {
-          slot.loaded = false;
-          slot.series.forEach((s, j) => { if (j > 0 || !kinds.includes(slot.kind)) s.setData([]); });
-        }
+        clearSlotSeries(lower, kinds);
         // Ось времени продолжается будущими месяцами/годами (whitespace-серия).
         futureAxis?.sync(input.candles.map((c) => c.date), input.tf);
       }
@@ -197,8 +192,10 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
         syncSlotPriceLines(slot, slot.kind, input.rsMode, input.obvFlowPct);
         slot.loaded = true;
       }
-      lastICalc = paneState.lastICalc; lastRsi = paneState.lastRsi;
-      lastMacro = paneState.lastMacro; lastKsCycle = paneState.lastKsCycle;
+      lastICalc = paneState.lastICalc;
+      lastRsi = paneState.lastRsi;
+      lastMacro = paneState.lastMacro;
+      lastKsCycle = paneState.lastKsCycle;
       // Подписи нижних панелей: только включённые kinds, топ по getHeight() панелей.
       const labels = lower.filter((s) => kinds.includes(s.kind)).map((s) => ({ paneIndex: s.paneIndex, kind: s.kind }));
       syncPaneLabels(el.value, chart, labels, input.rsPeerLabel ?? "", input.zcycSlopeInvert ?? false);
@@ -228,10 +225,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
       if (axisGrew && scale && prevRange) restoreVisibleRange(scale, prevRange);
     });
     // Панель «Цикл КС»: только точечный update последнего бара (TD-50, без setData).
-    if (ksCycleLast) {
-      const ksSlot = lower.find((slot) => slot.kind === "ks-cycle");
-      if (ksSlot) updateKsCycleLastBar(ksSlot.series[0] as ISeriesApi<"Histogram">, ksCycleLast);
-    }
+    updateKsCycleSlot(lower, ksCycleLast);
     volume?.updateLast(volumePoint ?? null, lastTf);
   }
   function mount(): void {
@@ -242,7 +236,8 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     tradeMarkers = createSeriesMarkers<Time>(candleSeries, []);
     chart.subscribeCrosshairMove(onCrosshairMove);
     chart.panes()[0]?.setStretchFactor(MAIN_STRETCH);
-    volume = createVolumeHandle(chart); stage2 = createStage2Overlays(chart);
+    volume = createVolumeHandle(chart);
+    stage2 = createStage2Overlays(chart);
     futureAxis = createFutureAxis(chart);
     viewSync.attach(chart, container);
     api.value = { chart, series: candleSeries };
@@ -273,15 +268,26 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     api.value = null;
     viewSync.dispose(chart);
     if (chart) { chart.unsubscribeCrosshairMove(onCrosshairMove); chart.remove(); }
-    chart = null; candleSeries = null; lineSeries = null;
-    futureAxis?.dispose(); futureAxis = null;
-    overlaySlots.clear(); lower.length = 0; divMarkers.clear();
+    chart = null;
+    candleSeries = null;
+    lineSeries = null;
+    futureAxis?.dispose();
+    futureAxis = null;
+    overlaySlots.clear();
+    lower.length = 0;
+    divMarkers.clear();
     syncPaneLabels(el.value, null, [], "", false);
-    volume?.dispose(); volume = null;
-    tradeMarkers = null; stage2 = null; attachedVp = null;
+    volume?.dispose();
+    volume = null;
+    tradeMarkers = null;
+    stage2 = null;
+    attachedVp = null;
     fitter.cancel();
     lastCandles = null;
-    lastICalc = null; lastRsi = null; lastMacro = {}; lastKsCycle = null;
+    lastICalc = null;
+    lastRsi = null;
+    lastMacro = {};
+    lastKsCycle = null;
   }
   onUnmounted(dispose);
   return { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar, setTradeMarkers, scrollToDate };

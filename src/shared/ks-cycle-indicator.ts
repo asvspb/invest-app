@@ -6,7 +6,10 @@
  */
 
 import { bucketKey, type ChartTimeframe } from "./candles-aggregate";
-import { computeStageSeries, projectStageToDates, sanitizeCycleBars } from "./ks-cycle-math";
+import {
+  computeStageSeries, CONFIRMED_TREND_BONUS, FADING_MULT, projectStageToDates, RAW_MAG_CEIL,
+  RAW_MAG_FLOOR, RAW_MAG_NORM, sanitizeCycleBars,
+} from "./ks-cycle-math";
 import {
   KS_CYCLE_DEFAULTS, KS_CYCLE_STAGE_SPECS, ksCycleStageSpec,
   type KsCycleConfig, type KsCycleDailyBar, type KsCycleDir, type KsCycleDivergenceCode,
@@ -45,13 +48,19 @@ function insufficientPoint(date: string, stages: Record<KsCycleStageKey, KsCycle
   };
 }
 
-/** Классификация фазы и рабочего направления (0 мёртвых зон), ТЗ §2.4 п.2. */
-function classify(v1: KsCycleDir, v2: KsCycleDir, v3: KsCycleDir, a1: boolean, s1Confirmed: KsCycleDir): { phase: KsCyclePhase; dirNum: KsCycleDir; inOrder: boolean } {
+/**
+ * Классификация фазы и направления (ТЗ §2.4 п.2). Решение P2-6: Стадия 2
+ * недоступна (stale/warmup) и v1 === v3 !== 0 → `*_working` (confirmCount = 2,
+ * inOrder), не расхождение; дисконт × (availableStages / 3) уже в скоре.
+ */
+function classify(v1: KsCycleDir, v2: KsCycleDir, v3: KsCycleDir, a1: boolean, a2: boolean, s1Confirmed: KsCycleDir): { phase: KsCyclePhase; dirNum: KsCycleDir; inOrder: boolean } {
   const prefix = (dir: 1 | -1, level: "confirmed" | "working" | "early"): KsCyclePhase =>
     `${dir === 1 ? "easing" : "tightening"}_${level}`;
+  const working = (dir: 1 | -1): { phase: KsCyclePhase; dirNum: KsCycleDir; inOrder: boolean } =>
+    ({ phase: prefix(dir, "working"), dirNum: dir, inOrder: true });
   if (!a1) {
     if (v2 === 0 && v3 === 0) return { phase: "neutral", dirNum: 0, inOrder: true };
-    if (v2 !== 0 && v2 === v3) return { phase: prefix(v2, "working"), dirNum: v2, inOrder: true };
+    if (v2 !== 0 && v2 === v3) return working(v2);
     return { phase: "divergence", dirNum: v2 !== 0 ? v2 : v3, inOrder: false };
   }
   if (v1 === 0) {
@@ -60,8 +69,8 @@ function classify(v1: KsCycleDir, v2: KsCycleDir, v3: KsCycleDir, a1: boolean, s
   }
   const sign = v1 as 1 | -1;
   if (v2 === v1 && v3 === v1) return { phase: prefix(sign, "confirmed"), dirNum: v1, inOrder: true };
-  if (v2 === v1 && v3 !== v1) return { phase: prefix(sign, "working"), dirNum: v1, inOrder: true };
-  if (v2 !== v1 && v3 === v1) return { phase: "divergence", dirNum: v1, inOrder: false };
+  if (v2 === v1 && v3 !== v1) return working(sign);
+  if (v3 === v1 && v2 !== v1) return a2 ? { phase: "divergence", dirNum: v1, inOrder: false } : working(sign);
   const s1Active = s1Confirmed === v1;
   if (s1Active || (v2 === 0 && v3 === 0)) return { phase: prefix(sign, "early"), dirNum: v1, inOrder: true };
   return { phase: "divergence", dirNum: -v1 as KsCycleDir, inOrder: false };
@@ -115,7 +124,7 @@ function aggregatePoint(date: string, stages: Record<KsCycleStageKey, KsCycleSta
   const availableStages = flags.filter(Boolean).length;
   const warmupMa200 = flags.some((on, i) => on && stages[KS_CYCLE_STAGE_SPECS[i]!.key].ma200 === null);
   if (availableStages < 2) return insufficientPoint(date, stages, availableStages, warmupMa200);
-  const { phase, dirNum, inOrder } = classify(stages.zcyc.vote, stages.ksExpect.vote, stages.rgbi.vote, flags[0]!, stages.zcyc.confirmedDir);
+  const { phase, dirNum, inOrder } = classify(stages.zcyc.vote, stages.ksExpect.vote, stages.rgbi.vote, flags[0]!, flags[1]!, stages.zcyc.confirmedDir);
   const confirmCount = dirNum === 0 ? 0 : ([stages.zcyc.vote, stages.ksExpect.vote, stages.rgbi.vote].filter((v) => v === dirNum).length as 0 | 1 | 2 | 3);
   const direction = dirNum === 1 ? "easing" : dirNum === -1 ? "tightening" : "neutral";
   const divergences = dirNum === 0 ? [] : divergenceCodes(stages, flags, dirNum, confirmCount);
@@ -126,10 +135,7 @@ function aggregatePoint(date: string, stages: Record<KsCycleStageKey, KsCycleSta
   };
 }
 
-/**
- * Полный ряд каскада: санитизация → стадии на своих сетках → проекция на мастер-ось
- * → агрегация. Каждая точка независима (0 look-ahead, prefix-тест KC6).
- */
+/** Полный ряд каскада: санитизация → стадии → проекция → агрегация (0 look-ahead, KC6). */
 export function computeKsCycleSeries(inputs: KsCycleInputs, cfg: KsCycleConfig = KS_CYCLE_DEFAULTS): KsCycleSeriesResult {
   const { bars, missing } = sanitizeInputs(inputs);
   const masterDates = masterAxis(bars);
@@ -240,10 +246,21 @@ function mergeRgbi(base: readonly KsCycleDailyBar[], live: KsCycleLiveBar): KsCy
   return merged;
 }
 
+/** stageScore живого бара по замороженным множителям (levelBonus/fadeMult); при confirmedDir === 0 — без изменений. */
+function liveStageScore(frozen: KsCycleStageState, slope20: number | null, thresholdEnter: number | null): number {
+  if (frozen.confirmedDir === 0 || slope20 === null || thresholdEnter === null) return frozen.stageScore;
+  const ratio = Math.min(RAW_MAG_CEIL, Math.max(RAW_MAG_FLOOR, Math.abs(slope20) / (RAW_MAG_NORM * thresholdEnter)));
+  const levelBonus = frozen.phase === "confirmed_trend" ? CONFIRMED_TREND_BONUS : 0;
+  const damped = (ratio + levelBonus) * (frozen.decelerating ? FADING_MULT : 1.0);
+  return frozen.confirmedDir * Math.min(RAW_MAG_CEIL, Math.max(0, damped));
+}
+
 /**
- * Живой бар RGBI (TD-50): не мутирует входы; замораживает confirmedDir/isTurn/
- * isEarlyBeforeMa200 стадии rgbi на значениях последнего закрытого бара и помечает
- * последнюю точку isLiveBar. Невалидный/старый бар возвращает baseResult как есть.
+ * Живой бар RGBI (TD-50): не мутирует входы; замораживает весь структурный статус
+ * стадии rgbi (confirmedDir, vote, phase, isTurn, isEarlyBeforeMa200, decelerating)
+ * на последнем закрытом баре — фаза каскада/vote/confirmCount/inOrder/divergences
+ * инвариантны к интрадей-тикам; обновляются только числовые поля и величина
+ * stageScore (знак неизменен). Невалидный/старый бар возвращает baseResult.
  */
 export function evaluateKsCycleLiveBar(
   baseInputs: KsCycleInputs,
@@ -259,17 +276,16 @@ export function evaluateKsCycleLiveBar(
   const merged = computeKsCycleSeries({ ...baseInputs, rgbi: mergeRgbi(baseInputs.rgbi, liveRgbiBar) }, cfg);
   const lastPoint = merged.points.at(-1);
   if (!lastPoint) return merged;
-  const frozen = {
-    ...lastPoint.stages.rgbi,
-    confirmedDir: baseStage.confirmedDir,
-    isTurn: baseStage.isTurn,
-    isEarlyBeforeMa200: baseStage.isEarlyBeforeMa200,
+  const mergedRgbi = lastPoint.stages.rgbi;
+  const frozen: KsCycleStageState = {
+    ...mergedRgbi,
+    confirmedDir: baseStage.confirmedDir, vote: baseStage.vote, phase: baseStage.phase,
+    isTurn: baseStage.isTurn, isEarlyBeforeMa200: baseStage.isEarlyBeforeMa200, decelerating: baseStage.decelerating,
+    stageScore: liveStageScore(baseStage, mergedRgbi.slope20, mergedRgbi.thresholdEnter),
   };
-  const livePoint: KsCyclePoint = {
-    ...lastPoint,
-    stages: { ...lastPoint.stages, rgbi: frozen },
-    isLiveBar: true,
-  };
+  const liveStages = { ...lastPoint.stages, rgbi: frozen };
+  // Поля точки каскада пересчитываются от замороженных голосов — совпадают с базой.
+  const livePoint: KsCyclePoint = { ...aggregatePoint(lastPoint.date, liveStages, cfg), isLiveBar: true };
   return { ...merged, points: [...merged.points.slice(0, -1), livePoint], latest: livePoint };
 }
 

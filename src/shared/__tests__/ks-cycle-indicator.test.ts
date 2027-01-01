@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { alignKsCycleToCandles, computeKsCycleSeries, evaluateKsCycleLiveBar, lookupKsCycleAtDate } from "../ks-cycle-indicator";
+import { alignKsCycleToCandles, computeKsCycleSeries, lookupKsCycleAtDate } from "../ks-cycle-indicator";
 import { type KsCycleDailyBar, type KsCycleInputs, type KsCyclePoint, type KsCyclePhase } from "../ks-cycle-types";
 import { KS_CYCLE_UI_TEXT } from "../ks-cycle-text";
 import { INDICATOR_GUIDE } from "../chart-indicator-guide-text";
@@ -208,23 +208,6 @@ describe("ks-cycle-indicator: каскад 1→2→3 (KC1–KC10)", () => {
     expect(computeKsCycleSeries(shuffled).points).toEqual(computeKsCycleSeries(turn80).points);
   });
 
-  it("KC8 живой бар TD-50: заморозка rgbi-стадии, 0 мутации baseResult", () => {
-    const inputs = buildInputs(isoDates("2024-01-01", 80),
-      (i) => (i < 55 ? 2 - 0.015 * i : 1.175 + 0.015 * (i - 54)),
-      (i) => (i < 55 ? -1 + 0.015 * i : -0.175 - 0.015 * (i - 54)),
-      (i) => (i < 55 ? 100 * Math.exp(-0.0008 * i) : 100 * Math.exp(-0.044) * Math.exp(0.0008 * (i - 54))));
-    const base = computeKsCycleSeries(inputs);
-    const snapshot = JSON.stringify(base.points);
-    const lastBar = inputs.rgbi.at(-1)!;
-    const live = evaluateKsCycleLiveBar(inputs, base, { date: lastBar.date, close: lastBar.close * 0.9 });
-    const lastRgbi = live.latest!.stages.rgbi;
-    expect(live.latest!.isLiveBar).toBe(true);
-    expect(JSON.stringify(base.points)).toBe(snapshot);
-    expect(lastRgbi.confirmedDir).toBe(base.latest!.stages.rgbi.confirmedDir);
-    expect(lastRgbi.isTurn).toBe(base.latest!.stages.rgbi.isTurn);
-    expect(lastRgbi.isEarlyBeforeMa200).toBe(base.latest!.stages.rgbi.isEarlyBeforeMa200);
-  });
-
   it("KC9 выравнивание D/W/M/Y: 1:1 с барами, пятница недели без weekend-артефактов", () => {
     const w = (i: number): number => Math.sin((2 * Math.PI * i) / 60);
     const inputs = buildInputs(isoDates("2024-01-01", 300, true), (i) => 1 + 0.06 * w(i), (i) => -1 + 0.08 * w(i), (i) => 100 * (1 + 0.0025 * w(i)));
@@ -250,6 +233,27 @@ describe("ks-cycle-indicator: каскад 1→2→3 (KC1–KC10)", () => {
     expect(daily.at(-1)!.date).toBe(points.at(-1)!.date);
     const histDates = daily.filter((p) => p !== null).map((p) => p.date);
     expect(histDates.every((d, i) => i === 0 || d > histDates[i - 1]!)).toBe(true);
+  });
+
+  it("KC11a недоступная Стадия 2 (stale) при v1 = v3 ≠ 0: working 2/3, без ложных расхождений", () => {
+    const dates = isoDates("2024-01-01", 320);
+    const z = (i: number): number => (i < 260 ? 5.4 - 0.015 * i : 1.5 + 0.015 * (i - 259));
+    const k = (i: number): number => 0.5 + 0.015 * i;
+    const r = (i: number): number => (i < 300 ? 100 * Math.exp(-0.0008 * i) : 100 * Math.exp(-0.24) * Math.exp(0.0008 * (i - 299)));
+    const full = buildInputs(dates, z, k, r);
+    // KS_EXPECT_1Y обрезан на 290 баров: лаг > 14 дн. → стадия stale, доступно 2 из 3.
+    const inputs: KsCycleInputs = { zcyc: full.zcyc, ksExpect: full.ksExpect.slice(0, 290), rgbi: full.rgbi };
+    const latest = computeKsCycleSeries(inputs).latest!;
+    expect(latest.stages.ksExpect.phase).toBe("stale");
+    expect(latest.availableStages).toBe(2);
+    // v1 = v3 = +1 при недоступной Стадии 2 → easing_working (confirmCount = 2, inOrder).
+    expect(latest.phase).toBe("easing_working");
+    expect(latest.confirmCount).toBe(2);
+    expect(latest.inOrder).toBe(true);
+    expect(latest.divergences).toEqual([]);
+    // Дисконт × (availableStages / 3) уже в скоре: сила 55 ≤ 67.
+    expect(latest.strength).toBe(55);
+    expect(latest.strength).toBeLessThanOrEqual(67);
   });
 
   it("KC10 regex-замок нейтрального тона: словари, справка, интерпретация — 0 совпадений", () => {

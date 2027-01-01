@@ -12,8 +12,8 @@ import type { ObvICalcResult } from "@shared/obv-icalc";
 import type { MacroHistPoint } from "@shared/ks-expect-indicator";
 import { isMacroPaneKind, type MacroPaneKind } from "@shared/macro-hist-specs";
 import { regimeColor, type LowerPaneKind } from "./chart-theme";
-import { mansfieldBarColors, displayColor, currentDisplay, macroHistBarColor } from "./chart-pane-styles";
-import { toKsCycleHistData } from "./chart-ks-cycle-pane";
+import { mansfieldBarColors, displayColor, currentDisplay, macroHistBarColor, type LowerSlot } from "./chart-pane-styles";
+import { toKsCycleHistData, updateKsCycleLastBar } from "./chart-ks-cycle-pane";
 import type { KsCyclePoint } from "@shared/ks-cycle-types";
 
 export interface VisibleRange { from: number; to: number; }
@@ -55,6 +55,20 @@ export interface LowerPaneState {
   lastMacro: Partial<Record<MacroPaneKind, MacroHistPoint[]>>;
   /** Последний уложенный ряд «Цикла КС» (сравнение по ссылке). */
   lastKsCycle: Array<KsCyclePoint | null> | null;
+}
+
+/** Даты предыдущего тикера не остаются в скрытых сериях нижних панелей (смена тикера/TF). */
+export function clearSlotSeries(slots: readonly LowerSlot[], kinds: readonly LowerPaneKind[]): void {
+  for (const slot of slots) {
+    slot.loaded = false;
+    slot.series.forEach((s, j) => { if (j > 0 || !kinds.includes(slot.kind)) s.setData([]); });
+  }
+}
+
+/** Точечный update последнего бара панели «Цикл КС» (TD-50: без setData и сброса масштаба). */
+export function updateKsCycleSlot(slots: readonly LowerSlot[], point: KsCyclePoint | null): void {
+  const slot = slots.find((item) => item.kind === "ks-cycle");
+  if (slot) updateKsCycleLastBar(slot.series[0] as ISeriesApi<"Histogram">, point);
 }
 
 /** SMA по числовому ряду (классический RS + SMA 50). */

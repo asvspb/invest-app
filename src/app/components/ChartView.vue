@@ -24,7 +24,7 @@ import { useChartVerticalPan } from "./useChartVerticalPan";
 import { useChartIndicators } from "./useChartIndicators";
 import { useChartBacktest, tradesToMarkers } from "./useChartBacktest";
 import ChartBacktestDrawer from "./ChartBacktestDrawer.vue";
-import { buildActiveOverlays, buildLegendIndicators, buildToasts, legendCandleOf, resolveMaStyles, type MaKey, type MaStyle, type Toast } from "./chart-view-model";
+import { buildActiveOverlays, buildLegendIndicators, buildToasts, ksCyclePointAt, legendCandleOf, resolveMaStyles, type MaKey, type MaStyle, type Toast } from "./chart-view-model";
 import { useChartSettings } from "./useChartSettings";
 import { resolveChartCandleColors } from "./chart-theme";
 import { getRvwapWindowForTf } from "@shared/chart-rvwap";
@@ -59,7 +59,8 @@ watch([btResult, btShowMarkers], ([result, show]) => { setTradeMarkers(show ? tr
 const isFullscreen = ref(false), customError = ref("");
 const chartEl = ref<HTMLDivElement | null>(null);
 const { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar, setTradeMarkers, scrollToDate } = useChartRender(chartEl);
-const barDates = computed(() => candles.value.map((c) => c.date)); const drawings = useChartDrawings({ api, el: chartEl, ticker, barDates, tf });
+const barDates = computed(() => candles.value.map((c) => c.date));
+const drawings = useChartDrawings({ api, el: chartEl, ticker, barDates, tf });
 const { tool, selectedId, selectedColor, selectedOpacity, selectedTool, draft } = drawings;
 useChartVerticalPan({ api, el: chartEl, tool });
 // TD-центр настроек: свечи/MA живут в settings (В1), рендер — resolveChartCandleColors.
@@ -78,7 +79,8 @@ function updateCandleStyle(next: CandleStyle): void {
   updateSection("candles", {
     upColor: next.upColor ?? null, downColor: next.downColor ?? null,
     wickUpColor: next.wickUpColor ?? null, wickDownColor: next.wickDownColor ?? null,
-    borderVisible: next.borderVisible ?? true, wickVisible: next.wickVisible ?? true });
+    borderVisible: next.borderVisible ?? true, wickVisible: next.wickVisible ?? true,
+  });
 }
 function resetCandleStyle(): void { updateSection("candles", { upColor: null, downColor: null, wickUpColor: null, wickDownColor: null, palette: "auto" }); }
 const maStyles = computed<Record<MaKey, MaStyle>>(() => resolveMaStyles(chartSettings.value.ma));
@@ -122,14 +124,16 @@ const chartInput = computed(() => ({
   styleEpoch: styleEpoch.value + themeTick.value,
   vpPrimitive,
 }));
-const dateIndex = computed(() => new Map(candles.value.map((c, i) => [c.date, i]))); const rsByDate = computed(() => new Map(rsPoints.value.map((p: RsPoint) => [p.date, p.value])));
+const dateIndex = computed(() => new Map(candles.value.map((c, i) => [c.date, i])));
+const rsByDate = computed(() => new Map(rsPoints.value.map((p: RsPoint) => [p.date, p.value])));
 const activeIndex = computed((): number | null => {
   const last = candles.value.length - 1;
   if (last < 0) return null;
   return (hoveredDate.value && dateIndex.value.get(hoveredDate.value)) || last;
 });
 /** Инкремент на `theme:changed` + референсные уровни SYN:* (0, P10/P50/P90). */
-const themeTick = ref(0); useChartSyntheticLevels(api, synthetic, themeTick);
+const themeTick = ref(0);
+useChartSyntheticLevels(api, synthetic, themeTick);
 /** Кнопка «Обновить»: основной ряд синхронно + включённые макро-панели force-запросом. */
 function onRefresh(): void {
   refresh(true);
@@ -137,12 +141,7 @@ function onRefresh(): void {
   void refreshKsCycle();
 }
 /** Точка «Цикла КС» под кроссхейром (O(1) по индексу), fallback — последняя непустая. */
-const ksCyclePoint = computed((): KsCyclePoint | null => {
-  const rows = ksCycleAligned.value;
-  if (!rows) return null;
-  const at = activeIndex.value;
-  return (at !== null ? rows[at] : undefined) ?? rows.filter((p) => p !== null).at(-1) ?? null;
-});
+const ksCyclePoint = computed((): KsCyclePoint | null => ksCyclePointAt(ksCycleAligned.value, activeIndex.value));
 const legendIndicators = computed((): LegendIndicator[] => {
   void themeTick.value;
   const index = activeIndex.value;
@@ -212,7 +211,10 @@ const { nextPollAt, lane: quoteLane, barUpdatedAt } = useChartQuotes({
       onVolumeLiveTick(quote);
       onAutoFibLiveTick(quote);
       let ksLast: KsCyclePoint | null = null;
-      if (ticker.value === "RGBI") { onRgbiLiveTick(quote); ksLast = ksCycleLivePoint.value; }
+      if (ticker.value === "RGBI") {
+        onRgbiLiveTick(quote);
+        ksLast = ksCycleLivePoint.value;
+      }
       updateLastBar(quote, volume.value.at(-1) ?? null, ksLast);
       onVpLiveTick(name, quote);
     }
@@ -231,12 +233,16 @@ onMounted(() => {
 onUnmounted(() => {
   document.removeEventListener("theme:changed", applyAllTheme);
   document.removeEventListener("tab:changed", onTabChanged);
-  window.removeEventListener("keydown", onFullscreenEscape); window.removeEventListener(VP_EVENTS.PICK, closeSettingsForPick);
+  window.removeEventListener("keydown", onFullscreenEscape);
+  window.removeEventListener(VP_EVENTS.PICK, closeSettingsForPick);
 });
 watch(isFullscreen, afterLayout);
 watch([ticker, tf], resetPriceScale);
 // Тема — после render: панели OBV/RSI создаются внутри и нужно красить новые серии.
-watch(chartInput, (input) => { render(input); applyTheme(); });
+watch(chartInput, (input) => {
+  render(input);
+  applyTheme();
+});
 </script>
 <template>
   <div class="tv-shell" :class="{ 'tv-fullscreen': isFullscreen }">

@@ -12,6 +12,7 @@ import { alignKsCycleToCandles, computeKsCycleSeries, evaluateKsCycleLiveBar } f
 import type { KsCycleInputs, KsCyclePoint, KsCycleSeriesResult } from "@shared/ks-cycle-types";
 import type { ChartLiveQuote } from "./useChartQuotes";
 import { loadMacroDaily } from "./chart-fetch";
+import { ksCycleLivePointForBar } from "./chart-view-model";
 import type { ChartIndicatorFlags } from "./useChartIndicators";
 
 const ZCYC_TICKER = "SYN:ZCYC_10Y2Y";
@@ -83,8 +84,9 @@ export function useChartKsCycle(
       return;
     }
     // Только точка последнего бара: закрытая история и ksCycleAligned не меняются —
-    // рендер нижней панели не пересеттит серию на живом тике (TD-50).
-    livePoint.value = live.latest;
+    // рендер нижней панели не пересеттит серию на живом тике (TD-50). Дата выравнивается
+    // на последнюю свечу активного ТФ (D/W/M/Y), иначе на W/M/Y вставал лишний бар.
+    livePoint.value = ksCycleLivePointForBar(live.latest, candles.value.at(-1)?.date ?? "");
   }
 
   async function refreshKsCycle(): Promise<void> {
