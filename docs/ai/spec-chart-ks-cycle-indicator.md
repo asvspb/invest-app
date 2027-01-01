@@ -1,7 +1,13 @@
 # ТЗ: Комплексный опережающий индикатор цикла КС (каскад 1→2→3, OLS-наклон и перелом)
 
-- **Статус:** Готово к реализации (отшлифовано по локальному HEAD `fc297af`; 2 поимённых коммита: A + B, оба self-green)
+- **Статус:** Ред. 3 — синхронизирована с кодом после фикс-раунда `40d1bb2` и вердикта повторного ревью «АППРУВ С ЗАМЕЧАНИЯМИ»; фича «Цикл КС (1→2→3)» закрыта микро-коммитом документации и гигиены.
 - **Дата:** 2027-01-01
+
+### История редакций
+
+- **Ред. 1 (2027-01-01):** исходное ТЗ, отшлифованное по локальному HEAD `fc297af` (Коммиты A + B, оба self-green).
+- **Ред. 2 (2027-01-01):** фикс-раунд `40d1bb2` (P1-1/P1-2, P2-1/P2-6/P2-9) — текст ТЗ оставался в редакции Ред. 1.
+- **Ред. 3 (2027-01-01, актуальная):** §2.4 п.2/п.4 (`*_working` при недоступной Стадии 2 — P2-6; коды расхождений не эмитятся против `stale`/`warmup`), §2.5 п.3 (заморозка всего структурного статуса `rgbi` на живом тике, живые — только числовые поля и величина `stageScore`; выравнивание живой точки на дату последней свечи ТФ и конвенция дат W/M/Y-баров), фактические бюджеты watch-list `294/294` (принято владельцем), перечень golden-кейсов приведён к фактическим именам тестов (KC8/KC8a/KC10b/KC11a/KC11b).
 - **Роль-автор:** Architect & TechLead (`docs/ai/architect.md`, `AGENTS.md`) + локальная шлифовка контрактов HEAD (`fc297af`)
 - **База:** локальный `HEAD` (`fc297af`) с SSOT-реестром макро-гистограмм `src/shared/macro-hist-specs.ts` (`ksExpect` → `SYN:KS_EXPECT_1Y`, `keyRate` → `KEYRATE`, `zcycSlope` → `SYN:ZCYC_10Y2Y`) и единым загрузчиком `loadMacroDaily` в `src/app/components/chart-fetch.ts`.
 
@@ -14,7 +20,7 @@
 - **TD-49:** 0 записей синтетики `SYN:*` в `chart_candles_daily` / `chart_feed_meta`;
 - **TD-50 & TD-56:** на живом тике — 0 вызовов `series.setData()`, без сброса масштаба/зума (`restoreVisibleRange`) и без интрадей-мигания подтверждённой фазы/перелома;
 - **Строго 0 look-ahead bias:** каузальность всех окон и выравнивания `D/W/M/Y` подтверждена prefix-тестом;
-- **Бюджеты размера (`AGENTS.md §6.1`):** все новые и изменённые файлы **< 300 строк**, все функции **< 80 строк**; watch-list файлы `useChartRender.ts` (298 на HEAD) и `ChartView.vue` (297 на HEAD) **обязательно разгружаются до ≤ 290 строк** при касании;
+- **Бюджеты размера (`AGENTS.md §6.1`):** все новые и изменённые файлы **< 300 строк** (жёсткий лимит), все функции **< 80 строк**; watch-list файлы `useChartRender.ts` и `ChartView.vue` — фактически **по 294 строки**, что **принято владельцем** (мягкие цели ≤ 290 / ≤ 288 из Ред. 1–2 сняты решением от 2027-01-01); **правило: при следующем касании любого из этих файлов сначала выносим хелпер в смежный модуль, потом правим логику**;
 - **Запреты (`AGENTS.md §6.5, §7`):** 0 `as any` / `@ts-ignore` / `v-html` / `innerHTML` / `alert()` / тихих `.catch(() => {})` / `onXxx`-пропов в Vue SFC / позиционных кортежей в `.vue`;
 - **Тон (`indicator-interpretation.test.ts`):** строго нейтральный фактологический тон (0 торговых рекомендаций и повелительных глаголов);
 - **Самодостаточность коммитов:** `pnpm docs:sync` выполняется **и в Коммите A, и в Коммите B** (тест `docs-freshness` в `pnpm test` считает файлы `src/shared/*` и тесты — снимок Коммита A через `git archive` обязан проходить `pnpm test` и `pnpm docs:check`);
@@ -36,9 +42,9 @@
 3. **Штатный конвейер нижних панелей LWC v5:**
    - Все нижние панели управляются через `LowerPaneKind` (`chart-theme.ts` 265 стр.), `LOWER_PANE_KINDS` / `createLowerSeries` / `isHistogramSlot` / `lowerPaneLevels` (`chart-pane-styles.ts` 222 стр.), `paneLabelText` (`chart-pane-labels.ts` 86 стр.) и `applyLowerPaneData` (`chart-render-panes.ts` 189 стр.).
    - Панель `"ks-cycle"` встраивается **внутрь этого конвейера** (не создавать параллельный `chart.addSeries` в обход `ensureLower` — это сломает индексы `chart.panes()`, оверлей заголовков `syncPaneLabels`, очистку скрытых серий и `restoreVisibleRange`).
-4. **Watch-list бюджетов строк на `fc297af`:**
-   - `useChartRender.ts` = **298** строк → вынести синхронизацию price-линий слота (`syncSlotPriceLines`) в `chart-pane-styles.ts` (222 стр.), опустив `useChartRender.ts` до **≤ 290 строк**.
-   - `ChartView.vue` = **297** строк → вынести чистые хелперы `resolveMaStyles` и `buildActiveOverlays` в `chart-view-model.ts` (219 стр.), опустив `ChartView.vue` до **≤ 288 строк**.
+4. **Watch-list бюджеты строк (фактический итог, принято владельцем 2027-01-01):**
+   - `useChartRender.ts` = **294** строки, `ChartView.vue` = **294** строки — жёсткий лимит `AGENTS.md §6.1` (< 300) соблюдён; мягкие цели ≤ 290 / ≤ 288 Ред. 1–2 сняты решением владельца после вердикта «АППРУВ С ЗАМЕЧАНИЯМИ» на `40d1bb2` (рост дали расклейки P2-1).
+   - **Правило на будущее:** при следующем касании `useChartRender.ts` / `ChartView.vue` сначала выносим хелпер (`syncSlotPriceLines` → `chart-pane-styles.ts`; `resolveMaStyles` / `buildActiveOverlays` → `chart-view-model.ts`), потом правим логику.
    - `useChartDrawings.ts` = **299** строк → Anti-Scope (`+0` строк).
 5. **Свободный `TD-*` ID** (если понадобится `shortcut:`): последний в `docs/tech-debt.md` — `TD-77`, следующий свободный — `TD-78` (перепроверить `grep -o "TD-[0-9]\+" docs/tech-debt.md | sort -t- -k2 -n | tail -5`).
 6. **Состояние `docs:check` на исходном `HEAD` (`fc297af`):** коммит `321891a` добавил `rmli-ks-expect.ts`, `RmliKsExpectCard.vue` и `rmli-ks-expect.test.ts` без `pnpm docs:sync`, поэтому до запуска `pnpm docs:sync` на голом `fc297af` падает `docs-freshness`. Выполнение `pnpm docs:sync` в Коммите A (и повторно в Коммите B) штатно выравнивает авто-блоки.
@@ -96,9 +102,9 @@
 | `src/app/components/chart-pane-labels.ts` (изм.) | ≤ 95 (сейчас 86) | Подпись панели `"ks-cycle"` из `KS_CYCLE_UI_TEXT.popoverLabel` |
 | `src/app/components/chart-pane-styles.ts` (изм.) | ≤ 260 (сейчас 222) | `"ks-cycle"` в `LOWER_PANE_KINDS`, `isHistogramSlot`, `createLowerSeries`, `lowerPaneLevels` (`[0]`) + вынесенный из `useChartRender.ts` `syncSlotPriceLines` |
 | `src/app/components/chart-render-panes.ts` (изм.) | ≤ 215 (сейчас 189) | Поле `ksCycle: Array<KsCyclePoint \| null> \| null` в `LowerDataInput`, `lastKsCycle` в `LowerPaneState`, ветка `kind === "ks-cycle"` |
-| `src/app/components/useChartRender.ts` (изм.) | **≤ 290** (сейчас 298) | Разгрузка `syncSlotPriceLines` (−14 стр.) + проброс `ksCycle` и `updateKsCycleLastBar` в `updateLastBar` |
+| `src/app/components/useChartRender.ts` (изм.) | **294** (сейчас 294; принято владельцем) | Разгрузка `syncSlotPriceLines` в `chart-pane-styles.ts` + проброс `ksCycle` и `updateKsCycleLastBar` в `updateLastBar` |
 | `src/app/components/chart-view-model.ts` (изм.) | ≤ 255 (сейчас 219) | Вынос `resolveMaStyles` / `buildActiveOverlays` из `ChartView.vue` + тост недоступности `ksCycleUnavailable` |
-| `src/app/components/ChartView.vue` (изм.) | **≤ 288** (сейчас 297) | Разгрузка MA-оверлеев в `chart-view-model.ts` + проброс `ksCycle` в `chartInput`, легенду, `onRefresh` и live-тик `RGBI` |
+| `src/app/components/ChartView.vue` (изм.) | **294** (сейчас 294; принято владельцем) | Разгрузка MA-оверлеев в `chart-view-model.ts` + проброс `ksCycle` в `chartInput`, легенду, `onRefresh` и live-тик `RGBI` |
 | `src/styles/chart-indicators.css` (изм.) | ≤ 195 (сейчас 133) | Классы `.tv-ksc-*` на CSS-токенах (dark + light + wrap на `390px` без горизонтального скролла) |
 | `AGENTS.md`, `README.md`, `docs/project-state.md` (авто) | авто | `pnpm docs:sync` + `pnpm docs:check` |
 
@@ -325,7 +331,7 @@ export interface KsCycleConfig {
      - **`v1 === +1` (или симметрично `v1 === -1` с заменой знака и префикса `easing_*` ↔ `tightening_*`):**
        - `v2 === v1 && v3 === v1` → `*_confirmed` (`3/3`, `dirNum = v1`, `inOrder = true`)
        - `v2 === v1 && v3 !== v1` → `*_working` (`2/3`, `dirNum = v1`, `inOrder = true`)
-       - `v2 !== v1 && v3 === v1` → `"divergence"` (`2/3`, `dirNum = v1`, `inOrder = false` — пропуск Стадии 2)
+       - `v2 !== v1 && v3 === v1` → если Стадия 2 доступна (`a2 === true`) → `"divergence"` (`2/3`, `dirNum = v1`, `inOrder = false` — пропуск Стадии 2); если Стадия 2 в `stale`/`warmup` (`a2 === false`, голос `0`) → `*_working` (`2/3`, `dirNum = v1`, `inOrder = true`) — решение P2-6 (как в коде `classify`); дисконт за 2 доступные стадии `× (availableStages / 3)` уже учтён в скоре (п.5)
        - `v2 !== v1 && v3 !== v1`:
          - если `s1.confirmedDir === v1` (активный наклон Стадии 1) **или** `(v2 === 0 && v3 === 0)` → `*_early` (`1/3`, `dirNum = v1`, `inOrder = true`)
          - иначе (`s1.phase === "holding"` пассивен, а `v2 === -v1` или `v3 === -v1` активно движется против) → `"divergence"`, `dirNum = -v1`, `inOrder = false`.
@@ -333,6 +339,7 @@ export interface KsCycleConfig {
    - `confirmCount = dirNum === 0 ? 0 : ([v1, v2, v3].filter((v) => v === dirNum).length as 0 | 1 | 2 | 3)`
    - `direction = dirNum === +1 ? "easing" : dirNum === -1 ? "tightening" : "neutral"`.
 4. **Адресные коды расхождений `divergences` (только по доступным стадиям):**
+   - Коды `ks_without_zcyc`, `ks_without_rgbi`, `rgbi_without_ks` **не эмитятся против `stale`/`warmup` стадии**: гвард каждого кода требует доступности обеих вовлечённых стадий (`a1 && a2`, `a2 && a3`), а недоступная стадия имеет `vote = 0` (как в коде `divergenceCodes`).
    - При `dirNum !== 0`:
      - `ks_without_zcyc`: `a1 && a2 && v2 === dirNum && v1 !== dirNum`
      - `ks_without_rgbi`: `a2 && a3 && v2 === dirNum && v3 !== dirNum`
@@ -354,13 +361,17 @@ export interface KsCycleConfig {
 1. **`alignKsCycleToCandles(assetCandles, cyclePoints, tf, maxLagDays = 14)`:**
    - Возвращает массив `(KsCyclePoint | null)[]` длины `assetCandles.length` (1:1 по индексу `activeIndex` кроссхейра и барам графика любого инструмента).
    - На `tf === "D"`: двухуказательный каузальный `as-of` (`point.date <= candle.date`) с проверкой календарного лага `<= maxLagDays` (`14` дн.); при отсутствии/устаревании — `null`.
-   - На `tf === "W" | "M" | "Y"`: группировка `cyclePoints` по `bucketKey(point.date, tf)` из `./candles-aggregate` (перезапись оставляет **последний реальный торговый день** внутри каждого бакета недели/месяца/года — 0 weekend-артефактов и 0 заглядывания в следующий бар `>= nextBarDate`).
+   - На `tf === "W" | "M" | "Y"`: группировка `cyclePoints` по `bucketKey(point.date, tf)` из `./candles-aggregate` (перезапись оставляет **последний реальный торговый день** внутри каждого бакета недели/месяца/года — 0 weekend-артефактов и 0 заглядывания в следующий бар `>= nextBarDate`); дата выровненного бара = дата свечи графика, а сами W/M/Y-свечи датируются по конвенции `candles-aggregate.ts`: **W — понедельник недели (первый торговый день недели), M — 1-е число месяца, Y — 1 января** (`mergeGroup`/`bucketKey`, `date: first.date`).
 2. **`lookupKsCycleAtDate(points, barDate, tf)`:**
    - Точечный каузальный поиск: для `D` — последний `point.date <= barDate` (лаг `<= 14` дн.); для `W` — скан `[Monday+4 .. Monday-3]` без exact-шортката (стандарт `5aeb1cb`/`4f8b5e9`, отсекающий сб/вс); для `M`/`Y` — последний `point` с тем же `bucketKey(barDate, tf)`.
-3. **Живой бар `RGBI` (`evaluateKsCycleLiveBar(baseInputs, baseResult, liveRgbiBar, cfg)`):**
+3. **Живой бар `RGBI` (`evaluateKsCycleLiveBar(baseInputs, baseResult, liveRgbiBar, cfg)`) и выравнивание живой точки (`ksCycleLivePointForBar`):**
    - **Не мутирует** `baseInputs` и `baseResult.points`.
-   - При невалидном `liveRgbiBar.close <= 0` или `liveRgbiBar.date < lastRgbiDate` возвращает `baseResult`.
-   - Сливает `liveRgbiBar` в копию `rgbi` (замена последнего бара при совпадении `date` либо append при `date > lastRgbiDate`), пересчитывает состояние `rgbi`, но **замораживает `confirmedDir`, `isTurn` и `isEarlyBeforeMa200` стадии `rgbi` на значениях `baseResult.latest.stages.rgbi`** (предотвращает интрадей-мигание фазы до закрытия дня) и помечает последнюю точку `isLiveBar: true`.
+   - При невалидном `liveRgbiBar.close <= 0` (не конечном) или `liveRgbiBar.date < obsDate` последнего бара `rgbi` возвращает `baseResult`.
+   - Сливает `liveRgbiBar` в копию `rgbi` (замена последнего бара при совпадении `date` либо append при `date >`), пересчитывает стадию `rgbi`, но **замораживает весь структурный статус стадии `rgbi` на значениях `baseResult.latest.stages.rgbi`: `confirmedDir`, `vote`, `phase`, `isTurn`, `isEarlyBeforeMa200`, `decelerating`** (предотвращает интрадей-мигание фазы каскада до закрытия дня). Живыми остаются **только числовые поля** (`slope20`, `thresholdEnter`, `levelDev`, `levelEasing`, `lagDays` …) и **величина `stageScore`** при неизменном знаке — правила как в коде `evaluateKsCycleLiveBar` / `liveStageScore`:
+     - при замороженном `confirmedDir === 0` → `stageScore` не меняется;
+     - при замороженном `confirmedDir !== 0` → `stageScore = confirmedDir × clamp(ratio + levelBonus, 0..1)`, где `ratio = clamp(|slope20| / (2 × θEnter), 0.50, 1.00)`, `levelBonus = 0.15` только при замороженной фазе `confirmed_trend`, множитель `×0.80` при замороженном `decelerating` (затухающий импульс).
+   - Агрегат последней точки (фаза каскада, `direction`, `confirmCount`, `inOrder`, `divergences`, `score`, `strength`) пересчитывается от **замороженных голосов** стадий; точка помечается `isLiveBar: true`.
+   - **Выравнивание живой точки в панели (`ksCycleLivePointForBar`):** дата живого бара = **дата последней свечи активного ТФ** (`D` — реальный торговый день; `W` — понедельник недели, `M` — 1-е число месяца, `Y` — 1 января — конвенция `candles-aggregate.ts`); гард `live.date >= lastBarDate`, иначе точка отбрасывается; **бар заменяется, а не вставляется** (лишних баров после недельного нет, дублей нет).
    - В рендере нижней панели на живом тике вызывается **только** `updateKsCycleLastBar(series, alignedLastPoint)` (`series.update(...)`) — **0 вызовов `setData()`**, **0 сбросов зума**.
 
 ### 2.6. UI/UX на «Графике», токены, `KS_CYCLE_UI_TEXT` и `indicator-interpretation.ts`
@@ -400,7 +411,9 @@ export interface KsCycleConfig {
 
 ---
 
-## 4. 🧪 Golden-кейсы (`src/shared/__tests__/ks-cycle-indicator.test.ts`)
+## 4. 🧪 Golden-кейсы
+
+Файлы кейсов (фактические): `src/shared/__tests__/ks-cycle-indicator.test.ts` (KC1–KC7, KC9, KC10, KC11a), `src/shared/__tests__/ks-cycle-live-bar.test.ts` (KC8, KC8a, KC10b), `src/app/__tests__/chart-view-model.test.ts` (KC11b).
 
 Все фикстуры строго детерминированы (без `Math.random()`):
 
@@ -425,12 +438,20 @@ export interface KsCycleConfig {
   - `RGBI` отстаёт на 20 кал. дн. (> 14) → `stages.rgbi.phase === "stale"`, `availableStages === 2`, каскад продолжает работать на 2 стадиях с потолком `strength <= 67`;
   - `ZCYC` отстаёт на 20 кал. дн., а `KS_EXPECT_1Y` и `RGBI` оба `+1` → `easing_working` (`availableStages === 2`), без ложного `"ks_without_zcyc"`;
   - перемешанные и дублированные по датам входные бары дают идентичный результат.
-- **KC8 (Живой бар `TD-50`):**
-  `evaluateKsCycleLiveBar` выставляет `isLiveBar: true`, не мутирует `baseResult.points` и сохраняет `stages.rgbi.confirmedDir` и `isTurn` равными последнему закрытому бару даже при сильном интрадей-спайке.
+- **KC8 (Живой бар `TD-50`, файл `ks-cycle-live-bar.test.ts`):**
+  `evaluateKsCycleLiveBar` выставляет `isLiveBar: true`, не мутирует `baseResult.points` и замораживает весь структурный статус стадии `rgbi` (`confirmedDir`, `vote`, `phase`, `isTurn`, `isEarlyBeforeMa200`, `decelerating`) равным последнему закрытому бару даже при сильном интрадей-спайке.
+- **KC8a (Живой бар при `confirmedDir === 0`, `holding`):**
+  `score` и `stageScore` заморожены — без скачка `0 ↔ 0.35` на интрадей-тиках.
 - **KC9 (Выравнивание `D/W/M/Y` и отсечение weekend-баров):**
-  `alignKsCycleToCandles` возвращает массив 1:1 с `assetCandles`; на `W` берёт пятницу текущей недели (не заглядывая в следующий понедельник `Monday+7`), а `lookupKsCycleAtDate(..., "W")` при наличии субботнего/воскресного бара на другой оси не захватывает выходной (`Monday+4`).
+  `alignKsCycleToCandles` возвращает массив 1:1 с `assetCandles`; даты точек = даты свечей (W-бар — понедельник недели по `candles-aggregate.ts`); `lookupKsCycleAtDate(..., "W")` сканирует окно `[Пн−3 .. Пн+4]` и при наличии субботнего/воскресного бара на другой оси не захватывает выходной (`Пн+5`/`Пн+6` отсечены).
 - **KC10 (Regex-замок нейтрального тона):**
   Все строки `KS_CYCLE_UI_TEXT`, `KS_CYCLE_INTERPRETATION`, карточка `ksCycle` в `INDICATOR_GUIDE` и выходы `interpretKsCycle` по всем 9 фазам и 5 кодам расхождений → `0` совпадений с `/покупа|продава|фиксиру|сокраща|докуп|рекоменду|совету|держит|входи|выходи|шорти|лонгу/i`.
+- **KC10b (Числовой golden `impulse_fading`, файл `ks-cycle-live-bar.test.ts`):**
+  `decelerating` заморожен на живом тике, `stageScore` пересчитан с множителем затухания `0.80`, знак и фаза каскада неизменны.
+- **KC11a (Недоступная Стадия 2, файл `ks-cycle-indicator.test.ts`):**
+  Стадия 2 в `stale` при `v1 = v3 ≠ 0` → `*_working` (`2/3`, `confirmCount = 2`, `inOrder = true`), без ложных `ks_without_zcyc` / `rgbi_without_ks`.
+- **KC11b (Живая точка панели, файл `chart-view-model.test.ts`):**
+  `ksCycleLivePointForBar` выравнивает живую точку на дату последней свечи ТФ (`D/W/M/Y`, W = понедельник по `candles-aggregate.ts`), отбрасывает при `live.date < lastBarDate` и пустом `lastBarDate`; `ksCyclePointAt` — O(1) по индексу кроссхейра, fallback — последняя непустая точка.
 
 ---
 
@@ -440,7 +461,7 @@ export interface KsCycleConfig {
 - [ ] `pnpm typecheck` **и** `pnpm typecheck:node` — exit 0 (на снимке Коммита A и после Коммита B)
 - [ ] `pnpm test` — все тесты зелёные (включая `KC1–KC10`, `indicator-interpretation.test.ts`, `chart-series-hygiene.test.ts` и `docs-freshness.test.ts`) **и на Коммите A, и на Коммите B**
 - [ ] `pnpm build` → `dist/` + `dist/server/server.js` успешно собираются; `pnpm docs:sync && pnpm docs:check` — exit 0 в обоих коммитах
-- [ ] `wc -l` всех новых и изменённых файлов **< 300 строк**, все функции **< 80 строк** (`useChartRender.ts ≤ 290`, `ChartView.vue ≤ 288`, `useChartDrawings.ts` +0)
+- [ ] `wc -l` всех новых и изменённых файлов **< 300 строк**, все функции **< 80 строк** (`useChartRender.ts` = 294 и `ChartView.vue` = 294 — принято владельцем; `useChartDrawings.ts` +0)
 - [ ] `grep -rn "as any\|@ts-ignore" src/ server/` → 0; `v-html` / `innerHTML` / `alert()` / `onXxx`-пропов / позиционных кортежей в `.vue` / тихих `.catch(() => {})` / новых npm-зависимостей = 0
 - [ ] Anti-scope чист: `server/*`, SQLite, `macro-hist-specs.ts`, `ks-expect-indicator.ts`, `useChartDrawings.ts`, `chart-workspace.css`, `theme.ts`, `macro-regime-series.test.ts`, 5-axis движок не затронуты (`TD-49`: 0 строк `SYN:%` в `chart_candles_daily`)
 - [ ] Все UI-строки сосредоточены в `KS_CYCLE_UI_TEXT` (`AGENTS.md §6.6`), 0 хардкода `#hex` вне CSS-токенов

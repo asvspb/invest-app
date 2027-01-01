@@ -284,7 +284,11 @@ export function evaluateKsCycleLiveBar(
     stageScore: liveStageScore(baseStage, mergedRgbi.slope20, mergedRgbi.thresholdEnter),
   };
   const liveStages = { ...lastPoint.stages, rgbi: frozen };
-  // Поля точки каскада пересчитываются от замороженных голосов — совпадают с базой.
+  // Агрегат точки каскада пересчитывается от замороженных голосов rgbi: при replace
+  // (live-дата = дата последнего бара RGBI) поля совпадают с базой; при append
+  // (live-дата новее последней даты RGBI) стадии zcyc/ksExpect берутся as-of живой
+  // даты и могут отличаться от базы, если ЦБ опубликовал наблюдение новее мастер-оси
+  // (это не интрадей-мигание: структурный статус rgbi заморожен).
   const livePoint: KsCyclePoint = { ...aggregatePoint(lastPoint.date, liveStages, cfg), isLiveBar: true };
   return { ...merged, points: [...merged.points.slice(0, -1), livePoint], latest: livePoint };
 }
