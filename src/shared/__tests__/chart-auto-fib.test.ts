@@ -12,11 +12,12 @@ function mkCandles(n: number, overrides: Record<number, { high: number; low: num
   return out;
 }
 
+const BASE_FIB_RATIOS = FIB_RATIOS.filter((ratio) => ratio >= 0 && ratio <= 1);
 const PRICES = (r: NonNullable<ReturnType<typeof computeAutoFib>>) => r.levels.map((l) => l.price);
 const RATIOS = (r: NonNullable<ReturnType<typeof computeAutoFib>>) => r.levels.map((l) => l.ratio);
 
 describe("chart-auto-fib: computeAutoFib", () => {
-  it("G1: восходящий импульс (idxLow < idxHigh) — 9 уровней FIB_RATIOS, старт idxHigh − 5", () => {
+  it("G1: восходящий импульс (idxLow < idxHigh) — 7 уровней FIB_RATIOS (0..1), старт idxHigh − 5", () => {
     const result = computeAutoFib(mkCandles(15, { 2: { high: 101, low: 100 }, 10: { high: 200, low: 198 } }));
     expect(result).not.toBeNull();
     const r = result!;
@@ -24,11 +25,11 @@ describe("chart-auto-fib: computeAutoFib", () => {
     expect(r.highIndex).toBe(10);
     expect(r.lowIndex).toBe(2);
     expect(r.startIndex).toBe(5);
-    expect(RATIOS(r)).toEqual([...FIB_RATIOS]);
-    expect(PRICES(r)).toEqual([200, 180.9, 162.3, 150, 139, 119.1, 100, 38.2, -61.8]);
+    expect(RATIOS(r)).toEqual(BASE_FIB_RATIOS);
+    expect(PRICES(r)).toEqual([100, 119.1, 137.7, 150, 161, 180.9, 200]);
   });
 
-  it("G2: нисходящий импульс (idxHigh < idxLow) — p1 = high, p2 = low, расширения вверх", () => {
+  it("G2: нисходящий импульс (idxHigh < idxLow) — p1 = high, p2 = low, без расширений", () => {
     const result = computeAutoFib(mkCandles(15, { 7: { high: 300, low: 298 }, 12: { high: 102, low: 100 } }));
     expect(result).not.toBeNull();
     const r = result!;
@@ -36,8 +37,8 @@ describe("chart-auto-fib: computeAutoFib", () => {
     expect(r.highIndex).toBe(7);
     expect(r.lowIndex).toBe(12);
     expect(r.startIndex).toBe(2);
-    expect(RATIOS(r)).toEqual([...FIB_RATIOS]);
-    expect(PRICES(r)).toEqual([100, 138.2, 175.4, 200, 222, 261.8, 300, 423.6, 623.6]);
+    expect(RATIOS(r)).toEqual(BASE_FIB_RATIOS);
+    expect(PRICES(r)).toEqual([100, 138.2, 175.4, 200, 222, 261.8, 300]);
   });
 
   it("G3: кламп старта в начале истории (highIndex 0..5 → 0; 6 → 1)", () => {
@@ -71,11 +72,11 @@ describe("chart-auto-fib: computeAutoFib", () => {
     expect(computeAutoFib([{ date: "2026-01-01", high: 150, low: 150 }])).toBeNull();
   });
 
-  it("G6b: одна свеча с диапазоном → up, 9 уровней, старт 0", () => {
+  it("G6b: одна свеча с диапазоном → up, 7 уровней (0..1), старт 0", () => {
     const r = computeAutoFib([{ date: "2026-01-01", high: 200, low: 100 }])!;
     expect(r.direction).toBe("up");
     expect(r.startIndex).toBe(0);
-    expect(r.levels).toHaveLength(FIB_RATIOS.length);
+    expect(r.levels).toHaveLength(BASE_FIB_RATIOS.length);
     expect(r.startDate).toBe("2026-01-01");
     expect(r.endDate).toBe("2026-01-01");
   });
@@ -139,12 +140,12 @@ describe("chart-auto-fib: needsAutoFibLiveUpdate", () => {
 });
 
 describe("chart-auto-fib: G8 набор уровней", () => {
-  it("G8: ratio — точный набор FIB_RATIOS (включая 1.618 и 2.618), цены — линейная интерполяция", () => {
+  it("G8: ratio — внутренний набор FIB_RATIOS (0..1, без 1.618 и 2.618), цены — линейная интерполяция", () => {
     const r = computeAutoFib(mkCandles(15, { 2: { high: 101, low: 100 }, 10: { high: 200, low: 198 } }))!;
-    expect(RATIOS(r)).toEqual([0, 0.191, 0.377, 0.5, 0.61, 0.809, 1, 1.618, 2.618]);
+    expect(RATIOS(r)).toEqual([0, 0.191, 0.377, 0.5, 0.61, 0.809, 1]);
     const high = r.high, low = r.low;
     for (const level of r.levels) {
-      expect(level.price).toBeCloseTo(high + (low - high) * level.ratio, 8);
+      expect(level.price).toBeCloseTo(low + (high - low) * level.ratio, 8);
     }
   });
 });

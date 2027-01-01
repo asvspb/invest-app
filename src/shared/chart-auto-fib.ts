@@ -1,7 +1,7 @@
 /**
  * @fileoverview Автоматические уровни Фибоначчи по all-time high / low текущего
- * отображаемого ряда (ТЗ spec-chart-auto-fib + правка владельца 25.12.2026:
- * полный набор FIB_RATIOS включая расширения, визуал ручного fib-инструмента).
+ * отображаемого ряда (ТЗ spec-chart-auto-fib): внутренние уровни FIB_RATIOS
+ * от 0 до 1 (без расширений), визуал и цвета ручного fib-инструмента.
  * Чистое ядро без DOM; уровни считаются переиспользуемой fibLevels() из chart-geometry.ts.
  */
 
@@ -20,7 +20,7 @@ export interface AutoFibCandle {
   low: number;
 }
 
-/** Один уровень: ratio из FIB_RATIOS (включая 1.618/2.618) и его цена. */
+/** Один уровень: внутренний ratio из FIB_RATIOS (0..1, без расширений) и его цена. */
 export interface AutoFibLevel {
   ratio: number;
   price: number;
@@ -66,6 +66,7 @@ export function computeAutoFib(candles: readonly AutoFibCandle[], offsetBars = A
   const p1: DrawingPoint = direction === "up" ? { time: lowDate, price: minLow } : { time: highDate, price: maxHigh };
   const p2: DrawingPoint = direction === "up" ? { time: highDate, price: maxHigh } : { time: lowDate, price: minLow };
   const levels: AutoFibLevel[] = fibLevels(p1, p2)
+    .filter((l) => !l.isExtension)
     // Number() гасит бинарный дрейф FP (180.900…03 → 180.9) — эталон G1–G8 ТЗ.
     .map((l) => ({ ratio: l.ratio, price: Number(l.price.toFixed(10)) }));
 

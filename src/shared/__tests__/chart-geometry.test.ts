@@ -37,7 +37,7 @@ describe("fibLevels — в price-space", () => {
   it("падающий сегмент — те же уровни", () => {
     const levels = fibLevels({ time: "2026-01-01", price: 100 }, { time: "2026-02-01", price: 150 });
     expect(levels[3]?.price).toBeCloseTo(125, 9);
-    expect(levels[0]?.price).toBeCloseTo(150, 9);
+    expect(levels[0]?.price).toBeCloseTo(100, 9);
   });
 
   it("вниз через 0 (SYN:ZCYC_10Y2Y): p1 = +2.0, p2 = −4.0 — уровни линейны по цене", () => {
@@ -53,17 +53,17 @@ describe("fibLevels — в price-space", () => {
     expect(byRatio(1.618)).toBeCloseTo(5.708, 9);
   });
 
-  it("flipped вверх через 0: p1 = −4.0, p2 = +2.0 — те же уровни, расширение 2.618 в минус", () => {
+  it("flipped вверх через 0: p1 = −4.0, p2 = +2.0 — те же уровни low→high", () => {
     const levels = fibLevels({ time: "2026-01-01", price: -4.0 }, { time: "2026-01-05", price: 2.0 });
     const byRatio = (ratio: number): number => {
       const level = levels.find((l) => l.ratio === ratio);
       if (level === undefined) throw new Error(`ratio ${ratio} не найден`);
       return level.price;
     };
-    expect(byRatio(0)).toBeCloseTo(2.0, 9);
+    expect(byRatio(0)).toBeCloseTo(-4.0, 9);
     expect(byRatio(0.5)).toBeCloseTo(-1.0, 9);
-    expect(byRatio(1)).toBeCloseTo(-4.0, 9);
-    expect(byRatio(2.618)).toBeCloseTo(-13.708, 9);
+    expect(byRatio(1)).toBeCloseTo(2.0, 9);
+    expect(byRatio(2.618)).toBeCloseTo(11.708, 9);
   });
 });
 

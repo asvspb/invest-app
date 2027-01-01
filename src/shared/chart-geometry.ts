@@ -53,11 +53,14 @@ export interface FibLevel {
   isExtension: boolean;
 }
 
-/** Fib level prices of the segment p2 → p1: `p2 + (p1 − p2) × ratio`. */
+/** Fib level prices anchored low → high: `low + (high − low) × ratio`
+ * so 0.809 is always higher (green zone) and 0.191 is lower (red zone). */
 export function fibLevels(p1: DrawingPoint, p2: DrawingPoint): FibLevel[] {
+  const low = Math.min(p1.price, p2.price);
+  const high = Math.max(p1.price, p2.price);
   return FIB_RATIOS.map((ratio) => ({
     ratio,
-    price: p2.price + (p1.price - p2.price) * ratio,
+    price: low + (high - low) * ratio,
     isExtension: ratio < 0 || ratio > 1,
   }));
 }
