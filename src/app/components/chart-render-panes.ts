@@ -4,7 +4,7 @@
  * RVOL-гистограммы — в chart-pane-styles.ts (разгрузка Этапа 3).
  */
 
-import { createSeriesMarkers, type IChartApi, type ISeriesApi, type ISeriesMarkersPluginApi, type SeriesMarker, type Time } from "lightweight-charts";
+import { createSeriesMarkers, type HistogramData, type IChartApi, type ISeriesApi, type ISeriesMarkersPluginApi, type SeriesMarker, type Time } from "lightweight-charts";
 import { LineSeries } from "lightweight-charts";
 import type { IndicatorPoint, RsPoint } from "@shared/indicators";
 import type { RsiProPoint } from "@shared/indicators-pro";
@@ -13,6 +13,7 @@ import type { MacroHistPoint } from "@shared/ks-expect-indicator";
 import { isMacroPaneKind, type MacroPaneKind } from "@shared/macro-hist-specs";
 import { regimeColor, type LowerPaneKind } from "./chart-theme";
 import { mansfieldBarColors, displayColor, currentDisplay, macroHistBarColor, type LowerSlot } from "./chart-pane-styles";
+import { isRenderableKsCyclePoint } from "@shared/ks-cycle-align";
 import { toKsCycleHistData, updateKsCycleLastBar } from "./chart-ks-cycle-pane";
 import type { KsCyclePoint } from "@shared/ks-cycle-types";
 
@@ -55,6 +56,11 @@ export interface LowerPaneState {
   lastMacro: Partial<Record<MacroPaneKind, MacroHistPoint[]>>;
   /** Последний уложенный ряд «Цикла КС» (сравнение по ссылке). */
   lastKsCycle: Array<KsCyclePoint | null> | null;
+}
+
+/** P2-A/TD-78 #4: панель «Цикл КС» открывается только при рендерабельных точках. */
+export function hasRenderableKsCycle(rows: ReadonlyArray<KsCyclePoint | null> | null | undefined): boolean {
+  return Boolean(rows?.some(isRenderableKsCyclePoint));
 }
 
 /** Даты предыдущего тикера не остаются в скрытых сериях нижних панелей (смена тикера/TF). */
@@ -129,15 +135,16 @@ export function applyLowerPaneData(
     const rows = input.macroPanes[kind] ?? [];
     if (state.lastMacro[kind] === rows && !dataChanged) return;
     state.lastMacro[kind] = rows;
-    (series[0] as unknown as { setData(data: unknown[]): void }).setData(rows.flatMap((p) =>
-      (p.hist === null ? [] : [{ time: p.date as Time, value: p.hist, color: macroHistBarColor(p.hist, p.strengthening) }])));
+    const macroBars: HistogramData<Time>[] = rows.flatMap((p) =>
+      (p.hist === null ? [] : [{ time: p.date as Time, value: p.hist, color: macroHistBarColor(p.hist, p.strengthening) }]));
+    series[0]?.setData(macroBars);
     return;
   }
   if (kind === "ks-cycle") {
     const rows = input.ksCycle ?? [];
     if (state.lastKsCycle === rows && !dataChanged) return;
     state.lastKsCycle = rows;
-    (series[0] as unknown as { setData(data: unknown[]): void }).setData(toKsCycleHistData(rows));
+    series[0]?.setData(toKsCycleHistData(rows));
     return;
   }
   if (kind === "rsi") {
@@ -157,8 +164,9 @@ export function applyLowerPaneData(
   const display = currentDisplay();
   const { pos, neg } = mansfieldBarColors(display);
   series[0]?.applyOptions({ visible: !classic });
-  (series[0] as unknown as { setData(data: unknown[]): void }).setData(mansfield.flatMap((p) =>
-    (p.mansfieldPct === null ? [] : [{ time: p.date as Time, value: p.mansfieldPct, color: p.mansfieldPct >= 0 ? pos : neg }])));
+  const mansfieldBars: HistogramData<Time>[] = mansfield.flatMap((p) =>
+    (p.mansfieldPct === null ? [] : [{ time: p.date as Time, value: p.mansfieldPct, color: p.mansfieldPct >= 0 ? pos : neg }]));
+  series[0]?.setData(mansfieldBars);
   const rsPoints = classic ? input.rs ?? [] : [];
   series[1]?.applyOptions({ visible: classic, color: displayColor(display.rs.classicColor, "--color-fetch"), lineWidth: display.rs.lineWidth as 1 | 2 | 3 | 4 });
   series[1]?.setData(rsPoints.map((p) => ({ time: p.date as Time, value: p.value })));

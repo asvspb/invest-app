@@ -23,7 +23,7 @@ import type { MacroHistPoint } from "@shared/ks-expect-indicator";
 import { MACRO_PANE_SPECS, type MacroPaneKind } from "@shared/macro-hist-specs";
 import type { LiveQuote } from "@shared/quote-merge";
 import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, type CandleStyle, type ChartSeries, type LowerPaneKind, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
-import { applyLowerPaneData, clearSlotSeries, restoreVisibleRange, seriesSignatureChanged, syncOverlays, updateKsCycleSlot, type LowerPaneState } from "./chart-render-panes";
+import { applyLowerPaneData, clearSlotSeries, hasRenderableKsCycle, restoreVisibleRange, seriesSignatureChanged, syncOverlays, updateKsCycleSlot, type LowerPaneState } from "./chart-render-panes";
 import { syncPaneLabels } from "./chart-pane-labels";
 import { createLowerSeries, isHistogramSlot, lowerPaneStyle, LOWER_PANE_KINDS, syncSlotPriceLines, type LowerSlot } from "./chart-pane-styles";
 import { createVolumeHandle, type VolumeHandle } from "./chart-volume-handle";
@@ -165,7 +165,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
       const rows = input.macroPanes[spec.paneKind];
       if (rows && rows.some((p) => p.hist !== null)) kinds.push(spec.paneKind);
     }
-    if (input.ksCycle?.some((p) => p !== null)) kinds.push("ks-cycle");
+    if (hasRenderableKsCycle(input.ksCycle)) kinds.push("ks-cycle");
     viewSync.runMuted(() => {
       if (dataChanged || kindChanged) {
         if (mainKind === "line") {

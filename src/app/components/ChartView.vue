@@ -2,7 +2,6 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { DRAWING_TOOL_POINTS } from "@shared/chart-geometry";
 import type { RsPoint } from "@shared/indicators";
-import type { KsCyclePoint } from "@shared/ks-cycle-types";
 import ChartFloatingLegend, { type LegendIndicator } from "./ChartFloatingLegend.vue";
 import ChartToolbar from "./ChartToolbar.vue";
 import ChartIndicatorsPopover from "./ChartIndicatorsPopover.vue";
@@ -24,7 +23,7 @@ import { useChartVerticalPan } from "./useChartVerticalPan";
 import { useChartIndicators } from "./useChartIndicators";
 import { useChartBacktest, tradesToMarkers } from "./useChartBacktest";
 import ChartBacktestDrawer from "./ChartBacktestDrawer.vue";
-import { buildActiveOverlays, buildLegendIndicators, buildToasts, ksCyclePointAt, legendCandleOf, resolveMaStyles, type MaKey, type MaStyle, type Toast } from "./chart-view-model";
+import { buildActiveOverlays, buildLegendIndicators, buildToasts, ksCyclePointForLegend, legendCandleOf, resolveMaStyles, type MaKey, type MaStyle, type Toast } from "./chart-view-model";
 import { useChartSettings } from "./useChartSettings";
 import { resolveChartCandleColors } from "./chart-theme";
 import { getRvwapWindowForTf } from "@shared/chart-rvwap";
@@ -41,7 +40,7 @@ const signalsOpen = ref(false);
 const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict, macro, ksCycle, onVolumeLiveTick, autoFib, onAutoFibLiveTick } =
   useChartIndicators(candles, rsPoints, computed(() => hasRsPane(ticker.value)), benchCandles, signalsOpen, tf);
 const { macroByFlag, macroPanes, macroUnavailable, refreshMacroPanes } = macro;
-const { ksCycleAligned, ksCycleUnavailable, ksCycleLivePoint, refreshKsCycle, onRgbiLiveTick } = ksCycle;
+const { ksCycleAligned, ksCycleUnavailable, ksCycleLivePoint, refreshKsCycle, handleRgbiLiveTick } = ksCycle;
 const activeMacroFlags = computed(() => MACRO_PANE_SPECS.filter((spec) => flags.value[spec.flag]).map((spec) => spec.flag));
 const { config: btConfig, patch: patchBt, resetConfig: resetBt, isOpen: btOpen, open: openBt, close: closeBt,
   showMarkers: btShowMarkers, result: btResult } = useChartBacktest(candles, tf, computed(() => ({
@@ -140,8 +139,8 @@ function onRefresh(): void {
   void refreshMacroPanes();
   void refreshKsCycle();
 }
-/** Точка «Цикла КС» под кроссхейром (O(1) по индексу), fallback — последняя непустая. */
-const ksCyclePoint = computed((): KsCyclePoint | null => ksCyclePointAt(ksCycleAligned.value, activeIndex.value));
+/** Точка «Цикла КС» под кроссхейром: точка бара, livePoint на последнем баре / вне графика (P2-B/P2-C). */
+const ksCyclePoint = computed(() => ksCyclePointForLegend(ksCycleAligned.value, activeIndex.value, ksCycleLivePoint.value));
 const legendIndicators = computed((): LegendIndicator[] => {
   void themeTick.value;
   const index = activeIndex.value;
@@ -210,12 +209,8 @@ const { nextPollAt, lane: quoteLane, barUpdatedAt } = useChartQuotes({
     if (name === ticker.value) {
       onVolumeLiveTick(quote);
       onAutoFibLiveTick(quote);
-      let ksLast: KsCyclePoint | null = null;
-      if (ticker.value === "RGBI") {
-        onRgbiLiveTick(quote);
-        ksLast = ksCycleLivePoint.value;
-      }
-      updateLastBar(quote, volume.value.at(-1) ?? null, ksLast);
+      updateLastBar(quote, volume.value.at(-1) ?? null,
+        ticker.value === "RGBI" ? handleRgbiLiveTick(quote, candles.value, tf.value) : null);
       onVpLiveTick(name, quote);
     }
   },

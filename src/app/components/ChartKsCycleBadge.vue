@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { interpretKsCycle } from "@shared/indicator-interpretation";
-import { ksCycleDivergenceNote, KS_CYCLE_UI_TEXT } from "@shared/ks-cycle-text";
+import { formatKsCycleAnchor, formatKsCycleStageHint, ksCycleDivergenceNote, KS_CYCLE_UI_TEXT } from "@shared/ks-cycle-text";
 import { KS_CYCLE_STAGE_SPECS, type KsCyclePoint, type KsCycleStageKey, type KsCycleStageState } from "@shared/ks-cycle-types";
 
 const props = defineProps<{ point: KsCyclePoint }>();
 const t = KS_CYCLE_UI_TEXT;
 
 const interpretation = computed(() => interpretKsCycle(props.point));
+const anchorText = computed(() => `${t.anchorLabel}: ${formatKsCycleAnchor(props.point.ksSpreadPp ?? null)}`);
 const badgeTitle = computed(() =>
-  `${t.badgeTitle}\n${interpretation.value.headline}\n${interpretation.value.watchNext}`);
+  [t.badgeTitle, anchorText.value, interpretation.value.headline, interpretation.value.watchNext].join("\n"));
 
 const chipClass = computed(() => ({
   "tv-ksc-chip": true,
@@ -30,16 +31,15 @@ function stateMark(stage: KsCycleStageState): string {
   return "";
 }
 
-/** Тултип мини-стадии: наклон 20д, отклонение к MA200, дата наблюдения. */
+/** Тултип мини-стадии: точные единицы (п.п./%) и фактический знак Δ20д (TD-78 #7). */
 function stageTitle(key: KsCycleStageKey): string {
   const stage = props.point.stages[key];
-  const slope = stage.slope20 !== null ? stage.slope20.toFixed(2) : "—";
-  const level = stage.levelEasing !== null ? stage.levelEasing.toFixed(2) : "—";
   const obs = stage.obsDate ?? "—";
-  return `${t.stageTitles[key]}\n${t.stageHintParts.slope} ${slope} · ${t.stageHintParts.level} ${level} · ${t.stageHintParts.obs} ${obs}`;
+  return `${t.stageTitles[key]}\n${formatKsCycleStageHint(key, stage)}\n${t.stageHintParts.obs} ${obs}`;
 }
 
 const divergenceTitle = computed(() => [
+  anchorText.value,
   ...props.point.divergences.map((code) => ksCycleDivergenceNote(code)),
   interpretation.value.watchNext,
 ].join("\n"));
@@ -52,11 +52,13 @@ const divergenceTitle = computed(() => [
       <span v-if="point.warmupMa200" class="tv-ksc-mark">{{ t.marks.warmupMa200 }}</span>
       <span v-if="point.isLiveBar" class="tv-ksc-mark">{{ t.marks.live }}</span>
     </span>
+    <span class="tv-ksc-stage" :title="anchorText">{{ anchorText }}</span>
     <span v-for="spec in KS_CYCLE_STAGE_SPECS" :key="spec.key" class="tv-ksc-stage"
       :class="{ 'tv-ksc-stage-on': point.stages[spec.key].vote !== 0 }" :title="stageTitle(spec.key)">
       {{ t.stageShorts[spec.key] }} {{ voteMark(point.stages[spec.key]) }}<template
         v-if="stateMark(point.stages[spec.key])"> · {{ stateMark(point.stages[spec.key]) }}</template>
     </span>
+    <span v-if="point.anchorVeto" class="tv-ksc-mark">{{ t.anchorChip }}</span>
     <span v-if="point.divergences.length > 0" class="tv-ksc-div" :title="divergenceTitle">!</span>
   </span>
 </template>

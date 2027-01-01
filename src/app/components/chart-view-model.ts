@@ -1,6 +1,5 @@
 /**
- * @fileoverview View-модель легенды и тостов «Графика» (чистые функции, Этап 1).
- * Вынесено из ChartView.vue ради бюджета < 245 строк.
+ * @fileoverview View-модель легенды и тостов «Графика» (чистые функции).
  */
 
 import { type Candle, type IndicatorPoint, type RsPoint } from "@shared/indicators";
@@ -26,9 +25,10 @@ import type { RvwapPoint } from "@shared/chart-rvwap";
 import type { ChartMaSettings } from "@shared/chart-settings-types";
 import type { OverlayKey, OverlayThemeStyle } from "./chart-theme";
 import { KS_CYCLE_UI_TEXT } from "@shared/ks-cycle-text";
+import { latestRenderableKsCyclePoint, pickKsCyclePointAt } from "@shared/ks-cycle-indicator";
 import type { KsCyclePoint } from "@shared/ks-cycle-types";
 
-/** Ключ/стиль MA-оверлея (дублирует контракт ChartToolbar для .ts-слоя, TS 7 шим). */
+/** Ключ/стиль MA-оверлея — SSOT контракта (ChartToolbar импортирует отсюда, TD-78 #3). */
 export type MaKey = "ema20" | "sma50" | "sma200";
 export interface MaStyle { color: string; lineWidth: 1 | 2 | 3 | 4 }
 
@@ -69,10 +69,19 @@ export function ksCyclePointAt(rows: ReadonlyArray<KsCyclePoint | null> | null, 
 }
 
 /**
- * Живая точка панели «Цикл КС» (P1-2): дата выравнивается на дату последней свечи
- * активного ТФ (D/W/M/Y), как у выровненных баров; при live-дате раньше последнего
- * отрисованного бара (дубль/сдвиг назад) точка отбрасывается.
+ * Точка легенды «Цикла КС» v2 (P2-B/P2-C, TD-78 #8) через SSOT pickKsCyclePointAt:
+ * 0 .filter() на ховер, под insufficient/null-баром — null (точка 2026 г. не
+ * подставляется под свечу 2001 г.), на последнем баре/вне курсора — livePoint.
  */
+export function ksCyclePointForLegend(
+  rows: ReadonlyArray<KsCyclePoint | null> | null,
+  index: number | null,
+  livePoint: KsCyclePoint | null,
+): KsCyclePoint | null {
+  return pickKsCyclePointAt(rows, index, latestRenderableKsCyclePoint(rows), livePoint);
+}
+
+/** Legacy (P1-2): live-точка выравнивается на дату последней свечи ТФ. Не трогается: тест 295. */
 export function ksCycleLivePointForBar(live: KsCyclePoint | null, lastBarDate: string): KsCyclePoint | null {
   if (live === null || lastBarDate === "" || live.date < lastBarDate) return null;
   return { ...live, date: lastBarDate };

@@ -19,7 +19,7 @@
 | Корни `*-root` | **13** |
 | Модули `src/shared` / `server` | **204** / **102** |
 | Vue SFC / композаблы | **117** / **48** |
-| Тест-файлы | **217** (shared 133 / server 65 / app 18 / other 1) |
+| Тест-файлы | **218** (shared 133 / server 65 / app 19 / other 1) |
 | Таблицы SQLite | **19** |
 | API-маршруты | **75** (перечень — `docs/project-state.md`) |
 | Скрипты `package.json` | `build`, `db:backup`, `dev`, `dev:client`, `dev:server`, `docs:check`, `docs:sync`, `start`, `test`, `test:watch`, `typecheck`, `typecheck:node` |

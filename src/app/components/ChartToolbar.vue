@@ -9,11 +9,8 @@ import ChartTickerSelect from "./ChartTickerSelect.vue";
 import type { SignalVerdict } from "./useChartIndicators";
 import type { ChartIndicatorFlags } from "./useChartIndicators";
 
-export type MaKey = "ema20" | "sma50" | "sma200";
-export interface MaStyle {
-  color: string;
-  lineWidth: 1 | 2 | 3 | 4;
-}
+// MaKey/MaStyle — SSOT в chart-view-model.ts (TD-78 #3): один источник контракта.
+import { type MaKey, type MaStyle } from "./chart-view-model";
 
 const props = defineProps<{
   ticker: string;

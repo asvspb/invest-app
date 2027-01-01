@@ -1,10 +1,12 @@
 /**
  * @fileoverview Чистый LWC-модуль нижней панели «Цикл КС (1→2→3)»: гистограмма скора
- * −100..+100, autoscale с удержанием [-40..+40], цвета фаз из CSS-токенов и точечное
+ * −100..+100, autoscale с удержанием [-40..+40], сборка баров через SSOT
+ * toKsCycleHistBars (ks-cycle-align: пропуск insufficient_data, P2-A) и точечное
  * обновление последнего бара живым тиком (TD-50: 0 вызовов setData).
  */
 
 import { HistogramSeries, type AutoscaleInfoProvider, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
+import { isRenderableKsCyclePoint, ksCycleBarColorOf, toKsCycleHistBars, type KsCycleBarPalette } from "@shared/ks-cycle-align";
 import type { KsCyclePoint } from "@shared/ks-cycle-types";
 import { hexToRgba } from "./chart-drawing-helpers";
 import { readToken } from "./chart-theme";
@@ -20,6 +22,22 @@ const SCORE_SCALE = 100;
 
 export type KsCycleSeries = ISeriesApi<"Histogram">;
 
+/** Цвет по базовому токену с прозрачностью ступени каскада. */
+function stageColor(token: string, confirm: 1 | 2 | 3): string {
+  return hexToRgba(readToken(token), ALPHA_BY_CONFIRM[confirm] ?? 0.40);
+}
+
+/** Палитра баров из токенов темы (янтарное расхождение, включая вето якоря). */
+function ksCyclePalette(): KsCycleBarPalette {
+  return {
+    muted: readToken("--color-text-muted"),
+    warning: hexToRgba(readToken("--color-warning"), DIVERGENCE_ALPHA),
+    easing: [stageColor("--color-success", 1), stageColor("--color-success", 2), stageColor("--color-success", 3)],
+    tightening: [stageColor("--color-danger", 1), stageColor("--color-danger", 2), stageColor("--color-danger", 3)],
+    divergence: hexToRgba(readToken("--color-warning"), DIVERGENCE_ALPHA),
+  };
+}
+
 /** autoscaleInfoProvider: базовый размах не уже [-40..+40]. */
 export function ksCycleAutoscale(): AutoscaleInfoProvider {
   return (baseImplementation) => {
@@ -33,15 +51,10 @@ export function ksCycleAutoscale(): AutoscaleInfoProvider {
   };
 }
 
-/** Цвет бара скора: смягчение/ужесточение по знаку, насыщенность по ступени каскада. */
+/** Цвет бара скора: neutral — muted, divergence — warning, фазы — по ступени каскада. */
 export function ksCycleBarColor(point: KsCyclePoint | null): string {
-  if (point === null || point.phase === "neutral" || point.phase === "insufficient_data") {
-    return readToken("--color-text-muted");
-  }
-  if (point.phase === "divergence") return hexToRgba(readToken("--color-warning"), DIVERGENCE_ALPHA);
-  const token = point.direction === "easing" ? "--color-success" : "--color-danger";
-  const alpha = point.inOrder ? ALPHA_BY_CONFIRM[point.confirmCount] ?? 0.40 : 0.40;
-  return hexToRgba(readToken(token), alpha);
+  if (point === null) return readToken("--color-text-muted");
+  return ksCycleBarColorOf(point, ksCyclePalette());
 }
 
 /** Целочисленный формат оси скора: «+45», «−30», «0». */
@@ -61,18 +74,17 @@ export function createKsCycleSeries(chart: IChartApi, paneIndex: number): KsCycl
   }, paneIndex);
 }
 
-/** Точки → бары гистограммы (null = whitespace, фейковых нулей нет). */
+/**
+ * Точки → бары гистограммы через SSOT (ks-cycle-align): неревдерабельные точки
+ * (null и insufficient_data) пропускаются — 0 нулевых баров до 2021 г. и 0 открытия
+ * пустой панели при отказе 2 из 3 рядов (P2-A, TD-78 #4).
+ */
 export function toKsCycleHistData(rows: ReadonlyArray<KsCyclePoint | null>): Array<{ time: Time; value: number; color: string }> {
-  const out: Array<{ time: Time; value: number; color: string }> = [];
-  for (const point of rows) {
-    if (point === null) continue;
-    out.push({ time: point.date as Time, value: Math.round(point.score * SCORE_SCALE), color: ksCycleBarColor(point) });
-  }
-  return out;
+  return toKsCycleHistBars(rows, ksCyclePalette()).map((bar) => ({ ...bar, time: bar.time as Time }));
 }
 
 /** Точечное обновление последнего бара живой точкой — series.update, без setData. */
 export function updateKsCycleLastBar(series: KsCycleSeries, point: KsCyclePoint | null): void {
-  if (point === null) return;
+  if (point === null || !isRenderableKsCyclePoint(point)) return;
   series.update({ time: point.date as Time, value: Math.round(point.score * SCORE_SCALE), color: ksCycleBarColor(point) });
 }
