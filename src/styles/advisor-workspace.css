@@ -287,3 +287,9 @@
 .adv-share-name { font-size: 0.875rem; color: var(--color-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adv-share-mu { display: block; font-size: 0.72rem; color: var(--color-text-muted); }
 .adv-share-rub { font-size: 0.85rem; color: var(--color-text-secondary); white-space: nowrap; }
+
+/* 390px: пресеты (профиль риска / распределение) переносятся, не раздвигая страницу. */
+@media (max-width: 480px) {
+  .adv-presets { flex-wrap: wrap; max-width: 100%; min-width: 0; }
+  .adv-preset { max-width: 100%; white-space: normal; }
+}
