@@ -1,35 +1,24 @@
 /**
  * @fileoverview Golden-кейсы живого бара «Цикла КС» (KC8/KC8a/KC10b, TD-50): заморозка
  * структурного статуса стадии rgbi на интрадей-тике, пересчёт только числовых полей и
- * величины stageScore (fadeMult 0.80). Фикстуры детерминированы, числа не подгоняются.
+ * величины stageScore (fadeMult 0.80); время live-бара по бакету ТФ (TD-78 #5) и выбор
+ * точки на кроссхейре (P2-B/P2-C). Фикстуры детерминированы, числа не подгоняются.
  */
 
 import { describe, expect, it } from "vitest";
-import { computeKsCycleSeries, evaluateKsCycleLiveBar } from "../ks-cycle-indicator";
-import { type KsCycleDailyBar, type KsCycleInputs } from "../ks-cycle-types";
+import {
+  computeKsCycleSeries, evaluateKsCycleLiveBar, isRenderableKsCyclePoint,
+  latestRenderableKsCyclePoint, pickKsCyclePointAt, resolveKsCycleLiveBarTime,
+} from "../ks-cycle-indicator";
+import { type KsCyclePoint } from "../ks-cycle-types";
+import { buildInputs, isoDates, mkKsPoint } from "./ks-cycle-test-utils";
 
-const MS_DAY = 86_400_000;
-
-function isoDates(start: string, count: number): string[] {
-  const out: string[] = [];
-  let cursor = Date.parse(`${start}T00:00:00Z`);
-  while (out.length < count) {
-    out.push(new Date(cursor).toISOString().slice(0, 10));
-    cursor += MS_DAY;
-  }
-  return out;
-}
-
-function buildInputs(dates: string[], z: (i: number) => number, k: (i: number) => number, r: (i: number) => number): KsCycleInputs {
-  const mk = (fn: (i: number) => number): KsCycleDailyBar[] => dates.map((date, i) => ({ date, close: fn(i) }));
-  return { zcyc: mk(z), ksExpect: mk(k), rgbi: mk(r) };
-}
 
 describe("ks-cycle-live-bar: заморозка стадии rgbi на живом тике (TD-50)", () => {
   it("KC8 живой бар TD-50: заморозка rgbi-стадии, 0 мутации baseResult", () => {
     const inputs = buildInputs(isoDates("2024-01-01", 80),
       (i) => (i < 55 ? 2 - 0.015 * i : 1.175 + 0.015 * (i - 54)),
-      (i) => (i < 55 ? -1 + 0.015 * i : -0.175 - 0.015 * (i - 54)),
+      (i) => (i < 55 ? 1 + 0.015 * i : 1.805 - 0.015 * (i - 54)),
       (i) => (i < 55 ? 100 * Math.exp(-0.0008 * i) : 100 * Math.exp(-0.044) * Math.exp(0.0008 * (i - 54))));
     const base = computeKsCycleSeries(inputs);
     const snapshot = JSON.stringify(base.points);
@@ -55,7 +44,7 @@ describe("ks-cycle-live-bar: заморозка стадии rgbi на живо�
     // RGBI медленно растёт 150 баров и стоит на плато: MA200 ниже плато → levelDir +1,
     // наклон во флэте → confirmedDir = 0, фаза holding с stageScore = +0.35.
     const dates = isoDates("2024-01-01", 260);
-    const inputs = buildInputs(dates, () => 1.0, () => -1.0,
+    const inputs = buildInputs(dates, () => 1.0, () => 16.0,
       (i) => (i < 150 ? 100 * Math.exp(0.0006 * i) : 100 * Math.exp(0.09)));
     const base = computeKsCycleSeries(inputs);
     const baseRgbi = base.latest!.stages.rgbi;
@@ -86,7 +75,7 @@ describe("ks-cycle-live-bar: заморозка стадии rgbi на живо�
     const dates = isoDates("2024-01-01", 216);
     const inputs = buildInputs(dates,
       (i) => (i < 200 ? 4.55 - 0.015 * i : 1.55 + 0.004 * (i - 199)),
-      (i) => (i < 200 ? -1 + 0.015 * i : 2.0 + 0.004 * (i - 199)),
+      (i) => (i < 200 ? 4.0 + 0.015 * i : 7.0 + 0.004 * (i - 200)),
       (i) => (i < 200 ? 100 * Math.exp(0.0010 * i) : 100 * Math.exp(0.2) * Math.exp(0.0004 * (i - 199))));
     const base = computeKsCycleSeries(inputs);
     const baseRgbi = base.latest!.stages.rgbi;
@@ -112,5 +101,44 @@ describe("ks-cycle-live-bar: заморозка стадии rgbi на живо�
     expect(live.latest!.confirmCount).toBe(base.latest!.confirmCount);
     expect(live.latest!.divergences).toEqual(base.latest!.divergences);
     expect(live.latest!.isLiveBar).toBe(true);
+  });
+
+  it("P2-A toKsCycleHistBars/рендерабельность: insufficient_data пропускается, панель не открывается", () => {
+    const mkPoint = mkKsPoint;
+    const rows: Array<KsCyclePoint | null> = [
+      ...Array.from({ length: 400 }, (_, i) => mkPoint(`2020-${String((i % 12) + 1).padStart(2, "0")}-15`, "insufficient_data")),
+      ...Array.from({ length: 100 }, (_, i) => mkPoint(`2024-${String((i % 12) + 1).padStart(2, "0")}-15`, "easing_confirmed")),
+    ];
+    expect(isRenderableKsCyclePoint(rows[0])).toBe(false);
+    expect(isRenderableKsCyclePoint(rows[450])).toBe(true);
+    expect(latestRenderableKsCyclePoint(rows)).toBe(rows.at(-1));
+    expect(latestRenderableKsCyclePoint(rows.slice(0, 400))).toBeNull();
+    // Наведение на бар периода insufficient_data → null (не последняя точка 2024!).
+    expect(pickKsCyclePointAt(rows, 5, latestRenderableKsCyclePoint(rows), null)).toBeNull();
+    // Курсор вне графика → livePoint, иначе последняя рендерабельная.
+    expect(pickKsCyclePointAt(rows, null, latestRenderableKsCyclePoint(rows), null)).toBe(rows.at(-1));
+    const live = mkPoint("2024-12-20", "easing_confirmed");
+    expect(pickKsCyclePointAt(rows, null, latestRenderableKsCyclePoint(rows), live)).toBe(live);
+    // Последний бар с живой точкой → livePoint (маркер «внутри дня»).
+    expect(pickKsCyclePointAt(rows, rows.length - 1, latestRenderableKsCyclePoint(rows), live)).toBe(live);
+    // Живая точка insufficient_data не подставляется никогда.
+    expect(pickKsCyclePointAt(rows, null, latestRenderableKsCyclePoint(rows), mkPoint("2024-12-20", "insufficient_data"))).toBe(rows.at(-1));
+    // Все точки insufficient_data → флаг открытия панели false.
+    const allBad = rows.slice(0, 400);
+    expect(latestRenderableKsCyclePoint(allBad)).toBeNull();
+    expect(allBad.some(isRenderableKsCyclePoint)).toBe(false);
+  });
+
+  it("TD-78 #5 resolveKsCycleLiveBarTime: бакет W/M/D — замена текущего бара или новый, старый → null", () => {
+    // W: среда текущей недели при последней свече-понедельнике → ключ недели (замена бара).
+    expect(resolveKsCycleLiveBarTime([{ date: "2026-12-28" }], "W", "2026-12-30")).toBe("2026-12-28");
+    // W: понедельник НОВОЙ недели при необновлённых свечах → ключ новой недели (новый бар).
+    expect(resolveKsCycleLiveBarTime([{ date: "2026-12-30" }], "W", "2027-01-04")).toBe("2027-01-04");
+    // M: первый тик нового месяца → 1-е число нового месяца.
+    expect(resolveKsCycleLiveBarTime([{ date: "2026-12-30" }], "M", "2027-01-02")).toBe("2027-01-01");
+    // D: тик того же дня → та же дата; тик дня старше последней свечи → null (LWC v5 guard).
+    expect(resolveKsCycleLiveBarTime([{ date: "2026-12-30" }], "D", "2026-12-30")).toBe("2026-12-30");
+    expect(resolveKsCycleLiveBarTime([{ date: "2026-12-30" }], "D", "2026-12-24")).toBeNull();
+    expect(resolveKsCycleLiveBarTime([], "D", "2026-12-30")).toBeNull();
   });
 });

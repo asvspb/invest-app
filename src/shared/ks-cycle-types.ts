@@ -1,10 +1,9 @@
 /**
  * @fileoverview Контракты комплексного опережающего индикатора цикла КС (каскад
- * 1→2→3: кривая КБД → ожидания рынка → подтверждение деньгами в ОФЗ). Только типы,
- * константы и спецификации стадий — расчёт в ks-cycle-math.ts / ks-cycle-indicator.ts.
+ * 1→2→3: кривая КБД → доходность ОФЗ 1Y → подтверждение деньгами в ОФЗ). Только типы,
+ * константы и спецификации стадий — расчёт в ks-cycle-math.ts / ks-cycle-indicator.ts,
+ * выравнивание/живой бар в ks-cycle-align.ts.
  */
-
-import { KS_EXPECT_TICKER } from "./ks-expect-indicator";
 
 export type KsCycleStageKey = "zcyc" | "ksExpect" | "rgbi";
 
@@ -37,6 +36,7 @@ export type KsCycleDivergenceCode =
   | "ks_without_rgbi"
   | "rgbi_without_ks"
   | "stage_conflict"
+  | "anchor_veto"
   | "impulse_fading";
 
 export interface KsCycleDailyBar { date: string; close: number }
@@ -44,10 +44,14 @@ export interface KsCycleDailyBar { date: string; close: number }
 export interface KsCycleInputs {
   /** SYN:ZCYC_10Y2Y (RU10Y − RU02Y), сырой неинвертированный ряд. */
   zcyc: readonly KsCycleDailyBar[];
-  /** SYN:KS_EXPECT_1Y (RU01Y − KEYRATE), сырой ряд. */
-  ksExpect: readonly KsCycleDailyBar[];
+  /** RU01Y — доходность ОФЗ 1Y, чистый ряд Стадии 2 (без −KEYRATE). */
+  ru01y?: readonly KsCycleDailyBar[];
+  /** @deprecated алиас v1 (Стадия 2 = ru01y ?? ksExpect ?? []); удаляется в Коммите B. */
+  ksExpect?: readonly KsCycleDailyBar[];
   /** RGBI (ценовой индекс ОФЗ-ПД). */
   rgbi: readonly KsCycleDailyBar[];
+  /** KEYRATE — ключевая ставка ЦБ (якорь ksSpreadPp); пусто/нет = якорь выключен. */
+  keyRate?: readonly KsCycleDailyBar[];
 }
 
 export interface KsCycleConfig {
@@ -65,6 +69,14 @@ export interface KsCycleConfig {
   outOfOrderPenalty: number;
   singleOutOfOrderCap: number;
   oppositionDamping: number;
+  /** Порог якоря уровня |RU01Y − КС| (п.п.): запрет направленной фазы при превышении. */
+  anchorVetoThresholdPp: number;
+  /** Кап |score| точки с anchorVeto. */
+  anchorVetoScoreCap: number;
+  /** Максимальный календарный лаг наблюдения KEYRATE для якоря. */
+  maxKeyRateLagDays: number;
+  /** Тикер ряда ключевой ставки (якорь). */
+  keyRateTicker: string;
   /** 0 = График (obsDate <= d), 1 = бэктест (строго obsDate < d). */
   causalOffsetDays: 0 | 1;
 }
@@ -128,6 +140,13 @@ export interface KsCyclePoint {
   isLiveBar: boolean;
   stages: Record<KsCycleStageKey, KsCycleStageState>;
   divergences: KsCycleDivergenceCode[];
+  /**
+   * Якорь уровня: RU01Y − KEYRATE на дату d (п.п.); null/undefined = нет fresh
+   * KEYRATE/RU01Y. Опционально: продовые точки заполняет агрегатор.
+   */
+  ksSpreadPp?: number | null;
+  /** true = экономический якорь перевёл направленную фазу в divergence. */
+  anchorVeto?: boolean;
 }
 
 export interface KsCycleSeriesResult {
@@ -137,6 +156,9 @@ export interface KsCycleSeriesResult {
 }
 
 export interface KsCycleLiveBar { date: string; close: number }
+
+/** Тикер ряда ключевой ставки (якорь ksSpreadPp). */
+export const KS_CYCLE_KEY_RATE_TICKER = "KEYRATE";
 
 /** Параметры по умолчанию (ТЗ §2.1): единое окно актуальности РФ = 14 кал. дней. */
 export const KS_CYCLE_DEFAULTS: KsCycleConfig = {
@@ -154,6 +176,10 @@ export const KS_CYCLE_DEFAULTS: KsCycleConfig = {
   outOfOrderPenalty: 0.55,
   singleOutOfOrderCap: 0.35,
   oppositionDamping: 0.25,
+  anchorVetoThresholdPp: 1.0,
+  anchorVetoScoreCap: 0.45,
+  maxKeyRateLagDays: 65,
+  keyRateTicker: KS_CYCLE_KEY_RATE_TICKER,
   causalOffsetDays: 0,
 };
 
@@ -164,7 +190,7 @@ export const KS_CYCLE_STAGE_SPECS: readonly KsCycleStageSpec[] = [
     weight: 0.30, levelDeadband: 0.15, slopeEnterFloor: 0.20,
   },
   {
-    key: "ksExpect", ticker: KS_EXPECT_TICKER, order: 2, easingSign: -1, logScale: false,
+    key: "ksExpect", ticker: "RU01Y", order: 2, easingSign: -1, logScale: false,
     weight: 0.40, levelDeadband: 0.15, slopeEnterFloor: 0.25,
   },
   {

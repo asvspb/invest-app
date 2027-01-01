@@ -130,7 +130,9 @@ function stepMachine(m: StageMachine, st: StageInternal, i: number, cfg: KsCycle
   const cand = candidateDir(m.confirmedDir, s, thIn, thOut);
   if (cand === m.confirmedDir) {
     m.pendingCandidate = cand; m.pendingCount = 0;
-    if (m.confirmedDir !== 0) m.peakAbs = Math.max(m.peakAbs, Math.abs(s));
+    // Пик импульса растёт только от наклона в сторону тренда (TD-78 #6): встречный
+    // откат во время подтверждённого направления не раздувает peakAbs.
+    if (m.confirmedDir !== 0 && Math.sign(s) === m.confirmedDir) m.peakAbs = Math.max(m.peakAbs, Math.abs(s));
     return;
   }
   m.pendingCount = cand === m.pendingCandidate ? m.pendingCount + 1 : 1;
@@ -164,9 +166,9 @@ export function emptyStageState(key: KsCycleStageSpec["key"], order: 1 | 2 | 3):
   };
 }
 
-/** Голос, фаза и stageScore бара (ТЗ §2.3 п.6–7). */
+/** Голос, фаза и stageScore бара (ТЗ §2.3 п.6–7). rawClose = bars[i].close (TD-78 #1). */
 function finalizeBar(
-  st: StageInternal, spec: KsCycleStageSpec, cfg: KsCycleConfig, i: number, m: StageMachine,
+  st: StageInternal, spec: KsCycleStageSpec, cfg: KsCycleConfig, i: number, m: StageMachine, rawClose: number,
 ): KsCycleStageState {
   const s = st.slope[i]!;
   const thIn = st.thetaEnter[i]!;
@@ -199,7 +201,7 @@ function finalizeBar(
   }
   return {
     key: spec.key, order: spec.order, obsDate: null, lagDays: null,
-    rawValue: null, ma200: st.ma200[i] ?? null, levelDev: st.levelDev[i] ?? null, levelEasing: st.levelEasing[i] ?? null,
+    rawValue: rawClose, ma200: st.ma200[i] ?? null, levelDev: st.levelDev[i] ?? null, levelEasing: st.levelEasing[i] ?? null,
     levelDir, slope20: st.slope[i] ?? null, thresholdEnter: st.thetaEnter[i] ?? null,
     confirmedDir: m.confirmedDir, vote, stageScore, phase, isTurn,
     isEarlyBeforeMa200: isTurn && oppositeMaNow, decelerating,
@@ -228,9 +230,25 @@ export function computeStageSeries(spec: KsCycleStageSpec, bars: readonly KsCycl
       continue;
     }
     stepMachine(machine, st, i, cfg, st.slope[i]!, st.thetaEnter[i]!, cfg.hysteresisExitRatio * st.thetaEnter[i]!);
-    out.push(finalizeBar(st, spec, cfg, i, machine));
+    out.push(finalizeBar(st, spec, cfg, i, machine, bars[i]!.close));
   }
   return out;
+}
+
+/**
+ * Каузальный as-of бар KEYRATE на дату d: последний с obsDate <= d (при
+ * causalOffsetDays = 0) / строго < d (при 1) и календарным лагом ≤ maxLagDays.
+ */
+export function keyRateBarAsOf(
+  bars: readonly KsCycleDailyBar[], date: string, causalOffsetDays: 0 | 1, maxLagDays: number,
+): KsCycleDailyBar | null {
+  let found: KsCycleDailyBar | null = null;
+  for (const bar of bars) {
+    if (causalOffsetDays === 0 ? bar.date > date : bar.date >= date) break;
+    found = bar;
+  }
+  if (found === null || calendarLagDays(found.date, date) > maxLagDays) return null;
+  return found;
 }
 
 /**

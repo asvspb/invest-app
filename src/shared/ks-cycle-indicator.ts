@@ -1,35 +1,41 @@
 /**
  * @fileoverview Комплексный опережающий индикатор цикла КС (каскад 1→2→3): сборка
- * стадий на мастер-ось дат, классификация фаз, адресные расхождения, знакосогласованный
- * монотонный скор, выравнивание на бары графика D/W/M/Y и живой бар RGBI (TD-50).
- * Чистые функции, без DOM, 0 look-ahead (prefix-тест KC6).
+ * стадий на мастер-ось дат, таблица фаз v2 (правило нулевой оппозиции, 27 комбинаций),
+ * гейт экономического якоря ksSpreadPp = RU01Y − KEYRATE (anchor_veto), адресные
+ * расхождения, знакосогласованный скор. Выравнивание/живой бар — ks-cycle-align.ts
+ * (реэкспортированы ниже). Чистые функции, без DOM, 0 look-ahead (prefix-тест KC6/V2-6).
  */
 
-import { bucketKey, type ChartTimeframe } from "./candles-aggregate";
-import {
-  computeStageSeries, CONFIRMED_TREND_BONUS, FADING_MULT, projectStageToDates, RAW_MAG_CEIL,
-  RAW_MAG_FLOOR, RAW_MAG_NORM, sanitizeCycleBars,
-} from "./ks-cycle-math";
+import { computeStageSeries, keyRateBarAsOf, projectStageToDates, sanitizeCycleBars } from "./ks-cycle-math";
 import {
   KS_CYCLE_DEFAULTS, KS_CYCLE_STAGE_SPECS, ksCycleStageSpec,
   type KsCycleConfig, type KsCycleDailyBar, type KsCycleDir, type KsCycleDivergenceCode,
-  type KsCycleInputs, type KsCycleLiveBar, type KsCyclePoint, type KsCyclePhase,
-  type KsCycleSeriesResult, type KsCycleStageKey, type KsCycleStageState,
+  type KsCycleInputs, type KsCyclePoint, type KsCyclePhase, type KsCycleSeriesResult,
+  type KsCycleStageKey, type KsCycleStageState,
 } from "./ks-cycle-types";
 
-const MS_PER_DAY = 86_400_000;
+export {
+  alignKsCycleToCandles, evaluateKsCycleLiveBar, isRenderableKsCyclePoint,
+  latestRenderableKsCyclePoint, lookupKsCycleAtDate, pickKsCyclePointAt,
+  resolveKsCycleLiveBarTime, toKsCycleHistBars, type KsCycleBarPalette,
+} from "./ks-cycle-align";
 
-function sanitizeInputs(inputs: KsCycleInputs): { bars: Record<KsCycleStageKey, KsCycleDailyBar[]>; missing: string[] } {
+type StageMap = Record<KsCycleStageKey, KsCycleStageState>;
+
+function sanitizeInputs(inputs: KsCycleInputs): {
+  bars: Record<KsCycleStageKey, KsCycleDailyBar[]>; keyRate: KsCycleDailyBar[]; missing: string[];
+} {
+  const stage2 = inputs.ru01y ?? inputs.ksExpect ?? [];
   const bars = {
     zcyc: sanitizeCycleBars(inputs.zcyc, false),
-    ksExpect: sanitizeCycleBars(inputs.ksExpect, false),
+    ksExpect: sanitizeCycleBars(stage2, false),
     rgbi: sanitizeCycleBars(inputs.rgbi, true),
   };
   const missing = KS_CYCLE_STAGE_SPECS.filter((spec) => bars[spec.key].length === 0).map((spec) => spec.ticker);
-  return { bars, missing };
+  return { bars, keyRate: sanitizeCycleBars(inputs.keyRate ?? [], false), missing };
 }
 
-/** Мастер-ось дат: rgbi (иначе ksExpect, иначе zcyc). */
+/** Мастер-ось дат: rgbi (иначе Стадия 2, иначе zcyc). */
 function masterAxis(bars: Record<KsCycleStageKey, KsCycleDailyBar[]>): string[] {
   const source = bars.rgbi.length > 0 ? bars.rgbi : bars.ksExpect.length > 0 ? bars.ksExpect : bars.zcyc;
   return source.map((b) => b.date);
@@ -40,104 +46,133 @@ function stageIsAvailable(stage: KsCycleStageState): boolean {
 }
 
 /** Гвард нехватки данных: < 2 доступных стадий. */
-function insufficientPoint(date: string, stages: Record<KsCycleStageKey, KsCycleStageState>, available: number, warmupMa200: boolean): KsCyclePoint {
+function insufficientPoint(date: string, stages: StageMap, available: number, warmupMa200: boolean, ksSpreadPp: number | null): KsCyclePoint {
   return {
     date, phase: "insufficient_data", direction: "neutral", score: 0, strength: 0,
     confirmCount: 0, availableStages: available as 0 | 1 | 2 | 3, inOrder: false,
-    warmupMa200, isLiveBar: false, stages, divergences: [],
+    warmupMa200, isLiveBar: false, stages, divergences: [], ksSpreadPp, anchorVeto: false,
   };
 }
 
 /**
- * Классификация фазы и направления (ТЗ §2.4 п.2). Решение P2-6: Стадия 2
- * недоступна (stale/warmup) и v1 === v3 !== 0 → `*_working` (confirmCount = 2,
- * inOrder), не расхождение; дисконт × (availableStages / 3) уже в скоре.
+ * Классификация фаз v2 (ТЗ §2.3): правило нулевой оппозиции — любая комбинация
+ * с одновременными +1 и −1 и любая внепорядковая (v1 = 0 с ненулевыми v2/v3) —
+ * divergence; бесконфликтные (d,d,d)/(d,d,0)/(d,0,d)/(d,0,0) — confirmed/working/early;
+ * (0,0,0) — neutral. Для divergence направление — по доминирующему взвешенному голосу
+ * (tie-break по знаку rawScore).
  */
-function classify(v1: KsCycleDir, v2: KsCycleDir, v3: KsCycleDir, a1: boolean, a2: boolean, s1Confirmed: KsCycleDir): { phase: KsCyclePhase; dirNum: KsCycleDir; inOrder: boolean } {
-  const prefix = (dir: 1 | -1, level: "confirmed" | "working" | "early"): KsCyclePhase =>
-    `${dir === 1 ? "easing" : "tightening"}_${level}`;
-  const working = (dir: 1 | -1): { phase: KsCyclePhase; dirNum: KsCycleDir; inOrder: boolean } =>
-    ({ phase: prefix(dir, "working"), dirNum: dir, inOrder: true });
-  if (!a1) {
-    if (v2 === 0 && v3 === 0) return { phase: "neutral", dirNum: 0, inOrder: true };
-    if (v2 !== 0 && v2 === v3) return working(v2);
-    return { phase: "divergence", dirNum: v2 !== 0 ? v2 : v3, inOrder: false };
+function classifyVotes(v1: KsCycleDir, v2: KsCycleDir, v3: KsCycleDir, rawScore: number): {
+  phase: KsCyclePhase; dirNum: KsCycleDir; confirm: 0 | 1 | 2 | 3; inOrder: boolean; hasConflict: boolean;
+} {
+  const hasConflict = [v1, v2, v3].includes(1) && [v1, v2, v3].includes(-1);
+  if (v1 === 0 && v2 === 0 && v3 === 0) {
+    return { phase: "neutral", dirNum: 0, confirm: 0, inOrder: true, hasConflict };
   }
-  if (v1 === 0) {
-    if (v2 === 0 && v3 === 0) return { phase: "neutral", dirNum: 0, inOrder: true };
-    return { phase: "divergence", dirNum: v2 !== 0 ? v2 : v3, inOrder: false };
+  if (!hasConflict && v1 !== 0) {
+    const d = v1 as 1 | -1;
+    const confirm = ((v1 === d ? 1 : 0) + (v2 === d ? 1 : 0) + (v3 === d ? 1 : 0)) as 0 | 1 | 2 | 3;
+    const level = confirm === 3 ? "confirmed" : confirm === 2 ? "working" : "early";
+    return { phase: `${d === 1 ? "easing" : "tightening"}_${level}`, dirNum: d, confirm, inOrder: true, hasConflict };
   }
-  const sign = v1 as 1 | -1;
-  if (v2 === v1 && v3 === v1) return { phase: prefix(sign, "confirmed"), dirNum: v1, inOrder: true };
-  if (v2 === v1 && v3 !== v1) return working(sign);
-  if (v3 === v1 && v2 !== v1) return a2 ? { phase: "divergence", dirNum: v1, inOrder: false } : working(sign);
-  const s1Active = s1Confirmed === v1;
-  if (s1Active || (v2 === 0 && v3 === 0)) return { phase: prefix(sign, "early"), dirNum: v1, inOrder: true };
-  return { phase: "divergence", dirNum: -v1 as KsCycleDir, inOrder: false };
+  const w1 = KS_CYCLE_STAGE_SPECS[0]!.weight, w2 = KS_CYCLE_STAGE_SPECS[1]!.weight, w3 = KS_CYCLE_STAGE_SPECS[2]!.weight;
+  const wSum = w1 * v1 + w2 * v2 + w3 * v3;
+  const domVote: KsCycleDir = wSum > 0 ? 1 : wSum < 0 ? -1 : rawScore > 0 ? 1 : rawScore < 0 ? -1 : 0;
+  const confirm = domVote === 0 ? 0 : ([v1, v2, v3].filter((v) => v === domVote).length as 0 | 1 | 2 | 3);
+  return { phase: "divergence", dirNum: domVote, confirm, inOrder: false, hasConflict };
 }
 
-/** Адресные коды расхождений (только по доступным стадиям), ТЗ §2.4 п.4. */
-function divergenceCodes(stages: Record<KsCycleStageKey, KsCycleStageState>, available: boolean[], dirNum: KsCycleDir, confirmCount: number): KsCycleDivergenceCode[] {
-  const a = available;
+/** Сырой скор: взвешенная сумма вкладов доступных стадий, нормированная на вес × (n/3). */
+function rawScoreOf(stages: StageMap, flags: readonly boolean[]): number {
+  let sum = 0;
+  let weightSum = 0;
+  KS_CYCLE_STAGE_SPECS.forEach((spec, i) => {
+    if (!flags[i]) return;
+    sum += spec.weight * stages[spec.key].stageScore;
+    weightSum += spec.weight;
+  });
+  if (weightSum === 0) return 0;
+  return (sum / weightSum) * (flags.filter(Boolean).length / 3);
+}
+
+/** Адресные коды расхождений в детерминированном порядке (ТЗ §2.3 п.3). */
+function divergenceCodes(
+  stages: StageMap, flags: readonly boolean[], hasConflict: boolean, anchorVeto: boolean,
+  dirNum: KsCycleDir, confirm: number,
+): KsCycleDivergenceCode[] {
   const v1 = stages.zcyc.vote, v2 = stages.ksExpect.vote, v3 = stages.rgbi.vote;
+  const [a1, a2, a3] = flags;
   const codes: KsCycleDivergenceCode[] = [];
-  if (a[0] && a[1] && v2 === dirNum && v1 !== dirNum) codes.push("ks_without_zcyc");
-  if (a[1] && a[2] && v2 === dirNum && v3 !== dirNum) codes.push("ks_without_rgbi");
-  if (a[1] && a[2] && v3 === dirNum && v2 !== dirNum) codes.push("rgbi_without_ks");
-  const votes = [v1, v2, v3].filter((_, i) => a[i]);
-  if (votes.includes(1) && votes.includes(-1)) codes.push("stage_conflict");
-  if (confirmCount >= 2 && ((a[0] && v1 === dirNum && stages.zcyc.decelerating) || (a[1] && v2 === dirNum && stages.ksExpect.decelerating))) {
+  if (v2 !== 0 && a1 && v1 !== v2) codes.push("ks_without_zcyc");
+  if (v2 !== 0 && a3 && v3 !== v2) codes.push("ks_without_rgbi");
+  if (v3 !== 0 && a2 && v2 !== v3) codes.push("rgbi_without_ks");
+  if (hasConflict) codes.push("stage_conflict");
+  if (anchorVeto) codes.push("anchor_veto");
+  if (confirm >= 2 && dirNum !== 0
+    && ((v1 === dirNum && a1 && stages.zcyc.decelerating) || (v2 === dirNum && a2 && stages.ksExpect.decelerating))) {
     codes.push("impulse_fading");
   }
   return codes;
 }
 
-/** Знакосогласованный монотонный скор, ТЗ §2.4 п.5. */
-function scoreOf(stages: Record<KsCycleStageKey, KsCycleStageState>, available: boolean[], dirNum: KsCycleDir, inOrder: boolean, confirmCount: number, cfg: KsCycleConfig): { score: number; strength: number } {
+/** Итоговый score ∈ [-1..+1] (ТЗ §2.3 п.4): out-of-order дисконт + капы якоря/одиночки. */
+function scoreOf(
+  rawScore: number, dirNum: KsCycleDir, inOrder: boolean, confirm: number, anchorVeto: boolean, cfg: KsCycleConfig,
+): { score: number; strength: number } {
   if (dirNum === 0) return { score: 0, strength: 0 };
-  let alignedSum = 0;
-  let oppWeight = 0;
-  let activeWeight = 0;
-  KS_CYCLE_STAGE_SPECS.forEach((spec, i) => {
-    if (!available[i]) return;
-    const stage = stages[spec.key];
-    activeWeight += spec.weight;
-    if (stage.vote === dirNum) alignedSum += spec.weight * Math.abs(stage.stageScore);
-    else if (stage.vote === -dirNum) oppWeight += spec.weight;
-  });
-  const availableCount = available.filter(Boolean).length;
-  if (availableCount === 2) alignedSum = (alignedSum / activeWeight) * (2 / 3);
-  let mag = alignedSum * (1 - cfg.oppositionDamping * oppWeight);
+  let score = rawScore;
   if (!inOrder) {
-    mag *= cfg.outOfOrderPenalty;
-    if (confirmCount === 1) mag = Math.min(mag, cfg.singleOutOfOrderCap);
+    score *= cfg.outOfOrderPenalty;
+    if (anchorVeto) score = Math.min(cfg.anchorVetoScoreCap, Math.max(-cfg.anchorVetoScoreCap, score));
+    else if (confirm <= 1) score = Math.min(cfg.singleOutOfOrderCap, Math.max(-cfg.singleOutOfOrderCap, score));
   }
-  const clamped = Math.min(1, Math.max(0, mag));
-  const score = dirNum * clamped;
-  const normalized = score === 0 ? 0 : score; // нормализация -0 → 0
-  return { score: normalized, strength: Math.round(Math.abs(normalized) * 100) };
+  const s = score === 0 ? 0 : score; // нормализация -0 → 0
+  return { score: s, strength: Math.round(Math.abs(s) * 100) };
 }
 
-/** Агрегация одной точки каскада. */
-function aggregatePoint(date: string, stages: Record<KsCycleStageKey, KsCycleStageState>, cfg: KsCycleConfig): KsCyclePoint {
+/** Агрегация одной точки каскада (экспорт для живого бара в ks-cycle-align). */
+export function aggregateKsCyclePoint(date: string, stages: StageMap, ksSpreadPp: number | null, cfg: KsCycleConfig): KsCyclePoint {
   const flags = [stageIsAvailable(stages.zcyc), stageIsAvailable(stages.ksExpect), stageIsAvailable(stages.rgbi)];
   const availableStages = flags.filter(Boolean).length;
   const warmupMa200 = flags.some((on, i) => on && stages[KS_CYCLE_STAGE_SPECS[i]!.key].ma200 === null);
-  if (availableStages < 2) return insufficientPoint(date, stages, availableStages, warmupMa200);
-  const { phase, dirNum, inOrder } = classify(stages.zcyc.vote, stages.ksExpect.vote, stages.rgbi.vote, flags[0]!, flags[1]!, stages.zcyc.confirmedDir);
-  const confirmCount = dirNum === 0 ? 0 : ([stages.zcyc.vote, stages.ksExpect.vote, stages.rgbi.vote].filter((v) => v === dirNum).length as 0 | 1 | 2 | 3);
-  const direction = dirNum === 1 ? "easing" : dirNum === -1 ? "tightening" : "neutral";
-  const divergences = dirNum === 0 ? [] : divergenceCodes(stages, flags, dirNum, confirmCount);
-  const { score, strength } = scoreOf(stages, flags, dirNum, inOrder, confirmCount, cfg);
+  if (availableStages < 2) return insufficientPoint(date, stages, availableStages, warmupMa200, ksSpreadPp);
+  const rawScore = rawScoreOf(stages, flags);
+  let { phase, dirNum, confirm, inOrder, hasConflict } = classifyVotes(
+    stages.zcyc.vote, stages.ksExpect.vote, stages.rgbi.vote, rawScore,
+  );
+  // Гейт экономического якоря уровня (ТЗ §2.3 п.2): направленная фаза запрещена,
+  // пока спред RU01Y − КС противоречит её направлению сильнее ±anchorVetoThresholdPp.
+  let anchorVeto = false;
+  if (ksSpreadPp !== null && phase !== "neutral" && phase !== "divergence") {
+    if ((dirNum === -1 && ksSpreadPp < -cfg.anchorVetoThresholdPp) || (dirNum === 1 && ksSpreadPp > cfg.anchorVetoThresholdPp)) {
+      phase = "divergence";
+      inOrder = false;
+      anchorVeto = true;
+    }
+  }
+  const { score, strength } = scoreOf(rawScore, dirNum, inOrder, confirm, anchorVeto, cfg);
   return {
-    date, phase, direction, score, strength, confirmCount,
-    availableStages: availableStages as 2 | 3, inOrder, warmupMa200, isLiveBar: false, stages, divergences,
+    date,
+    phase,
+    direction: dirNum === 1 ? "easing" : dirNum === -1 ? "tightening" : "neutral",
+    score, strength, confirmCount: confirm,
+    availableStages: availableStages as 2 | 3,
+    inOrder, warmupMa200, isLiveBar: false, stages,
+    divergences: divergenceCodes(stages, flags, hasConflict, anchorVeto, dirNum, confirm),
+    ksSpreadPp, anchorVeto,
   };
 }
 
-/** Полный ряд каскада: санитизация → стадии → проекция → агрегация (0 look-ahead, KC6). */
+/** Якорь уровня на одну дату: RU01Y (Стадия 2, доступная) − KEYRATE as-of (лаг ≤ max). */
+function ksSpreadAt(stages: StageMap, date: string, keyRate: readonly KsCycleDailyBar[], cfg: KsCycleConfig): number | null {
+  const s2 = stages.ksExpect;
+  if (s2.obsDate === null || s2.rawValue === null || s2.phase === "stale") return null;
+  const kr = keyRateBarAsOf(keyRate, date, cfg.causalOffsetDays, cfg.maxKeyRateLagDays);
+  return kr === null ? null : s2.rawValue - kr.close;
+}
+
+/** Полный ряд каскада: санитизация → стадии → проекция → якорь → агрегация (0 look-ahead). */
 export function computeKsCycleSeries(inputs: KsCycleInputs, cfg: KsCycleConfig = KS_CYCLE_DEFAULTS): KsCycleSeriesResult {
-  const { bars, missing } = sanitizeInputs(inputs);
+  const { bars, keyRate, missing } = sanitizeInputs(inputs);
   const masterDates = masterAxis(bars);
   if (masterDates.length === 0) return { points: [], latest: null, missingTickers: missing };
   const states = {} as Record<KsCycleStageKey, KsCycleStageState[]>;
@@ -146,151 +181,10 @@ export function computeKsCycleSeries(inputs: KsCycleInputs, cfg: KsCycleConfig =
   }
   const points: KsCyclePoint[] = [];
   for (let i = 0; i < masterDates.length; i += 1) {
-    const stages = {
-      zcyc: states.zcyc[i]!, ksExpect: states.ksExpect[i]!, rgbi: states.rgbi[i]!,
-    } as Record<KsCycleStageKey, KsCycleStageState>;
-    points.push(aggregatePoint(masterDates[i]!, stages, cfg));
+    const stages: StageMap = { zcyc: states.zcyc[i]!, ksExpect: states.ksExpect[i]!, rgbi: states.rgbi[i]! };
+    points.push(aggregateKsCyclePoint(masterDates[i]!, stages, ksSpreadAt(stages, masterDates[i]!, keyRate, cfg), cfg));
   }
   return { points, latest: points.at(-1) ?? null, missingTickers: missing };
-}
-
-/** Каузальный as-of по дневным точкам с проверкой лага. */
-function alignDaily(assetCandles: ReadonlyArray<{ date: string }>, points: readonly KsCyclePoint[], maxLagDays: number): Array<KsCyclePoint | null> {
-  const out: Array<KsCyclePoint | null> = [];
-  let j = -1;
-  for (const candle of assetCandles) {
-    while (j + 1 < points.length && points[j + 1]!.date <= candle.date) j += 1;
-    const src = j >= 0 ? points[j] : undefined;
-    if (!src) { out.push(null); continue; }
-    const lag = (Date.parse(`${candle.date}T00:00:00Z`) - Date.parse(`${src.date}T00:00:00Z`)) / MS_PER_DAY;
-    // Дата бара = дата свечи (дни без публикации КБД подтягиваются as-of, как у «Ожидания КС»).
-    out.push(lag <= maxLagDays ? { ...src, date: candle.date } : null);
-  }
-  return out;
-}
-
-/** Ветка W/M/Y: группировка по bucketKey, в бакете остаётся последний торговый день. */
-function alignBucketed(assetCandles: ReadonlyArray<{ date: string }>, points: readonly KsCyclePoint[], tf: ChartTimeframe): Array<KsCyclePoint | null> {
-  const byBucket = new Map<string, KsCyclePoint>();
-  for (const point of points) {
-    const key = bucketKey(point.date, tf);
-    if (key !== null) byBucket.set(key, point);
-  }
-  return assetCandles.map((candle) => {
-    const src = byBucket.get(bucketKey(candle.date, tf) ?? candle.date);
-    return src ? { ...src, date: candle.date } : null;
-  });
-}
-
-/** Выравнивание 1:1 с барами графика любого тикера/ТФ (null = нет данных/устарело). */
-export function alignKsCycleToCandles(
-  assetCandles: ReadonlyArray<{ date: string }>,
-  cyclePoints: readonly KsCyclePoint[],
-  tf: ChartTimeframe,
-  maxLagDays = KS_CYCLE_DEFAULTS.maxAlignLagDays,
-): Array<KsCyclePoint | null> {
-  if (assetCandles.length === 0) return [];
-  if (cyclePoints.length === 0) return assetCandles.map(() => null);
-  return tf === "D" ? alignDaily(assetCandles, cyclePoints, maxLagDays) : alignBucketed(assetCandles, cyclePoints, tf);
-}
-
-/** Понедельник ISO-недели даты. */
-function mondayOf(date: string): string {
-  const parsed = new Date(`${date}T00:00:00Z`);
-  const offset = (parsed.getUTCDay() + 6) % 7;
-  return new Date(parsed.getTime() - offset * MS_PER_DAY).toISOString().slice(0, 10);
-}
-
-/** Точечный каузальный поиск точки на дату бара (D: лаг ≤ maxLagDays; W: окно Пн±; M/Y: бакет). */
-export function lookupKsCycleAtDate(
-  points: readonly KsCyclePoint[],
-  barDate: string,
-  tf: ChartTimeframe,
-  maxLagDays = KS_CYCLE_DEFAULTS.maxAlignLagDays,
-): KsCyclePoint | null {
-  if (tf === "D") {
-    let found: KsCyclePoint | null = null;
-    for (const point of points) {
-      if (point.date > barDate) break;
-      const lag = (Date.parse(`${barDate}T00:00:00Z`) - Date.parse(`${point.date}T00:00:00Z`)) / MS_PER_DAY;
-      if (lag <= maxLagDays) found = point;
-    }
-    return found;
-  }
-  if (tf === "W") {
-    const monday = mondayOf(barDate);
-    const windowStart = new Date(Date.parse(`${monday}T00:00:00Z`) - 3 * MS_PER_DAY).toISOString().slice(0, 10);
-    const windowEnd = new Date(Date.parse(`${monday}T00:00:00Z`) + 4 * MS_PER_DAY).toISOString().slice(0, 10);
-    let found: KsCyclePoint | null = null;
-    for (const point of points) {
-      if (point.date < windowStart) continue;
-      if (point.date > windowEnd) break;
-      found = point; // последний в окне [Пн−3 .. Пн+4], weekend-бары Пн+5/+6 отсечены
-    }
-    return found;
-  }
-  const key = bucketKey(barDate, tf);
-  let found: KsCyclePoint | null = null;
-  for (const point of points) {
-    if (bucketKey(point.date, tf) === key) found = point;
-  }
-  return found;
-}
-
-/** Пересчёт стадии rgbi без мутации входов (копия ряда с подлитым живым баром). */
-function mergeRgbi(base: readonly KsCycleDailyBar[], live: KsCycleLiveBar): KsCycleDailyBar[] {
-  const merged = [...base];
-  const last = merged.at(-1);
-  if (last && last.date === live.date) merged[merged.length - 1] = { date: live.date, close: live.close };
-  else merged.push({ date: live.date, close: live.close });
-  return merged;
-}
-
-/** stageScore живого бара по замороженным множителям (levelBonus/fadeMult); при confirmedDir === 0 — без изменений. */
-function liveStageScore(frozen: KsCycleStageState, slope20: number | null, thresholdEnter: number | null): number {
-  if (frozen.confirmedDir === 0 || slope20 === null || thresholdEnter === null) return frozen.stageScore;
-  const ratio = Math.min(RAW_MAG_CEIL, Math.max(RAW_MAG_FLOOR, Math.abs(slope20) / (RAW_MAG_NORM * thresholdEnter)));
-  const levelBonus = frozen.phase === "confirmed_trend" ? CONFIRMED_TREND_BONUS : 0;
-  const damped = (ratio + levelBonus) * (frozen.decelerating ? FADING_MULT : 1.0);
-  return frozen.confirmedDir * Math.min(RAW_MAG_CEIL, Math.max(0, damped));
-}
-
-/**
- * Живой бар RGBI (TD-50): не мутирует входы; замораживает весь структурный статус
- * стадии rgbi (confirmedDir, vote, phase, isTurn, isEarlyBeforeMa200, decelerating)
- * на последнем закрытом баре — фаза каскада/vote/confirmCount/inOrder/divergences
- * инвариантны к интрадей-тикам; обновляются только числовые поля и величина
- * stageScore (знак неизменен). Невалидный/старый бар возвращает baseResult.
- */
-export function evaluateKsCycleLiveBar(
-  baseInputs: KsCycleInputs,
-  baseResult: KsCycleSeriesResult,
-  liveRgbiBar: KsCycleLiveBar,
-  cfg: KsCycleConfig = KS_CYCLE_DEFAULTS,
-): KsCycleSeriesResult {
-  if (!Number.isFinite(liveRgbiBar.close) || liveRgbiBar.close <= 0) return baseResult;
-  const lastDate = baseResult.points.at(-1)?.stages.rgbi.obsDate;
-  if (lastDate !== null && lastDate !== undefined && liveRgbiBar.date < lastDate) return baseResult;
-  const baseStage = baseResult.latest?.stages.rgbi;
-  if (!baseStage) return baseResult;
-  const merged = computeKsCycleSeries({ ...baseInputs, rgbi: mergeRgbi(baseInputs.rgbi, liveRgbiBar) }, cfg);
-  const lastPoint = merged.points.at(-1);
-  if (!lastPoint) return merged;
-  const mergedRgbi = lastPoint.stages.rgbi;
-  const frozen: KsCycleStageState = {
-    ...mergedRgbi,
-    confirmedDir: baseStage.confirmedDir, vote: baseStage.vote, phase: baseStage.phase,
-    isTurn: baseStage.isTurn, isEarlyBeforeMa200: baseStage.isEarlyBeforeMa200, decelerating: baseStage.decelerating,
-    stageScore: liveStageScore(baseStage, mergedRgbi.slope20, mergedRgbi.thresholdEnter),
-  };
-  const liveStages = { ...lastPoint.stages, rgbi: frozen };
-  // Агрегат точки каскада пересчитывается от замороженных голосов rgbi: при replace
-  // (live-дата = дата последнего бара RGBI) поля совпадают с базой; при append
-  // (live-дата новее последней даты RGBI) стадии zcyc/ksExpect берутся as-of живой
-  // даты и могут отличаться от базы, если ЦБ опубликовал наблюдение новее мастер-оси
-  // (это не интрадей-мигание: структурный статус rgbi заморожен).
-  const livePoint: KsCyclePoint = { ...aggregatePoint(lastPoint.date, liveStages, cfg), isLiveBar: true };
-  return { ...merged, points: [...merged.points.slice(0, -1), livePoint], latest: livePoint };
 }
 
 /** Тикер стадии по ключу (для загрузчика useChartKsCycle). */

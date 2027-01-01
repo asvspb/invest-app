@@ -5,7 +5,7 @@
  * рекомендаций (regex-замок в тестах).
  */
 
-import { ksCycleDivergenceNote, ksCycleWatchNext, KS_CYCLE_UI_TEXT } from "./ks-cycle-text";
+import { formatKsCycleAnchor, ksCycleDivergenceNote, ksCycleWatchNext, KS_CYCLE_UI_TEXT } from "./ks-cycle-text";
 import { KS_CYCLE_STAGE_SPECS, type KsCyclePoint, type KsCycleStageState } from "./ks-cycle-types";
 
 export interface ValueInterpretation {
@@ -235,10 +235,12 @@ export function interpretKsCycle(point: KsCyclePoint): KsCycleInterpretation {
     const vote = s.vote === 1 ? t.voteMarks.easing : s.vote === -1 ? t.voteMarks.tightening : t.voteMarks.flat;
     return [t.stageShorts[spec.key], vote, mark(s)].filter(Boolean).join(" ");
   }).join(" · ");
+  const divergenceNotes = point.divergences.map(ksCycleDivergenceNote);
+  if (point.anchorVeto === true) divergenceNotes.unshift(`${t.anchorLabel}: ${formatKsCycleAnchor(point.ksSpreadPp ?? null)}`);
   return {
     headline: t.phaseHeadline[point.phase],
     stageSummary: `фаза ${t.phaseShort[point.phase]} · сила ${point.strength}% — ${stageSummary}`,
-    divergenceNotes: point.divergences.map(ksCycleDivergenceNote),
+    divergenceNotes,
     watchNext: ksCycleWatchNext(point.phase),
   };
 }
