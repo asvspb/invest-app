@@ -1,0 +1,5 @@
+# Конфиг pnpm (перенесён из package.json → "pnpm", которое pnpm 12 не читает).
+# Проект однокомандный — секции packages нет.
+# Разрешение на запуск build-скриптов зависимостей (pnpm 10+/12): только esbuild.
+allowBuilds:
+  esbuild: true
