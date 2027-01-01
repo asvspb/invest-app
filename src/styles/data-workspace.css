@@ -258,5 +258,8 @@
 
 /* 390px: шапка с 4+ кнопками не должна раздвигать страницу */
 @media (max-width: 480px) {
-  .data-header .data-actions { flex-shrink: 1; min-width: 0; }
+  .data-header .data-actions,
+  .data-section-head .data-actions { flex-shrink: 1; min-width: 0; max-width: 100%; }
+  /* Светофор секторов и др. секции: кнопки переносятся, не расширяя документ */
+  .data-section-head .data-actions .btn { max-width: 100%; white-space: normal; text-align: center; }
 }
