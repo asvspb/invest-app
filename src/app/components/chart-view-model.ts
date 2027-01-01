@@ -62,12 +62,6 @@ export function buildActiveOverlays(
   }));
 }
 
-/** Точка «Цикла КС» под кроссхейром: O(1) по индексу, fallback — последняя непустая. */
-export function ksCyclePointAt(rows: ReadonlyArray<KsCyclePoint | null> | null, index: number | null): KsCyclePoint | null {
-  if (!rows) return null;
-  return (index !== null ? rows[index] : undefined) ?? rows.filter((p) => p !== null).at(-1) ?? null;
-}
-
 /**
  * Точка легенды «Цикла КС» v2 (P2-B/P2-C, TD-78 #8) через SSOT pickKsCyclePointAt:
  * 0 .filter() на ховер, под insufficient/null-баром — null (точка 2026 г. не
@@ -79,12 +73,6 @@ export function ksCyclePointForLegend(
   livePoint: KsCyclePoint | null,
 ): KsCyclePoint | null {
   return pickKsCyclePointAt(rows, index, latestRenderableKsCyclePoint(rows), livePoint);
-}
-
-/** Legacy (P1-2): live-точка выравнивается на дату последней свечи ТФ. Не трогается: тест 295. */
-export function ksCycleLivePointForBar(live: KsCyclePoint | null, lastBarDate: string): KsCyclePoint | null {
-  if (live === null || lastBarDate === "" || live.date < lastBarDate) return null;
-  return { ...live, date: lastBarDate };
 }
 
 /** Режим OBV-iCalc по-русски — метка в легенде (статус-панель Pine). */

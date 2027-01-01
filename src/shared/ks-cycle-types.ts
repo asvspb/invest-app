@@ -45,9 +45,7 @@ export interface KsCycleInputs {
   /** SYN:ZCYC_10Y2Y (RU10Y − RU02Y), сырой неинвертированный ряд. */
   zcyc: readonly KsCycleDailyBar[];
   /** RU01Y — доходность ОФЗ 1Y, чистый ряд Стадии 2 (без −KEYRATE). */
-  ru01y?: readonly KsCycleDailyBar[];
-  /** @deprecated алиас v1 (Стадия 2 = ru01y ?? ksExpect ?? []); удаляется в Коммите B. */
-  ksExpect?: readonly KsCycleDailyBar[];
+  ru01y: readonly KsCycleDailyBar[];
   /** RGBI (ценовой индекс ОФЗ-ПД). */
   rgbi: readonly KsCycleDailyBar[];
   /** KEYRATE — ключевая ставка ЦБ (якорь ksSpreadPp); пусто/нет = якорь выключен. */

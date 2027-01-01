@@ -1,6 +1,6 @@
 # ТЗ: Комплексный опережающий индикатор цикла КС (1→2→3) v2
 
-- **Статус:** Готово к реализации (2 поимённых коммита: A + B)
+- **Статус:** Готово к реализации (2 поимённых коммита: A + B); **РЕД. 2 — финализация закрытия ревью** (02.01.2027, коммит `fix(chart): close KS cycle v2 review…`): P1-1 (алиас `ksExpect?` удалён, `ru01y` обязателен), P1-2 (KC9 усилен полями стадий), legacy-экспорты view-модели удалены, тексты `*_working`/`watchNext.working`/`−0.00` исправлены, tie-break #18/#19 зафиксирован тестом, бюджеты §1.2 актуализированы
 - **Дата:** 2027-01-01
 - **Роль-автор:** Architect & TechLead (`docs/ai/architect.md`, `AGENTS.md`)
 - **База (`origin/master`):** `4b7a628` (поверх v1 `e4b6933..f563c00`, ТЗ v1 `docs/ai/spec-chart-ks-cycle-indicator.md` ред. 3, `TD-78` в `docs/tech-debt.md`)
@@ -66,7 +66,7 @@ curl -s "http://localhost:7777/api/chart?ticker=KEYRATE&tf=D" | head -c 300
        - `(d, 0, 0)` → `*_early` (`1/3`, `inOrder = true`).
      - `(0, 0, 0)` → `neutral` (`0/3`, `inOrder = true`).
      - Внепорядковые `v1 = 0` с хотя бы одним ненулевым `v2`/`v3` (6 комбинаций) → `divergence` (`inOrder = false`).
-     - **Теорема знака v2:** для каждой направленной фазы (`easing_*` / `tightening_*`) гарантированно `stage_conflict === false` и `Math.sign(score) === dirSign`.
+     - **Теорема знака v2:** для каждой **направленной** фазы (`easing_*` / `tightening_*`) гарантированно `stage_conflict === false` и `Math.sign(score) === dirSign`. В `divergence` `direction` (по доминирующему голосу) и `sign(rawScore)` могут расходиться при янтарной окраске фазы (например, tie-break `wSum = 0` даёт `direction` по `sign(rawScore)`, а при `anchorVeto` знак score ограничен капом) — это допустимо по правилу и не нарушение теоремы.
    - *(Оговорка честности: рост hit-rate `76.0 % → 93.4 %` получен in-sample на 5 годах РФ 2021–2026; окна и пороги не подгонялись — устранены структурные артефакты формулы.)*
 
 ### 1.2. Карта изменений, разгрузка watch-list и бюджеты строк (`< 300` / `< 80`)
@@ -105,6 +105,31 @@ curl -s "http://localhost:7777/api/chart?ticker=KEYRATE&tf=D" | head -c 300
 | `src/app/__tests__/chart-ks-cycle-vm.test.ts` | **новый `≤ 135`** | Тесты view-model: пропуск `insufficient_data` в барах и флаге открытия панели (`P2-A`), отсутствие подстановки 2026 на баре 2001 г. (`P2-B`), проброс `livePoint` (`P2-C`). **`chart-view-model.test.ts` (`295`) НЕ трогать!** |
 | `docs/tech-debt.md` | изм. | Отметить закрытые пункты и закрыть `TD-78` (если что-то сознательно оставлено, оставить только остаток с явным обоснованием) |
 | `AGENTS.md`, `README.md`, `docs/project-state.md` | авто | `pnpm docs:sync` + `pnpm docs:check` |
+
+#### Актуализация Ред. 2 (финализация ревью, 02.01.2027) — фактические строки и принятые решения
+
+**Фактические строки после коммита закрытия ревью (жёсткий `< 300` соблюдён везде; мягкие бюджеты Ред. 1 заменены фактом):**
+
+| Файл | Было (после A+B) → Факт Ред. 2 | Примечание |
+|---|---:|---|
+| `src/shared/ks-cycle-types.ts` | `203 → 203` | `ksExpect?` удалён, `ru01y` обязателен (P1-1) |
+| `src/shared/ks-cycle-indicator.ts` | `193 → 134` | агрегатор вынесен, `evaluateKsCycleLiveBar` принят из align |
+| `src/shared/ks-cycle-align.ts` | `244 → 179` | живой бар переведён в indicator, цикл импорта разомкнут |
+| `src/shared/ks-cycle-aggregate.ts` | новый `134` | `aggregateKsCyclePoint` + классификация/скор/расхождения |
+| `src/shared/ks-cycle-text.ts` | `149 → 154` | тексты `*_working`/`watchNext.working`, анти-«−0.00» |
+| `src/app/components/chart-view-model.ts` | `285 → 273` | legacy `ksCyclePointAt`/`ksCycleLivePointForBar` удалены (бюджет ≤ 265 Ред. 1 не достигнут — принят как мягкий) |
+| `src/app/__tests__/chart-view-model.test.ts` | `295 → 250` | legacy-блок удалён (разрешение владельца на файл) |
+| `src/shared/__tests__/ks-cycle-indicator.test.ts` | `281 → 299` | KC9 усилен полями стадий, KC2a `every(score === 0)` |
+| `src/shared/__tests__/ks-cycle-v2.test.ts` | `282 → 285` | V2-5 `inOrder` для направленных фаз |
+| `src/shared/__tests__/ks-cycle-live-bar.test.ts` | `144 → 152` | перенесённые кейсы resolveKsCycleLiveBarTime D/W/M/Y + отброс |
+| `src/shared/__tests__/ks-cycle-tiebreak.test.ts` | новый `65` | tie-break #18/#19 через `aggregateKsCyclePoint` |
+| `src/app/__tests__/chart-ks-cycle-vm.test.ts` | `52 → 52` | без изменений (pickKsCyclePointAt уже покрыт) |
+| `ChartView.vue` / `useChartRender.ts` | `289` / `294` | watch-list не тронут |
+
+**Принято ревью (зафиксировано как контракт):**
+- `ksSpreadPp` / `anchorVeto` в `KsCyclePoint` — **опциональные** поля (`ksSpreadPp?: number | null`, `anchorVeto?: boolean`): продовые точки заполняет агрегатор, самодельные тестовые точки валидны без них;
+- `toKsCycleHistBars(rows, palette)` — **без** параметра `candles` (§2.4 п.2 Ред. 1 с сигнатурой `(candles, alignedPoints, palette)` не реализовывался);
+- `ChartFloatingLegend.vue` — **без правок**: точка цикла КС идёт прямым пропом (§1.2 Коммита B, строка бюджета `≤ 290` — неактуальна).
 
 ### 1.3. Anti-Scope (НЕ ТРОГАТЬ, `+0` строк)
 - `server/*`, схема SQLite, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`.
@@ -212,6 +237,9 @@ hasConflict = ([v1, v2, v3].includes(+1) && [v1, v2, v3].includes(-1))
        score = rawScore * config.outOfOrderPenalty
        если anchorVeto:                 score = clamp(score, -config.anchorVetoScoreCap, +config.anchorVetoScoreCap)
        иначе если confirm <= 1:         score = clamp(score, -0.35, +0.35)
+       // Примечание Ред. 2: кап 0.35 при confirm ≤ 1 вне порядка при текущих весах
+       // (0.30/0.40/0.30, penalty 0.55, вклад стадии ≤ 1.0) недостижим — максимум
+       // ≈ 0.21; кап оставлен как защитный на случай пересмотра весов.
    - иначе:
        score = rawScore
    - strength = Math.round(Math.abs(score) * 100)
@@ -285,7 +313,7 @@ hasConflict = ([v1, v2, v3].includes(+1) && [v1, v2, v3].includes(-1))
 ## 3. Проверочные golden-кейсы
 
 ### 3.1. `src/shared/__tests__/ks-cycle-v2.test.ts` (`V2-1..V2-9`)
-1. **V2-1 (Иммунитет к ступеньке снижения КС):** 260 баров цикла снижения (`ZCYC` вверх, `RU01Y` плавно вниз `16 → 13.5 %`, `RGBI` вверх); `KEYRATE` ступенькой падает `18 → 17 → 16 %` (как 17.09.2025 и 22.12.2025). Ожидание: `s2.slope20 > 0`, `s2.vote === +1`, **0** ложных `tightening_*` после заседаний ЦБ!
+1. **V2-1 (Иммунитет к ступеньке снижения КС):** ~300 баров цикла снижения (`ZCYC` вверх, `RU01Y` плавно вниз с наклоном `≈ −0.021 п.п./бар`, т.е. `slope20 ≈ −0.42 п.п.` по модулю — выше `slopeEnterFloor 0.25`; **не** буквальные `16 → 13.5` за 260 баров: такой наклон `≈ 0.183 п.п./20д` ниже пола входа и не даёт голоса Стадии 2); `RGBI` вверх; `KEYRATE` ступенькой падает `18 → 17 → 16 %` (как 17.09.2025 и 22.12.2025). Ожидание: `s2.slope20 > 0`, `s2.vote === +1`, **0** ложных `tightening_*` после заседаний ЦБ!
 2. **V2-2 (Экономический якорь `anchor_veto` — обе стороны + граница `±1.0`):**
    - **2a (сценарий 28.01.2026):** `ZCYC` вниз, `RU01Y` откатил `13.07 → 14.53 %` при `KEYRATE = 16.0 %` (`ksSpreadPp = −1.47 < −1.0`), `RGBI` вниз → все 3 стадии голосуют `−1`, **НО** `anchorVeto === true`, `phase === "divergence"`, `inOrder === false`, `strength <= 45`, `divergences` содержит `"anchor_veto"`.
    - **2b (симметрия вверх):** все 3 стадии голосуют `+1`, но `RU01Y = 17.40 %`, `KEYRATE = 16.0 %` (`ksSpreadPp = +1.40 > +1.0`) → `anchorVeto === true`, `phase === "divergence"`, `"anchor_veto"` в `divergences`.

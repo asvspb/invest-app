@@ -136,6 +136,14 @@ describe("ks-cycle-live-bar: заморозка стадии rgbi на живо�
     expect(resolveKsCycleLiveBarTime([{ date: "2026-12-30" }], "W", "2027-01-04")).toBe("2027-01-04");
     // M: первый тик нового месяца → 1-е число нового месяца.
     expect(resolveKsCycleLiveBarTime([{ date: "2026-12-30" }], "M", "2027-01-02")).toBe("2027-01-01");
+    // M: тик внутри текущего месяца при последней свече 1-го числа → замена текущего бара
+    // (перенесено из удалённого legacy-кейса ksCycleLivePointForBar, D/W/M/Y: time живого
+    // бара = дата последней свечи ТФ).
+    expect(resolveKsCycleLiveBarTime([{ date: "2026-12-01" }], "M", "2026-12-31")).toBe("2026-12-01");
+    // Y: тик внутри текущего года → 1 января (замена года-бара).
+    expect(resolveKsCycleLiveBarTime([{ date: "2026-01-01" }], "Y", "2026-12-31")).toBe("2026-01-01");
+    // W: live-тик предыдущей недели (старый бакет) → null (отброс, вставки в прошлое нет).
+    expect(resolveKsCycleLiveBarTime([{ date: "2026-12-28" }], "W", "2026-12-24")).toBeNull();
     // D: тик того же дня → та же дата; тик дня старше последней свечи → null (LWC v5 guard).
     expect(resolveKsCycleLiveBarTime([{ date: "2026-12-30" }], "D", "2026-12-30")).toBe("2026-12-30");
     expect(resolveKsCycleLiveBarTime([{ date: "2026-12-30" }], "D", "2026-12-24")).toBeNull();

@@ -197,7 +197,10 @@ describe("ks-cycle v2: golden-кейсы V2-1..V2-9", () => {
         expect(p.score, label).toBeLessThan(0);
         expect(p.divergences, label).not.toContain("stage_conflict");
       }
-      if (phase === D) expect(p.inOrder, label).toBe(false);
+      // Направленные фазы соблюдают порядок каскада (inOrder), divergence — нет.
+      expect(p.inOrder, label).toBe(phase !== D);
+      // Tie-break строк #18/#19 при wSum = 0 проверен в ks-cycle-tiebreak.test.ts
+      // (детерминированные стадии через aggregateKsCyclePoint).
     }
   });
 

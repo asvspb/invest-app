@@ -31,6 +31,20 @@ function findIdx(points: readonly KsCyclePoint[], from: number, pred: (p: KsCycl
   return idx;
 }
 
+/** KC9 (TD-78 #9): выровненная точка тождественна исходной по фазе, каскаду и полям стадий. */
+function expectStageFields(a: KsCyclePoint, s: KsCyclePoint, label: string): void {
+  expect(a.phase, label).toBe(s.phase);
+  expect(a.direction, label).toBe(s.direction);
+  expect(a.confirmCount, label).toBe(s.confirmCount);
+  expect(a.inOrder, label).toBe(s.inOrder);
+  for (const key of ["zcyc", "ksExpect", "rgbi"] as const) {
+    expect(a.stages[key], `${label}:${key}`).toMatchObject({
+      vote: s.stages[key].vote, confirmedDir: s.stages[key].confirmedDir,
+      phase: s.stages[key].phase, stageScore: s.stages[key].stageScore,
+    });
+  }
+}
+
 describe("ks-cycle-indicator: каскад 1→2→3 v2 (KC1–KC11)", () => {
   it("KC1 v2 каскад к снижению КС: divergence на переломах 1 и 2 → easing_confirmed 3/3", () => {
     const { points } = computeKsCycleSeries(kc1Inputs());
@@ -63,11 +77,13 @@ describe("ks-cycle-indicator: каскад 1→2→3 v2 (KC1–KC11)", () => {
   it("KC2a резкий 2-барный всплеск RU01Y не подтверждается: neutral, score 0", () => {
     const dates = isoDates("2024-01-01", 300);
     const y = (i: number): number => (i === 150 || i === 151 ? 15.5 : 16.0);
-    const { latest } = computeKsCycleSeries(buildInputs(dates, () => 1.0, y, () => 100));
+    const { points, latest } = computeKsCycleSeries(buildInputs(dates, () => 1.0, y, () => 100));
     expect(latest!.stages.ksExpect.confirmedDir).toBe(0);
     expect(latest!.phase).toBe("neutral");
     expect(latest!.confirmCount).toBe(0);
     expect(latest!.score).toBe(0);
+    // Весь ряд нейтрален: всплеск не порождает ни одной фазы (проверка возвращена по ревью).
+    expect(points.every((p) => p.score === 0)).toBe(true);
     expect(latest!.divergences).toEqual([]);
   });
 
@@ -215,9 +231,10 @@ describe("ks-cycle-indicator: каскад 1→2→3 v2 (KC1–KC11)", () => {
     const aligned = alignKsCycleToCandles(assetCandles, points, "W");
     expect(aligned).toHaveLength(assetCandles.length);
     const firstWeek = points.filter((p) => p.date >= mondays[0]! && p.date < mondays[1]!);
-    // W-бар берёт последний торговый день недели (пятницу); дата бара = дата свечи
+    // W-бар = пятница недели; дата бара = дата свечи. Поля сверяются с исходной точкой (TD-78 #9).
     expect(aligned[0]!.score).toBe(firstWeek.at(-1)!.score);
     expect(aligned[0]!.date).toBe(mondays[0]!);
+    expectStageFields(aligned[0]!, firstWeek.at(-1)!, "W");
     // lookup W с субботним баром: не захватывает выходной, берёт Monday+4 (пятницу)
     const tpl = points[100]!;
     const stub = (date: string): KsCyclePoint => ({ ...tpl, date });
@@ -229,6 +246,7 @@ describe("ks-cycle-indicator: каскад 1→2→3 v2 (KC1–KC11)", () => {
     expect(daily).toHaveLength(points.length);
     expect(daily.at(-1)!.score).toBe(points.at(-1)!.score);
     expect(daily.at(-1)!.date).toBe(points.at(-1)!.date);
+    expectStageFields(daily.at(-1)!, points.at(-1)!, "D");
     const histDates = daily.filter((p) => p !== null).map((p) => p.date);
     expect(histDates.every((d, i) => i === 0 || d > histDates[i - 1]!)).toBe(true);
   });
