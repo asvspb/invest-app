@@ -5,6 +5,9 @@
  * рекомендаций (regex-замок в тестах).
  */
 
+import { ksCycleDivergenceNote, ksCycleWatchNext, KS_CYCLE_UI_TEXT } from "./ks-cycle-text";
+import { KS_CYCLE_STAGE_SPECS, type KsCyclePoint, type KsCycleStageState } from "./ks-cycle-types";
+
 export interface ValueInterpretation {
   /** Границы диапазона: min включительно, max исключительно. */
   min: number;
@@ -193,8 +196,51 @@ export function keyRateInterpretation(value: number): ValueInterpretation | null
   return pick(KEY_RATE_INTERPRETATION, value);
 }
 
+/** Строка таблицы «Цикл КС»: обе колонки совпадают — индикатор режим-независим. */
+const ksCycleRow = (min: number, max: number, rangeLabel: string, text: string): ValueInterpretation =>
+  ({ min, max, rangeLabel, readingUptrend: text, readingDowntrend: text });
+
+/**
+ * Таблица «Цикл КС (1→2→3)»: композитный скор −100..+100 (знак = направление цикла ДКП,
+ * модуль = зрелость каскада 1/3 → 2/3 → 3/3).
+ */
+export const KS_CYCLE_INTERPRETATION: ValueInterpretation[] = [
+  ksCycleRow(60, 101, "+60…+100", "каскад 3/3 согласован к снижению ключевой ставки — зрелая фаза цикла смягчения"),
+  ksCycleRow(20, 60, "+20…+60", "частичный каскад к снижению ставки: зрелость 1–2 ступени; подтверждением служит переход RGBI"),
+  ksCycleRow(-20, 20, "−20…+20", "нейтральная полоса: направленного сдвига цикла ДКП не наблюдается"),
+  ksCycleRow(-60, -20, "−60…−20", "частичный каскад к повышению ставки: зрелость 1–2 ступени; подтверждением служит переход RGBI"),
+  ksCycleRow(-101, -60, "−100…−60", "каскад 3/3 согласован к повышению ключевой ставки — зрелая фаза цикла ужесточения"),
+];
+
 export function zcycSlopeInterpretation(value: number): ValueInterpretation | null {
   return pick(ZCYC_SLOPE_INTERPRETATION, value);
+}
+
+/** Интерпретация точки «Цикла КС»: заголовок, сводка стадий, расхождения, «что смотреть дальше». */
+export interface KsCycleInterpretation {
+  headline: string;
+  stageSummary: string;
+  divergenceNotes: string[];
+  watchNext: string;
+}
+
+/** Сводка по трём стадиям: короткое имя + знак голоса + маркер состояния. */
+export function interpretKsCycle(point: KsCyclePoint): KsCycleInterpretation {
+  const t = KS_CYCLE_UI_TEXT;
+  const mark = (s: KsCycleStageState): string =>
+    s.isEarlyBeforeMa200 ? t.stateMarks.earlyBeforeMa200 : s.isTurn ? t.stateMarks.turn
+      : s.phase === "holding" ? t.stateMarks.holding : s.decelerating ? t.stateMarks.decelerating : "";
+  const stageSummary = KS_CYCLE_STAGE_SPECS.map((spec) => {
+    const s = point.stages[spec.key];
+    const vote = s.vote === 1 ? t.voteMarks.easing : s.vote === -1 ? t.voteMarks.tightening : t.voteMarks.flat;
+    return [t.stageShorts[spec.key], vote, mark(s)].filter(Boolean).join(" ");
+  }).join(" · ");
+  return {
+    headline: t.phaseHeadline[point.phase],
+    stageSummary: `фаза ${t.phaseShort[point.phase]} · сила ${point.strength}% — ${stageSummary}`,
+    divergenceNotes: point.divergences.map(ksCycleDivergenceNote),
+    watchNext: ksCycleWatchNext(point.phase),
+  };
 }
 
 /** Значение → строка таблицы (min включительно, max исключительно). */

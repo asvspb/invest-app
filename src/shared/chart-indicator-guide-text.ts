@@ -3,6 +3,8 @@
  * Константы без логики — чтобы chart-signal-guide.ts остался в бюджете строк.
  */
 
+import { KS_CYCLE_UI_TEXT } from "./ks-cycle-text";
+
 export type AxisId = "trend" | "volatility" | "momentum" | "volume" | "rs" | "macro";
 
 export const AXIS_LABELS: Record<AxisId, string> = {
@@ -98,6 +100,12 @@ export const INDICATOR_GUIDE: IndicatorGuideCard[] = [
     summary: "Спред RU10Y − RU02Y минус его 200-дневная средняя (в п.п.) — гистограмма показывает фазу кривой ОФЗ относительно собственного тренда.",
     howToRead: "Столбец выше 0 — кривая укручается к своему тренду (steepening); ниже 0 — уплощается или углубляется в инверсии (flattening); около 0 — устойчивый наклон без сдвига.",
     pairsWith: "RU02Y и RU10Y (сырой спред), IMOEX (длинная ДКП против акций), карточка «Макро-рацио» на «Рынке».",
+  },
+  {
+    id: "ksCycle", axis: "macro", label: KS_CYCLE_UI_TEXT.guide.label,
+    summary: KS_CYCLE_UI_TEXT.guide.summary,
+    howToRead: KS_CYCLE_UI_TEXT.guide.howToRead,
+    pairsWith: KS_CYCLE_UI_TEXT.guide.pairsWith,
   },
   {
     id: "supertrend", axis: "trend", label: "Pro Supertrend",
