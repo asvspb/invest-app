@@ -100,11 +100,16 @@ function handleRubBridge(db: Database.Database, req: Request, res: Response): vo
   }
 }
 
-function handleResolveEvents(db: Database.Database, req: Request, res: Response): void {
+function handleResolveEvents(
+  db: Database.Database,
+  syncOptions: GliSyncOptions | undefined,
+  req: Request,
+  res: Response,
+): void {
   res.setHeader("Cache-Control", "no-store");
   const body = req.body as ResolveEventsRequestBody;
   if (body?.sync === true) {
-    resolveClosedPolymarketEvents(db)
+    resolveClosedPolymarketEvents(db, syncOptions?.fetcher)
       .then((summary) => res.status(200).json({ mode: "sync", ...summary }))
       .catch((err: unknown) => fail500(res, err, "resolve-events sync", "gli_resolve_events_error"));
     return;
@@ -153,6 +158,6 @@ export function registerGliRoutes(app: Express, db?: Database.Database, syncOpti
   app.post("/api/gli/snapshot", requireWriteAccess, (req, res) => handleSnapshot(database, req, res));
   app.get("/api/gli/book-audit", (req, res) => handleBookAudit(database, req, res));
   app.get("/api/gli/rub-bridge", (req, res) => handleRubBridge(database, req, res));
-  app.post("/api/gli/resolve-events", requireWriteAccess, (req, res) => handleResolveEvents(database, req, res));
+  app.post("/api/gli/resolve-events", requireWriteAccess, (req, res) => handleResolveEvents(database, syncOptions, req, res));
   app.post("/api/gli/sync-vintages", requireWriteAccess, (req, res) => handleSyncVintages(database, syncOptions, req, res));
 }

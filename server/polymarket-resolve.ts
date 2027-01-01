@@ -94,16 +94,25 @@ const NOTES_SLUG_PATTERNS: readonly RegExp[] = [
   /\/markets?\/([a-z0-9][a-z0-9-]*)/i,
 ];
 
-/** Слаг контракта: author после префикса polymarket:, иначе slug из notes. */
-function slugOf(row: PendingEventRow): string | null {
-  if (row.author !== null && row.author.toLowerCase().startsWith("polymarket")) {
-    const fromAuthor = row.author.slice("polymarket".length).replace(/^[:\s]+/, "").trim();
-    if (fromAuthor !== "") return fromAuthor;
-  }
+/** Валидный слаг Gamma API: строчные буквы/цифры/дефисы, не начинается с дефиса. */
+const SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
+
+/** Слаг контракта (G4 P2 polish): ПРИОРИТЕТ notes (валидация SLUG_RE), потом
+ *  author после префикса polymarket (trim + валидация SLUG_RE). Человекочитаемый
+ *  author без валидного слага → null (skipped), а не мусорный HTTP-запрос к Gamma. */
+export function slugOf(row: PendingEventRow): string | null {
   const notes = row.notes ?? "";
   for (const re of NOTES_SLUG_PATTERNS) {
     const m = re.exec(notes);
-    if (m?.[1]) return m[1];
+    const candidate = m?.[1]?.toLowerCase();
+    if (candidate !== undefined && candidate !== "" && SLUG_RE.test(candidate)) return candidate;
+  }
+  if (row.author !== null) {
+    const trimmed = row.author.trim();
+    if (trimmed.toLowerCase().startsWith("polymarket")) {
+      const fromAuthor = trimmed.slice("polymarket".length).replace(/^[:\s]+/, "").trim();
+      if (fromAuthor !== "" && SLUG_RE.test(fromAuthor)) return fromAuthor;
+    }
   }
   return null;
 }
@@ -117,12 +126,12 @@ export async function resolveClosedPolymarketEvents(
   const rows = db.prepare(
     `SELECT f.author, f.target_date, f.notes FROM forecasts f
      WHERE f.metric = 'event' AND f.source = 'polymarket'
-       AND LOWER(f.author) LIKE 'polymarket%'
+       AND LOWER(TRIM(f.author)) LIKE 'polymarket%'
        AND f.target_date <= date('now', '+1 day')
        AND NOT EXISTS (
          SELECT 1 FROM observations o
          WHERE o.metric = 'event' AND o.as_of_date = f.target_date
-           AND o.source = 'event_res:' || f.author
+           AND o.source = 'event_res:' || TRIM(f.author)
        )
      ORDER BY f.target_date ASC, f.author ASC
      LIMIT ?`,
