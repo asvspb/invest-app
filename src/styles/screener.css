@@ -295,3 +295,7 @@
 .credit-stress-flag-high { color: var(--color-danger); background: var(--color-danger-light); border-color: var(--color-danger-border); }
 .credit-stress-disclaimer { margin: 0; font-size: 0.7rem; color: var(--color-text-muted); }
 .credit-stress-card { padding: 0.75rem 1rem; margin-bottom: 0.75rem; }
+
+/* 390px: пресеты классов/режимов скринера переносятся по строкам, не раздвигая страницу (P2 390px). */
+.scr-controls .adv-presets { flex-wrap: wrap; max-width: 100%; min-width: 0; }
+.scr-controls .adv-preset { max-width: 100%; white-space: normal; }
