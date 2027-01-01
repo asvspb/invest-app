@@ -7,6 +7,7 @@ import {
 } from "../../shared/rmli-view-model";
 import { useRmliPanel } from "./useRmliPanel";
 import RmliMarketCard from "./RmliMarketCard.vue";
+import RmliKsExpectCard from "./RmliKsExpectCard.vue";
 
 const DIAGNOSTIC_MARKET: RmliTxMarketId = "export_vs_domestic";
 
@@ -84,6 +85,8 @@ function setHorizon(h: RmliHorizonDays): void { panel.horizon.value = h; }
           </div>
         </div>
       </div>
+
+      <RmliKsExpectCard :tiles="tiles" />
 
       <div class="rmli-level2">
         <h3 class="rmli-title">{{ RMLI_UI_TEXT.level2Title }}</h3>
