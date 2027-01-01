@@ -13,7 +13,7 @@ export interface TabTarget {
 const TAB_ALIASES: Readonly<Record<string, { tab: string; subtab: string }>> = {
   ladder: { tab: "bonds", subtab: "ladder" },
   rmli: { tab: "market", subtab: "rmli" },
-  gli: { tab: "metals", subtab: "gli" },
+  gli: { tab: "market", subtab: "gli" },
 };
 
 export function resolveHashTarget(rawHash: string, validTabs: ReadonlySet<string>): TabTarget | null {
