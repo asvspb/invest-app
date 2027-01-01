@@ -157,7 +157,8 @@ function alignDaily(assetCandles: ReadonlyArray<{ date: string }>, points: reado
     const src = j >= 0 ? points[j] : undefined;
     if (!src) { out.push(null); continue; }
     const lag = (Date.parse(`${candle.date}T00:00:00Z`) - Date.parse(`${src.date}T00:00:00Z`)) / MS_PER_DAY;
-    out.push(lag <= maxLagDays ? src : null);
+    // Дата бара = дата свечи (дни без публикации КБД подтягиваются as-of, как у «Ожидания КС»).
+    out.push(lag <= maxLagDays ? { ...src, date: candle.date } : null);
   }
   return out;
 }
@@ -169,7 +170,10 @@ function alignBucketed(assetCandles: ReadonlyArray<{ date: string }>, points: re
     const key = bucketKey(point.date, tf);
     if (key !== null) byBucket.set(key, point);
   }
-  return assetCandles.map((candle) => byBucket.get(bucketKey(candle.date, tf) ?? candle.date) ?? null);
+  return assetCandles.map((candle) => {
+    const src = byBucket.get(bucketKey(candle.date, tf) ?? candle.date);
+    return src ? { ...src, date: candle.date } : null;
+  });
 }
 
 /** Выравнивание 1:1 с барами графика любого тикера/ТФ (null = нет данных/устарело). */

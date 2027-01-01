@@ -13,6 +13,8 @@ import type { MacroHistPoint } from "@shared/ks-expect-indicator";
 import { isMacroPaneKind, type MacroPaneKind } from "@shared/macro-hist-specs";
 import { regimeColor, type LowerPaneKind } from "./chart-theme";
 import { mansfieldBarColors, displayColor, currentDisplay, macroHistBarColor } from "./chart-pane-styles";
+import { toKsCycleHistData } from "./chart-ks-cycle-pane";
+import type { KsCyclePoint } from "@shared/ks-cycle-types";
 
 export interface VisibleRange { from: number; to: number; }
 
@@ -42,6 +44,8 @@ export interface LowerDataInput {
   rsMode: "mansfield" | "classic";
   /** Макро-гистограммы «к MA200» по видам панелей (ключ = MacroPaneKind). */
   macroPanes: Partial<Record<MacroPaneKind, MacroHistPoint[]>>;
+  /** Цикл КС (1→2→3), выровненный на бары тикера; null = выключен/нет данных. */
+  ksCycle: Array<KsCyclePoint | null> | null;
 }
 
 export interface LowerPaneState {
@@ -49,6 +53,8 @@ export interface LowerPaneState {
   lastRsi: RsiProPoint[] | null;
   /** Последние уложенные ряды макро-гистограмм (сравнение по ссылке). */
   lastMacro: Partial<Record<MacroPaneKind, MacroHistPoint[]>>;
+  /** Последний уложенный ряд «Цикла КС» (сравнение по ссылке). */
+  lastKsCycle: Array<KsCyclePoint | null> | null;
 }
 
 /** SMA по числовому ряду (классический RS + SMA 50). */
@@ -111,6 +117,13 @@ export function applyLowerPaneData(
     state.lastMacro[kind] = rows;
     (series[0] as unknown as { setData(data: unknown[]): void }).setData(rows.flatMap((p) =>
       (p.hist === null ? [] : [{ time: p.date as Time, value: p.hist, color: macroHistBarColor(p.hist, p.strengthening) }])));
+    return;
+  }
+  if (kind === "ks-cycle") {
+    const rows = input.ksCycle ?? [];
+    if (state.lastKsCycle === rows && !dataChanged) return;
+    state.lastKsCycle = rows;
+    (series[0] as unknown as { setData(data: unknown[]): void }).setData(toKsCycleHistData(rows));
     return;
   }
   if (kind === "rsi") {

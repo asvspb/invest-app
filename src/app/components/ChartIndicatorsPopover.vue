@@ -2,8 +2,9 @@
 import { computed, ref } from "vue";
 import { INDICATOR_GUIDE, type IndicatorGuideCard } from "@shared/chart-indicator-guide-text";
 import type { ChartIndicatorFlags } from "./useChartIndicators";
-import { MANSFIELD_INTERPRETATION, RSI_INTERPRETATION, VOLUME_INTERPRETATION, type ValueInterpretation } from "@shared/indicator-interpretation";
+import { KS_CYCLE_INTERPRETATION, MANSFIELD_INTERPRETATION, RSI_INTERPRETATION, VOLUME_INTERPRETATION, type ValueInterpretation } from "@shared/indicator-interpretation";
 import { MACRO_PANE_SPECS } from "@shared/macro-hist-specs";
+import { KS_CYCLE_UI_TEXT } from "@shared/ks-cycle-text";
 import type { MaKey, MaStyle } from "./ChartToolbar";
 import { RVWAP_WINDOW_PRESETS, type RvwapWindowPreset } from "@shared/chart-rvwap";
 import { CHART_VP_UI_TEXT, DEFAULT_CHART_VP, type ChartVolumeProfileSettings } from "@shared/chart-settings-vp";
@@ -64,6 +65,7 @@ const ROWS: Row[] = [
   { flag: "bb", label: "Pro BB + Squeeze", color: "--color-primary", axis: "volatility", plain: true, guide: guideById.get("bb") },
   { flag: "autoFib", label: "Фибоначчи", color: "--color-primary", axis: "levels", plain: true, guide: guideById.get("autoFib") },
   ...MACRO_ROWS,
+  { flag: "ksCycle", label: KS_CYCLE_UI_TEXT.popoverLabel, color: "--color-primary", axis: "macro", plain: true, guide: guideById.get("ksCycle") },
 ];
 
 const grouped = computed(() => AXIS_TITLES.map(([axis, label]) => ({ axis, label, rows: ROWS.filter((row) => row.axis === axis) })));
@@ -94,11 +96,12 @@ const INTERPRETATION_BY_FLAG: Record<string, ValueInterpretation[]> = {
   rsi: RSI_INTERPRETATION,
   rs: MANSFIELD_INTERPRETATION,
   volume: VOLUME_INTERPRETATION,
+  ksCycle: KS_CYCLE_INTERPRETATION,
   ...Object.fromEntries(MACRO_PANE_SPECS.map((spec) => [spec.flag, spec.interpretation])),
 };
 
 const lowerPanes = computed(() => (props.flags.obv ? 1 : 0) + (props.flags.rsi ? 1 : 0) + (props.flags.rs ? 1 : 0)
-  + MACRO_PANE_SPECS.filter((spec) => props.flags[spec.flag]).length);
+  + (props.flags.ksCycle ? 1 : 0) + MACRO_PANE_SPECS.filter((spec) => props.flags[spec.flag]).length);
 const tooManyPanes = computed(() => lowerPanes.value >= 3);
 const RVWAP_WINDOWS = RVWAP_WINDOW_PRESETS;
 const overlayLoad = computed(() => (props.flags.bb ? 1 : 0) + (props.flags.donchian ? 1 : 0) + (props.flags.rvwap ? 1 : 0));

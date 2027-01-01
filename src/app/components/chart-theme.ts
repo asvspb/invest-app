@@ -23,13 +23,13 @@ interface ChartTheme {
   surfaceSubtle: string;
 }
 
-export type LowerPaneKind = "obv-icalc" | "rsi" | "rs" | MacroPaneKind;
+export type LowerPaneKind = "obv-icalc" | "rsi" | "rs" | "ks-cycle" | MacroPaneKind;
 
 /** Токен цвета нижней панели (для точки легенды). */
 export function lowerColor(kind: LowerPaneKind | "obv"): string {
   const macroToken = isMacroPaneKind(kind) ? MACRO_PANE_BY_KIND.get(kind)?.dotColorToken : undefined;
   const token = macroToken
-    ?? (kind === "rsi" ? "--color-primary" : kind === "rs" ? "--color-fetch" : kind === "ks-expect" ? "--color-warning" : "--color-secondary");
+    ?? (kind === "rsi" || kind === "ks-cycle" ? "--color-primary" : kind === "rs" ? "--color-fetch" : kind === "ks-expect" ? "--color-warning" : "--color-secondary");
   return readToken(token);
 }
 

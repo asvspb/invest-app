@@ -15,17 +15,19 @@ import type { RsiProPoint, VolumeProPoint } from "@shared/indicators-pro";
 import type { BollingerPoint, DonchianPoint, SupertrendPoint } from "@shared/chart-trend-indicators";
 import type { RvwapPoint } from "@shared/chart-rvwap";
 import type { AutoFibResult } from "@shared/chart-auto-fib";
+import type { KsCyclePoint } from "@shared/ks-cycle-types";
 import { createStage2Overlays, type Stage2Handle } from "./chart-render-overlays";
 import type { ObvICalcResult } from "@shared/obv-icalc";
 import type { ChartSeriesKind, ChartUnit } from "@shared/candles-aggregate";
 import type { MacroHistPoint } from "@shared/ks-expect-indicator";
-import { isMacroPaneKind, MACRO_PANE_SPECS, type MacroPaneKind } from "@shared/macro-hist-specs";
+import { MACRO_PANE_SPECS, type MacroPaneKind } from "@shared/macro-hist-specs";
 import type { LiveQuote } from "@shared/quote-merge";
-import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, readToken, type CandleStyle, type ChartSeries, type LowerPaneKind, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
+import { applyChartTheme, INITIAL_CHART_OPTIONS, mainPriceFormat, type CandleStyle, type ChartSeries, type LowerPaneKind, type OverlayKey, type OverlaySlot, type OverlayThemeStyle } from "./chart-theme";
 import type { ChartTimeframe } from "@shared/candles-aggregate";
 import { applyLowerPaneData, restoreVisibleRange, seriesSignatureChanged, syncOverlays, type LowerPaneState } from "./chart-render-panes";
 import { syncPaneLabels } from "./chart-pane-labels";
-import { createLowerSeries, currentDisplay, dashToLwcStyle, displayColor, isHistogramSlot, lowerPaneLevels, lowerPaneStyle, LOWER_PANE_KINDS, rsPaneLevels, syncPriceLinesStyled, type LowerSlot } from "./chart-pane-styles";
+import { createLowerSeries, isHistogramSlot, lowerPaneStyle, LOWER_PANE_KINDS, syncSlotPriceLines, type LowerSlot } from "./chart-pane-styles";
+import { updateKsCycleLastBar } from "./chart-ks-cycle-pane";
 import { createVolumeHandle, type VolumeHandle } from "./chart-volume-handle";
 import { createFutureAxis, type FutureAxisController } from "./chart-axis-future";
 import { createFitController } from "./chart-render-fit";
@@ -56,6 +58,8 @@ export interface ChartRenderInput {
   rvwap: RvwapPoint[] | null;
   /** Макро-гистограммы «к MA200» по видам панелей (пусто = выключены/нет данных). */
   macroPanes: Partial<Record<MacroPaneKind, MacroHistPoint[]>>;
+  /** Цикл КС (1→2→3), выровненный на бары тикера; null = выключен/нет данных. */
+  ksCycle?: Array<KsCyclePoint | null> | null;
   /** Имя бенчмарка для подписи панели RS (rsPeer от текущего тикера). */
   rsPeerLabel?: string;
   /** Инверсия zcycSlope (2Y−10Y): меняет подпись макро-панели на « (инв.)». */
@@ -83,6 +87,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
   let lastCandleStyle: CandleStyle | undefined, lastCandles: ChartRenderInput["candles"] | null = null;
   let lastICalc: ObvICalcResult | null = null, lastRsi: RsiProPoint[] | null = null;
   let lastMacro: Partial<Record<MacroPaneKind, MacroHistPoint[]>> = {};
+  let lastKsCycle: Array<KsCyclePoint | null> | null = null;
   const overlaySlots = new Map<OverlayKey, OverlaySlot>();
   const lower: LowerSlot[] = [];
   const divMarkers = new Map<LowerPaneKind, ISeriesMarkersPluginApi<Time>>();
@@ -162,6 +167,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
       const rows = input.macroPanes[spec.paneKind];
       if (rows && rows.some((p) => p.hist !== null)) kinds.push(spec.paneKind);
     }
+    if (input.ksCycle?.some((p) => p !== null)) kinds.push("ks-cycle");
     viewSync.runMuted(() => {
       if (dataChanged || kindChanged) {
         if (mainKind === "line") {
@@ -181,31 +187,21 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
       ensureLower(kinds);
       series.applyOptions({ priceFormat: mainPriceFormat(input.unit) });
       syncOverlays(chart!, overlaySlots, input.overlays, dataChanged);
-      const lowerData = { obv: null, obvICalc: input.obvICalc, obvFlowPct: input.obvFlowPct, rsi: input.rsi, rs: input.rs, mansfield: input.mansfield, rsMode: input.rsMode, macroPanes: input.macroPanes };
-      const paneState: LowerPaneState = { lastICalc, lastRsi, lastMacro };
+      const lowerData = { obv: null, obvICalc: input.obvICalc, obvFlowPct: input.obvFlowPct, rsi: input.rsi, rs: input.rs, mansfield: input.mansfield, rsMode: input.rsMode, macroPanes: input.macroPanes, ksCycle: input.ksCycle ?? null };
+      const paneState: LowerPaneState = { lastICalc, lastRsi, lastMacro, lastKsCycle };
       for (const slot of lower) {
         if (!kinds.includes(slot.kind)) continue;
         // obv-icalc/rsi пересчитываются по ссылке результата (флаги меняют объект без смены свечей).
         if (slot.kind === "rs" && slot.loaded && !dataChanged && !displayChanged) continue;
         applyLowerPaneData(slot.kind, slot.series as ISeriesApi<"Line">[], lowerData, dataChanged || displayChanged, paneState, divMarkers.get(slot.kind));
-        const levels = slot.kind === "rs" ? rsPaneLevels(input.rsMode) : lowerPaneLevels(slot.kind, input.obvFlowPct);
-        const lineOwner = (slot.kind === "rs" ? slot.series[1] : slot.series[0]) as ISeriesApi<"Line"> | undefined;
-        if (lineOwner) {
-          const display = currentDisplay();
-          const showZones = slot.kind === "rsi" ? display.rsi.showZones : slot.kind === "obv-icalc" ? display.obv.showZones : slot.kind === "rs" ? display.rs.showZeroLine : true;
-          const zoneColor = slot.kind === "rsi" ? displayColor(display.rsi.lineColor, "--color-text-muted") : isMacroPaneKind(slot.kind) ? readToken("--color-text-muted") : lowerPaneStyle(slot.kind, 2).color;
-          const zoneDash = slot.kind === "rsi" ? dashToLwcStyle(display.rsi.zoneLineStyle) : isMacroPaneKind(slot.kind) ? 2 : undefined;
-          slot.priceLines = syncPriceLinesStyled(lineOwner, slot.priceLines, levels, zoneColor, showZones, zoneDash);
-        }
+        syncSlotPriceLines(slot, slot.kind, input.rsMode, input.obvFlowPct);
         slot.loaded = true;
       }
-      lastICalc = paneState.lastICalc;
-      lastRsi = paneState.lastRsi;
-      lastMacro = paneState.lastMacro;
+      lastICalc = paneState.lastICalc; lastRsi = paneState.lastRsi;
+      lastMacro = paneState.lastMacro; lastKsCycle = paneState.lastKsCycle;
       // Подписи нижних панелей: только включённые kinds, топ по getHeight() панелей.
-      syncPaneLabels(el.value, chart,
-        lower.filter((s) => kinds.includes(s.kind)).map((s) => ({ paneIndex: s.paneIndex, kind: s.kind })),
-        input.rsPeerLabel ?? "", input.zcycSlopeInvert ?? false);
+      const labels = lower.filter((s) => kinds.includes(s.kind)).map((s) => ({ paneIndex: s.paneIndex, kind: s.kind }));
+      syncPaneLabels(el.value, chart, labels, input.rsPeerLabel ?? "", input.zcycSlopeInvert ?? false);
       volume?.apply(input.volume, dataChanged || displayChanged);
       stage2?.apply({ supertrend: input.supertrend, donchian: input.donchian, bb: input.bb, rvwap: input.rvwap, autoFib: input.autoFib ?? null }, dataChanged || displayChanged, series);
       if (input.candles.length > 0 && dataChanged && (!prevRange || seriesChanged)) {
@@ -218,7 +214,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     viewSync.setContext(input.ticker ?? "", input.tf, input.candles);
   }
   /** Точечное обновление последнего бара живой котировкой — без setData и сброса масштаба. */
-  function updateLastBar(bar: LiveQuote, volumePoint?: VolumeProPoint | null): void {
+  function updateLastBar(bar: LiveQuote, volumePoint?: VolumeProPoint | null, ksCycleLast: KsCyclePoint | null = null): void {
     const series = mainSeries();
     if (!series) return;
     viewSync.runMuted(() => {
@@ -231,6 +227,11 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
       else (series as ISeriesApi<"Candlestick">).update(point);
       if (axisGrew && scale && prevRange) restoreVisibleRange(scale, prevRange);
     });
+    // Панель «Цикл КС»: только точечный update последнего бара (TD-50, без setData).
+    if (ksCycleLast) {
+      const ksSlot = lower.find((slot) => slot.kind === "ks-cycle");
+      if (ksSlot) updateKsCycleLastBar(ksSlot.series[0] as ISeriesApi<"Histogram">, ksCycleLast);
+    }
     volume?.updateLast(volumePoint ?? null, lastTf);
   }
   function mount(): void {
@@ -241,8 +242,7 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     tradeMarkers = createSeriesMarkers<Time>(candleSeries, []);
     chart.subscribeCrosshairMove(onCrosshairMove);
     chart.panes()[0]?.setStretchFactor(MAIN_STRETCH);
-    volume = createVolumeHandle(chart);
-    stage2 = createStage2Overlays(chart);
+    volume = createVolumeHandle(chart); stage2 = createStage2Overlays(chart);
     futureAxis = createFutureAxis(chart);
     viewSync.attach(chart, container);
     api.value = { chart, series: candleSeries };
@@ -273,25 +273,15 @@ export function useChartRender(el: Ref<HTMLDivElement | null>) {
     api.value = null;
     viewSync.dispose(chart);
     if (chart) { chart.unsubscribeCrosshairMove(onCrosshairMove); chart.remove(); }
-    chart = null;
-    candleSeries = null;
-    lineSeries = null;
-    futureAxis?.dispose();
-    futureAxis = null;
-    overlaySlots.clear();
-    lower.length = 0;
-    divMarkers.clear();
+    chart = null; candleSeries = null; lineSeries = null;
+    futureAxis?.dispose(); futureAxis = null;
+    overlaySlots.clear(); lower.length = 0; divMarkers.clear();
     syncPaneLabels(el.value, null, [], "", false);
-    volume?.dispose();
-    volume = null;
-    tradeMarkers = null;
-    stage2 = null;
-    attachedVp = null;
+    volume?.dispose(); volume = null;
+    tradeMarkers = null; stage2 = null; attachedVp = null;
     fitter.cancel();
     lastCandles = null;
-    lastICalc = null;
-    lastRsi = null;
-    lastMacro = {};
+    lastICalc = null; lastRsi = null; lastMacro = {}; lastKsCycle = null;
   }
   onUnmounted(dispose);
   return { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar, setTradeMarkers, scrollToDate };

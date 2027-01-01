@@ -7,6 +7,7 @@
 
 import type { IChartApi } from "lightweight-charts";
 import { isMacroPaneKind, MACRO_PANE_BY_KIND, macroPaneLabel } from "@shared/macro-hist-specs";
+import { KS_CYCLE_UI_TEXT } from "@shared/ks-cycle-text";
 import type { LowerPaneKind } from "./chart-theme";
 
 /** Отступ подписи от верха панели, px. */
@@ -26,6 +27,7 @@ export function paneLabelText(kind: LowerPaneKind, rsPeerLabel: string, zcycInve
     const spec = MACRO_PANE_BY_KIND.get(kind)!;
     return macroPaneLabel(spec.popoverLabel, kind === "zcyc-slope" && zcycInvert);
   }
+  if (kind === "ks-cycle") return KS_CYCLE_UI_TEXT.popoverLabel;
   return kind === "rs" ? `RS к ${rsPeerLabel}` : PANE_LABELS[kind]!;
 }
 

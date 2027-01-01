@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { DRAWING_TOOL_POINTS } from "@shared/chart-geometry";
-import type { IndicatorPoint, RsPoint } from "@shared/indicators";
+import type { RsPoint } from "@shared/indicators";
+import type { KsCyclePoint } from "@shared/ks-cycle-types";
 import ChartFloatingLegend, { type LegendIndicator } from "./ChartFloatingLegend.vue";
-import ChartToolbar, { type MaKey, type MaStyle } from "./ChartToolbar.vue";
+import ChartToolbar from "./ChartToolbar.vue";
 import ChartIndicatorsPopover from "./ChartIndicatorsPopover.vue";
 import ChartSignalPanel from "./ChartSignalPanel.vue";
 import ChartSettingsModal from "./ChartSettingsModal.vue";
@@ -23,7 +24,7 @@ import { useChartVerticalPan } from "./useChartVerticalPan";
 import { useChartIndicators } from "./useChartIndicators";
 import { useChartBacktest, tradesToMarkers } from "./useChartBacktest";
 import ChartBacktestDrawer from "./ChartBacktestDrawer.vue";
-import { buildLegendIndicators, buildToasts, legendCandleOf, type Toast } from "./chart-view-model";
+import { buildActiveOverlays, buildLegendIndicators, buildToasts, legendCandleOf, resolveMaStyles, type MaKey, type MaStyle, type Toast } from "./chart-view-model";
 import { useChartSettings } from "./useChartSettings";
 import { resolveChartCandleColors } from "./chart-theme";
 import { getRvwapWindowForTf } from "@shared/chart-rvwap";
@@ -37,9 +38,10 @@ const { ticker, loadedTicker, tf, setTf, provider, candles, loading, error, rsEr
 const isSynthetic = computed(() => isSyntheticTicker(ticker.value));
 const isMoexShareNow = computed(() => /\.TQBR$/.test(ticker.value));
 const signalsOpen = ref(false);
-const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict, macro, onVolumeLiveTick, autoFib, onAutoFibLiveTick } =
+const { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict, macro, ksCycle, onVolumeLiveTick, autoFib, onAutoFibLiveTick } =
   useChartIndicators(candles, rsPoints, computed(() => hasRsPane(ticker.value)), benchCandles, signalsOpen, tf);
 const { macroByFlag, macroPanes, macroUnavailable, refreshMacroPanes } = macro;
+const { ksCycleAligned, ksCycleUnavailable, ksCycleLivePoint, refreshKsCycle, onRgbiLiveTick } = ksCycle;
 const activeMacroFlags = computed(() => MACRO_PANE_SPECS.filter((spec) => flags.value[spec.flag]).map((spec) => spec.flag));
 const { config: btConfig, patch: patchBt, resetConfig: resetBt, isOpen: btOpen, open: openBt, close: closeBt,
   showMarkers: btShowMarkers, result: btResult } = useChartBacktest(candles, tf, computed(() => ({
@@ -57,8 +59,7 @@ watch([btResult, btShowMarkers], ([result, show]) => { setTradeMarkers(show ? tr
 const isFullscreen = ref(false), customError = ref("");
 const chartEl = ref<HTMLDivElement | null>(null);
 const { hoveredDate, crosshair, api, mount, render, applyTheme, fit, resetPriceScale, resetView, updateLastBar, setTradeMarkers, scrollToDate } = useChartRender(chartEl);
-const barDates = computed(() => candles.value.map((c) => c.date));
-const drawings = useChartDrawings({ api, el: chartEl, ticker, barDates, tf });
+const barDates = computed(() => candles.value.map((c) => c.date)); const drawings = useChartDrawings({ api, el: chartEl, ticker, barDates, tf });
 const { tool, selectedId, selectedColor, selectedOpacity, selectedTool, draft } = drawings;
 useChartVerticalPan({ api, el: chartEl, tool });
 // TD-центр настроек: свечи/MA живут в settings (В1), рендер — resolveChartCandleColors.
@@ -77,31 +78,17 @@ function updateCandleStyle(next: CandleStyle): void {
   updateSection("candles", {
     upColor: next.upColor ?? null, downColor: next.downColor ?? null,
     wickUpColor: next.wickUpColor ?? null, wickDownColor: next.wickDownColor ?? null,
-    borderVisible: next.borderVisible ?? true, wickVisible: next.wickVisible ?? true,
-  });
+    borderVisible: next.borderVisible ?? true, wickVisible: next.wickVisible ?? true });
 }
 function resetCandleStyle(): void { updateSection("candles", { upColor: null, downColor: null, wickUpColor: null, wickDownColor: null, palette: "auto" }); }
-const maStyles = computed<Record<MaKey, MaStyle>>(() => {
-  const ma = chartSettings.value.ma;
-  return {
-    ema20: { color: ma.ema20.color ?? "#2563eb", lineWidth: ma.ema20.lineWidth },
-    sma50: { color: ma.sma50.color ?? "#475569", lineWidth: ma.sma50.lineWidth },
-    sma200: { color: ma.sma200.color ?? "#9d9220", lineWidth: ma.sma200.lineWidth },
-  };
-});
+const maStyles = computed<Record<MaKey, MaStyle>>(() => resolveMaStyles(chartSettings.value.ma));
 function updateMaStyle(key: MaKey, patchStyle: Partial<MaStyle>): void {
   const current = maStyles.value[key];
   updateSection("ma", { [key]: { color: patchStyle.color ?? current.color, lineWidth: patchStyle.lineWidth ?? current.lineWidth } });
 }
-const overlays = computed((): Overlay[] => {
-  const defs: Array<[boolean, OverlayKey, string, IndicatorPoint[]]> = [
-    [flags.value.ema20, "ema20", "EMA 20", ema20.value],
-    [flags.value.sma50, "sma50", "SMA 50", sma50.value],
-    [flags.value.sma200, "sma200", "SMA 200", sma200.value],
-  ];
-  return defs.filter(([on]) => on).map(([, key, label, points]) =>
-    ({ key, label, points, style: maStyles.value[key as MaKey] ?? { color: "#2563eb", lineWidth: 2 as const } }));
-});
+const overlays = computed(() => buildActiveOverlays(
+  { ema20: flags.value.ema20, sma50: flags.value.sma50, sma200: flags.value.sma200 },
+  { ema20: ema20.value, sma50: sma50.value, sma200: sma200.value }, maStyles.value));
 watch(isSynthetic, (syn) => { if (syn && btOpen.value) closeBt(); });
 const lastBarDate = computed(() => candles.value.at(-1)?.date ?? "");
 const isMoexShare = computed(() => !isSynthetic.value && (isMoexShareNow.value || !hasRsPane(ticker.value)));
@@ -125,6 +112,7 @@ const chartInput = computed(() => ({
   rvwap: rvwap.value,
   autoFib: autoFib.value,
   macroPanes: macroPanes.value,
+  ksCycle: ksCycleAligned.value,
   rsPeerLabel: rsPeer(ticker.value),
   zcycSlopeInvert: flags.value.zcycSlopeInvert,
   seriesKind: seriesKind.value,
@@ -134,21 +122,27 @@ const chartInput = computed(() => ({
   styleEpoch: styleEpoch.value + themeTick.value,
   vpPrimitive,
 }));
-const dateIndex = computed(() => new Map(candles.value.map((c, i) => [c.date, i])));
-const rsByDate = computed(() => new Map(rsPoints.value.map((p: RsPoint) => [p.date, p.value])));
+const dateIndex = computed(() => new Map(candles.value.map((c, i) => [c.date, i]))); const rsByDate = computed(() => new Map(rsPoints.value.map((p: RsPoint) => [p.date, p.value])));
 const activeIndex = computed((): number | null => {
   const last = candles.value.length - 1;
   if (last < 0) return null;
   return (hoveredDate.value && dateIndex.value.get(hoveredDate.value)) || last;
 });
-/** Инкремент на `theme:changed`: цвета индикаторов в легенде идут из токенов. */
-const themeTick = ref(0);
-useChartSyntheticLevels(api, synthetic, themeTick); // референсные уровни SYN:* (0, P10/P50/P90)
+/** Инкремент на `theme:changed` + референсные уровни SYN:* (0, P10/P50/P90). */
+const themeTick = ref(0); useChartSyntheticLevels(api, synthetic, themeTick);
 /** Кнопка «Обновить»: основной ряд синхронно + включённые макро-панели force-запросом. */
 function onRefresh(): void {
   refresh(true);
   void refreshMacroPanes();
+  void refreshKsCycle();
 }
+/** Точка «Цикла КС» под кроссхейром (O(1) по индексу), fallback — последняя непустая. */
+const ksCyclePoint = computed((): KsCyclePoint | null => {
+  const rows = ksCycleAligned.value;
+  if (!rows) return null;
+  const at = activeIndex.value;
+  return (at !== null ? rows[at] : undefined) ?? rows.filter((p) => p !== null).at(-1) ?? null;
+});
 const legendIndicators = computed((): LegendIndicator[] => {
   void themeTick.value;
   const index = activeIndex.value;
@@ -174,12 +168,12 @@ const legendIndicators = computed((): LegendIndicator[] => {
   });
 });
 const legendCandle = computed(() => legendCandleOf(candles.value, activeIndex.value));
-interface Toast { id: string; text: string; error: boolean }
 function showAxis(toggleId: string): void { patch({ [toggleId]: !flags.value[toggleId as keyof typeof flags.value] }); } // toggle = имя флага
 const toasts = computed((): Toast[] => buildToasts({
   tool: tool.value, arity: tool.value ? DRAWING_TOOL_POINTS[tool.value] : undefined,
   draftCount: draft.value.length, selected: selectedId.value !== null,
   obvUnavailable: flags.value.obv && obvICalc.value === null, macroUnavailable: macroUnavailable.value,
+  ksCycleUnavailable: ksCycleUnavailable.value,
   customError: customError.value, error: error.value, rsError: rsError.value, drawingError: drawings.error.value,
 }));
 /** Mount + `theme:changed`: chart and drawing colours come from tokens. */
@@ -191,7 +185,6 @@ function onTabChanged(event: Event): void {
   if (active) afterLayout();
 }
 function afterLayout(): void { requestAnimationFrame(() => { fit(); drawings.requestRedraw(); }); }
-/** Приоритет Escape: панель Сигналов/поповер → рисунки → fullscreen. */
 /** Приоритет Escape: поповер (сам) → шторка Тестера → Сигналы → fullscreen. */
 function closeSettingsForPick(): void { settingsOpen.value = false; }
 function onFullscreenEscape(event: KeyboardEvent): void {
@@ -218,7 +211,9 @@ const { nextPollAt, lane: quoteLane, barUpdatedAt } = useChartQuotes({
     if (name === ticker.value) {
       onVolumeLiveTick(quote);
       onAutoFibLiveTick(quote);
-      updateLastBar(quote, volume.value.at(-1) ?? null);
+      let ksLast: KsCyclePoint | null = null;
+      if (ticker.value === "RGBI") { onRgbiLiveTick(quote); ksLast = ksCycleLivePoint.value; }
+      updateLastBar(quote, volume.value.at(-1) ?? null, ksLast);
       onVpLiveTick(name, quote);
     }
   },
@@ -236,16 +231,12 @@ onMounted(() => {
 onUnmounted(() => {
   document.removeEventListener("theme:changed", applyAllTheme);
   document.removeEventListener("tab:changed", onTabChanged);
-  window.removeEventListener("keydown", onFullscreenEscape);
-  window.removeEventListener(VP_EVENTS.PICK, closeSettingsForPick);
+  window.removeEventListener("keydown", onFullscreenEscape); window.removeEventListener(VP_EVENTS.PICK, closeSettingsForPick);
 });
 watch(isFullscreen, afterLayout);
 watch([ticker, tf], resetPriceScale);
 // Тема — после render: панели OBV/RSI создаются внутри и нужно красить новые серии.
-watch(chartInput, (input) => {
-  render(input);
-  applyTheme();
-});
+watch(chartInput, (input) => { render(input); applyTheme(); });
 </script>
 <template>
   <div class="tv-shell" :class="{ 'tv-fullscreen': isFullscreen }">
@@ -260,7 +251,7 @@ watch(chartInput, (input) => {
     <div class="tv-body">
       <div class="tv-stage">
         <ChartFloatingLegend :ticker="ticker" :loading="loading" :candle="legendCandle"
-          :indicators="legendIndicators" :series-kind="seriesKind" :unit="unit"
+          :indicators="legendIndicators" :series-kind="seriesKind" :unit="unit" :ks-cycle-point="flags.ksCycle ? ksCyclePoint : null"
           :stale="stale" :revalidating="revalidating" :last-trade-date="lastBarDate"
           :split-adjustments="splitAdjustments" :synthetic="synthetic"
           :vp-note="vpNote"

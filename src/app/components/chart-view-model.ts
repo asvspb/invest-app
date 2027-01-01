@@ -23,6 +23,43 @@ import { formatChartUnitValue } from "@shared/synthetic-series";
 import type { RsiProPoint, AtrProPoint, VolumeProPoint } from "@shared/indicators-pro";
 import { VOLUME_MISSING_WARN_RATIO, volumeMissingStats } from "@shared/volume-rvol";
 import type { RvwapPoint } from "@shared/chart-rvwap";
+import type { ChartMaSettings } from "@shared/chart-settings-types";
+import type { OverlayKey, OverlayThemeStyle } from "./chart-theme";
+import { KS_CYCLE_UI_TEXT } from "@shared/ks-cycle-text";
+
+/** Ключ/стиль MA-оверлея (дублирует контракт ChartToolbar для .ts-слоя, TS 7 шим). */
+export type MaKey = "ema20" | "sma50" | "sma200";
+export interface MaStyle { color: string; lineWidth: 1 | 2 | 3 | 4 }
+
+/** Цвета-фолбэки MA (исторические дефолты settings.ma, «Авто» = токен темы). */
+const MA_FALLBACK_COLORS: Record<MaKey, string> = { ema20: "#2563eb", sma50: "#475569", sma200: "#9d9220" };
+
+/** Настройки MA → стиль серии (перенесено из ChartView.vue, разгрузка ≤ 288). */
+export function resolveMaStyles(ma: ChartMaSettings): Record<MaKey, MaStyle> {
+  return {
+    ema20: { color: ma.ema20.color ?? MA_FALLBACK_COLORS.ema20, lineWidth: ma.ema20.lineWidth },
+    sma50: { color: ma.sma50.color ?? MA_FALLBACK_COLORS.sma50, lineWidth: ma.sma50.lineWidth },
+    sma200: { color: ma.sma200.color ?? MA_FALLBACK_COLORS.sma200, lineWidth: ma.sma200.lineWidth },
+  };
+}
+
+export interface ActiveOverlay { key: OverlayKey; label: string; points: IndicatorPoint[]; style: OverlayThemeStyle }
+
+/** Активные MA-оверлеи по флагам (перенесено из ChartView.vue, разгрузка ≤ 288). */
+export function buildActiveOverlays(
+  flags: { ema20: boolean; sma50: boolean; sma200: boolean },
+  series: Record<MaKey, IndicatorPoint[]>,
+  maStyles: Record<MaKey, MaStyle>,
+): ActiveOverlay[] {
+  const defs: Array<[boolean, OverlayKey, string, IndicatorPoint[]]> = [
+    [flags.ema20, "ema20", "EMA 20", series.ema20],
+    [flags.sma50, "sma50", "SMA 50", series.sma50],
+    [flags.sma200, "sma200", "SMA 200", series.sma200],
+  ];
+  return defs.filter(([on]) => on).map(([, key, label, points]) => ({
+    key, label, points, style: maStyles[key] ?? { color: MA_FALLBACK_COLORS.ema20, lineWidth: 2 },
+  }));
+}
 
 /** Режим OBV-iCalc по-русски — метка в легенде (статус-панель Pine). */
 const ICALC_REGIME_RU = { "breakout-up": "Бычий пробой", "breakout-down": "Медвежий пробой", up: "Бычий", down: "Медвежий", neutral: "Нейтр." } as const;
@@ -180,6 +217,8 @@ export interface ToastArgs {
   obvUnavailable: boolean;
   /** Включённые макро-панели, чей дневной ряд недоступен (адресные тосты по флагу). */
   macroUnavailable: MacroPaneFlag[];
+  /** «Цикл КС» включён, но доступно < 2 из 3 рядов (адресный неблокирующий тост). */
+  ksCycleUnavailable?: boolean;
   customError: string;
   error: string;
   rsError: string;
@@ -200,6 +239,7 @@ export function buildToasts(args: ToastArgs): Toast[] {
     const spec = MACRO_PANE_BY_FLAG.get(flag);
     if (spec) list.push({ id: flag, error: false, text: spec.unavailableText });
   }
+  if (args.ksCycleUnavailable) list.push({ id: "ksCycleUnavailable", error: false, text: KS_CYCLE_UI_TEXT.unavailableText });
   for (const [id, text] of [["custom", args.customError], ["error", args.error], ["rs", args.rsError], ["drawing", args.drawingError]] as const) {
     if (text) list.push({ id, text, error: true });
   }

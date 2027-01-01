@@ -7,6 +7,8 @@ import { getSyntheticGuide } from "@shared/synthetic-guide";
 import { instrumentInfo } from "./chart-instrument-info";
 import SyntheticGuideBody from "./SyntheticGuideBody.vue";
 import ChartSyntheticBadge from "./ChartSyntheticBadge.vue";
+import ChartKsCycleBadge from "./ChartKsCycleBadge.vue";
+import type { KsCyclePoint } from "@shared/ks-cycle-types";
 import { splitBadgeText, splitBadgeTooltip, type SplitAdjustEvent } from "@shared/chart-split-adjust";
 
 interface LegendCandle {
@@ -53,6 +55,8 @@ const props = defineProps<{
   synthetic?: SyntheticStatsPayload | null;
   /** Строка Volume Profile (POC/VA) или «нет данных об объёме»; пусто — выключен. */
   vpNote?: string;
+  /** Точка «Цикла КС (1→2→3)» под кроссхейром; null = панель выключена/нет данных. */
+  ksCyclePoint?: KsCyclePoint | null;
 }>();
 
 /** OHLC in display order; a label and its value never split across lines. */
@@ -168,6 +172,7 @@ const splitTooltip = computed(() => splitBadgeTooltip(props.splitAdjustments ?? 
           <span :style="{ color: item.color }">{{ item.label }}</span>
           {{ item.value === null ? "—" : formatChartUnitValue(item.value, item.unit ?? "", item.precision ?? 2) }}</span>
         <span v-if="vpNote" class="tv-legend-vp" data-testid="chart-vp-legend">{{ vpNote }}</span>
+        <ChartKsCycleBadge v-if="ksCyclePoint" :point="ksCyclePoint" class="tv-ksc-legend-row" />
       </div>
     </div>
     <!-- Вне плашек: у плашек backdrop-filter создаёт свой stacking-контекст,

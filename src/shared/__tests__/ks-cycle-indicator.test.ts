@@ -234,18 +234,22 @@ describe("ks-cycle-indicator: каскад 1→2→3 (KC1–KC10)", () => {
     const aligned = alignKsCycleToCandles(assetCandles, points, "W");
     expect(aligned).toHaveLength(assetCandles.length);
     const firstWeek = points.filter((p) => p.date >= mondays[0]! && p.date < mondays[1]!);
-    expect(aligned[0]).toBe(firstWeek.at(-1));
-    expect(firstWeek.some((p) => p.date > aligned[0]!.date)).toBe(false);
+    // W-бар берёт последний торговый день недели (пятницу); дата бара = дата свечи
+    expect(aligned[0]!.score).toBe(firstWeek.at(-1)!.score);
+    expect(aligned[0]!.date).toBe(mondays[0]!);
     // lookup W с субботним баром: не захватывает выходной, берёт Monday+4 (пятницу)
     const tpl = points[100]!;
     const stub = (date: string): KsCyclePoint => ({ ...tpl, date });
     const sat = new Date(Date.parse(`${mondays[0]}T00:00:00Z`) + 5 * MS_DAY).toISOString().slice(0, 10);
     const withSat = firstWeek.map((p) => p).concat([stub(sat)]).sort((a, b) => a.date.localeCompare(b.date));
     expect(lookupKsCycleAtDate(withSat, mondays[0]!, "W")!.date).toBe(firstWeek.at(-1)!.date);
-    // D: точечный as-of с лагом ≤ 14
+    // D: точечный as-of с лагом ≤ 14; даты баров = даты свечей (уникальные времена, без дублей)
     const daily = alignKsCycleToCandles(points.map((p) => ({ date: p.date })), points, "D");
     expect(daily).toHaveLength(points.length);
-    expect(daily.at(-1)).toBe(points.at(-1));
+    expect(daily.at(-1)!.score).toBe(points.at(-1)!.score);
+    expect(daily.at(-1)!.date).toBe(points.at(-1)!.date);
+    const histDates = daily.filter((p) => p !== null).map((p) => p.date);
+    expect(histDates.every((d, i) => i === 0 || d > histDates[i - 1]!)).toBe(true);
   });
 
   it("KC10 regex-замок нейтрального тона: словари, справка, интерпретация — 0 совпадений", () => {

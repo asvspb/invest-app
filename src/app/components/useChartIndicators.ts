@@ -14,6 +14,7 @@ import { getRvwapWindowForTf, rollingVwapPro, RVWAP_WINDOW_PRESETS, type RvwapPo
 import type { ChartTimeframe } from "@shared/candles-aggregate";
 import { computeAutoFib, needsAutoFibLiveUpdate, type AutoFibCandle, type AutoFibResult } from "@shared/chart-auto-fib";
 import { useChartMacroPanes, type ChartMacroPanesApi } from "./useChartMacroPanes";
+import { useChartKsCycle, type ChartKsCycleApi } from "./useChartKsCycle";
 import { applyLiveVolumeOverride, applyRvolPace, getRvolPeriodForTf, type LiveVolumeOverride } from "@shared/volume-rvol";
 import type { ChartLiveQuote } from "./useChartQuotes";
 
@@ -46,6 +47,8 @@ export interface ChartIndicatorFlags {
   zcycSlope: boolean;
   /** Инверсия zcycSlope (close → −close до SMA200): эквивалент 2Y−10Y, укручение = плюс. */
   zcycSlopeInvert: boolean;
+  /** Панель «Цикл КС (1→2→3)»: композитный каскад КБД → ожидания → RGBI. */
+  ksCycle: boolean;
   /** Авто-«Фибоначчи»: уровни коррекции по ATH/ATL отображаемого ряда. */
   autoFib: boolean;
   rvwapWindow: RvwapWindowPreset;
@@ -60,6 +63,7 @@ export const DEFAULT_FLAGS: ChartIndicatorFlags = {
   obvFlowPct: false, obvClassic: false, obvVolCap: true, obvInvert: false,
   supertrend: false, donchian: false, bb: false,
   rvwap: false, rvwapWindow: 63, ksExpect: false, keyRate: false, zcycSlope: false, zcycSlopeInvert: false, rsMode: "mansfield",
+  ksCycle: false,
   autoFib: false,
 };
 
@@ -107,6 +111,8 @@ export interface ChartIndicatorsApi {
   signalVerdict: Ref<SignalVerdict | null>;
   /** Универсальный конвейер макро-гистограмм (Ожидание КС / КС ЦБ / Наклон КБД). */
   macro: ChartMacroPanesApi;
+  /** Композитный «Цикл КС (1→2→3)»: ленивые ряды, выравнивание, живой тик RGBI. */
+  ksCycle: ChartKsCycleApi;
   /** Живой тик: display-only оверлей объёма последнего бара (без записи в историю). */
   onVolumeLiveTick(quote: ChartLiveQuote): void;
   /** Авто-«Фибоначчи»: сетка уровней по ATH/ATL (null = выключен/плоский ряд). */
@@ -263,6 +269,8 @@ export function useChartIndicators(
 
   // ——— Макро-гистограммы «к MA200»: ленивый фетч и выравнивание делегированы ———
   const macro = useChartMacroPanes(flags, candles, tf);
+  // ——— Композитный «Цикл КС (1→2→3)»: ленивая загрузка + живой тик RGBI ———
+  const ksCycle = useChartKsCycle(flags, candles, tf);
 
-  return { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict, macro, onVolumeLiveTick, autoFib, onAutoFibLiveTick };
+  return { flags, patch, ema20, sma50, sma200, obvICalc, rsi, atr, volume, rvwap, supertrend, donchian, bb, mansfield, signalReport, signalVerdict, macro, ksCycle, onVolumeLiveTick, autoFib, onAutoFibLiveTick };
 }

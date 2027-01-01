@@ -10,6 +10,7 @@ import { HistogramSeries, LineSeries, type AutoscaleInfoProvider, type IChartApi
 import { formatChartUnitValue } from "@shared/synthetic-series";
 import { isMacroPaneKind, MACRO_PANE_BY_KIND, MACRO_PANE_SPECS } from "@shared/macro-hist-specs";
 import { hexToRgba } from "./chart-drawing-helpers";
+import { createKsCycleSeries } from "./chart-ks-cycle-pane";
 import { readToken, type LowerPaneKind } from "./chart-theme";
 
 type AnySeries = ISeriesApi<"Line"> | ISeriesApi<"Histogram">;
@@ -134,11 +135,11 @@ export function mansfieldBarColors(display: ChartDisplaySettings | undefined): {
 // ——— Перенесено из chart-render-panes.ts (разгрузка Этапа 3A) ———
 
 /** Порядок нижних панелей «Графика» (единый для создания и включения; макро — из реестра). */
-export const LOWER_PANE_KINDS: readonly LowerPaneKind[] = ["obv-icalc", "rsi", "rs", ...MACRO_PANE_SPECS.map((spec) => spec.paneKind)];
+export const LOWER_PANE_KINDS: readonly LowerPaneKind[] = ["obv-icalc", "rsi", "rs", "ks-cycle", ...MACRO_PANE_SPECS.map((spec) => spec.paneKind)];
 
 /** Слоты с гистограммой (index 0): LineSeries-опции (lineWidth/lineStyle) им не слать. */
 export function isHistogramSlot(kind: LowerPaneKind, index: number): boolean {
-  return (kind === "rs" || isMacroPaneKind(kind)) && index === 0;
+  return (kind === "rs" || kind === "ks-cycle" || isMacroPaneKind(kind)) && index === 0;
 }
 
 /** RSI: уровни 30/70 должны быть в кадре — автоскейл LWC не учитывает priceLines. */
@@ -167,6 +168,7 @@ export function createLowerSeries(chart: IChartApi, kind: LowerPaneKind, paneInd
       chart.addSeries(LineSeries, lowerPaneStyle(kind, 2), paneIndex),
     ];
   }
+  if (kind === "ks-cycle") return [createKsCycleSeries(chart, paneIndex)];
   const series = Array.from({ length: lowerSeriesCount(kind) }, (_, j) => chart.addSeries(LineSeries, lowerPaneStyle(kind, j), paneIndex));
   if (kind === "rsi") for (const item of series) item.applyOptions({ autoscaleInfoProvider: rsiAutoscale() });
   return series;
@@ -196,8 +198,27 @@ export function rsPaneLevels(rsMode: "mansfield" | "classic"): number[] {
 export function lowerPaneLevels(kind: LowerPaneKind, obvFlowPct: boolean): number[] {
   if (kind === "rsi") return [70, 50, 30];
   if (obvFlowPct && kind === "obv-icalc") return [0, 25, -25];
-  if (isMacroPaneKind(kind)) return [0];
+  if (isMacroPaneKind(kind) || kind === "ks-cycle") return [0];
   return [];
+}
+
+/**
+ * Синхронизация price-линий слота нижней панели (вынесено из useChartRender, разгрузка
+ * ≤ 290): уровни по режиму rs/obv, цвет и даш — по секции settings.display или токену.
+ */
+export function syncSlotPriceLines(slot: LowerSlot, kind: LowerPaneKind, rsMode: "mansfield" | "classic", obvFlowPct: boolean): void {
+  const levels = kind === "rs" ? rsPaneLevels(rsMode) : lowerPaneLevels(kind, obvFlowPct);
+  const lineOwner = (kind === "rs" ? slot.series[1] : slot.series[0]) as ISeriesApi<"Line"> | undefined;
+  if (!lineOwner) return;
+  const display = currentDisplay();
+  const showZones = kind === "rsi" ? display.rsi.showZones
+    : kind === "obv-icalc" ? display.obv.showZones
+      : kind === "rs" ? display.rs.showZeroLine : true;
+  const dashedZero = isMacroPaneKind(kind) || kind === "ks-cycle";
+  const zoneColor = kind === "rsi" ? displayColor(display.rsi.lineColor, "--color-text-muted")
+    : dashedZero ? readToken("--color-text-muted") : lowerPaneStyle(kind, 2).color;
+  const zoneDash = kind === "rsi" ? dashToLwcStyle(display.rsi.zoneLineStyle) : dashedZero ? 2 : undefined;
+  slot.priceLines = syncPriceLinesStyled(lineOwner, slot.priceLines, levels, zoneColor, showZones, zoneDash);
 }
 
 /** Стиль серии панели по индексу (каскад: settings.display → токен темы). */
