@@ -12,6 +12,7 @@ import { applyBondHistorySchema } from "./bond-history-schema";
 import { ensureCbrFxHistorySchema } from "./cbr-fx-history";
 import { applyRmliSchema } from "./rmli-schema";
 import { applyLegislationSchema } from "./legislation-schema";
+import { applyCalendarSchema } from "./calendar-schema";
 
 // DATA_DIR читается лениво (при initDb), а не при импорте: иначе тесты и инструменты,
 // задающие DATA_DIR после загрузки модуля, молча писали бы в живой data/invest.db.
@@ -86,6 +87,7 @@ export function initDb(): void {
   ensureCbrFxHistorySchema(db);
   applyRmliSchema(db);
   applyLegislationSchema(db);
+  applyCalendarSchema(db);
   console.info(`Forecast book DB ready: ${dbPath}`);
 }
 
