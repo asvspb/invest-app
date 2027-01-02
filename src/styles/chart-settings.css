@@ -1,15 +1,22 @@
 /* Центр настроек графика (spec-chart-settings-center Этап 2); chart-workspace.css не трогаем. */
 .chart-settings-backdrop { position: fixed; inset: 0; z-index: 90; background: rgb(0 0 0 / 45%);
   display: flex; align-items: center; justify-content: center; }
-.chart-settings { width: min(560px, 94vw); max-height: 86vh; overflow: auto; padding: 1rem 1.25rem;
+.chart-settings { width: min(640px, 94vw); max-height: 86vh; overflow: auto; padding: 1rem 1.25rem;
   background: var(--color-surface); color: var(--color-text-primary); border: 1px solid var(--color-border);
   border-radius: var(--radius-md); }
 .chart-settings-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
 .chart-settings-close { border: none; background: none; color: var(--color-text-muted); cursor: pointer; }
-.chart-settings-tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--color-divider); margin-bottom: 0.75rem; }
-.chart-settings-tab { border: none; background: none; padding: 0.35rem 0.6rem; cursor: pointer;
-  color: var(--color-text-muted); border-bottom: 2px solid transparent; }
-.chart-settings-tab.active { color: var(--color-text-primary); border-bottom-color: var(--color-primary); }
+.chart-settings-tabs { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.85rem; }
+/* Равные «таблетки»-гриды: 3 колонки на десктопе, все вкладки одного размера. */
+.chart-settings-tabs { display: grid; grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 560px) { .chart-settings-tabs { grid-template-columns: repeat(2, 1fr); } }
+.chart-settings-tab { border: 1px solid var(--color-border); background: var(--color-surface-subtle);
+  padding: 0.42rem 0.5rem; cursor: pointer; text-align: center; border-radius: var(--radius-sm);
+  color: var(--color-text-secondary); font-size: 0.82rem; line-height: 1.25;
+  transition: color 0.15s, border-color 0.15s, background 0.15s; min-width: 0; }
+.chart-settings-tab:hover { color: var(--color-text-primary); border-color: color-mix(in srgb, var(--color-primary) 40%, var(--color-border)); }
+.chart-settings-tab.active { color: var(--color-text-primary); background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface-subtle));
+  border-color: var(--color-primary); font-weight: 600; }
 .chart-settings-section h5 { margin: 0.6rem 0 0.35rem; font-size: 0.85rem; color: var(--color-text-secondary); }
 .chart-settings-row { display: flex; align-items: center; gap: 0.5rem; margin: 0.3rem 0; font-size: 0.85rem; }
 .chart-settings-row > span:first-child { min-width: 9rem; color: var(--color-text-secondary); }
