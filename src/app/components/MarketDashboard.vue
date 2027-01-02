@@ -4,6 +4,7 @@ import { formatDecimal, formatRate } from "@shared/format";
 import { formatImpliedWeekDelta, impliedDeltaClass } from "@shared/implied-money-rate";
 import { useMarketSnapshot } from "./useMarketSnapshot";
 import SectorTrafficLight from "./SectorTrafficLight.vue";
+import EventCalendarPanel from "./EventCalendarPanel.vue";
 import MarketRatiosCard from "./MarketRatiosCard.vue";
 import MarketStressRadarCard from "./MarketStressRadarCard.vue";
 import MarketBreadthCard from "./MarketBreadthCard.vue";
@@ -101,6 +102,8 @@ const weekDeltaTitle = computed(() => {
         </button>
       </div>
     </div>
+
+    <EventCalendarPanel />
 
     <div class="market-top-grid">
       <section class="data-section">
