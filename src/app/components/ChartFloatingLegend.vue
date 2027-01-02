@@ -210,7 +210,8 @@ const splitTooltip = computed(() => splitBadgeTooltip(props.splitAdjustments ?? 
       <p v-if="syntheticGuide" class="syn-guide-foot">Дневные значения вычисляются на лету без записи в историю.</p>
     </div>
     <!-- Расшифровка «Цикла КС» — вне плашки (backdrop-filter создаёт stacking-контекст). -->
-    <div v-if="ksHelpOpen && ksCyclePoint" class="tv-info-popover tv-info-popover--wide"
+    <div v-if="ksHelpOpen && ksCyclePoint" class="tv-info-popover tv-info-popover--wide tv-ksc-popover"
+      role="dialog" aria-label="Расшифровка «Цикла КС» простыми словами"
       data-testid="chart-ksc-human-popover" @wheel.stop>
       <KsCycleHumanBody :point="ksCyclePoint" @close="ksHelpOpen = false" />
     </div>

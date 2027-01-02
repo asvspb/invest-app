@@ -165,6 +165,23 @@
   .tv-ksc-stage { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 }
 
+/* Карточка расшифровки — отдельный класс для мобильного bottom-sheet (ревью P1-3):
+   на ≤640px переводится в fixed-панель низа вьюпорта, иначе .tv-stage { overflow: hidden }
+   срезает нижние блоки («Почему сигнал неполный», «Что изменит фазу»). */
+@media (max-width: 640px) {
+  /* Специичность 2 классов — перебивает .tv-info-popover--wide { max-height: min(65vh, 520px) }. */
+  .tv-info-popover.tv-ksc-popover {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    top: auto;
+    width: auto;
+    max-height: min(68dvh, calc(100dvh - 96px));
+    z-index: 30;
+  }
+}
+
 /* ── Карточка расшифровки «Цикла КС» простыми словами (KsCycleHumanBody) ── */
 
 .ksc-human { font-size: 0.8rem; line-height: 1.45; color: var(--color-text-primary); }

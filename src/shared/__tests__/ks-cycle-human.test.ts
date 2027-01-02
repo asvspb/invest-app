@@ -1,12 +1,15 @@
 /**
  * @fileoverview Golden-тесты человеческого переводчика «Цикла КС» (мини-ТЗ KH1–KH8):
- * 4 реальных исторических архетипа (сверены с фактическим расчётом на реальных рядах
- * SYN:ZCYC_10Y2Y / RU01Y / KEYRATE / RGBI), гистерезис, поимённые недостающие стадии,
+ * 4 исторических архетипа, гистерезис, поимённые недостающие стадии,
  * D2/D4, деградация (null/stale/warmup) и regex-замок тона KS_TONE_BANNED.
+ * Честная оговорка (ревью): числовые поля фикстур KH1–KH4 — приближённые кандидаты,
+ * НЕ полностью сверенные с фактическими рядами SYN:ZCYC_10Y2Y / RU01Y / KEYRATE / RGBI;
+ * ассерты проверяют формулировки и форматирование переводчика, а не точные значения рядов.
  */
 
 import { describe, expect, it } from "vitest";
 import { translateKsCycleHuman, type KsCycleHumanReading } from "../ks-cycle-human";
+import { KS_CYCLE_HUMAN_TEXT } from "../ks-cycle-human-text";
 import { collectStrings, emptyKsStage, KS_TONE_BANNED } from "./ks-cycle-test-utils";
 import type { KsCyclePoint, KsCycleStageKey, KsCycleStageState } from "../ks-cycle-types";
 
@@ -28,7 +31,7 @@ function mkPoint(patch: Partial<KsCyclePoint> = {}, date = "2026-12-30"): KsCycl
   return { ...base, ...patch, stages: patch.stages ?? base.stages };
 }
 
-/** Реальная архетипная точка 30.12.2026 (раскол + гистерезис RGBI), числа — из фактического расчёта. */
+/** Архетипная точка 30.12.2026 (раскол + гистерезис RGBI); числа — приближение, не сверка с рядом. */
 function kh1Point(): KsCyclePoint {
   return mkPoint({
     phase: "divergence", direction: "tightening", strength: 5, confirmCount: 1,
@@ -41,7 +44,7 @@ function kh1Point(): KsCyclePoint {
   });
 }
 
-/** Реальная архетипная точка 28.01.2026 (3/3 к жёсткости + вето якоря). */
+/** Архетипная точка 28.01.2026 (3/3 к жёсткости + вето якоря); числа — приближение. */
 function kh2Point(): KsCyclePoint {
   return mkPoint({
     date: "2026-01-28", phase: "divergence", direction: "tightening", strength: 45, confirmCount: 3,
@@ -61,12 +64,16 @@ describe("translateKsCycleHuman — реальные архетипы", () => {
     expect(r.title).toContain("2026-12-30");
     expect(r.verdict).toContain("Рабочего сигнала по ставке ЦБ нет");
     expect(r.verdict).toContain("расколоты");
+    // P1-2: стороны раскола названы по именам стадий по фактическому голосу (+1/0/−1).
+    expect(r.verdict).toContain("за снижение КС — 1. Кривая КБД; за повышение КС — 3. RGBI");
     expect(r.anchorReading).toContain("13.37 %");
     expect(r.anchorReading).toContain("14.00 %");
     expect(r.stages[2].detail).toContain("выросли на +0.12 % за 20 дн.");
     expect(r.stages[2].detail).toContain("подтверждение 3 торговых дня подряд");
     expect(r.stages[1].stance).toBe("нейтрально");
     expect(r.stages[0].detail).toContain("фаза плато");
+    // P1-1: двойная точка (или многоточие) не появляется ни в одной строке чтения.
+    for (const s of collectStrings(r)) expect(s).not.toMatch(/\.\./);
   });
 
   it("KH2: 28.01.2026 — вето якоря блокирует сигнал к повышению, спред −1.45 п.п. и порог −1.00 п.п.", () => {
@@ -149,7 +156,16 @@ describe("translateKsCycleHuman — поимённые стадии и диаг�
       expect(s).not.toContain("NaN");
       expect(s).not.toContain("undefined");
       expect(s).not.toContain("−0.00");
+      expect(s).not.toContain("..");
     }
+  });
+
+  it("KH9: neutral при availableStages === 2 — «доступные контуры», не «все три»", () => {
+    const p = mkPoint({ phase: "neutral", availableStages: 2, strength: 0 });
+    p.stages = { ...p.stages, rgbi: stage("rgbi", { vote: 0, slope20: 0 }) };
+    const r = translateKsCycleHuman(p);
+    expect(r.verdict).toContain("доступные контуры долгового рынка находятся в боковике");
+    expect(r.verdict).not.toContain("все три");
   });
 
   it("KH8: regex-замок KS_TONE_BANNED и запрет стрелок по всем фазам, D1–D4 и спец-состояниям", () => {
@@ -181,11 +197,14 @@ describe("translateKsCycleHuman — поимённые стадии и диаг�
     variants.push(staleVariant);
     const all: KsCycleHumanReading[] = variants.map((p) => translateKsCycleHuman(p));
     const strings = all.flatMap((r) => collectStrings(r));
+    // Ревью P2: замок тона проходит и по самому словарю (рекурсивно по всем листам).
+    strings.push(...collectStrings(KS_CYCLE_HUMAN_TEXT));
     expect(strings.length).toBeGreaterThan(50);
     for (const s of strings) {
       expect(s).not.toMatch(KS_TONE_BANNED);
       expect(s).not.toContain("↑");
       expect(s).not.toContain("↓");
+      expect(s).not.toContain("..");
     }
   });
 });
