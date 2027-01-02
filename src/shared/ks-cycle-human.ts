@@ -14,6 +14,7 @@ import {
   fmtPlain,
   fmtSigned,
   type DivergenceKind,
+  ZERO_DISPLAY_EPS,
 } from "./ks-cycle-human-text";
 import { ksCycleStageSpec, type KsCyclePoint, type KsCycleStageKey, type KsCycleStageState } from "./ks-cycle-types";
 import { ksCycleWatchNext } from "./ks-cycle-text";
@@ -119,7 +120,7 @@ function buildStageLine(stage: KsCycleStageState): KsCycleHumanStageLine {
   const parts: string[] = [];
   if (rawDelta !== null) parts.push(movementSentence(key, rawDelta));
   if (stage.levelDev === null) parts.push(t.ma.warmup);
-  else if (Math.abs(stage.levelDev) < 0.005) parts.push(t.ma.near);
+  else if (Math.abs(stage.levelDev) < ZERO_DISPLAY_EPS) parts.push(t.ma.near);
   else parts.push(stage.levelDev > 0 ? t.ma.above(fmtSigned(stage.levelDev, STAGE_HUMAN_UNITS[key].delta)) : t.ma.below(fmtSigned(stage.levelDev, STAGE_HUMAN_UNITS[key].delta)));
   const detail = [...parts, ...stageSpecials(stage)].map(ensurePeriod).join(" ");
   const tone: KsCycleHumanTone = stage.vote === 1 ? "easing" : stage.vote === -1 ? "tightening" : "neutral";

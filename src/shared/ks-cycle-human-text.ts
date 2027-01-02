@@ -17,7 +17,7 @@ export const STAGE_HUMAN_UNITS: Record<KsCycleStageKey, { value: string; delta: 
 };
 
 /** Защита от «−0.00»: |v| < 0.005 печатается как 0. */
-const ZERO_DISPLAY_EPS = 0.005;
+export const ZERO_DISPLAY_EPS = 0.005;
 
 /** Типографский минус (U+2212) — единообразно с ks-cycle-text.ts. */
 const MINUS = "−";
