@@ -3,6 +3,7 @@
  */
 
 import type { SectorProSignal } from "./sector-signals";
+import type { LegislativeHorizonItem } from "./legislation-types";
 
 export interface SectorSeriesPoint {
   date: string;
@@ -45,6 +46,8 @@ export interface SectorSnapshot {
   coverageDays?: number | null;
   /** Pro-слой «Графика» (вердикт, баланс, Supertrend) — null при < 20 барах. */
   proSignal?: SectorProSignal | null;
+  /** Горизонт законопроектов сектора (ТЗ spec-legislative-watch) — [] при пустой таблице. */
+  legislativeHorizon?: LegislativeHorizonItem[];
 }
 
 export type { SectorProSignal };

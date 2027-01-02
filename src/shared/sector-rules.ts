@@ -118,6 +118,8 @@ export interface TrafficLightInput {
   inPortfolio?: boolean;
   /** Накопленная история сектора в днях — для честной причины при короткой истории. */
   coverageDays?: number | null;
+  /** Legislative pre-red (ТЗ spec-legislative-watch): законопроект passed|signed с prob ≥ 0.7. */
+  legislativePreRed?: { title: string; stage: string } | null;
 }
 
 const REMINDER =
@@ -136,6 +138,10 @@ export function trafficLight(input: TrafficLightInput): SectorSignal {
   if (regulated) {
     color = "red";
     reasons.push("регуляторное событие (флаг установлен вручную)");
+  } else if (input.legislativePreRed) {
+    const pre = input.legislativePreRed;
+    color = "red";
+    reasons.push(`законодательный pre-red (${pre.stage}): ${pre.title}`);
   } else if (rs === null) {
     color = "yellow";
     const coverage = input.coverageDays;
@@ -163,7 +169,8 @@ export function trafficLight(input: TrafficLightInput): SectorSignal {
   }
 
   // Сектор без полной 180-дневной истории всегда provisional (даже если цвет не менялся).
-  const provisional = !regulated && (rs === null || color !== previousColor);
+  // Pre-red — сознательное решение, не «мало данных»: provisional = false.
+  const provisional = !regulated && !input.legislativePreRed && (rs === null || color !== previousColor);
   const reminder = color === "red" && input.inPortfolio !== false ? REMINDER : "";
 
   return { color, provisional, reasons, reminder };
