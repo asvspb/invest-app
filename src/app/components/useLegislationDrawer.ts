@@ -1,38 +1,19 @@
 /**
  * @fileoverview State for LegislationDrawer (ТЗ spec-legislative-watch §5.2).
  * All assembly/validation stays in .ts (TS 7 blind spot on .vue templates).
+ * P1-4: после успешного сохранения вызывается колбэк `afterSave` (проброс reload
+ * светофора из SectorTrafficLight.vue). P2-9: черновик перевода стадии — на строку.
  */
 
 import { computed, ref } from "vue";
 import type { LegislativeHorizonItem, LegalStage } from "@shared/legislation-types";
-import { LEGAL_STAGES, LEGISLATION_STALE_DAYS } from "@shared/legislation-rules";
+import { LEGAL_STAGES } from "@shared/legislation-rules";
+import { UI_TEXT } from "./legislation-drawer-format";
 import { apiRequestJson } from "../api-client";
 
 const FETCH_TIMEOUT_MS = 10_000;
-const STALE_HINT = "Законы: ревью > 10 дн.";
-const SESSION_HINT = "Откройте сессию записи в сайдбаре";
-
-const UI_TEXT = {
-  staleBadge: STALE_HINT,
-  sessionHint: SESSION_HINT,
-  staleBadgeText: `ревью > ${LEGISLATION_STALE_DAYS} дн.`,
-  title: "Законодательный watch",
-  filterLabel: "Стадия",
-  filterAll: "все стадии",
-  addLabel: "Название законопроекта",
-  urlLabel: "Источник (http(s))",
-  sectorLabel: "Секторы",
-  rulesLabel: "Правила",
-  probLabel: "Вероятность",
-  effLabel: "Дата вступления",
-  impLabel: "Важность",
-  unconfLabel: "Дата не подтверждена",
-  createBtn: "Добавить",
-  stageBtn: "Перевести",
-  deleteBtn: "Удалить запись",
-  reloadBtn: "Обновить",
-  emptyList: "Записей пока нет",
-} as const;
+const MOSCOW_LOCALE = "sv-SE";
+const MOSCOW_TZ = "Europe/Moscow";
 
 interface LegislationListItem extends LegislativeHorizonItem {
   stage_date: string;
@@ -41,20 +22,37 @@ interface LegislationListItem extends LegislativeHorizonItem {
   impact_sectors: string | null;
   impact_rules: string | null;
   date_unconfirmed: number;
+  /** Из ответа API: impact.ruleUpdateTasks (P2-2 — считаются сервером по TAX_RULE_KEYS). */
   ruleUpdateTasks?: string[];
 }
 
 interface ListResponse {
-  items: LegislationListItem[];
+  items: (LegislationListItem & {
+    impact?: { ruleUpdateTasks?: string[] };
+  })[];
   lastUpdatedDays: number | null;
   staleData: boolean;
 }
+
+/** Черновик перевода стадии для конкретной записи (P2-9). */
+export interface StageDraft {
+  stage: LegalStage;
+  effDate: string;
+  probability: string;
+}
+
+const emptyDraft = (): StageDraft => ({ stage: "passed", effDate: "", probability: "" });
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return apiRequestJson<T>(url, { ...init, timeoutMs: FETCH_TIMEOUT_MS });
 }
 
-export function useLegislationDrawer() {
+export interface LegislationDrawerOptions {
+  /** Вызывается после успешного create/applyStage/remove (reload светофора). */
+  afterSave?: () => Promise<void> | void;
+}
+
+export function useLegislationDrawer(options: LegislationDrawerOptions = {}) {
   const ui = UI_TEXT;
   const open = ref(false);
   const items = ref<LegislationListItem[]>([]);
@@ -77,17 +75,30 @@ export function useLegislationDrawer() {
   const fUnconfirmed = ref(false);
   const busy = ref(false);
 
+  /** Черновики перевода стадии по id записи; пересоздаются при каждой загрузке. */
+  const drafts = ref<Record<number, StageDraft>>({});
+
   const filtered = computed(() =>
     filterStage.value === "all"
       ? items.value
       : items.value.filter((i) => i.stage === filterStage.value),
   );
 
+  /** Черновик строки: гарантирует запись (шаблон может писать v-model напрямую). */
+  function draftOf(id: number): StageDraft {
+    if (!drafts.value[id]) drafts.value[id] = emptyDraft();
+    return drafts.value[id];
+  }
+
+  function resetDrafts(): void {
+    drafts.value = {};
+  }
+
   function errText(err: unknown): string {
     const msg = err instanceof Error ? err.message : "";
     if (msg.includes("write_forbidden") || msg.includes("csrf_forbidden")
       || msg.includes("401") || msg.includes("403")) return ui.sessionHint;
-    return msg !== "" ? msg : "не удалось выполнить запрос";
+    return msg !== "" ? msg : ui.requestFailed;
   }
 
   async function load(): Promise<void> {
@@ -95,14 +106,14 @@ export function useLegislationDrawer() {
     error.value = "";
     try {
       const data = await request<ListResponse>("/api/legislation");
+      // P2-2: ruleUpdateTasks приходит из API (mapLegislationToImpact по TAX_RULE_KEYS).
       items.value = data.items.map((i) => ({
         ...i,
-        ruleUpdateTasks: i.stage === "in_force"
-          ? (i.impact_rules ?? "").split(",").map((s) => s.trim()).filter(Boolean)
-          : [],
+        ruleUpdateTasks: i.impact?.ruleUpdateTasks ?? [],
       }));
       staleData.value = data.staleData;
       lastUpdatedDays.value = data.lastUpdatedDays;
+      resetDrafts();
     } catch (err) {
       error.value = errText(err);
       console.error("Legislation list failed:", err);
@@ -148,8 +159,9 @@ export function useLegislationDrawer() {
         body: bodyJson(),
       });
       resetForm();
-      info.value = "Запись добавлена";
+      info.value = ui.createdInfo;
       await load();
+      await options.afterSave?.();
     } catch (err) {
       error.value = errText(err);
     } finally {
@@ -157,7 +169,8 @@ export function useLegislationDrawer() {
     }
   }
 
-  async function applyStage(id: number, stage: LegalStage, effDate: string): Promise<void> {
+  async function applyStage(id: number): Promise<void> {
+    const draft = draftOf(id);
     error.value = "";
     info.value = "";
     busy.value = true;
@@ -166,13 +179,16 @@ export function useLegislationDrawer() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          stage,
-          stage_date: new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" }),
-          effective_date: effDate === "" ? null : effDate,
+          stage: draft.stage,
+          stage_date: new Date().toLocaleDateString(MOSCOW_LOCALE, { timeZone: MOSCOW_TZ }),
+          effective_date: draft.effDate === "" ? null : draft.effDate,
+          probability: draft.probability === "" ? null : Number(draft.probability),
         }),
       });
-      info.value = `Стадия переведена: ${stage}`;
+      info.value = `${ui.stagedInfo}: ${draft.stage}`;
+      drafts.value = { ...drafts.value, [id]: emptyDraft() };
       await load();
+      await options.afterSave?.();
     } catch (err) {
       error.value = errText(err);
     } finally {
@@ -186,8 +202,9 @@ export function useLegislationDrawer() {
     busy.value = true;
     try {
       await request(`/api/legislation/${id}`, { method: "DELETE" });
-      info.value = "Запись удалена";
+      info.value = ui.removedInfo;
       await load();
+      await options.afterSave?.();
     } catch (err) {
       error.value = errText(err);
     } finally {
@@ -209,6 +226,7 @@ export function useLegislationDrawer() {
     staleData, lastUpdatedDays, loading, error, info, busy,
     formStage, fTitle, fUrl, fSectors, fRules, fProbability,
     fEffective, fDate, fImportance, fUnconfirmed,
+    drafts, draftOf,
     stages: LEGAL_STAGES,
     load, create, applyStage, remove, show, hide,
   };

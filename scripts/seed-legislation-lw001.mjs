@@ -8,32 +8,41 @@
 
 import { createRequire } from "node:module";
 import { existsSync, copyFileSync } from "node:fs";
+import path from "node:path";
 
 const require = createRequire(import.meta.url);
 const Database = require("better-sqlite3");
 
 const args = process.argv.slice(2);
 const dbArg = args.indexOf("--db");
-const DB_PATH = dbArg !== -1 && args[dbArg + 1] ? args[dbArg + 1] : "data/invest.db";
+const DB_PATH = path.resolve(
+  process.cwd(),
+  dbArg !== -1 && args[dbArg + 1] ? args[dbArg + 1] : "data/invest.db",
+);
 const CONFIRM = args.includes("--confirm-apply");
+// P2-10: живая БД распознаётся по абсолютному пути при любом написании (./, relative, ~).
+const LIVE_DB = path.resolve(process.cwd(), "data/invest.db");
+const IS_TMP = DB_PATH.startsWith(path.resolve("/tmp")) || /(^|[/-])test/.test(path.basename(DB_PATH));
 
 if (!existsSync(DB_PATH)) {
   console.error(`[seed-lw001] DB not found: ${DB_PATH}`);
+  console.error("[seed-lw001] скрипт работает на существующем файле БД приложения "
+    + "(схему legislative_watch создаёт сам; пустую копию сделайте через pnpm db:backup или sqlite3).");
   process.exit(1);
 }
 
 // Защита живой БД: подтверждение обязательно (правило INC-002).
-if (DB_PATH === "data/invest.db" && !CONFIRM) {
+if (DB_PATH === LIVE_DB && !CONFIRM) {
   console.error("[seed-lw001] отказ: для записи в живую data/invest.db нужен --confirm-apply.");
   console.error("[seed-lw001] для проверки используйте копию: --db /tmp/test.db");
   process.exit(2);
 }
-if (!CONFIRM && !DB_PATH.startsWith("/tmp/") && !DB_PATH.includes("test")) {
+if (!CONFIRM && !IS_TMP) {
   console.error(`[seed-lw001] отказ: путь ${DB_PATH} не похож на тестовый; нужен --confirm-apply.`);
   process.exit(2);
 }
 
-if (CONFIRM && DB_PATH === "data/invest.db" && !process.env.SEED_LW001_ALLOW_LIVE) {
+if (CONFIRM && DB_PATH === LIVE_DB && !process.env.SEED_LW001_ALLOW_LIVE) {
   copyFileSync(DB_PATH, `${DB_PATH}.bak-lw001`);
   console.log(`[seed-lw001] живая БД: сделана копия ${DB_PATH}.bak-lw001`);
 }

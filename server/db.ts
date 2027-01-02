@@ -13,8 +13,9 @@ import { ensureCbrFxHistorySchema } from "./cbr-fx-history";
 import { applyRmliSchema } from "./rmli-schema";
 import { applyLegislationSchema } from "./legislation-schema";
 
-const DATA_DIR = process.env.DATA_DIR ?? "data";
-const DB_PATH = path.join(DATA_DIR, "invest.db");
+// DATA_DIR читается лениво (при initDb), а не при импорте: иначе тесты и инструменты,
+// задающие DATA_DIR после загрузки модуля, молча писали бы в живой data/invest.db.
+const dataDir = (): string => process.env.DATA_DIR ?? "data";
 
 let db: Database.Database | null = null;
 
@@ -74,8 +75,9 @@ CREATE INDEX IF NOT EXISTS idx_market_history_daily_date
 `;
 
 export function initDb(): void {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  db = new Database(DB_PATH);
+  const dbPath = path.join(dataDir(), "invest.db");
+  fs.mkdirSync(dataDir(), { recursive: true });
+  db = new Database(dbPath);
   db.pragma("journal_mode = WAL");
   db.exec(DDL);
   applyChartSchema(db);
@@ -84,7 +86,7 @@ export function initDb(): void {
   ensureCbrFxHistorySchema(db);
   applyRmliSchema(db);
   applyLegislationSchema(db);
-  console.info(`Forecast book DB ready: ${DB_PATH}`);
+  console.info(`Forecast book DB ready: ${dbPath}`);
 }
 
 export function getDb(): Database.Database {

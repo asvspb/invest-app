@@ -5,12 +5,20 @@
 import { describe, expect, it } from "vitest";
 import {
   computeLastUpdatedDays,
+  LEGAL_CATEGORIES,
   LEGAL_RULE_KEYS,
   LEGAL_STAGES,
+  TAX_RULE_KEYS,
   mapLegislationToImpact,
   projectLegislationToCalendarItems,
 } from "../legislation-rules";
-import { isValidIsoDate, normalizeTickers, parseCsvList, validateLegislationInput } from "../legislation-validate";
+import {
+  isValidIsoDate,
+  normalizeTickers,
+  parseCsvList,
+  validateLegislationInput,
+  validateStageTransition,
+} from "../legislation-validate";
 import { trafficLight } from "../sector-rules";
 import type { LegislativeRow } from "../legislation-types";
 
@@ -254,5 +262,58 @@ describe("trafficLight + legislativePreRed", () => {
     const normal = trafficLight({ row: baseRow, previousColor: "green" });
     expect(normal.color).toBe("green");
     expect(normal.provisional).toBe(false);
+  });
+});
+
+describe("P2-3 ревью: границы pre-red и справочники", () => {
+  it("prob = 0.7 (passed) → pre-red есть; 0.69 → нет", () => {
+    const at = mapLegislationToImpact(row({ stage: "passed", probability: 0.7 }));
+    expect(at.sectorFlags).toHaveLength(1);
+    const below = mapLegislationToImpact(row({ stage: "passed", probability: 0.69 }));
+    expect(below.sectorFlags).toEqual([]);
+  });
+
+  it("LEGAL_CATEGORIES: tax-ключи совпадают с TAX_RULE_KEYS; легальные ключи уникальны", () => {
+    const taxKeys = LEGAL_CATEGORIES.tax;
+    expect(taxKeys.every((k) => TAX_RULE_KEYS.has(k))).toBe(true);
+    const all = Object.values(LEGAL_CATEGORIES).flat();
+    expect(new Set(all).size).toBe(all.length);
+    expect([...LEGAL_RULE_KEYS]).toEqual(all);
+  });
+
+  it("validateStageTransition: частичный патч сохраняет probability/date_unconfirmed строки", () => {
+    const existing = { probability: 0.55, effective_date: null, date_unconfirmed: 1 };
+    const res = validateStageTransition(
+      { stage: "passed", stage_date: "2027-03-01" }, existing,
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.probability).toBe(0.55);
+      expect(res.value.date_unconfirmed).toBe(1);
+      expect(res.value.effective_date).toBeNull();
+    }
+    const toSigned = validateStageTransition(
+      { stage: "signed", stage_date: "2027-03-01", effective_date: "2027-07-01" }, existing,
+    );
+    expect(toSigned.ok).toBe(true);
+    if (toSigned.ok) expect(toSigned.value.probability).toBe(1.0);
+    const withProb = validateStageTransition(
+      { stage: "passed", stage_date: "2027-03-01", probability: 0.8 }, existing,
+    );
+    if (withProb.ok) expect(withProb.value.probability).toBe(0.8);
+  });
+
+  it("P2-1: impact_tickers пустая строка → ок; массив → 400-ошибка", () => {
+    const empty = validateLegislationInput({
+      title: "T", source_url: "https://x.ru", stage: "introduced", stage_date: "2027-01-10",
+      impact_tickers: "",
+    });
+    expect(empty.ok).toBe(true);
+    const arr = validateLegislationInput({
+      title: "T", source_url: "https://x.ru", stage: "introduced", stage_date: "2027-01-10",
+      impact_tickers: ["SBER.TQBR"],
+    });
+    expect(arr.ok).toBe(false);
+    if (!arr.ok) expect(arr.error).toContain("строка CSV");
   });
 });

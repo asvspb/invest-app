@@ -115,7 +115,9 @@ function insertHistory(
 const VALUE_SQL = `title, source_name, source_url, stage, stage_date, probability,
   effective_date, date_unconfirmed, importance, impact_sectors, impact_tickers, impact_rules, notes`;
 
-const UPDATE_SQL = `UPDATE legislative_watch SET title = ?, source_name = ?, source_url = ?,
+// UPDATE не трогает `source_name` и `code`: они вне контракта POST (P1-5 ревью) —
+// при обновлении записи существующие значения сохраняются.
+const UPDATE_SQL = `UPDATE legislative_watch SET title = ?, source_url = ?,
   stage = ?, stage_date = ?, probability = ?, effective_date = ?, date_unconfirmed = ?,
   importance = ?, impact_sectors = ?, impact_tickers = ?, impact_rules = ?, notes = ?,
   updated_at = ? WHERE id = ?`;
@@ -128,7 +130,7 @@ const INSERT_SQL = `INSERT INTO legislative_watch
 
 function bindValues(input: ValidatedLegislation): unknown[] {
   return [
-    input.title, null, input.source_url, input.stage, input.stage_date, input.probability,
+    input.title, input.source_url, input.stage, input.stage_date, input.probability,
     input.effective_date, input.date_unconfirmed, input.importance,
     input.impact_sectors, input.impact_tickers, input.impact_rules, input.notes,
   ];
@@ -141,6 +143,7 @@ export function upsertLegislation(
   id?: number,
 ): LegislationWithImpact {
   const apply = db.transaction((): LegislativeRow => {
+    let item: LegislativeRow;
     if (id !== undefined) {
       const from = rowOf(db, id);
       if (!from) throw new Error("not_found");
@@ -148,15 +151,21 @@ export function upsertLegislation(
       if (from.stage !== input.stage) {
         insertHistory(db, id, from.stage, input.stage, input.stage_date, input.notes);
       }
-      return rowOf(db, id) as LegislativeRow;
+      item = rowOf(db, id) as LegislativeRow;
+    } else {
+      // source_name вне контракта POST — вставляется как NULL (P1-5), позиция 2.
+      const bv = bindValues(input);
+      const info = db.prepare(INSERT_SQL)
+        .run(bv[0], null, ...bv.slice(1), nowIso(), nowIso());
+      const newId = Number(info.lastInsertRowid);
+      insertHistory(db, newId, null, input.stage, input.stage_date, input.notes);
+      item = rowOf(db, newId) as LegislativeRow;
     }
-    const info = db.prepare(INSERT_SQL).run(...bindValues(input), nowIso(), nowIso());
-    const newId = Number(info.lastInsertRowid);
-    insertHistory(db, newId, null, input.stage, input.stage_date, input.notes);
-    return rowOf(db, newId) as LegislativeRow;
+    // Идемпотентная запись в `forecasts` — внутри той же транзакции (ТЗ §3, P1-3).
+    syncForecastBook(db, item);
+    return item;
   });
   const item = apply();
-  syncForecastBook(db, item);
   return { item, impact: mapLegislationToImpact(item) };
 }
 
@@ -178,10 +187,11 @@ export function transitionStage(
       patch.date_unconfirmed, nowIso(), id,
     );
     insertHistory(db, id, from.stage, patch.stage, patch.stage_date, note);
-    return rowOf(db, id) as LegislativeRow;
+    const item = rowOf(db, id) as LegislativeRow;
+    syncForecastBook(db, item);
+    return item;
   });
   const item = apply();
-  syncForecastBook(db, item);
   return { item, impact: mapLegislationToImpact(item) };
 }
 

@@ -17,8 +17,7 @@ import {
   upsertLegislation,
 } from "./legislation-store";
 import {
-  LEGAL_IMPORTANCE,
-  LEGAL_STAGES,
+  LEGAL_CATEGORIES,
   SECTOR_KEYS,
   mapLegislationToImpact,
 } from "../src/shared/legislation-rules";
@@ -27,6 +26,7 @@ import {
   validateLegislationInput,
   validateStageTransition,
 } from "../src/shared/legislation-validate";
+import { LEGAL_STAGES } from "../src/shared/legislation-types";
 import type {
   LegislationValidation,
   LegislativeRow,
@@ -100,7 +100,7 @@ export function registerLegislationRoutes(app: Express, database = getDb()): voi
       items,
       lastUpdatedDays: fresh.lastUpdatedDays,
       staleData: fresh.staleData,
-      categories: { stages: LEGAL_STAGES, importance: LEGAL_IMPORTANCE },
+      categories: LEGAL_CATEGORIES,
     });
   });
 
@@ -109,13 +109,19 @@ export function registerLegislationRoutes(app: Express, database = getDb()): voi
     if (id === null) return bad(res, "id must be a positive integer");
     const found = getLegislation(database, id);
     if (!found) return notFound(res);
+    res.setHeader("Cache-Control", "no-store");
     res.json(found);
   });
 
   app.post("/api/legislation", (req: Request, res: Response) => {
     const validated = validateBody(req);
     if (!validated.ok) return bad(res, validated.error);
-    const updateId = typeof req.body?.id === "number" ? req.body.id : undefined;
+    const rawId = req.body?.id;
+    if (rawId !== undefined
+      && (typeof rawId !== "number" || !Number.isInteger(rawId) || rawId <= 0)) {
+      return bad(res, "id must be a positive integer");
+    }
+    const updateId = typeof rawId === "number" ? rawId : undefined;
     try {
       const result = upsertLegislation(database, validated.value, updateId);
       res.status(updateId !== undefined ? 200 : 201).json(result);
@@ -135,7 +141,7 @@ export function registerLegislationRoutes(app: Express, database = getDb()): voi
     }
     const found = getLegislation(database, id);
     if (!found) return notFound(res);
-    const validated = validateStageTransition(body, found.item.effective_date);
+    const validated = validateStageTransition(body, found.item);
     if (!validated.ok) return bad(res, validated.error);
     const rawNote = body.note;
     const note = typeof rawNote === "string" && rawNote.trim() !== "" ? rawNote.trim() : null;

@@ -4,47 +4,33 @@
  */
 
 import { SECTOR_WATCHLIST } from "./sector-rules";
-import { parseCsvList, SIGNED_STAGES } from "./legislation-validate";
+import { parseCsvList } from "./legislation-types";
 import type {
   LegislationFreshness,
   LegislativeCalendarProjection,
   LegislativeImpact,
   LegislativeRow,
-  LegalStage,
+} from "./legislation-types";
+import {
+  LEGISLATION_STALE_DAYS, PRE_RED_MIN_PROBABILITY, PRE_RED_STAGES, SIGNED_STAGES,
+  TAX_RULE_KEYS,
 } from "./legislation-types";
 
-// --- Справочники (именованные константы, AGENTS.md §6.4) ---
+// --- Справочники — значения в legislation-types.ts (разрыв цикла импортов, P2-8);
+// здесь только переэкспорт для обратной совместимости и SECTOR_KEYS из светофора. ---
 
-export const LEGAL_STAGES = [
-  "introduced",
-  "first_reading",
-  "second_reading",
-  "passed",
-  "signed",
-  "in_force",
-  "rejected",
-] as const;
+export {
+  LEGAL_STAGES,
+  LEGAL_IMPORTANCE,
+  LEGAL_CATEGORIES,
+  TAX_RULE_KEYS,
+  LEGAL_RULE_KEYS,
+  PRE_RED_STAGES,
+  PRE_RED_MIN_PROBABILITY,
+  LEGISLATION_STALE_DAYS,
+} from "./legislation-types";
 
-export const LEGAL_IMPORTANCE = ["high", "med", "low"] as const;
-
-export const PRE_RED_STAGES = new Set<LegalStage>(["passed", "signed"]);
-export const PRE_RED_MIN_PROBABILITY = 0.7;
-export const LEGISLATION_STALE_DAYS = 10;
-
-export const LEGAL_CATEGORIES = {
-  tax: ["ndfl_rate", "ndfl_scale_2027", "iis3", "ldv_min_period", "deposit_tax", "zipif_tax"],
-  sectoral: ["export_duty", "windfall_tax", "tariffs"],
-  instruments: ["margin_rules", "qualified_investor", "precious_metals"],
-  infrastructure: ["depository", "sanctions", "transfer_limits"],
-} as const;
-
-export type LegalRuleKey = (typeof LEGAL_CATEGORIES)[keyof typeof LEGAL_CATEGORIES][number];
-export type LegalRuleCategory = keyof typeof LEGAL_CATEGORIES;
-
-export const TAX_RULE_KEYS: ReadonlySet<string> = new Set(LEGAL_CATEGORIES.tax);
-
-/** Плоский реестр допустимых ключей воздействия (для валидации и подсказок 400). */
-export const LEGAL_RULE_KEYS: readonly LegalRuleKey[] = Object.values(LEGAL_CATEGORIES).flat();
+export type { LegalRuleKey, LegalRuleCategory } from "./legislation-types";
 
 export const SECTOR_KEYS: readonly string[] = SECTOR_WATCHLIST.map((s) => s.key);
 

@@ -3,42 +3,32 @@
  * Чистые функции без Express/DOM; вынесены из legislation-rules.ts (лимит 300 строк).
  */
 
-import { LEGAL_IMPORTANCE, LEGAL_RULE_KEYS, LEGAL_STAGES, SECTOR_KEYS, type LegalRuleKey } from "./legislation-rules";
+import { SECTOR_KEYS } from "./legislation-rules";
+import {
+  LEGAL_IMPORTANCE,
+  LEGAL_RULE_KEYS,
+  LEGAL_STAGES,
+  SIGNED_STAGES,
+  type LegalImportance,
+  type LegalRuleKey,
+  type LegalStage,
+} from "./legislation-types";
+
+import {
+  isValidIsoDate,
+  normalizeTickers,
+  parseCsvList,
+} from "./legislation-types";
 import type {
   LegislationValidation,
-  LegalImportance,
-  LegalStage,
   ValidatedLegislation,
 } from "./legislation-types";
 
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const TICKER_PATTERN = /^[A-Z0-9._-]{1,20}$/i;
 const MAX_TITLE_LEN = 400;
 const MAX_URL_LEN = 500;
-export const SIGNED_STAGES: ReadonlySet<LegalStage> = new Set<LegalStage>(["signed", "in_force"]);
 
-// --- CSV-парсинг ---
-
-/** Split по `,`, trim, отбросить пустые, дедуплицировать с сохранением порядка. */
-export function parseCsvList(raw: string | null | undefined): string[] {
-  if (raw === null || raw === undefined) return [];
-  const out: string[] = [];
-  for (const part of raw.split(",")) {
-    const item = part.trim();
-    if (item !== "" && !out.includes(item)) out.push(item);
-  }
-  return out;
-}
-
-// --- Валидация дат ---
-
-/** Строгий YYYY-MM-DD с проверкой календарной валидности (2027-02-31 → false). */
-export function isValidIsoDate(value: unknown): value is string {
-  if (typeof value !== "string" || !DATE_PATTERN.test(value)) return false;
-  const ms = Date.parse(`${value}T00:00:00Z`);
-  if (Number.isNaN(ms)) return false;
-  return new Date(ms).toISOString().slice(0, 10) === value;
-}
+// Обратная совместимость: канонические утилиты — в legislation-types (P2-8, без циклов).
+export { isValidIsoDate, normalizeTickers, parseCsvList };
 
 // --- Валидация ввода ---
 
@@ -106,17 +96,6 @@ function validateLists(raw: Record<string, unknown>, error: (msg: string) => voi
   }
 }
 
-/** Нормализация списка тикеров: regex-валидация + uppercase. */
-export function normalizeTickers(raw: string | null | undefined): string[] | null {
-  const items = parseCsvList(raw);
-  if (items.length === 0) return null;
-  const normalized = items.map((t) => t.toUpperCase());
-  for (const ticker of normalized) {
-    if (!TICKER_PATTERN.test(ticker)) return null;
-  }
-  return normalized;
-}
-
 /**
  * Валидация ввода POST/POST-stage (ТЗ §2.2). Все ошибки — человекочитаемые строки
  * для 400-ответа маршрута. Вероятность `signed|in_force` без значения → дефолт 1.0.
@@ -137,8 +116,12 @@ export function validateLegislationInput(raw: unknown): LegislationValidation {
     && !LEGAL_IMPORTANCE.includes(importance as LegalImportance)) {
     error(`unknown importance; allowed: ${LEGAL_IMPORTANCE.join(", ")}`);
   }
-  const tickers = normalizeTickers(typeof body.impact_tickers === "string" ? body.impact_tickers : "");
-  if (typeof body.impact_tickers === "string" && tickers === null) {
+  // P2-1: отличаем «пусто» (ок) от невалидного тикера и от не-строки (массив → 400).
+  const rawTickers = body.impact_tickers;
+  if (rawTickers !== null && rawTickers !== undefined && typeof rawTickers !== "string") {
+    error("impact_tickers: строка CSV через запятую");
+  } else if (typeof rawTickers === "string" && rawTickers.trim() !== ""
+    && normalizeTickers(rawTickers) === null) {
     error("impact_tickers: каждый тикер должен соответствовать /^[A-Z0-9._-]{1,20}$/i");
   }
   if (errors.length > 0) return { ok: false, error: errors.join("; ") };
@@ -195,10 +178,21 @@ export type StagePatchValidation =
   | { ok: true; value: ValidatedStagePatch }
   | { ok: false; error: string };
 
-/** ТЗ §3: stage+stage_date обязательны; signed|in_force требуют effective_date (из тела или строки). */
+export interface StageExisting {
+  probability: number | null;
+  effective_date: string | null;
+  date_unconfirmed: number;
+}
+
+/**
+ * ТЗ §3: stage+stage_date обязательны; signed|in_force требуют effective_date
+ * (из тела или существующей строки). Частичный патч НЕ затирает поля строки:
+ * probability/date_unconfirmed/effective_date без значения в теле сохраняют
+ * прежние значения; для signed|in_force без вероятности действует дефолт 1.0 (P1-2).
+ */
 export function validateStageTransition(
   raw: Record<string, unknown>,
-  existingEffectiveDate: string | null,
+  existing: StageExisting,
 ): StagePatchValidation {
   const stage = raw.stage;
   if (typeof stage !== "string" || !LEGAL_STAGES.includes(stage as LegalStage)) {
@@ -208,30 +202,32 @@ export function validateStageTransition(
   if (!isValidIsoDate(raw.stage_date)) {
     return { ok: false, error: "stage_date обязателен в формате YYYY-MM-DD" };
   }
-  const probability = raw.probability;
-  if (probability !== null && probability !== undefined
-    && (typeof probability !== "number" || !Number.isFinite(probability)
-      || probability < 0 || probability > 1)) {
+  const provided = raw.probability;
+  if (provided !== null && provided !== undefined && provided !== ""
+    && (typeof provided !== "number" || !Number.isFinite(provided)
+      || provided < 0 || provided > 1)) {
     return { ok: false, error: "probability: null или конечное число в [0, 1]" };
   }
-  const effective =
-    isValidIsoDate(raw.effective_date) ? String(raw.effective_date) : existingEffectiveDate;
+  const probability = provided === null || provided === undefined || provided === ""
+    ? (SIGNED_STAGES.has(legalStage) ? 1.0 : existing.probability)
+    : provided;
+  const effective = isValidIsoDate(raw.effective_date)
+    ? String(raw.effective_date)
+    : existing.effective_date;
   if (SIGNED_STAGES.has(legalStage) && effective === null) {
     return { ok: false, error: `effective_date обязательна для stage=${legalStage}` };
   }
-  const optionalEffective = !isValidIsoDate(raw.effective_date) && !SIGNED_STAGES.has(legalStage)
-    ? null
-    : effective;
+  const dateUnconfirmed = raw.date_unconfirmed === undefined
+    ? (existing.date_unconfirmed === 1 ? 1 : 0)
+    : (raw.date_unconfirmed === true || raw.date_unconfirmed === 1 ? 1 : 0);
   return {
     ok: true,
     value: {
       stage: legalStage,
       stage_date: String(raw.stage_date),
-      probability: probability === null || probability === undefined
-        ? (SIGNED_STAGES.has(legalStage) ? 1.0 : null)
-        : probability,
-      effective_date: optionalEffective,
-      date_unconfirmed: raw.date_unconfirmed === true || raw.date_unconfirmed === 1 ? 1 : 0,
+      probability,
+      effective_date: effective,
+      date_unconfirmed: dateUnconfirmed,
     },
   };
 }

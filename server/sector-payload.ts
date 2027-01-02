@@ -52,12 +52,16 @@ const horizonItem = (row: LegislativeRow): LegislativeHorizonItem => ({
 
 type PreRedMap = Map<string, { title: string; stage: string }>;
 
-/** Первая запись с pre-red флагом для каждого сектора (mapLegislationToImpact, ТЗ §4.2). */
+/** Pre-red флаг для каждого сектора (P1-1: перебираем ВСЕ sectorFlags строки —
+ * при impact_sectors="metals,finance" оба сектора получают флаг). */
 export function legislationPreRedMap(db = getDb()): PreRedMap {
   const map: PreRedMap = new Map();
   for (const row of activeLegislationRows(db)) {
-    const flag = mapLegislationToImpact(row).sectorFlags.find((f) => !map.has(f.sector));
-    if (flag) map.set(flag.sector, { title: row.title, stage: row.stage });
+    for (const flag of mapLegislationToImpact(row).sectorFlags) {
+      if (!map.has(flag.sector)) {
+        map.set(flag.sector, { title: row.title, stage: row.stage });
+      }
+    }
   }
   return map;
 }

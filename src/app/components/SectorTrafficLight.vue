@@ -6,6 +6,8 @@ import { SECTOR_LABELS_RU } from "@shared/sector-rules";
 import { buildSectorSynthesis, formatMarginLabel, formatRsTooltip, getThresholdZone, MARGIN_LABEL_TOOLTIP, type ThresholdZone } from "@shared/sector-interpretation";
 import { useSectorTrafficLight } from "./useSectorTrafficLight";
 import { useLegislationDrawer } from "./useLegislationDrawer";
+import { UI_TEXT, STAGE_LABELS_RU, isHttpUrl, truncateTitle } from "./legislation-drawer-format";
+import type { LegislativeHorizonItem } from "@shared/legislation-types";
 import LegislationDrawer from "./LegislationDrawer.vue";
 import { formatBalance, formatSupertrend, proVerdictLabel } from "./sector-pro-format";
 import SectorActionDrawer from "./SectorActionDrawer.vue";
@@ -15,7 +17,7 @@ import { openChartTicker } from "./chart-initial-ticker";
 import SkeletonBlock from "./ui/SkeletonBlock.vue";
 import { showToast } from "../../ui/toast";
 
-const legislation = useLegislationDrawer();
+const legislation = useLegislationDrawer({ afterSave: () => refreshAfterLegislation() });
 
 const {
   week, sectors, sortedSectors, loading, error, counts,
@@ -53,16 +55,20 @@ const openGuideFrom = (kind: "openMargin" | "openEvent", sector: string): void =
   else { eSector.value = sector; drawerMode.value = "event"; }
 };
 
-/** Свежесть ручного контура — считаем в .ts (TS 7 blind spot), UI получает готовый текст. */
+const LEG_UI = UI_TEXT;
+
+/** P1-4: проброс reload светофора после сохранения в дровере законодательных записей. */
+const refreshAfterLegislation = (): Promise<void> => reload();
+
+/** Свежесть ручного контура — текст собирается в .ts (TS 7 blind spot). */
 const legislationBadge = (): string =>
-  `Законы: ревью > 10 дн. (${legislation.lastUpdatedDays.value ?? "—"} дн. назад)`;
+  `${LEG_UI.staleBadge} (${legislation.lastUpdatedDays.value ?? "—"} дн. назад)`;
 
-const horizonOf = (item: SectorSnapshot) => item.legislativeHorizon ?? [];
+const horizonOf = (item: SectorSnapshot): LegislativeHorizonItem[] => item.legislativeHorizon ?? [];
 
-const stageShort: Record<string, string> = {
-  introduced: "внесён", first_reading: "I чт.", second_reading: "II чт.",
-  passed: "принят", signed: "подписан", in_force: "действует", rejected: "отклонён",
-};
+/** Готовый текст чипа горизонта: стадия · дата · обрезанный заголовок. */
+const horizonChipText = (h: LegislativeHorizonItem): string =>
+  `${STAGE_LABELS_RU[h.stage]} · ${h.effective_date ?? LEG_UI.noEffectiveDate} · ${truncateTitle(h.title)}`;
 
 const rsText = (item: SectorSnapshot): string => {
   const rs = item.row?.rs_6m;
@@ -128,9 +134,9 @@ async function copyForAdvisorWithToast(): Promise<void> {
             : "Скопировать для советника" }}
         </button>
         <span v-if="legislationStale" class="traffic-tag traffic-tag-warn"
-          :title="legislationBadge()">{{ legislation.ui.staleBadge }}</span>
+          :title="legislationBadge()">{{ LEG_UI.staleBadge }}</span>
         <button type="button" class="btn btn-secondary btn-sm"
-          @click="legislation.show()">Законы / + Запись</button>
+          @click="legislation.show()">{{ LEG_UI.trafficButton }}</button>
         <button type="button" class="btn btn-secondary btn-sm" @click="openDrawer('margin')">Обновить маржу</button>
         <button type="button" class="btn btn-primary btn-sm" @click="openDrawer('event')">+ Событие</button>
       </div>
@@ -213,12 +219,13 @@ async function copyForAdvisorWithToast(): Promise<void> {
                 <p class="traffic-synthesis">{{ synthesisOf(item) }}</p>
                 {{ item.signal.reasons.join("; ") || "— базовый слой: причин нет" }}
                 <div v-if="horizonOf(item).length" class="traffic-leg-horizon">
-                  <a v-for="h in horizonOf(item)" :key="h.id" class="traffic-tag traffic-tag-warn"
-                    :href="h.source_url" target="_blank" rel="noopener noreferrer"
-                    :title="h.title">
-                    {{ stageShort[h.stage] ?? h.stage }} · {{ h.effective_date ?? "дата не известна" }} ·
-                    {{ h.title.length > 40 ? h.title.slice(0, 40) + "…" : h.title }}
-                  </a>
+                  <template v-for="h in horizonOf(item)" :key="h.id">
+                    <a v-if="isHttpUrl(h.source_url)" class="traffic-tag traffic-tag-warn"
+                      :href="h.source_url" target="_blank" rel="noopener noreferrer"
+                      :title="h.title">{{ horizonChipText(h) }}</a>
+                    <span v-else class="traffic-tag traffic-tag-warn"
+                      :title="h.title">{{ horizonChipText(h) }}</span>
+                  </template>
                 </div>
               </td>
             </tr>
