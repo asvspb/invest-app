@@ -1,9 +1,9 @@
 /**
- * @fileoverview LWC v5 series primitive «События календаря» (ТЗ-2 §4.2.2): тонкие
- * вертикальные пунктиры + компактные верхние чипы (ЦБ / Див / ФЗ / Эксп) поверх pane 0,
- * zOrder top-под кроссхейром, клиппинг по paneWidth. Инварианты: не вызывает setData,
- * не трогает visibleRange/rightOffset; X — только timeToCoordinate с fallback по
- * целочисленному индексу бара (никакого дробного logicalToCoordinate-проекции дат).
+ * @fileoverview LWC v5 series primitive «События календаря» (ТЗ-2 §4.2.2 + ТЗ-UX):
+ * вертикальные пунктиры + чипы ВНИЗУ ценового pane 0 (стек снизу вверх, раскладка —
+ * чистый layoutCalendarChips). Строгий eventX: даты вне видимого окна возвращают null
+ * (никаких прилипаний к крайнему бару через timeToIndex(..., true)). Инварианты:
+ * не вызывает setData, не трогает visibleRange/rightOffset, autoscaleInfo → null.
  */
 
 import type {
@@ -11,6 +11,10 @@ import type {
   Logical, PrimitivePaneViewZOrder, SeriesAttachedParameter, Time,
 } from "lightweight-charts";
 import type { CalendarEvent } from "@shared/calendar-types";
+import {
+  CHIP_PADDING_X, layoutCalendarChips,
+  type ChipLayoutInput, type PlacedCalendarChip,
+} from "@shared/chart-calendar-layout";
 
 export interface CalendarPrimitiveColors {
   line: string;
@@ -31,6 +35,10 @@ type RenderTarget = Parameters<IPrimitivePaneRenderer["draw"]>[0];
 
 /** Показ по умолчанию — только high-события (§9 п.1). */
 const DEFAULT_IMPORTANCES: ReadonlySet<string> = new Set(["high"]);
+
+const CHIP_FONT = "10px system-ui, sans-serif";
+const CHIP_TEXT_BASELINE_OFFSET = 3;
+const LINE_DASH_ALPHA = 0.55;
 
 function chipLabel(event: CalendarEvent): string | null {
   if (event.type === "cbr_rate") return "ЦБ";
@@ -60,33 +68,62 @@ export function visibleCalendarEvents(events: readonly CalendarEvent[], showAll:
   });
 }
 
-interface ChipLayout {
-  event: CalendarEvent;
-  x: number;
-  label: string;
-  color: string;
+/** Time → ISO YYYY-MM-DD; нераспознаваемый формат → null. */
+function timeToIso(t: Time): string | null {
+  if (typeof t === "string") return t.slice(0, 10);
+  const obj = t as { year?: unknown; month?: unknown; day?: unknown };
+  if (typeof obj.year === "number" && typeof obj.month === "number" && typeof obj.day === "number") {
+    const pad = (n: number): string => String(n).padStart(2, "0");
+    return `${String(obj.year).padStart(4, "0")}-${pad(obj.month)}-${pad(obj.day)}`;
+  }
+  return null;
 }
 
 function eventX(param: SeriesAttachedParameter<Time>, date: string): number | null {
   const scale = param.chart.timeScale();
   const direct = scale.timeToCoordinate(date as Time);
   if (direct !== null) return direct as unknown as number;
-  // Дата вне видимого окна (выходной/futureAxis) — ближайший бар справа по целочисленному индексу.
+  // Дата вне видимого окна или таймфрейм W/M/Y между барами: fallback по индексу
+  // разрешён СТРОГО внутри visible range — иначе timeToIndex(..., true) приклеил бы
+  // дату к крайнему бару (ТЗ-UX §1 причина B).
+  const visible = scale.getVisibleRange();
+  if (visible === null) return null;
+  const fromIso = timeToIso(visible.from);
+  const toIso = timeToIso(visible.to);
+  if (fromIso === null || toIso === null || date < fromIso || date > toIso) return null;
   const idx = scale.timeToIndex(date as Time, true);
   if (idx === null) return null;
   const coord = scale.logicalToCoordinate(Math.round(idx) as unknown as Logical);
   return coord === null ? null : coord as unknown as number;
 }
 
-function layoutsFor(param: SeriesAttachedParameter<Time> | null, state: CalendarPrimitiveState | null): ChipLayout[] {
-  if (param === null || state === null) return [];
-  const out: ChipLayout[] = [];
+function eventPriority(event: CalendarEvent): number {
+  return event.importance === "high" ? 0 : event.importance === "med" ? 1 : 2;
+}
+
+interface ChipDraft {
+  input: ChipLayoutInput;
+  event: CalendarEvent;
+}
+
+function chipDrafts(param: SeriesAttachedParameter<Time>, state: CalendarPrimitiveState): ChipDraft[] {
+  const out: ChipDraft[] = [];
   for (const event of visibleCalendarEvents(state.events, state.showAll)) {
     const label = chipLabel(event);
     if (label === null) continue;
     const x = eventX(param, event.date);
     if (x === null) continue;
-    out.push({ event, x, label: `${label}${event.unconfirmed ? "?" : ""}`, color: chipColor(event, state.colors) });
+    out.push({
+      event,
+      input: {
+        id: `${event.type}:${event.date}:${event.title}`,
+        x,
+        width: 0, // измеряется ниже по CHIP_FONT
+        label: `${label}${event.unconfirmed ? "?" : ""}`,
+        color: chipColor(event, state.colors),
+        priority: eventPriority(event),
+      },
+    });
   }
   return out;
 }
@@ -96,7 +133,7 @@ function dashedVerticalLine(
 ): void {
   context.save();
   context.strokeStyle = color;
-  context.globalAlpha = 0.55;
+  context.globalAlpha = LINE_DASH_ALPHA;
   context.setLineDash([4, 4]);
   context.lineWidth = 1;
   context.beginPath();
@@ -106,27 +143,14 @@ function dashedVerticalLine(
   context.restore();
 }
 
-const CHIP_FONT = "10px system-ui, sans-serif";
-const CHIP_PADDING_X = 4;
-const CHIP_HEIGHT = 13;
-const CHIP_GAP = 2;
-
-function drawChip(
-  context: CanvasRenderingContext2D, layout: ChipLayout, paneWidth: number, stackIndex: number,
-): void {
+function drawChip(context: CanvasRenderingContext2D, chip: PlacedCalendarChip, textColor: string): void {
   context.save();
-  context.font = CHIP_FONT;
-  const text = layout.label;
-  const width = context.measureText(text).width + CHIP_PADDING_X * 2;
-  let x = Math.round(layout.x - width / 2);
-  x = Math.max(0, Math.min(x, paneWidth - width)); // клиппинг по paneWidth
-  const y = stackIndex * (CHIP_HEIGHT + CHIP_GAP);
-  context.fillStyle = layout.color;
+  context.fillStyle = chip.color;
   context.globalAlpha = 0.9;
-  context.fillRect(x, y, width, CHIP_HEIGHT);
+  context.fillRect(chip.x, chip.y, chip.width, chip.height);
   context.globalAlpha = 1;
-  context.fillStyle = "#fff";
-  context.fillText(text, x + CHIP_PADDING_X, y + CHIP_HEIGHT - 3);
+  context.fillStyle = textColor;
+  context.fillText(chip.label, chip.x + CHIP_PADDING_X, chip.y + chip.height - CHIP_TEXT_BASELINE_OFFSET);
   context.restore();
 }
 
@@ -138,13 +162,22 @@ class CalendarPaneRenderer implements IPrimitivePaneRenderer {
     const state = this.owner.state;
     if (!param || !state || !state.events.length) return;
     target.useMediaCoordinateSpace(({ context, mediaSize }) => {
-      const layouts = layoutsFor(param, state);
-      const perX = new Map<number, number>();
-      for (const layout of layouts) {
-        dashedVerticalLine(context, layout.x, mediaSize.height, state.colors.line);
-        const stack = perX.get(layout.x) ?? 0;
-        drawChip(context, layout, mediaSize.width, stack);
-        perX.set(layout.x, stack + 1);
+      const drafts = chipDrafts(param, state);
+      if (!drafts.length) return;
+      context.font = CHIP_FONT;
+      const inputs = drafts.map(({ input }) => ({
+        ...input,
+        width: Math.ceil(context.measureText(input.label).width) + CHIP_PADDING_X * 2,
+      }));
+      const placed = layoutCalendarChips(inputs, mediaSize.width, mediaSize.height);
+      const drawnLines = new Set<number>();
+      for (const chip of placed) {
+        const key = Math.round(chip.lineX);
+        if (!drawnLines.has(key)) {
+          drawnLines.add(key);
+          dashedVerticalLine(context, chip.lineX, mediaSize.height, state.colors.line);
+        }
+        drawChip(context, chip, state.colors.chipText);
       }
     });
   }

@@ -8,6 +8,8 @@
 import { computed, onMounted, onUnmounted, ref, watch, type Ref } from "vue";
 import type { ISeriesPrimitive, Time } from "lightweight-charts";
 import type { CalendarEvent } from "@shared/calendar-types";
+import { calendarFromDateIso, DEFAULT_CALENDAR_HISTORY_MONTHS } from "@shared/chart-settings-calendar";
+import { moscowTodayIso } from "@shared/calendar-core";
 import { useChartSettings } from "./useChartSettings";
 import { apiFetchRaw } from "../api-client";
 import {
@@ -75,20 +77,39 @@ export function useChartCalendar(
     primitive.requestUpdate();
   }
 
+  const historyMonths = computed(
+    () => settings.value.calendar?.historyMonths ?? DEFAULT_CALENDAR_HISTORY_MONTHS,
+  );
+
+  let lastLoadedTicker = "";
+
   async function loadEvents(): Promise<void> {
-    const current = ticker.value;
-    if (current === "") return;
+    const currentTicker = ticker.value;
+    const currentMonths = historyMonths.value;
+    if (currentTicker === "") {
+      events.value = [];
+      lastLoadedTicker = "";
+      return;
+    }
+    // Смена тикера: чистим до запроса, чтобы старые дивиденды не висели на новом тикере.
+    // Тот же тикер: старые события сохраняем — сетевой сбой не должен затирать валидные.
+    if (currentTicker !== lastLoadedTicker) events.value = [];
+    const from = calendarFromDateIso(moscowTodayIso(), currentMonths);
     const result = await apiFetchRaw<TickerCalendarBody>(
-      `/api/calendar/ticker/${encodeURIComponent(current)}`, { timeoutMs: REQUEST_TIMEOUT_MS },
+      `/api/calendar/ticker/${encodeURIComponent(currentTicker)}?from=${encodeURIComponent(from)}`,
+      { timeoutMs: REQUEST_TIMEOUT_MS },
     );
-    if (current !== ticker.value) return; // тикер сменился — ответ устарел
-    if (result.ok && result.body !== null) events.value = result.body.events ?? [];
+    if (currentTicker !== ticker.value || currentMonths !== historyMonths.value) return; // ответ устарел
+    if (result.ok && result.body !== null) {
+      events.value = result.body.events ?? [];
+      lastLoadedTicker = currentTicker;
+    }
   }
 
   watch(state, (next) => { primitive.setState({ ...next }); }, { immediate: true, deep: true });
   watch(() => settings.value.calendar, applyAttachment, { deep: true });
   watch(api, applyAttachment);
-  watch(ticker, () => { void loadEvents(); }, { immediate: true });
+  watch([ticker, historyMonths], () => { void loadEvents(); }, { immediate: true });
   onMounted(() => {
     document.addEventListener(THEME_EVENT, onThemeChanged);
     applyAttachment();
