@@ -14,6 +14,7 @@ import {
 import { IMOEX_TICKER, backfillSectorHistory, fetchCurrent, getSeries, touchSeries } from "./sector-data";
 import { ensureFreshSectorCandles } from "./sector-candles";
 import { buildTrafficLightPayload, latest } from "./sector-payload";
+import { legislationFreshness, moscowTodayIso } from "./legislation-store";
 import type { SectorRow, SectorSignal } from "../src/shared/types";
 
 const DEFAULT_WEEKS = 26;
@@ -119,7 +120,13 @@ export function registerSectorRoutes(app: Express): void {
     try {
       const week = currentWeekIso();
       const payload = buildTrafficLightPayload(week);
-      res.json({ week, sectors: payload });
+      const fresh = legislationFreshness(getDb(), moscowTodayIso());
+      res.json({
+        week,
+        sectors: payload,
+        legislationStale: fresh.staleData,
+        legislationLastUpdatedDays: fresh.lastUpdatedDays,
+      });
       triggerBackgroundSectorRefresh();
     } catch (err) {
       console.error("Sector traffic-light failed:", (err as Error).message);

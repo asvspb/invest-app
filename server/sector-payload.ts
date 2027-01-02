@@ -1,11 +1,15 @@
 /**
- * @fileoverview Сборка payload светофора: строки секторов + Pro-сигналы (ТЗ sector-light-upgrade).
+ * @fileoverview Сборка payload светофора: строки секторов + Pro-сигналы (ТЗ sector-light-upgrade)
+ * + горизонт законопроектов и legislative pre-red (ТЗ spec-legislative-watch §4).
  */
 
 import { getDb } from "./db";
 import { SECTOR_WATCHLIST, computeRs6m, trafficLight } from "../src/shared/sector-rules";
 import { IMOEX_TICKER, getSeries } from "./sector-data";
 import { getSectorProSignal } from "./sector-candles";
+import { activeLegislationRows } from "./legislation-store";
+import { mapLegislationToImpact } from "../src/shared/legislation-rules";
+import type { LegislativeHorizonItem, LegislativeRow } from "../src/shared/legislation-types";
 import type { SectorRow, SectorSignal, SectorSnapshot } from "../src/shared/types";
 
 export const latest = (sector: string): SectorRow | undefined =>
@@ -34,7 +38,49 @@ export function coverageFor(ticker: string): number | null {
   return rs.coverageDays > 0 ? rs.coverageDays : null;
 }
 
-function signalFor(row: SectorRow, coverageDays: number | null): SectorSignal {
+/** Компактная карточка горизонта для UI светофора (ТЗ §4.2). */
+const horizonItem = (row: LegislativeRow): LegislativeHorizonItem => ({
+  id: row.id,
+  code: row.code,
+  title: row.title,
+  stage: row.stage,
+  probability: row.probability,
+  effective_date: row.effective_date,
+  date_unconfirmed: row.date_unconfirmed,
+  source_url: row.source_url,
+});
+
+type PreRedMap = Map<string, { title: string; stage: string }>;
+
+/** Первая запись с pre-red флагом для каждого сектора (mapLegislationToImpact, ТЗ §4.2). */
+export function legislationPreRedMap(db = getDb()): PreRedMap {
+  const map: PreRedMap = new Map();
+  for (const row of activeLegislationRows(db)) {
+    const flag = mapLegislationToImpact(row).sectorFlags.find((f) => !map.has(f.sector));
+    if (flag) map.set(flag.sector, { title: row.title, stage: row.stage });
+  }
+  return map;
+}
+
+/** Горизонт по секторам: секторы без записей получают [] (пустая таблица не роняет payload). */
+export function legislationHorizonMap(db = getDb()): Map<string, LegislativeHorizonItem[]> {
+  const map = new Map<string, LegislativeHorizonItem[]>();
+  for (const sector of SECTOR_WATCHLIST) map.set(sector.key, []);
+  for (const row of activeLegislationRows(db)) {
+    const sectors = row.impact_sectors?.split(",").map((s) => s.trim()) ?? [];
+    for (const sector of sectors) {
+      const list = map.get(sector);
+      if (list) list.push(horizonItem(row));
+    }
+  }
+  return map;
+}
+
+function signalFor(
+  row: SectorRow,
+  coverageDays: number | null,
+  preRed: PreRedMap,
+): SectorSignal {
   const prev = previousRow(row.sector, row.week);
   const sector = SECTOR_WATCHLIST.find((s) => s.key === row.sector);
   return trafficLight({
@@ -42,10 +88,11 @@ function signalFor(row: SectorRow, coverageDays: number | null): SectorSignal {
     previousColor: prev ? colorOf(prev) : null,
     inPortfolio: sector?.inPortfolio ?? false,
     coverageDays,
+    legislativePreRed: preRed.get(row.sector) ?? null,
   });
 }
 
-/** Все секторы листа: строка + базовый светофор + Pro-сигнал. Сектора без строки в БД не теряются. */
+/** Все секторы листа: строка + базовый светофор + Pro-сигнал + горизонт законов. */
 export function buildTrafficLightPayload(week: string): SectorSnapshot[] {
   const rows = getDb()
     .prepare(
@@ -55,6 +102,8 @@ export function buildTrafficLightPayload(week: string): SectorSnapshot[] {
        FROM sector_indicators si WHERE si.week = ? ORDER BY si.sector`,
     )
     .all(week) as SectorRow[];
+  const horizon = legislationHorizonMap();
+  const preRed = legislationPreRedMap();
   return SECTOR_WATCHLIST.map((sector) => {
     const row = rows.find((r) => r.sector === sector.key) ?? latest(sector.key);
     const coverageDays = coverageFor(sector.moexTicker);
@@ -71,8 +120,10 @@ export function buildTrafficLightPayload(week: string): SectorSnapshot[] {
           previousColor: null,
           inPortfolio: sector.inPortfolio,
           coverageDays,
+          legislativePreRed: preRed.get(sector.key) ?? null,
         }),
         proSignal,
+        legislativeHorizon: horizon.get(sector.key) ?? [],
       };
     }
     return {
@@ -81,8 +132,9 @@ export function buildTrafficLightPayload(week: string): SectorSnapshot[] {
       inPortfolio: sector.inPortfolio,
       row,
       coverageDays,
-      signal: signalFor(row, coverageDays),
+      signal: signalFor(row, coverageDays, preRed),
       proSignal,
+      legislativeHorizon: horizon.get(sector.key) ?? [],
     };
   });
 }

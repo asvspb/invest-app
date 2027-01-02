@@ -38,6 +38,7 @@ import { startAutoBackups } from "./backups";
 import { registerWalkforwardRoutes } from "./walkforward-routes";
 import { registerScreenerRoutes } from "./screener-routes";
 import { registerSandboxRoutes } from "./sandbox-routes";
+import { registerLegislationRoutes } from "./legislationRoutes";
 import { getCachedKeyRate, setCachedKeyRate } from "./key-rate-state";
 
 // Load .env from the project root (Node 22 built-in, no dotenv dependency).
@@ -207,6 +208,7 @@ initDb();
 app.use("/api/portfolio", requireWriteAccess);
 app.use("/api/fc", requireWriteAccess);
 app.use("/api/sector", requireWriteAccess);
+app.use("/api/legislation", requireWriteAccess);
 
 // Session exchange (spec-write-session): /api/auth/* are open routes, before the /api 404.
 registerWriteSessionRoutes(app);
@@ -230,6 +232,7 @@ registerPortfolioNavRoutes(app);
 registerWalkforwardRoutes(app);
 registerScreenerRoutes(app);
 registerSandboxRoutes(app);
+registerLegislationRoutes(app);
 
 /**
  * Unknown /api/* must be JSON 404, not the SPA index.html.

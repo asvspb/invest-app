@@ -179,3 +179,59 @@ function buildValidated(body: Record<string, unknown>): ValidatedLegislation {
   };
 }
 
+
+// --- Валидация быстрого перевода стадии (POST /api/legislation/:id/stage) ---
+
+/** Нормализованный патч перевода стадии — только поля, меняющие жизненный цикл. */
+export interface ValidatedStagePatch {
+  stage: LegalStage;
+  stage_date: string;
+  probability: number | null;
+  effective_date: string | null;
+  date_unconfirmed: 0 | 1;
+}
+
+export type StagePatchValidation =
+  | { ok: true; value: ValidatedStagePatch }
+  | { ok: false; error: string };
+
+/** ТЗ §3: stage+stage_date обязательны; signed|in_force требуют effective_date (из тела или строки). */
+export function validateStageTransition(
+  raw: Record<string, unknown>,
+  existingEffectiveDate: string | null,
+): StagePatchValidation {
+  const stage = raw.stage;
+  if (typeof stage !== "string" || !LEGAL_STAGES.includes(stage as LegalStage)) {
+    return { ok: false, error: `unknown stage; allowed: ${LEGAL_STAGES.join(", ")}` };
+  }
+  const legalStage = stage as LegalStage;
+  if (!isValidIsoDate(raw.stage_date)) {
+    return { ok: false, error: "stage_date обязателен в формате YYYY-MM-DD" };
+  }
+  const probability = raw.probability;
+  if (probability !== null && probability !== undefined
+    && (typeof probability !== "number" || !Number.isFinite(probability)
+      || probability < 0 || probability > 1)) {
+    return { ok: false, error: "probability: null или конечное число в [0, 1]" };
+  }
+  const effective =
+    isValidIsoDate(raw.effective_date) ? String(raw.effective_date) : existingEffectiveDate;
+  if (SIGNED_STAGES.has(legalStage) && effective === null) {
+    return { ok: false, error: `effective_date обязательна для stage=${legalStage}` };
+  }
+  const optionalEffective = !isValidIsoDate(raw.effective_date) && !SIGNED_STAGES.has(legalStage)
+    ? null
+    : effective;
+  return {
+    ok: true,
+    value: {
+      stage: legalStage,
+      stage_date: String(raw.stage_date),
+      probability: probability === null || probability === undefined
+        ? (SIGNED_STAGES.has(legalStage) ? 1.0 : null)
+        : probability,
+      effective_date: optionalEffective,
+      date_unconfirmed: raw.date_unconfirmed === true || raw.date_unconfirmed === 1 ? 1 : 0,
+    },
+  };
+}
