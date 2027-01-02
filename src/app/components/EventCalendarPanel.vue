@@ -35,10 +35,11 @@ onMounted(() => { void calendar.load(); });
   <section class="data-section cal-panel" aria-label="Календарь событий">
     <div class="data-section-head">
       <h3>{{ CALENDAR_UI_TEXT.TITLE }}</h3>
-      <span v-if="calendar.data.value !== null" class="data-section-sub">
-        {{ calendar.data.value.todayMsk }}
-        <template v-if="calendar.data.value.revalidating"> · обновление источников…</template>
-        <template v-if="calendar.data.value.stale"> · stale-кеш</template>
+      <span class="data-section-sub">
+        <template v-if="calendar.data.value !== null">{{ calendar.data.value.todayMsk }}</template>
+        <template v-if="calendar.refreshing.value || calendar.data.value?.revalidating"> · {{ CALENDAR_UI_TEXT.REFRESHING }}</template>
+        <template v-if="calendar.data.value?.stale"> · stale-кеш</template>
+        <template v-if="calendar.syncNote.value"> · {{ calendar.syncNote.value }}</template>
       </span>
       <div class="cal-actions">
         <button type="button" class="btn btn-secondary btn-sm" :disabled="calendar.syncing.value"
@@ -47,8 +48,6 @@ onMounted(() => { void calendar.load(); });
           {{ CALENDAR_UI_TEXT.ADD_EVENT }}</button>
       </div>
     </div>
-    <p v-if="calendar.syncNote.value" class="data-section-sub" role="status">{{ calendar.syncNote.value }}</p>
-
     <div class="cal-filters">
       <div class="cal-chips" role="group" :aria-label="'Горизонт'">
         <button v-for="option in CALENDAR_WINDOW_OPTIONS" :key="option.days" type="button"
@@ -71,7 +70,7 @@ onMounted(() => { void calendar.load(); });
     </p>
 
     <p v-if="calendar.error.value" class="data-empty">{{ calendar.error.value }}</p>
-    <div v-else-if="calendar.loading.value" class="cal-empty">Загрузка…</div>
+    <div v-else-if="calendar.loading.value && calendar.data.value === null" class="cal-empty">Загрузка…</div>
     <ul v-else-if="calendar.visibleEvents.value.length > 0" class="cal-list">
       <li v-for="event in calendar.visibleEvents.value" :key="event.id" class="cal-item">
         <span class="cal-dot" :class="eventImportanceClass(event)" :title="event.importance"></span>
