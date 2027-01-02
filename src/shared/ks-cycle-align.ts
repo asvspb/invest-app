@@ -120,6 +120,7 @@ export function latestRenderableKsCyclePoint(rows: ReadonlyArray<KsCyclePoint | 
 /**
  * Бары гистограммы скора: пропуск любых неревдерабельных точек (0 нулевых баров за
  * период insufficient_data / до начала истории — P2-A); янтарный divergence.
+ * Вертикальная инверсия (решение владельца): смягчение — вниз (красное падает), ужесточение — вверх (зелёное растёт).
  */
 export function toKsCycleHistBars(
   rows: ReadonlyArray<KsCyclePoint | null>,
@@ -128,7 +129,10 @@ export function toKsCycleHistBars(
   const out: Array<{ time: string; value: number; color: string }> = [];
   for (const point of rows) {
     if (!isRenderableKsCyclePoint(point)) continue;
-    out.push({ time: point.date, value: Math.round(point.score * 100), color: ksCycleBarColorOf(point, palette) });
+    // Инверсия владельца: easing (смягчение) рисуется вниз, tightening (ужесточение) — вверх.
+    const sign = point.direction === "easing" ? -1 : point.direction === "tightening" ? 1 : 0;
+    const value = Math.abs(Math.round(point.score * 100)) * sign;
+    out.push({ time: point.date, value, color: ksCycleBarColorOf(point, palette) });
   }
   return out;
 }

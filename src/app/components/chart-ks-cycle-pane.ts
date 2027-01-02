@@ -86,5 +86,8 @@ export function toKsCycleHistData(rows: ReadonlyArray<KsCyclePoint | null>): Arr
 /** Точечное обновление последнего бара живой точкой — series.update, без setData. */
 export function updateKsCycleLastBar(series: KsCycleSeries, point: KsCyclePoint | null): void {
   if (point === null || !isRenderableKsCyclePoint(point)) return;
-  series.update({ time: point.date as Time, value: Math.round(point.score * SCORE_SCALE), color: ksCycleBarColor(point) });
+  // Вертикальная инверсия (решение владельца): смягчение — вниз, ужесточение — вверх (симметрично истории).
+  const sign = point.direction === "easing" ? -1 : point.direction === "tightening" ? 1 : 0;
+  const value = Math.abs(Math.round(point.score * SCORE_SCALE)) * sign;
+  series.update({ time: point.date as Time, value, color: ksCycleBarColor(point) });
 }
