@@ -4,7 +4,8 @@ import { interpretKsCycle } from "@shared/indicator-interpretation";
 import { formatKsCycleAnchor, formatKsCycleStageHint, ksCycleDivergenceNote, KS_CYCLE_UI_TEXT } from "@shared/ks-cycle-text";
 import { KS_CYCLE_STAGE_SPECS, type KsCyclePoint, type KsCycleStageKey, type KsCycleStageState } from "@shared/ks-cycle-types";
 
-const props = defineProps<{ point: KsCyclePoint }>();
+const props = defineProps<{ point: KsCyclePoint; helpOpen?: boolean }>();
+const emit = defineEmits<{ toggleHelp: [] }>();
 const t = KS_CYCLE_UI_TEXT;
 
 const interpretation = computed(() => interpretKsCycle(props.point));
@@ -60,5 +61,8 @@ const divergenceTitle = computed(() => [
     </span>
     <span v-if="point.anchorVeto" class="tv-ksc-mark">{{ t.anchorChip }}</span>
     <span v-if="point.divergences.length > 0" class="tv-ksc-div" :title="divergenceTitle">!</span>
+    <button type="button" class="tv-legend-info tv-ksc-help" :aria-expanded="Boolean(helpOpen)"
+      aria-label="Пояснить сигнал Цикла КС простыми словами" title="Пояснить сигнал простыми словами"
+      @click="emit('toggleHelp')">?</button>
   </span>
 </template>

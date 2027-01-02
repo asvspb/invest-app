@@ -136,8 +136,10 @@
 
 /* Отдельная wrap-строка легенды: переносится целиком, без горизонтального скролла. */
 .tv-ksc-legend-row { flex-basis: 100%; }
-.tv-ksc-badge { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.25rem 0.45rem;
-  font-size: 0.72rem; line-height: 1.35; white-space: normal; min-width: 0; }
+/* Интерактивность внутри .tv-legend { pointer-events: none }: кнопка ? и :title тултипы. */
+.tv-ksc-badge { pointer-events: auto; display: inline-flex; align-items: center; flex-wrap: wrap;
+  gap: 0.25rem 0.45rem; font-size: 0.72rem; line-height: 1.35; white-space: normal; min-width: 0; }
+.tv-ksc-help { margin-left: 0.15rem; flex: none; }
 .tv-ksc-chip { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.15rem 0.3rem;
   padding: 0.06rem 0.45rem; border-radius: 999px; font-weight: 600; white-space: nowrap;
   border: 1px solid var(--color-border); background: var(--color-surface-subtle);
@@ -162,3 +164,32 @@
 @media (max-width: 480px) {
   .tv-ksc-stage { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 }
+
+/* ── Карточка расшифровки «Цикла КС» простыми словами (KsCycleHumanBody) ── */
+
+.ksc-human { font-size: 0.8rem; line-height: 1.45; color: var(--color-text-primary); }
+.ksc-human-block-label { margin: 0.5rem 0 0.15rem; font-size: 0.7rem; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--color-text-muted); }
+.ksc-human-verdict { margin: 0; padding: 0.35rem 0.5rem; border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle); font-weight: 500; }
+.ksc-human-verdict.ksc-human-easing { color: var(--color-success); }
+.ksc-human-verdict.ksc-human-tightening { color: var(--color-danger); }
+.ksc-human-verdict.ksc-human-warning { color: var(--color-warning); }
+.ksc-human-verdict.ksc-human-neutral { color: var(--color-text-secondary); }
+.ksc-human-anchor { margin: 0; color: var(--color-text-secondary); }
+.ksc-human-stages { margin: 0; padding: 0; list-style: none; }
+.ksc-human-stage { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.5rem;
+  padding: 0.3rem 0; border-top: 1px solid var(--color-divider); }
+.ksc-human-stage strong { font-size: 0.76rem; }
+.ksc-human-stance { padding: 0.04rem 0.4rem; border-radius: 999px; font-size: 0.7rem;
+  font-weight: 600; white-space: nowrap; border: 1px solid var(--color-border); }
+.ksc-human-stance.ksc-human-easing { color: var(--color-success);
+  border-color: color-mix(in srgb, var(--color-success) 45%, transparent); }
+.ksc-human-stance.ksc-human-tightening { color: var(--color-danger);
+  border-color: color-mix(in srgb, var(--color-danger) 45%, transparent); }
+.ksc-human-stance.ksc-human-neutral, .ksc-human-stance.ksc-human-warning { color: var(--color-text-muted); }
+.ksc-human-detail { flex-basis: 100%; color: var(--color-text-secondary); font-size: 0.75rem; }
+.ksc-human-caveat { margin: 0; padding: 0.35rem 0.5rem; border-radius: var(--radius-sm);
+  border-left: 3px solid var(--color-warning); background: var(--color-surface-subtle);
+  color: var(--color-text-secondary); font-size: 0.75rem; }
+.ksc-human-trigger { margin: 0; color: var(--color-text-secondary); }

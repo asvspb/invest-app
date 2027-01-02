@@ -8,6 +8,7 @@ import { instrumentInfo } from "./chart-instrument-info";
 import SyntheticGuideBody from "./SyntheticGuideBody.vue";
 import ChartSyntheticBadge from "./ChartSyntheticBadge.vue";
 import ChartKsCycleBadge from "./ChartKsCycleBadge.vue";
+import KsCycleHumanBody from "./KsCycleHumanBody.vue";
 import type { KsCyclePoint } from "@shared/ks-cycle-types";
 import { splitBadgeText, splitBadgeTooltip, type SplitAdjustEvent } from "@shared/chart-split-adjust";
 
@@ -113,14 +114,31 @@ const lineCloseText = computed((): string => {
 
 const emit = defineEmits<{ openSettings: [] }>();
 const infoOpen = ref(false);
+/** Карточка расшифровки «Цикла КС» (?); взаимно исключает поповер «i». */
+const ksHelpOpen = ref(false);
 const info = computed(() => instrumentInfo(props.ticker));
 const syntheticGuide = computed(() => getSyntheticGuide(props.ticker));
 const syntheticSpec = computed(() => getSyntheticSpec(props.ticker));
 watch(() => props.ticker, () => { infoOpen.value = false; });
 
-function onKeydown(e: KeyboardEvent): void {
-  if (infoOpen.value && e.key === "Escape") infoOpen.value = false;
+function toggleKsHelp(): void {
+  ksHelpOpen.value = !ksHelpOpen.value;
+  if (ksHelpOpen.value) infoOpen.value = false;
 }
+
+function toggleInfo(): void {
+  infoOpen.value = !infoOpen.value;
+  if (infoOpen.value) ksHelpOpen.value = false;
+}
+
+function onKeydown(e: KeyboardEvent): void {
+  if (e.key === "Escape") {
+    infoOpen.value = false;
+    ksHelpOpen.value = false;
+  }
+}
+// Кроссхейр ушёл с баров «Цикла КС» — карточке не на чем стоять.
+watch(() => props.ksCyclePoint, (p) => { if (p === null) ksHelpOpen.value = false; });
 onMounted(() => { window.addEventListener("keydown", onKeydown); });
 onUnmounted(() => { window.removeEventListener("keydown", onKeydown); });
 
@@ -142,7 +160,7 @@ const splitTooltip = computed(() => splitBadgeTooltip(props.splitAdjustments ?? 
       </button>
       <button type="button" class="tv-legend-info" aria-label="Описание инструмента"
         :aria-expanded="infoOpen" title="Описание инструмента"
-        @click="infoOpen = !infoOpen">i</button>
+        @click="toggleInfo">i</button>
       <div class="tv-legend-data">
         <span class="tv-legend-ticker">{{ ticker }}</span>
         <span v-if="stale && !revalidating" class="tv-legend-cache"
@@ -172,7 +190,8 @@ const splitTooltip = computed(() => splitBadgeTooltip(props.splitAdjustments ?? 
           <span :style="{ color: item.color }">{{ item.label }}</span>
           {{ item.value === null ? "—" : formatChartUnitValue(item.value, item.unit ?? "", item.precision ?? 2) }}</span>
         <span v-if="vpNote" class="tv-legend-vp" data-testid="chart-vp-legend">{{ vpNote }}</span>
-        <ChartKsCycleBadge v-if="ksCyclePoint" :point="ksCyclePoint" class="tv-ksc-legend-row" />
+        <ChartKsCycleBadge v-if="ksCyclePoint" :point="ksCyclePoint" class="tv-ksc-legend-row"
+          :help-open="ksHelpOpen" @toggle-help="toggleKsHelp" />
       </div>
     </div>
     <!-- Вне плашек: у плашек backdrop-filter создаёт свой stacking-контекст,
@@ -189,6 +208,11 @@ const splitTooltip = computed(() => splitBadgeTooltip(props.splitAdjustments ?? 
         :unit-hint="syntheticSpec?.unitHint" />
       <p v-else>{{ info.description }}</p>
       <p v-if="syntheticGuide" class="syn-guide-foot">Дневные значения вычисляются на лету без записи в историю.</p>
+    </div>
+    <!-- Расшифровка «Цикла КС» — вне плашки (backdrop-filter создаёт stacking-контекст). -->
+    <div v-if="ksHelpOpen && ksCyclePoint" class="tv-info-popover tv-info-popover--wide"
+      data-testid="chart-ksc-human-popover" @wheel.stop>
+      <KsCycleHumanBody :point="ksCyclePoint" @close="ksHelpOpen = false" />
     </div>
   </div>
 </template>
