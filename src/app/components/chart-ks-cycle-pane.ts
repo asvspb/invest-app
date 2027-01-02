@@ -27,13 +27,13 @@ function stageColor(token: string, confirm: 1 | 2 | 3): string {
   return hexToRgba(readToken(token), ALPHA_BY_CONFIRM[confirm] ?? 0.40);
 }
 
-/** Палитра баров из токенов темы (янтарное расхождение, включая вето якоря). */
+/** Палитра баров из токенов темы: смягчение = красный (падение КС), ужесточение = зелёный (рост КС) — инверсия по решению владельца; расхождение янтарное. */
 function ksCyclePalette(): KsCycleBarPalette {
   return {
     muted: readToken("--color-text-muted"),
     warning: hexToRgba(readToken("--color-warning"), DIVERGENCE_ALPHA),
-    easing: [stageColor("--color-success", 1), stageColor("--color-success", 2), stageColor("--color-success", 3)],
-    tightening: [stageColor("--color-danger", 1), stageColor("--color-danger", 2), stageColor("--color-danger", 3)],
+    easing: [stageColor("--color-danger", 1), stageColor("--color-danger", 2), stageColor("--color-danger", 3)],
+    tightening: [stageColor("--color-success", 1), stageColor("--color-success", 2), stageColor("--color-success", 3)],
     divergence: hexToRgba(readToken("--color-warning"), DIVERGENCE_ALPHA),
   };
 }
