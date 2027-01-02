@@ -29,7 +29,8 @@ export const KS_CYCLE_UI_TEXT = {
     rgbi: "Стадия 3 — цены длинных ОФЗ (RGBI)",
   },
   /** Знак голоса стадии и короткие маркеры состояния. */
-  voteMarks: { easing: "↑", tightening: "↓", flat: "·" },
+  // После инверсии (цвета + вертикаль): смягчение рисуется вниз и красное → ↓, ужесточение вверх и зелёное → ↑.
+  voteMarks: { easing: "↓", tightening: "↑", flat: "·" },
   stateMarks: {
     earlyBeforeMa200: "перелом до MA200",
     turn: "перелом",
