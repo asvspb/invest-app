@@ -52,13 +52,22 @@ function onImport(): void {
   } catch { flash(CHART_SETTINGS_UI_TEXT.IMPORT_FAIL); }
 }
 
+/** Короткие подписи вкладок (одна строка, без переноса); полные названия — в заголовках секций. */
+const TAB_LABELS: Record<string, string> = {
+  candles: "Свечи",
+  drawings: "Рисунки",
+  analysis: "Сигналы",
+  display: "Оверлеи",
+  volumeProfile: "Vol. Profile",
+  calendar: "События",
+};
 const tabs = computed(() => [
-  { key: "candles", label: CHART_SETTINGS_UI_TEXT.SECTION_CANDLES },
-  { key: "drawings", label: CHART_SETTINGS_UI_TEXT.SECTION_DRAWINGS },
-  { key: "analysis", label: CHART_SETTINGS_UI_TEXT.SECTION_SIGNALS },
-  { key: "display", label: CHART_DISPLAY_UI_TEXT.SECTION_OVERLAYS + " · " + CHART_DISPLAY_UI_TEXT.SECTION_PANES },
-  { key: "volumeProfile", label: CHART_VP_UI_TEXT.SECTION_TITLE },
-  { key: "calendar", label: CHART_CALENDAR_UI_TEXT.SECTION_TITLE },
+  { key: "candles", label: TAB_LABELS["candles"] ?? CHART_SETTINGS_UI_TEXT.SECTION_CANDLES },
+  { key: "drawings", label: TAB_LABELS["drawings"] ?? CHART_SETTINGS_UI_TEXT.SECTION_DRAWINGS },
+  { key: "analysis", label: TAB_LABELS["analysis"] ?? CHART_SETTINGS_UI_TEXT.SECTION_SIGNALS },
+  { key: "display", label: TAB_LABELS["display"] ?? CHART_DISPLAY_UI_TEXT.SECTION_OVERLAYS },
+  { key: "volumeProfile", label: TAB_LABELS["volumeProfile"] ?? CHART_VP_UI_TEXT.SECTION_TITLE },
+  { key: "calendar", label: TAB_LABELS["calendar"] ?? CHART_CALENDAR_UI_TEXT.SECTION_TITLE },
 ]);
 const active = ref<string>(props.section ?? "candles");
 </script>
