@@ -9,14 +9,14 @@
 |---|---|
 | Вкладки | 12 |
 | Корни `*-root` | 13 |
-| Модули `src/shared` | 210 |
-| Модули `server` | 105 |
-| Vue SFC | 119 |
-| Композаблы | 49 |
-| CSS-файлы | 34 |
-| Таблицы SQLite | 21 |
-| API-маршруты | 80 |
-| Тест-файлы | 223 (shared 136, server 67, app 19, other 1) |
+| Модули `src/shared` | 215 |
+| Модули `server` | 112 |
+| Vue SFC | 122 |
+| Композаблы | 52 |
+| CSS-файлы | 35 |
+| Таблицы SQLite | 23 |
+| API-маршруты | 86 |
+| Тест-файлы | 227 (shared 138, server 69, app 19, other 1) |
 
 ## Вкладки
 
@@ -38,6 +38,8 @@
 ## Таблицы SQLite
 
 - `bond_history_daily`
+- `calendar_manual_events`
+- `calendar_sync_cache`
 - `cbr_fx_history_daily`
 - `chart_candles_daily`
 - `chart_dividends`
@@ -62,6 +64,7 @@
 ## API-маршруты (`server/*.ts`)
 
 - `DELETE /api/auth/session`
+- `DELETE /api/calendar/events/:id`
 - `DELETE /api/chart/drawings/:id`
 - `DELETE /api/fc/forecasts/:id`
 - `DELETE /api/legislation/:id`
@@ -72,6 +75,8 @@
 - `GET /api/bonds/:secid/history`
 - `GET /api/bonds/board`
 - `GET /api/bonds/search`
+- `GET /api/calendar/events`
+- `GET /api/calendar/ticker/:ticker`
 - `GET /api/cbr-key-rate`
 - `GET /api/cbr-metals`
 - `GET /api/cbr-rates`
@@ -118,10 +123,13 @@
 - `GET /api/screener/bpif-history`
 - `GET /api/sector/history`
 - `GET /api/sector/traffic-light`
+- `PATCH /api/calendar/events/:id`
 - `PATCH /api/chart/drawings/:id`
 - `PATCH /api/portfolio/lots/:id`
 - `PATCH /api/portfolio/policies/:id/activate`
 - `POST /api/auth/session`
+- `POST /api/calendar/events`
+- `POST /api/calendar/sync`
 - `POST /api/chart/drawings`
 - `POST /api/fc/forecasts`
 - `POST /api/fc/market-implied/snapshot`

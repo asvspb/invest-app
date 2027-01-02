@@ -219,3 +219,12 @@
   font-size: 0.72rem;
   color: var(--color-text-muted);
 }
+
+/* Календарь событий в «Портфеле» (ТЗ-2): бейджи лотов + полоса ближайших событий. */
+.pf-cal-badge {
+  display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 8px;
+  background: var(--ok-bg, #e5f4e8); color: var(--ok-color, #2c7a3f); font-size: 11px;
+  white-space: nowrap;
+}
+.pf-cal-strip { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.pf-cal-strip-item { white-space: nowrap; }

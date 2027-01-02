@@ -8,7 +8,9 @@ import ChartSettingsDrawings from "./ChartSettingsDrawings.vue";
 import ChartSettingsAnalysis from "./ChartSettingsAnalysis.vue";
 import ChartSettingsDisplay from "./ChartSettingsDisplay.vue";
 import ChartSettingsVolumeProfile from "./ChartSettingsVolumeProfile.vue";
+import ChartSettingsCalendar from "./ChartSettingsCalendar.vue";
 import { CHART_VP_UI_TEXT } from "@shared/chart-settings-vp";
+import { CHART_CALENDAR_UI_TEXT } from "@shared/chart-settings-calendar";
 
 const props = defineProps<{ open: boolean; section: string | null }>();
 const emit = defineEmits<{ close: [] }>();
@@ -24,7 +26,8 @@ function flash(text: string): void {
 }
 
 const RESET_SECTION: Record<string, Parameters<typeof resetSection>[0]> = {
-  candles: "candles", drawings: "drawings", analysis: "signals", display: "display", volumeProfile: "volumeProfile",
+  candles: "candles", drawings: "drawings", analysis: "signals", display: "display",
+  volumeProfile: "volumeProfile", calendar: "calendar",
 };
 function onResetSection(): void {
   const section = RESET_SECTION[active.value] ?? "candles";
@@ -55,6 +58,7 @@ const tabs = computed(() => [
   { key: "analysis", label: CHART_SETTINGS_UI_TEXT.SECTION_SIGNALS },
   { key: "display", label: CHART_DISPLAY_UI_TEXT.SECTION_OVERLAYS + " · " + CHART_DISPLAY_UI_TEXT.SECTION_PANES },
   { key: "volumeProfile", label: CHART_VP_UI_TEXT.SECTION_TITLE },
+  { key: "calendar", label: CHART_CALENDAR_UI_TEXT.SECTION_TITLE },
 ]);
 const active = ref<string>(props.section ?? "candles");
 </script>
@@ -76,6 +80,7 @@ const active = ref<string>(props.section ?? "candles");
         <ChartSettingsDrawings v-else-if="active === 'drawings'" />
         <ChartSettingsAnalysis v-else-if="active === 'analysis'" />
         <ChartSettingsVolumeProfile v-else-if="active === 'volumeProfile'" />
+        <ChartSettingsCalendar v-else-if="active === 'calendar'" />
         <ChartSettingsDisplay v-else />
       </div>
       <div class="chart-settings-foot">

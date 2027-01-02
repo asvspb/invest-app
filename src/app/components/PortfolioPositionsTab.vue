@@ -2,6 +2,9 @@
 import { computed } from "vue";
 import type { DriftRow, LotRow, ValuationLot } from "./usePortfolio";
 import StackedBar, { type StackedBarSegment } from "./ui/StackedBar.vue";
+import { usePortfolioCalendar } from "./usePortfolioCalendar";
+
+const portfolioCalendar = usePortfolioCalendar();
 
 const props = defineProps<{
   drift: DriftRow[];
@@ -119,6 +122,8 @@ const factSegments = computed<StackedBarSegment[]>(() =>
               <td class="pf-col-left">
                 <span class="pf-secid">{{ lot.secid }}</span>
                 <span class="pf-lot-title">{{ lot.title }}</span>
+                <span v-for="badge in portfolioCalendar.badgesByLotSecid.value.get(lot.secid) ?? []"
+                  :key="badge.event.id" class="pf-cal-badge" :title="badge.title">{{ badge.label }}</span>
               </td>
               <td class="tabular-nums">{{ lot.quantity }}</td>
               <td class="tabular-nums">

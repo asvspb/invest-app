@@ -7,6 +7,7 @@
 import { isIsoDate } from "./bond-dates";
 import { sanitizeDisplay, DEFAULT_CHART_DISPLAY } from "./chart-settings-display";
 import { sanitizeVolumeProfile, DEFAULT_CHART_VP } from "./chart-settings-vp";
+import { sanitizeChartCalendar, DEFAULT_CHART_CALENDAR } from "./chart-settings-calendar";
 import {
   DEFAULT_CHART_SETTINGS, type ChartBacktestSettings, type ChartCandlesSettings,
   type ChartDrawingsSettings, type ChartIndicatorsSettings, type ChartMaSettings,
@@ -116,6 +117,7 @@ function sanitizeSettings(raw: Unknown): ChartSettings {
   };
   out.display = sanitizeDisplay(asRecord(raw.display)); // absent → DEFAULT (мягкое заполнение)
   out.volumeProfile = sanitizeVolumeProfile(asRecord(raw.volumeProfile)); // absent → DEFAULT
+  out.calendar = sanitizeChartCalendar(asRecord(raw.calendar)); // absent → DEFAULT
   return out;
 }
 
@@ -151,6 +153,7 @@ export function loadOrMigrateChartSettings(storage?: Storage): ChartSettings {
     backtest: legacy.backtest ? sanitizeBacktest(legacy.backtest) : base.backtest,
     display: base.display ?? DEFAULT_CHART_DISPLAY,
     volumeProfile: base.volumeProfile ?? DEFAULT_CHART_VP,
+    calendar: base.calendar ?? DEFAULT_CHART_CALENDAR,
   };
 }
 
@@ -183,6 +186,7 @@ const SECTION_SANITIZERS: Record<ChartSettingsSection, (raw: Unknown) => Unknown
   backtest: (raw) => sanitizeBacktest(raw) as unknown as Unknown,
   display: (raw) => sanitizeDisplay(raw) as unknown as Unknown,
   volumeProfile: (raw) => sanitizeVolumeProfile(raw) as unknown as Unknown,
+  calendar: (raw) => sanitizeChartCalendar(raw) as unknown as Unknown,
 };
 
 /** Частичный импорт: только известные секции из конверта; throws при чужом формате. */

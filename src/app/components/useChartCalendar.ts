@@ -1,0 +1,105 @@
+/**
+ * @fileoverview Композабл слоя событий на «Графике» (ТЗ-2 §4.2.2): загрузка
+ * `/api/calendar/ticker/:ticker`, attach/detach CalendarEventPrimitive к основному
+ * ряду через api.value (0 строк в useChartRender.ts). Настройки — секция calendar
+ * «Центра настроек»; тема — CSS-токены, перечитываются на `theme:changed`.
+ */
+
+import { computed, onMounted, onUnmounted, ref, watch, type Ref } from "vue";
+import type { ISeriesPrimitive, Time } from "lightweight-charts";
+import type { CalendarEvent } from "@shared/calendar-types";
+import { useChartSettings } from "./useChartSettings";
+import { apiFetchRaw } from "../api-client";
+import {
+  CalendarEventPrimitive, visibleCalendarEvents,
+  type CalendarPrimitiveColors,
+} from "./chart-calendar-primitive";
+import type { ChartRenderApi } from "./useChartRender";
+
+const REQUEST_TIMEOUT_MS = 20_000;
+const THEME_EVENT = "theme:changed";
+
+interface TickerCalendarBody {
+  events?: CalendarEvent[];
+}
+
+function cssVar(name: string, fallback: string): string {
+  if (typeof document === "undefined") return fallback;
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return value === "" ? fallback : value;
+}
+
+/** Цвета из токенов темы; перечитываются на `theme:changed`. */
+export function calendarThemeColors(): CalendarPrimitiveColors {
+  return {
+    line: cssVar("--muted-color", "#999"),
+    chipText: "#fff",
+    cbr: cssVar("--danger-color", "#d33"),
+    dividend: cssVar("--ok-color", "#2c7a3f"),
+    legislation: cssVar("--warn-color", "#e6a23c"),
+    moex: cssVar("--accent-color", "#2a5db0"),
+  };
+}
+
+export function useChartCalendar(
+  api: Ref<ChartRenderApi | null>,
+  ticker: Ref<string>,
+): { primitive: CalendarEventPrimitive } {
+  const primitive = new CalendarEventPrimitive();
+  const { settings } = useChartSettings();
+  const events = ref<CalendarEvent[]>([]);
+  let attachedTo: { attachPrimitive: (p: ISeriesPrimitive<Time>) => void;
+    detachPrimitive: (p: ISeriesPrimitive<Time>) => void } | null = null;
+
+  const state = computed(() => ({
+    events: visibleCalendarEvents(events.value, settings.value.calendar?.showAll ?? false),
+    colors: calendarThemeColors(),
+    showAll: settings.value.calendar?.showAll ?? false,
+  }));
+
+  /** Единая точка attach/detach: смена ряда (свечи↔линия) и тумблера — без дублей. */
+  function applyAttachment(): void {
+    const series = api.value?.series ?? null;
+    const enabled = settings.value.calendar?.enabled !== false;
+    if (attachedTo !== null && attachedTo !== series) {
+      attachedTo.detachPrimitive(primitive);
+      attachedTo = null;
+    }
+    if (series !== null && !enabled && attachedTo === series) {
+      series.detachPrimitive(primitive);
+      attachedTo = null;
+    } else if (series !== null && enabled && attachedTo === null) {
+      series.attachPrimitive(primitive);
+      attachedTo = series;
+    }
+    primitive.requestUpdate();
+  }
+
+  async function loadEvents(): Promise<void> {
+    const current = ticker.value;
+    if (current === "") return;
+    const result = await apiFetchRaw<TickerCalendarBody>(
+      `/api/calendar/ticker/${encodeURIComponent(current)}`, { timeoutMs: REQUEST_TIMEOUT_MS },
+    );
+    if (current !== ticker.value) return; // тикер сменился — ответ устарел
+    if (result.ok && result.body !== null) events.value = result.body.events ?? [];
+  }
+
+  watch(state, (next) => { primitive.setState({ ...next }); }, { immediate: true, deep: true });
+  watch(() => settings.value.calendar, applyAttachment, { deep: true });
+  watch(api, applyAttachment);
+  watch(ticker, () => { void loadEvents(); }, { immediate: true });
+  onMounted(() => {
+    document.addEventListener(THEME_EVENT, onThemeChanged);
+    applyAttachment();
+  });
+  function onThemeChanged(): void {
+    primitive.setState({ ...state.value, colors: calendarThemeColors() });
+  }
+  onUnmounted(() => {
+    document.removeEventListener(THEME_EVENT, onThemeChanged);
+    attachedTo?.detachPrimitive(primitive);
+    attachedTo = null;
+  });
+  return { primitive };
+}

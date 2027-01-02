@@ -4,6 +4,7 @@
  */
 
 import { DEFAULT_CHART_VP } from "./chart-settings-vp";
+import { DEFAULT_CHART_CALENDAR } from "./chart-settings-calendar";
 
 export interface ChartCandlesSettings {
   upColor: string | null;
@@ -58,6 +59,8 @@ export interface ChartSettings {
   display?: import("./chart-settings-display").ChartDisplaySettings;
   /** Volume Profile (VPVR/FRVP/SVP): опциональна в старых v1 — merge с DEFAULT_CHART_VP. */
   volumeProfile?: import("./chart-settings-vp").ChartVolumeProfileSettings;
+  /** События календаря (ТЗ-2): опциональна в старых v1 — merge с DEFAULT_CHART_CALENDAR. */
+  calendar?: import("./chart-settings-calendar").ChartCalendarSettings;
   candles: ChartCandlesSettings;
   ma: ChartMaSettings;
   indicators: ChartIndicatorsSettings;
@@ -126,6 +129,7 @@ export const DEFAULT_CHART_SETTINGS: ChartSettings = {
   },
   backtest: { cashYieldPct: 0 },
   volumeProfile: { ...DEFAULT_CHART_VP },
+  calendar: { ...DEFAULT_CHART_CALENDAR },
 };
 
 export const DRAWING_TOOL_LABELS_RU: Record<keyof ChartDrawingsSettings, string> = {
