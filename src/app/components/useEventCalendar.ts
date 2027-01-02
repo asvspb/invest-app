@@ -78,6 +78,14 @@ export const eventImportanceClass = (event: CalendarEvent): string => IMPORTANCE
 export const eventTypeLabel = (event: CalendarEvent): string =>
   TYPE_LABELS[event.type] ?? event.type;
 
+/** Окно запроса: [сегодня MSK, сегодня + 1 год]. */
+function calendarEventsUrl(): string {
+  const from = moscowTodayIso();
+  const to = new Date(Date.parse(`${from}T00:00:00Z`) + RANGE_YEARS * 365 * 86_400_000)
+    .toISOString().slice(0, DATE_LEN);
+  return `/api/calendar/events?from=${from}&to=${to}`;
+}
+
 export function useEventCalendar() {
   const data = ref<CalendarResponse | null>(null);
   const loading = ref(false);
@@ -103,12 +111,7 @@ export function useEventCalendar() {
   async function load(): Promise<void> {
     loading.value = true;
     error.value = null;
-    const from = moscowTodayIso();
-    const to = new Date(Date.parse(`${from}T00:00:00Z`) + RANGE_YEARS * 365 * 86_400_000)
-      .toISOString().slice(0, DATE_LEN);
-    const result = await apiFetchRaw<CalendarResponse>(
-      `/api/calendar/events?from=${from}&to=${to}`, { timeoutMs: 30_000 },
-    );
+    const result = await apiFetchRaw<CalendarResponse>(calendarEventsUrl(), { timeoutMs: 30_000 });
     loading.value = false;
     if (result.body !== null && result.ok) {
       data.value = result.body;

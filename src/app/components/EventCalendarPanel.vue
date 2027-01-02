@@ -35,10 +35,10 @@ onMounted(() => { void calendar.load(); });
   <section class="data-section cal-panel" aria-label="Календарь событий">
     <div class="data-section-head">
       <h3>{{ CALENDAR_UI_TEXT.TITLE }}</h3>
-      <span v-if="calendar.data" class="data-section-sub">
-        {{ calendar.data.todayMsk }}
-        <template v-if="calendar.data.revalidating"> · обновление источников…</template>
-        <template v-if="calendar.data.stale"> · stale-кеш</template>
+      <span v-if="calendar.data.value !== null" class="data-section-sub">
+        {{ calendar.data.value.todayMsk }}
+        <template v-if="calendar.data.value.revalidating"> · обновление источников…</template>
+        <template v-if="calendar.data.value.stale"> · stale-кеш</template>
       </span>
       <div class="cal-actions">
         <button type="button" class="btn btn-secondary btn-sm" :disabled="calendar.syncing.value"
@@ -66,7 +66,7 @@ onMounted(() => { void calendar.load(); });
       <input v-model="calendar.tickerQuery.value" class="form-control cal-ticker-search" type="search"
         placeholder="Тикер, напр. SBER" aria-label="Поиск по тикеру">
     </div>
-    <p v-if="calendar.onlyPortfolio.value && calendar.data?.portfolioLocked" class="data-section-sub">
+    <p v-if="calendar.onlyPortfolio.value && calendar.data.value?.portfolioLocked" class="data-section-sub">
       {{ CALENDAR_UI_TEXT.PORTFOLIO_LOCKED }}
     </p>
 

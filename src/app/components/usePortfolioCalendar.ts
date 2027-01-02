@@ -24,6 +24,7 @@ export const PORTFOLIO_CALENDAR_UI_TEXT = {
     dividend_ex: "Див",
     ldv_date: "ЛДВ",
   } as Record<string, string>,
+  TODAY: "сегодня",
   DAYS: (n: number): string => `через ${n} дн.`,
 } as const;
 
@@ -39,11 +40,14 @@ export function badgeForLotEvent(event: CalendarEvent): CalendarBadge | null {
   if (daysUntil === undefined || !isWithinPortfolioBadgeWindow(event.type, daysUntil)) return null;
   const label = PORTFOLIO_CALENDAR_UI_TEXT.BADGE_LABELS[event.type] ?? event.type;
   const parts = [event.date];
-  if (event.forecast !== null) parts.push(event.forecast);
+  const size = event.actual ?? event.forecast;
+  if (size !== null) parts.push(size);
   if (event.unconfirmed) parts.push("не подтверждено");
   return {
     event,
-    label: `${label} ${PORTFOLIO_CALENDAR_UI_TEXT.DAYS(daysUntil)}`,
+    label: daysUntil === 0
+      ? `${label} ${PORTFOLIO_CALENDAR_UI_TEXT.TODAY}`
+      : `${label} ${PORTFOLIO_CALENDAR_UI_TEXT.DAYS(daysUntil)}`,
     title: parts.join(" · "),
   };
 }
@@ -103,5 +107,5 @@ export function usePortfolioCalendar() {
 
   onMounted(() => { void load(); });
 
-  return { badgesByLotSecid, topEvents, portfolioLocked, loading, reload: load };
+  return { badgesByLotSecid, topEvents, portfolioLocked, loading, uiText: PORTFOLIO_CALENDAR_UI_TEXT, reload: load };
 }

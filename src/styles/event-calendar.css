@@ -5,46 +5,46 @@
 .cal-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0 4px; }
 .cal-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .cal-chip {
-  border: 1px solid var(--border-color, #ccc);
+  border: 1px solid var(--color-border, #e2e8f0);
   border-radius: 12px; background: transparent; padding: 2px 10px; font-size: 12px; cursor: pointer;
 }
-.cal-chip.active { background: var(--accent-color, #2a5db0); color: #fff; border-color: transparent; }
+.cal-chip.active { background: var(--color-primary, #2563eb); color: #fff; border-color: transparent; }
 .cal-portfolio-toggle { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
 .cal-ticker-search { max-width: 180px; font-size: 12px; padding: 2px 8px; }
 
 .cal-list { list-style: none; margin: 0; padding: 0; }
 .cal-item {
   display: flex; align-items: flex-start; gap: 8px;
-  padding: 6px 0; border-bottom: 1px solid var(--border-color, #eee); font-size: 13px;
+  padding: 6px 0; border-bottom: 1px solid var(--color-border, #e2e8f0); font-size: 13px;
 }
 .cal-item:last-child { border-bottom: none; }
 .cal-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex: none; }
-.cal-dot-high { background: var(--danger-color, #d33); }
-.cal-dot-med { background: var(--warn-color, #e6a23c); }
-.cal-dot-low { background: var(--muted-color, #999); }
+.cal-dot-high { background: var(--color-danger, #dc2626); }
+.cal-dot-med { background: var(--color-warning, #b45309); }
+.cal-dot-low { background: var(--color-text-muted, #64748b); }
 
 .cal-date { flex: none; width: 148px; font-variant-numeric: tabular-nums; }
 .cal-badge {
   display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 8px;
-  background: var(--chip-bg, #eee); font-size: 11px; white-space: nowrap;
+  background: var(--color-surface-subtle, #f1f5f9); font-size: 11px; white-space: nowrap;
 }
-.cal-badge-today { background: var(--accent-color, #2a5db0); color: #fff; }
-.cal-badge-warn { background: var(--warn-bg, #fdecea); color: var(--danger-color, #b33); }
-.cal-badge-portfolio { background: var(--ok-bg, #e5f4e8); color: var(--ok-color, #2c7a3f); }
+.cal-badge-today { background: var(--color-primary, #2563eb); color: #fff; }
+.cal-badge-warn { background: var(--color-warning-light, #fffbeb); color: var(--color-danger, #dc2626); }
+.cal-badge-portfolio { background: var(--color-success-light, #f0fdf4); color: var(--color-success, #15803d); }
 
 .cal-body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .cal-title { flex-basis: 100%; }
-.cal-type { font-style: normal; color: var(--muted-color, #666); font-size: 12px; margin-right: 4px; }
+.cal-type { font-style: normal; color: var(--color-text-muted, #64748b); font-size: 12px; margin-right: 4px; }
 .cal-bind { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .cal-tag {
-  border: 1px solid var(--border-color, #ccc); border-radius: 8px;
+  border: 1px solid var(--color-border, #e2e8f0); border-radius: 8px;
   padding: 0 6px; font-size: 11px;
 }
-.cal-meta { color: var(--muted-color, #666); font-size: 12px; }
+.cal-meta { color: var(--color-text-muted, #64748b); font-size: 12px; }
 .cal-links { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
 .cal-links a { font-size: 12px; }
 
-.cal-empty { padding: 10px 0; color: var(--muted-color, #666); font-size: 13px; }
+.cal-empty { padding: 10px 0; color: var(--color-text-muted, #64748b); font-size: 13px; }
 
 /* Дровер ручного события */
 .cal-drawer-backdrop {
@@ -53,7 +53,7 @@
 }
 .cal-drawer {
   width: min(420px, 100vw); height: 100%; overflow-y: auto;
-  background: var(--panel-bg, #fff); color: var(--text-color, #222);
+  background: var(--color-surface, #ffffff); color: var(--color-text-primary, #0f172a);
   box-shadow: -4px 0 16px rgba(0, 0, 0, 0.15); padding: 14px;
 }
 .cal-drawer-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
@@ -61,7 +61,7 @@
 .cal-drawer-body { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
 .cal-drawer-body label { display: flex; flex-direction: column; gap: 4px; }
 .cal-check { flex-direction: row !important; align-items: center; gap: 6px !important; }
-.cal-drawer-error { color: var(--danger-color, #b33); font-size: 12px; margin: 0; }
+.cal-drawer-error { color: var(--color-danger, #dc2626); font-size: 12px; margin: 0; }
 .cal-drawer-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 @media (max-width: 390px) {

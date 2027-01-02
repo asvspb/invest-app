@@ -16,12 +16,12 @@ import { isValidIsoDate } from "../src/shared/legislation-types";
 import { canReadPrivateProfile } from "./profile-routes";
 import type Database from "better-sqlite3";
 import {
-  buildCalendarResponse, ensureSyncGroup, warmStaleSources, SYNC_GROUPS,
+  buildCalendarResponse, ensureSyncGroup, isBondLotAssetClass, warmStaleSources, SYNC_GROUPS,
   type CalendarSyncGroup,
 } from "./calendar-service";
 import {
   createManualEvent, deleteManualEvent, getManualEvent, updateManualEvent,
-  type ManualEventInput,
+  type ManualEventInput, type ManualEventRow,
 } from "./calendar-store";
 
 const SYNC_COOLDOWN_MS = 60_000;
@@ -144,7 +144,7 @@ function registerEventsRoute(app: Express, db: Database.Database): void {
       res.json({ todayMsk, events: [], sources: [], stale: false, revalidating: false, portfolioLocked: true });
       return;
     }
-    warmStaleSources(db, canRead, todayMsk);
+    warmStaleSources(db, canRead, todayMsk, bondSecids);
     const built = buildCalendarResponse({
       db: db, canReadPrivateProfile: canRead, onlyPortfolio, extraBondSecids: bondSecids, todayMsk,
     });
@@ -200,12 +200,39 @@ function registerSyncRoute(app: Express, db: Database.Database): void {
       : [...SYNC_GROUPS];
     const groups = requested.length === 0 ? [...SYNC_GROUPS] : [...new Set(requested)];
     const bondSecids = groups.includes("bonds")
-      ? [...new Set(db.prepare("SELECT secid FROM portfolio_lots WHERE status = 'open'").all()
-        .map((row) => (row as { secid: string }).secid))]
+      ? [...new Set((db.prepare(
+          "SELECT secid, asset_class FROM portfolio_lots WHERE status = 'open'",
+        ).all() as Array<{ secid: string; asset_class: string }>)
+        .filter((row) => isBondLotAssetClass(row.asset_class))
+        .map((row) => row.secid))]
       : [];
     void Promise.all(groups.map((group) => ensureSyncGroup(db, group, bondSecids)));
     res.json({ synced: groups, errors: [], health: groups.map((group) => ({ key: group, started: true })) });
   });
+}
+
+/** P2: частичный PATCH — отсутствующие поля берутся из существующей строки. */
+function mergePatchBody(existing: ManualEventRow, body: ManualEventRequest): ManualEventRequest {
+  return {
+    overrideEventId: body.overrideEventId ?? existing.override_event_id ?? undefined,
+    event_date: body.event_date ?? existing.event_date,
+    time_msk: body.time_msk ?? existing.time_msk ?? undefined,
+    event_type: body.event_type ?? existing.event_type,
+    importance: body.importance ?? existing.importance,
+    status: body.status ?? existing.status,
+    unconfirmed: body.unconfirmed ?? existing.unconfirmed === 1,
+    moved_from_date: body.moved_from_date ?? existing.moved_from_date ?? undefined,
+    title: body.title ?? existing.title,
+    details: body.details ?? existing.details ?? undefined,
+    tickers: body.tickers ?? existing.tickers ?? undefined,
+    sectors: body.sectors ?? existing.sectors ?? undefined,
+    impact_rules: body.impact_rules ?? existing.impact_rules ?? undefined,
+    source_name: body.source_name ?? existing.source_name,
+    source_url: body.source_url ?? existing.source_url ?? undefined,
+    forecast: body.forecast ?? existing.forecast ?? undefined,
+    actual: body.actual ?? existing.actual ?? undefined,
+    previous: body.previous ?? existing.previous ?? undefined,
+  };
 }
 
 function registerManualRoutes(app: Express, db: Database.Database): void {
@@ -223,7 +250,12 @@ function registerManualRoutes(app: Express, db: Database.Database): void {
       res.status(404).json({ error: "manual event not found" });
       return;
     }
-    const validated = validateManualEventInput({ ...(req.body as ManualEventRequest), status: (req.body as { status?: string }).status ?? "planned" });
+    const existing = getManualEvent(db, id);
+    if (existing === undefined) {
+      res.status(404).json({ error: "manual event not found" });
+      return;
+    }
+    const validated = validateManualEventInput(mergePatchBody(existing, req.body as ManualEventRequest));
     if (!validated.ok) {
       res.status(400).json({ error: validated.error });
       return;

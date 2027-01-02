@@ -107,20 +107,40 @@ function thirdFriday(year: number, month: number): string {
 }
 
 /**
- * Ориентиры пересмотра индексов MOEX: 3-я пятница марта/июня/сентября/декабря,
- * `unconfirmed: true` — регламент подтверждает даты ближе к пересмотру (§2 P3).
+ * Ориентиры пересмотра индексов MOEX (P1-3): 3-я пятница марта/июня/сентября/декабря,
+ * категория `moex` (не «Законы»), `unconfirmed: true`, статус всегда `planned` —
+ * ориентир по регламенту никогда не «состоялся» (§3.3 п.1).
  */
-export function buildMoexIndexReviewDates(year: number, todayMsk: string): CalendarEvent[] {
-  const seeds: EventSeed[] = [3, 6, 9, 12].map((month) => ({
-    id: `moex:idx-review:${isoOf(year, month, 1)}`,
-    date: thirdFriday(year, month),
-    type: "moex_index_review" as const,
-    title: `Ориентир пересмотра индексов MOEX (${month})`,
-    details: "3-я пятница месяца по регламенту MOEX; дата не подтверждена (unconfirmed)",
-    importance: "low" as const,
-  }));
-  return seeds.map((seed) => toEvent({ ...seed, id: `moex:idx-review:${seed.date}` }, todayMsk))
-    .map((event) => ({ ...event, unconfirmed: true }));
+export function buildMoexIndexReviewDates(year: number, _todayMsk: string): CalendarEvent[] {
+  const months = [3, 6, 9, 12];
+  return months.map((month) => {
+    const date = thirdFriday(year, month);
+    return {
+      id: `moex:idx-review:${date}`,
+      date,
+      timeMsk: null,
+      timezone: "Europe/Moscow",
+      type: "moex_index_review",
+      category: "moex",
+      importance: "low",
+      status: "planned",
+      unconfirmed: true,
+      movedFromDate: null,
+      title: `Ориентир пересмотра индексов MOEX (${month})`,
+      details: "3-я пятница месяца по регламенту MOEX; дата не подтверждена (unconfirmed)",
+      tickers: ["IMOEX"],
+      sectors: [],
+      impactRules: [],
+      sourceKind: "moex_iss",
+      sourceName: "Регламент MOEX",
+      sourceUrl: null,
+      forecast: null,
+      actual: null,
+      previous: null,
+      recordDate: null,
+      portfolioMatch: null,
+    };
+  });
 }
 
 export interface CalendarLotRef {

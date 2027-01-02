@@ -114,13 +114,23 @@ function insertValues(input: ManualEventInput, nowIso: string): unknown[] {
 }
 
 export function createManualEvent(db: Database.Database, input: ManualEventInput): CalendarEvent {
+  const nowIso = new Date().toISOString();
+  // Идемпотентный оверрайд: повторный POST с тем же override_event_id — UPDATE, не 500 (P1-4в).
+  if (input.overrideEventId !== null) {
+    const existing = db.prepare(
+      "SELECT id FROM calendar_manual_events WHERE override_event_id = ?",
+    ).get(input.overrideEventId) as { id: number } | undefined;
+    if (existing !== undefined) {
+      return updateManualEvent(db, existing.id, input) as CalendarEvent;
+    }
+  }
   const info = db.prepare(
     `INSERT INTO calendar_manual_events
        (override_event_id, event_date, time_msk, event_type, importance, status, unconfirmed,
         moved_from_date, title, details, tickers, sectors, impact_rules, source_name,
         source_url, forecast, actual, previous, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(...insertValues(input, new Date().toISOString()));
+  ).run(...insertValues(input, nowIso));
   const row = db.prepare(
     `SELECT ${COLUMNS} FROM calendar_manual_events WHERE id = ?`,
   ).get(info.lastInsertRowid) as ManualEventRow;

@@ -6,26 +6,42 @@
 import { describe, expect, it } from "vitest";
 import { parseCbrCalendarHtml } from "../calendar-cbr";
 import { parseIssBondizationEvents, parseIssCalendarDailytable, parseIssFortsExpirations } from "../calendar-iss";
-import { parseDohodCalendarDividends } from "../calendar-dividends";
+import { parseDohodCalendarDividends, DOHOD_URL } from "../calendar-dividends";
 import { readSyncCache, saveSyncCache, markSyncError } from "../calendar-store";
 import Database from "better-sqlite3";
 import { applyCalendarSchema } from "../calendar-schema";
 
 const YEAR = 2027;
-const RATE_DATES = ["12.02", "19.03", "30.04", "11.06", "30.07", "10.09", "22.10", "17.12"];
-const PUB_DATES = ["25.02", "25.03", "14.05", "25.06", "13.08", "24.09", "05.11", "29.12"];
+const RATE_DATES: Array<[string, string]> = [
+  ["12 февраля 2027 года", "high"],
+  ["19 марта 2027 года", "med"],
+  ["30 апреля 2027 года", "high"],
+  ["11 июня 2027 года", "med"],
+  ["30 июля 2027 года", "high"],
+  ["10 сентября 2027 года", "med"],
+  ["22 октября 2027 года", "high"],
+  ["17 декабря 2027 года", "med"],
+];
+const PUB_DATES = [
+  "25 февраля 2027 года", "25 марта 2027 года", "14 мая 2027 года", "25 июня 2027 года",
+  "13 августа 2027 года", "24 сентября 2027 года", "05 ноября 2027 года", "29 декабря 2027 года",
+];
+
+function cbrDay(dateHtml: string, inner: string, important: boolean): string {
+  return `
+    <div class="main-events_day">
+      <div class="date col-md-5">${dateHtml}</div>
+      <div class="info col-md-15">${inner}${important ? '<div class="icon-important"></div>' : ""}</div>
+    </div>`;
+}
 
 function cbrFixture(): string {
-  const day = (ddmm: string, title: string, important: boolean): string => `
-    <div class="main-events_day">
-      <div class="date">${ddmm}</div>
-      <div class="info"><div class="title">${title}</div>${important ? '<div class="icon-important"></div>' : ""}</div>
-    </div>`;
-  const rateTitle = "Заседание Совета директоров Банка России по денежно-кредитной политике";
-  const pubTitle = "Публикация «Резюме к ключевым решениям по ДКП»";
+  const rateTitle = '<div class="title"><span class="col-md-15">Заседание Совета директоров Банка России по&nbsp;ключевой ставке</span></div>';
+  const pubTitle = '<div class="info col-md-15"><span class="col-md-10">Резюме обсуждения ключевой ставки</span></div>';
   const days = [
-    ...RATE_DATES.map((d, i) => day(d, rateTitle, i % 2 === 0)),
-    ...PUB_DATES.map((d) => day(d, pubTitle, false)),
+    ...RATE_DATES.map(([date, importance]) =>
+      cbrDay(date.replace(" года", "&nbsp;года"), rateTitle, importance === "high")),
+    ...PUB_DATES.map((date) => cbrDay(date.replace(" года", "&nbsp;года"), pubTitle, false)),
   ];
   return `<html><div class="calendar-main-events">${days.join("")}</div></html>`;
 }
@@ -40,12 +56,19 @@ describe("parseCbrCalendarHtml (C1)", () => {
     expect(pubs).toHaveLength(8);
     expect(rates.every((e) => e.timeMsk === "13:30")).toBe(true);
     expect(rates.filter((e) => e.importance === "high")).toHaveLength(4);
-    expect(rates[0]?.date).toBe("2027-02-12");
-    expect(rates[7]?.date).toBe("2027-12-17");
+    expect(rates.map((e) => e.date)).toEqual([
+      "2027-02-12", "2027-03-19", "2027-04-30", "2027-06-11",
+      "2027-07-30", "2027-09-10", "2027-10-22", "2027-12-17",
+    ]);
     expect(pubs[0]?.date).toBe("2027-02-25");
     expect(pubs[7]?.date).toBe("2027-12-29");
     expect(events.every((e) => e.category === "dkp" && e.sourceKind === "cbr")).toBe(true);
     expect(events[0]?.id).toBe("cbr:rate:2027-02-12");
+    expect(events[0]?.title).toContain("Заседание Совета директоров");
+  });
+  it("даты вне запрошенного года отбрасываются (2026 не перемапится в 2027)", () => {
+    const html2026 = cbrFixture().replaceAll("2027&nbsp;года", "2026&nbsp;года");
+    expect(parseCbrCalendarHtml(html2026, YEAR)).toHaveLength(0);
   });
 });
 
@@ -151,10 +174,12 @@ describe("parseIssFortsExpirations (C6)", () => {
 
 describe("parseDohodCalendarDividends (C5)", () => {
   const secid = "SBER";
+  // Реальная 4-колоночная разметка dohod.ru: [Дата объявления, Дата закрытия реестра, Год, Дивиденд].
   const html = `<html><h2>Все выплаты</h2><table>
-    <tr><td>Дата объявления</td><td>Дата закрытия реестра</td><td>Год</td><td>Дивиденд</td></tr>
-    <tr><td>15.05.2027</td><td>20.07.2027 (прогноз)</td><td>2027</td><td>45.2 ₽</td></tr>
-    <tr><td>15.05.2026</td><td>20.07.2026</td><td>2026</td><td>37.64 ₽</td></tr>
+    <tr><td>Дата объявления</td><td>Дата закрытия реестра</td><td>Год</td><td>Дивиденд (руб.)</td></tr>
+    <tr class="srow"><td>15.05.2027</td><td>20.07.2027 (прогноз)</td><td>2027</td><td>45.2</td></tr>
+    <tr class="srow"><td>15.05.2026</td><td>20.07.2026</td><td>2026</td><td>37.64</td></tr>
+    <tr class="srow"><td>n/a</td><td>20.07.2025 (прогноз)</td><td>n/a</td><td>n/a</td></tr>
   </table></html>`;
 
   it("прогноз 2027: unconfirmed=true, forecast='45.2 RUB', ex=T−1 реестра", () => {
@@ -163,6 +188,7 @@ describe("parseDohodCalendarDividends (C5)", () => {
     expect(forecast).toBeDefined();
     expect(forecast?.unconfirmed).toBe(true);
     expect(forecast?.forecast).toBe("45.2 RUB");
+    expect(forecast?.actual).toBeNull();
     expect(forecast?.date).toBe("2027-07-19");
     expect(forecast?.type).toBe("dividend_ex");
     expect(forecast?.details).toContain("T−1 от реестра 20.07.2027");
@@ -176,13 +202,26 @@ describe("parseDohodCalendarDividends (C5)", () => {
     expect(confirmed?.actual).toBe("37.64 RUB");
     expect(confirmed?.date).toBe("2026-07-17");
   });
+  it("n/a-строка: unconfirmed, размер неизвестен (без 'n/a RUB')", () => {
+    const events = parseDohodCalendarDividends(html, secid, []);
+    const unknown = events.find((e) => e.recordDate === "2025-07-20");
+    expect(unknown?.unconfirmed).toBe(true);
+    expect(unknown?.forecast).toBeNull();
+    expect(unknown?.actual).toBeNull();
+    expect(unknown?.details).toContain("неизвестен");
+    expect(JSON.stringify(events)).not.toContain("n/a RUB");
+  });
   it("guard: нет таблицы «Все выплаты» → Error", () => {
     expect(() => parseDohodCalendarDividends("<html>nothing</html>", secid, [])).toThrow(/guard marker/);
+    expect(() => parseDohodCalendarDividends("<html>Все выплаты без таблицы</html>", secid, [])).toThrow(/0 dividend rows/);
   });
   it("T−1 c праздником: реестр 2027-05-04 → ex 2027-04-30", () => {
     const htmlMay = html.replace("20.07.2027 (прогноз)", "04.05.2027 (прогноз)").replace("45.2", "5");
     const events = parseDohodCalendarDividends(htmlMay, secid, ["2027-05-03"]);
     expect(events[0]?.date).toBe("2027-04-30");
+  });
+  it("secid в URL — в нижнем регистре (сайт регистрозависим)", () => {
+    expect(DOHOD_URL("SBER")).toBe("https://www.dohod.ru/ik/analytics/dividend/sber");
   });
 });
 

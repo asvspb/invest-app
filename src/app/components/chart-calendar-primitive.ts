@@ -34,7 +34,8 @@ const DEFAULT_IMPORTANCES: ReadonlySet<string> = new Set(["high"]);
 
 function chipLabel(event: CalendarEvent): string | null {
   if (event.type === "cbr_rate") return "ЦБ";
-  if (event.type === "cbr_publication" || event.type === "cbr_survey") return "ЦБ?";
+  // «ЦБ·П» без хвостового «?»: unconfirmed добавит один «?» (иначе «ЦБ??», P2).
+  if (event.type === "cbr_publication" || event.type === "cbr_survey") return "ЦБ·П";
   if (event.type === "dividend_ex") {
     const amount = (event.actual ?? event.forecast ?? "").replace(/\s*RUB$/, "");
     return amount === "" ? "Див" : `Див ${amount}₽`;

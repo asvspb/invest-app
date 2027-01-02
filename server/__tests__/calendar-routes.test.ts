@@ -10,6 +10,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { applyCalendarSchema } from "../calendar-schema";
+import { requireWriteAccess } from "../write-access";
 import { registerCalendarRoutes } from "../calendarRoutes";
 import { saveSyncCache } from "../calendar-store";
 import { moscowTodayIso, upsertLegislation } from "../legislation-store";
@@ -80,14 +81,8 @@ describe("/api/calendar/* (C7–C9)", () => {
     app.use(express.json());
     // Зеркало server.ts: глобальный no-store на /api.
     app.use("/api", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); });
-    // Зеркало server.ts: guard до роутера, GET открыты.
-    app.use("/api/calendar", (req, res, next) => {
-      if (req.method !== "GET" && !req.headers.authorization) {
-        res.status(401).json({ error: "write_forbidden", reason: "missing or invalid bearer token" });
-        return;
-      }
-      next();
-    });
+    // server.ts 1:1 — настоящий guard до роутера, GET открыты (P2 ревью ТЗ-2).
+    app.use("/api/calendar", requireWriteAccess);
     registerCalendarRoutes(app, db);
     server = app.listen(0);
     const addr = server.address() as AddressInfo;
@@ -110,7 +105,7 @@ describe("/api/calendar/* (C7–C9)", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
     const body = (await res.json()) as CalendarResponse;
     expect(res.status).toBe(200);
-    expect(body.portfolioLocked).toBeUndefined();
+    expect(body.portfolioLocked).toBe(true);
     const ids = body.events.map((e) => e.id);
     expect(ids).toContain("cbr:rate:2027-03-19");
     expect(ids).toContain("div:SBER:ex:2027-07-19");
@@ -167,7 +162,7 @@ describe("/api/calendar/* (C7–C9)", () => {
     expect(anon.body.events.every((e) => !e.portfolioMatch)).toBe(true);
     // Авторизованный
     const priv = await get("/api/calendar/events?from=2027-01-01&to=2027-12-31", AUTH);
-    expect(priv.body.portfolioLocked).toBeUndefined();
+    expect(priv.body.portfolioLocked).toBe(false);
     const couponEvent = priv.body.events.find((e) => e.id === "bond:RU000A107RZ0:coupon:2027-08-05");
     expect(couponEvent).toBeDefined();
     expect(couponEvent?.portfolioMatch).toEqual({ lotCount: 1, accounts: ["BROKER"], secids: ["RU000A107RZ0"] });
@@ -185,7 +180,7 @@ describe("/api/calendar/* (C7–C9)", () => {
     expect(anon.body.events).toEqual([]);
     expect(anon.body.portfolioLocked).toBe(true);
     const auth = await get("/api/calendar/events?onlyPortfolio=true", AUTH);
-    expect(auth.body.portfolioLocked).toBeUndefined();
+    expect(auth.body.portfolioLocked).toBe(false);
   });
 
   it("bondSecids: >30 шт или невалидный secid → 400; валидные — события лестницы", async () => {
@@ -215,6 +210,42 @@ describe("/api/calendar/* (C7–C9)", () => {
       body: JSON.stringify({ event_date: "2027-04-01", event_type: "earnings", title: "Отчёт", status: "moved" }),
     });
     expect(movedWithoutFrom.status).toBe(400);
+  });
+
+  it("P1-4в: повторный POST с тем же overrideEventId — upsert (200/201), ровно 1 строка", async () => {
+    const payload = {
+      overrideEventId: "cbr:rate:2027-03-19", event_date: "2027-03-26", status: "moved",
+      moved_from_date: "2027-03-19", event_type: "cbr_rate", title: "Перенос заседания КС",
+    };
+    const first = await fetch(`${baseUrl}/api/calendar/events`, {
+      method: "POST", headers: { "Content-Type": "application/json", ...AUTH },
+      body: JSON.stringify(payload),
+    });
+    const second = await fetch(`${baseUrl}/api/calendar/events`, {
+      method: "POST", headers: { "Content-Type": "application/json", ...AUTH },
+      body: JSON.stringify({ ...payload, title: "Перенос (уточнён)" }),
+    });
+    expect(first.status).toBe(201);
+    expect([200, 201]).toContain(second.status);
+    const rows = db.prepare(
+      "SELECT COUNT(*) AS n FROM calendar_manual_events WHERE override_event_id = ?",
+    ).get("cbr:rate:2027-03-19") as { n: number };
+    expect(rows.n).toBe(1);
+  });
+
+  it("P2: частичный PATCH {status, actual} мерджится с существующей строкой", async () => {
+    const created = (await (await fetch(`${baseUrl}/api/calendar/events`, {
+      method: "POST", headers: { "Content-Type": "application/json", ...AUTH },
+      body: JSON.stringify({ event_date: moscowTodayIso(), event_type: "cbr_survey", title: "Опрос ЦБ", forecast: "6,5 %" }),
+    })).json()) as CalendarEvent;
+    const patched = (await (await fetch(`${baseUrl}/api/calendar/events/${created.manualId}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json", ...AUTH },
+      body: JSON.stringify({ status: "done", actual: "6,25 %" }),
+    })).json()) as CalendarEvent;
+    expect(patched.status).toBe("done");
+    expect(patched.actual).toBe("6,25 %");
+    expect(patched.forecast).toBe("6,5 %"); // не затёрт частичным PATCH
+    expect(patched.title).toBe("Опрос ЦБ");
   });
 
   it("PATCH + DELETE ручного события: 200 / 204 / 404", async () => {

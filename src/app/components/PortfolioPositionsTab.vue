@@ -111,6 +111,13 @@ const factSegments = computed<StackedBarSegment[]>(() =>
       </div>
     </div>
     <template v-else>
+      <p v-if="portfolioCalendar.topEvents.value.length > 0" class="pf-section-meta pf-cal-strip">
+        {{ portfolioCalendar.uiText.STRIP_TITLE }} (до {{ portfolioCalendar.topEvents.value.length }}):
+        <span v-for="event in portfolioCalendar.topEvents.value" :key="event.id" class="pf-cal-strip-item"
+          :title="event.details ?? event.title">
+          {{ event.date }} — {{ event.title }}<template v-if="(event.daysUntil ?? 0) === 0"> (сегодня)</template><template v-else> (через {{ event.daysUntil }} дн.)</template>
+        </span>
+      </p>
       <div class="table-scroll">
         <table class="pf-table">
           <thead>

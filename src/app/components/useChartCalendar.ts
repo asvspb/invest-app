@@ -32,12 +32,12 @@ function cssVar(name: string, fallback: string): string {
 /** Цвета из токенов темы; перечитываются на `theme:changed`. */
 export function calendarThemeColors(): CalendarPrimitiveColors {
   return {
-    line: cssVar("--muted-color", "#999"),
+    line: cssVar("--color-text-muted", "#64748b"),
     chipText: "#fff",
-    cbr: cssVar("--danger-color", "#d33"),
-    dividend: cssVar("--ok-color", "#2c7a3f"),
-    legislation: cssVar("--warn-color", "#e6a23c"),
-    moex: cssVar("--accent-color", "#2a5db0"),
+    cbr: cssVar("--color-danger", "#dc2626"),
+    dividend: cssVar("--color-success", "#15803d"),
+    legislation: cssVar("--color-warning", "#b45309"),
+    moex: cssVar("--color-primary", "#2563eb"),
   };
 }
 

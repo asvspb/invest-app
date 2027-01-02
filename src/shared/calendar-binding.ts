@@ -23,8 +23,12 @@ export const WATCHLIST_TICKER_SECTOR: Readonly<Record<string, SectorKey>> = {
   PHOR: "chemicals", AKRN: "chemicals", NKNCP: "chemicals",
 };
 
-/** Экспирационные контракты FORTS, значимые для индексных событий (§4.1, allowlist ISS). */
-const INDEX_EXPIRATION_ASSETS: ReadonlySet<string> = new Set(["MIX", "MXI"]);
+/**
+ * Экспирации, значимые для индексных событий (§4.1): ISS-события несут в `tickers`
+ * тикер индекса ("IMOEX") — см. parseIssFortsExpirations; базовые активы оставлены
+ * для совместимости с ручными событиями.
+ */
+const INDEX_EXPIRATION_ASSETS: ReadonlySet<string> = new Set(["IMOEX", "MIX", "MXI"]);
 
 const MACRO_CREDIT_TICKERS: ReadonlySet<string> = new Set(["RGBI", "KEYRATE"]);
 const MACRO_CURRENCY_TICKERS: ReadonlySet<string> = new Set(["USDRUB", "EURRUB", "CNYRUB"]);

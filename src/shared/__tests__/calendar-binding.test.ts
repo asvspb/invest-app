@@ -128,6 +128,16 @@ describe("индексы и макро (§4.1 строка 3)", () => {
   });
 });
 
+describe("реальный выход parseIssFortsExpirations (P1-2)", () => {
+  it("moex_expiration с tickers=['IMOEX'] релевантен акции и IMOEX", () => {
+    const exp = event({ id: "moex:exp:2027-03-18", type: "moex_expiration", tickers: ["IMOEX"] });
+    expect(relevantEventsForTicker([exp], "SBER.TQBR").map((e) => e.id)).toEqual(["moex:exp:2027-03-18"]);
+    expect(relevantEventsForTicker([exp], "IMOEX").map((e) => e.id)).toEqual(["moex:exp:2027-03-18"]);
+    const gold = event({ id: "moex:exp:gold", type: "moex_expiration", tickers: ["XAU", "BR"] });
+    expect(relevantEventsForTicker([gold], "SBER.TQBR")).toEqual([]);
+  });
+});
+
 describe("справочник полон", () => {
   it("все ключи — валидные SectorKey, тикеры уникальны", () => {
     const sectors = new Set(Object.values(WATCHLIST_TICKER_SECTOR));

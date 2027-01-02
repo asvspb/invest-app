@@ -153,12 +153,17 @@ describe("buildRuTaxDeadlines (C10)", () => {
 });
 
 describe("buildMoexIndexReviewDates", () => {
-  it("4 квартальных ориентира, 3-я пятница, unconfirmed=true", () => {
+  it("4 квартальных ориентира, 3-я пятница, unconfirmed=true, категория moex (P1-3)", () => {
     const out = buildMoexIndexReviewDates(2027, TODAY);
     expect(out).toHaveLength(4);
     expect(out[0]?.date).toBe("2027-03-19"); // 3-я пятница марта 2027
     expect(out[3]?.date).toBe("2027-12-17");
     expect(out.every((e) => e.unconfirmed && e.type === "moex_index_review")).toBe(true);
+    expect(out.every((e) => e.category === "moex" && e.sourceKind === "moex_iss")).toBe(true);
+    expect(out.every((e) => e.status === "planned" && e.tickers.includes("IMOEX"))).toBe(true);
+  });
+  it("прошедший год остаётся planned (ориентир не «состоялся»)", () => {
+    expect(buildMoexIndexReviewDates(2026, TODAY)[0]?.status).toBe("planned");
   });
 });
 

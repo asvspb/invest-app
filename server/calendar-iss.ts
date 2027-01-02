@@ -120,9 +120,10 @@ export async function fetchBondizationEvents(secid: string): Promise<CalendarEve
     const response = await fetchWithTimeout(BONDIZATION_URL(secid, start), { timeoutMs: ISS_TIMEOUT_MS });
     if (!response.ok) throw new Error(`bondization ${secid} HTTP ${response.status}`);
     const json = await response.json() as Record<string, unknown>;
-    const page = parseIssBondizationEvents(secid, json);
-    events.push(...page);
-    if (page.length < BONDIZATION_PAGE_SIZE) break;
+    const couponsOnPage = tableOf(json, "coupons").data.length;
+    events.push(...parseIssBondizationEvents(secid, json));
+    // Остановка пагинации — по числу строк coupons (offers/amortizations могут быть короче).
+    if (couponsOnPage < BONDIZATION_PAGE_SIZE) break;
   }
   return events;
 }

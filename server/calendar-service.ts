@@ -51,7 +51,7 @@ async function loadSource(db: Database.Database, sourceKey: string, load: () => 
 }
 
 async function syncCbr(db: Database.Database, todayMsk: string): Promise<void> {
-  await loadSource(db, "cbr:cal_mp", () => fetchCbrCalendarEvents(todayMsk, yearsAround(todayMsk)));
+  await loadSource(db, "cbr:cal_mp", () => fetchCbrCalendarEvents(yearsAround(todayMsk)));
 }
 
 async function syncMoex(db: Database.Database): Promise<void> {
@@ -170,9 +170,19 @@ export function collectAutoEvents(db: Database.Database, todayMsk: string): Cale
     ...Object.keys(WATCHLIST_TICKER_SECTOR).flatMap((secid) => cacheEvents(db, `div:${secid}`)),
     ...buildRuTaxDeadlines(years[0]!, todayMsk),
     ...buildRuTaxDeadlines(years[1]!, todayMsk),
+    ...buildMoexIndexReviewDates(years[0]!, todayMsk),
     ...buildMoexIndexReviewDates(years[1]!, todayMsk),
     ...legislationEvents(db),
   ];
+}
+
+/** Облигационные asset_class лотов — только они гоняются в ISS bondization (P1-4б). */
+const BOND_LOT_ASSET_CLASSES: ReadonlySet<string> = new Set([
+  "ofz_pd_ladder", "corporate_bonds", "replacement_bonds", "bonds",
+]);
+
+export function isBondLotAssetClass(assetClass: string): boolean {
+  return BOND_LOT_ASSET_CLASSES.has(assetClass);
 }
 
 interface PortfolioLayer {
@@ -182,13 +192,16 @@ interface PortfolioLayer {
 }
 
 function portfolioLayer(db: Database.Database, todayMsk: string): PortfolioLayer {
-  const lots = listLots(db, "open").map((lot) => ({
+  const openLots = listLots(db, "open");
+  const lots = openLots.map((lot) => ({
     secid: lot.secid, account_type: lot.account_type, buy_date: lot.buy_date,
   }));
   return {
     lots,
     ldvEvents: buildLdvEventsForLots(lots, todayMsk),
-    bondSecids: [...new Set(lots.map((lot) => lot.secid))],
+    bondSecids: [...new Set(
+      openLots.filter((lot) => isBondLotAssetClass(lot.asset_class)).map((lot) => lot.secid),
+    )],
   };
 }
 
@@ -233,34 +246,43 @@ export function buildCalendarResponse(options: CalendarBuildOptions): CalendarRe
     ? enrichPortfolioMatch(mergeAndNormalizeEvents([...auto, ...layer.ldvEvents], manual, todayMsk), layer.lots)
     : mergeAndNormalizeEvents(auto, manual, todayMsk);
   const nowMs = Date.now();
-  const healthKeys = [...publicBondSecids.map((s) => `bond:${s}`)];
+  const healthKeys = [...publicBondSecids.map((secid) => `bond:${secid}`)];
+  const sources = ["cbr:cal_mp", "moex:holidays", "moex:forts", ...healthKeys]
+    .map((key) => cacheHealth(options.db, key, nowMs, null));
   return {
     todayMsk,
     events: merged,
-    sources: ["cbr:cal_mp", "moex:holidays", "moex:forts", ...healthKeys]
-      .map((key) => cacheHealth(options.db, key, nowMs, null)),
-    stale: false,
+    sources,
+    stale: sources.some((source) => source.stale),
     revalidating: SYNC_GROUPS.some(isGroupInFlight),
-    portfolioLocked: options.onlyPortfolio === true && layer === null ? true : undefined,
+    // C9 ТЗ-2 §7: аноним → true, сессия/Bearer → false (без утечки факта наличия лотов).
+    portfolioLocked: layer === null,
   };
 }
 
 /** Фоновый прогрев: протухшие кеши обновляются без блокировки ответа (SWR, §5). */
-export function warmStaleSources(db: Database.Database, canReadPrivateProfile: boolean, todayMsk: string): void {
+export function warmStaleSources(
+  db: Database.Database,
+  canReadPrivateProfile: boolean,
+  todayMsk: string,
+  extraBondSecids: readonly string[] = [],
+): void {
   const nowMs = Date.now();
   const isStale = (key: string): boolean => {
     const snapshot = readSyncCache(db, key);
-    return snapshot === null || !isCacheFresh(snapshot, nowMs);
+    return snapshot === null || !isCacheFresh(snapshot, nowMs) || snapshot.events.length === 0;
   };
   if (isStale("cbr:cal_mp")) void ensureSyncGroup(db, "cbr");
   if (isStale("moex:holidays") || isStale("moex:forts")) void ensureSyncGroup(db, "moex");
   if (Object.keys(WATCHLIST_TICKER_SECTOR).some((s) => isStale(`div:${s}`))) {
     void ensureSyncGroup(db, "dividends");
   }
+  const bondSecids = [...new Set(extraBondSecids)];
   if (canReadPrivateProfile) {
-    const staleBonds = portfolioLayer(db, todayMsk).bondSecids.filter((s) => isStale(`bond:${s}`));
-    if (staleBonds.length > 0) void ensureSyncGroup(db, "bonds", staleBonds);
+    for (const secid of portfolioLayer(db, todayMsk).bondSecids) bondSecids.push(secid);
   }
+  const staleBonds = bondSecids.filter((s) => isStale(`bond:${s}`));
+  if (staleBonds.length > 0) void ensureSyncGroup(db, "bonds", staleBonds);
 }
 
 export const CALENDAR_SYNC_GROUP_KEYS = SYNC_GROUPS;
