@@ -9,14 +9,14 @@
 |---|---|
 | Вкладки | 12 |
 | Корни `*-root` | 13 |
-| Модули `src/shared` | 207 |
-| Модули `server` | 102 |
-| Vue SFC | 118 |
-| Композаблы | 48 |
+| Модули `src/shared` | 210 |
+| Модули `server` | 105 |
+| Vue SFC | 119 |
+| Композаблы | 49 |
 | CSS-файлы | 34 |
-| Таблицы SQLite | 19 |
-| API-маршруты | 75 |
-| Тест-файлы | 220 (shared 135, server 65, app 19, other 1) |
+| Таблицы SQLite | 21 |
+| API-маршруты | 80 |
+| Тест-файлы | 222 (shared 136, server 66, app 19, other 1) |
 
 ## Вкладки
 
@@ -44,6 +44,8 @@
 - `chart_drawings`
 - `chart_feed_meta`
 - `forecasts`
+- `legislative_stage_history`
+- `legislative_watch`
 - `macro_vintage_obs`
 - `market_history_daily`
 - `observations`
@@ -62,6 +64,7 @@
 - `DELETE /api/auth/session`
 - `DELETE /api/chart/drawings/:id`
 - `DELETE /api/fc/forecasts/:id`
+- `DELETE /api/legislation/:id`
 - `DELETE /api/portfolio/lots/:id`
 - `DELETE /api/sector/event`
 - `GET /api/auth/session`
@@ -84,6 +87,8 @@
 - `GET /api/gli/dataset-status`
 - `GET /api/gli/forecast`
 - `GET /api/gli/rub-bridge`
+- `GET /api/legislation`
+- `GET /api/legislation/:id`
 - `GET /api/market/breadth`
 - `GET /api/market/macro-regime-series`
 - `GET /api/market/ratios`
@@ -124,6 +129,8 @@
 - `POST /api/gli/resolve-events`
 - `POST /api/gli/snapshot`
 - `POST /api/gli/sync-vintages`
+- `POST /api/legislation`
+- `POST /api/legislation/:id/stage`
 - `POST /api/portfolio/lots`
 - `POST /api/portfolio/nav/recompute`
 - `POST /api/portfolio/policies`

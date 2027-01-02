@@ -24,6 +24,8 @@ export function useSectorTrafficLight() {
   const sectors = ref<SectorSnapshot[]>([]);
   const loading = ref(false);
   const error = ref("");
+  const legislationStale = ref(false);
+  const legislationLastUpdatedDays = ref<number | null>(null);
 
   const mSector = ref("energy");
   const mTrend = ref<"up" | "down" | "flat">("down");
@@ -89,11 +91,14 @@ export function useSectorTrafficLight() {
     loading.value = true;
     error.value = "";
     try {
-      const data = await request<{ week: string; sectors: SectorSnapshot[] }>(
-        "/api/sector/traffic-light",
-      );
+      const data = await request<{
+        week: string; sectors: SectorSnapshot[];
+        legislationStale?: boolean; legislationLastUpdatedDays?: number | null;
+      }>("/api/sector/traffic-light");
       week.value = data.week;
       sectors.value = data.sectors;
+      legislationStale.value = data.legislationStale === true;
+      legislationLastUpdatedDays.value = data.legislationLastUpdatedDays ?? null;
     } catch (err) {
       error.value = err instanceof Error ? err.message : "не удалось загрузить светофор";
       console.error("Sector traffic-light failed:", err);
@@ -218,6 +223,7 @@ export function useSectorTrafficLight() {
 
   return {
     week, sectors, sortedSectors, loading, error, counts,
+    legislationStale, legislationLastUpdatedDays, reload: load,
     sortBy, sortDir, toggleSort,
     mSector, mTrend, mStreak, mError, mBusy, saveMargin,
     eSector, eNote, eError, eBusy, createEvent,

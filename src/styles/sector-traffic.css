@@ -24,6 +24,12 @@
   color: var(--color-text-muted); font-size: 0.68rem; }
 .traffic-tag-warn { color: var(--color-warning); border-color: var(--color-warning); }
 
+/* --- Законодательный горизонт (spec-legislative-watch): чипы-ссылки под причинами --- */
+
+.traffic-leg-horizon { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.35rem; }
+.traffic-leg-horizon .traffic-tag { margin-left: 0; text-decoration: none; }
+.traffic-leg-horizon .traffic-tag:hover { background: var(--color-surface-hover); }
+
 /* --- Индикатор уровня сигнала (3 растущие полоски) --- */
 
 .sector-signal-btn { display: inline-flex; align-items: center; gap: 0.35rem;

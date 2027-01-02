@@ -5,6 +5,8 @@ import type { SectorSnapshot } from "@shared/types";
 import { SECTOR_LABELS_RU } from "@shared/sector-rules";
 import { buildSectorSynthesis, formatMarginLabel, formatRsTooltip, getThresholdZone, MARGIN_LABEL_TOOLTIP, type ThresholdZone } from "@shared/sector-interpretation";
 import { useSectorTrafficLight } from "./useSectorTrafficLight";
+import { useLegislationDrawer } from "./useLegislationDrawer";
+import LegislationDrawer from "./LegislationDrawer.vue";
 import { formatBalance, formatSupertrend, proVerdictLabel } from "./sector-pro-format";
 import SectorActionDrawer from "./SectorActionDrawer.vue";
 import SectorSignalBars from "./SectorSignalBars.vue";
@@ -13,8 +15,11 @@ import { openChartTicker } from "./chart-initial-ticker";
 import SkeletonBlock from "./ui/SkeletonBlock.vue";
 import { showToast } from "../../ui/toast";
 
+const legislation = useLegislationDrawer();
+
 const {
   week, sectors, sortedSectors, loading, error, counts,
+  legislationStale, reload,
   sortBy, sortDir, toggleSort,
   mSector, mTrend, mStreak, mError, mBusy, saveMargin,
   eSector, eNote, eError, eBusy, createEvent,
@@ -46,6 +51,17 @@ const openGuideFrom = (kind: "openMargin" | "openEvent", sector: string): void =
   guideSector.value = null;
   if (kind === "openMargin") { mSector.value = sector; drawerMode.value = "margin"; }
   else { eSector.value = sector; drawerMode.value = "event"; }
+};
+
+/** Свежесть ручного контура — считаем в .ts (TS 7 blind spot), UI получает готовый текст. */
+const legislationBadge = (): string =>
+  `Законы: ревью > 10 дн. (${legislation.lastUpdatedDays.value ?? "—"} дн. назад)`;
+
+const horizonOf = (item: SectorSnapshot) => item.legislativeHorizon ?? [];
+
+const stageShort: Record<string, string> = {
+  introduced: "внесён", first_reading: "I чт.", second_reading: "II чт.",
+  passed: "принят", signed: "подписан", in_force: "действует", rejected: "отклонён",
 };
 
 const rsText = (item: SectorSnapshot): string => {
@@ -111,6 +127,10 @@ async function copyForAdvisorWithToast(): Promise<void> {
             : copyState === "fail" ? "Не удалось скопировать"
             : "Скопировать для советника" }}
         </button>
+        <span v-if="legislationStale" class="traffic-tag traffic-tag-warn"
+          :title="legislationBadge()">{{ legislation.ui.staleBadge }}</span>
+        <button type="button" class="btn btn-secondary btn-sm"
+          @click="legislation.show()">Законы / + Запись</button>
         <button type="button" class="btn btn-secondary btn-sm" @click="openDrawer('margin')">Обновить маржу</button>
         <button type="button" class="btn btn-primary btn-sm" @click="openDrawer('event')">+ Событие</button>
       </div>
@@ -192,6 +212,14 @@ async function copyForAdvisorWithToast(): Promise<void> {
               <td colspan="9">
                 <p class="traffic-synthesis">{{ synthesisOf(item) }}</p>
                 {{ item.signal.reasons.join("; ") || "— базовый слой: причин нет" }}
+                <div v-if="horizonOf(item).length" class="traffic-leg-horizon">
+                  <a v-for="h in horizonOf(item)" :key="h.id" class="traffic-tag traffic-tag-warn"
+                    :href="h.source_url" target="_blank" rel="noopener noreferrer"
+                    :title="h.title">
+                    {{ stageShort[h.stage] ?? h.stage }} · {{ h.effective_date ?? "дата не известна" }} ·
+                    {{ h.title.length > 40 ? h.title.slice(0, 40) + "…" : h.title }}
+                  </a>
+                </div>
               </td>
             </tr>
           </template>
@@ -202,6 +230,8 @@ async function copyForAdvisorWithToast(): Promise<void> {
     <SectorSignalGuideDrawer :open="guideSector !== null" :item="guideItem" @close="guideSector = null"
       @open-margin="(sector) => openGuideFrom('openMargin', sector)"
       @open-event="(sector) => openGuideFrom('openEvent', sector)" />
+
+    <LegislationDrawer :state="legislation" />
 
     <SectorActionDrawer :mode="drawerMode" :m-error="mError" :m-busy="mBusy" :e-error="eError" :e-busy="eBusy"
       v-model:m-sector="mSector" v-model:m-trend="mTrend" v-model:m-streak="mStreak"
